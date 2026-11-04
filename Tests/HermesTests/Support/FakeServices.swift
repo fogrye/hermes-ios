@@ -1,0 +1,284 @@
+import Foundation
+import HermesCore
+import Synchronization
+
+/// Scriptable `DashboardServicing` for view-model tests. Every call is recorded in `calls`.
+final class FakeDashboard: DashboardServicing {
+    struct State {
+        var calls: [String] = []
+        var sessionsResult: Result<SessionPage, any Error> = .success(SessionPage(sessions: [], total: 0))
+        var searchResult: Result<[SessionSummary], any Error> = .success([])
+        var messagesResult: Result<[RawMessage], any Error> = .success([])
+        var mutationError: (any Error)?
+        var transcribeResult: Result<String, any Error> = .success("")
+        var mediaResult: Result<Data, any Error> = .success(Data())
+        var statusResult: Result<ServerStatus, any Error> = .success(
+            ServerStatus(version: "0.22.7", authRequired: true, authProviders: ["basic"], authFlows: ["native_pkce"], gatewayRunning: true)
+        )
+        var meResult: Result<UserIdentity, any Error> = .success(
+            UserIdentity(userID: "tester", email: nil, displayName: "Tester", provider: "basic")
+        )
+        var modelInfoResult: Result<ModelInfo, any Error> = .success(
+            ModelInfo(model: "anthropic/claude-opus-4.6", provider: "auto", effectiveContextLength: 1_000_000)
+        )
+    }
+
+    let state = Mutex(State())
+
+    var calls: [String] { state.withLock { $0.calls } }
+
+    func update(_ body: (inout State) -> Void) {
+        state.withLock { body(&$0) }
+    }
+
+    private func record<T>(_ call: String, _ result: (State) -> Result<T, any Error>) throws -> T {
+        try state.withLock { state in
+            state.calls.append(call)
+            return try result(state).get()
+        }
+    }
+
+    private func recordMutation(_ call: String) throws {
+        try state.withLock { state in
+            state.calls.append(call)
+            if let error = state.mutationError { throw error }
+        }
+    }
+
+    func status() async throws -> ServerStatus { try record("status") { $0.statusResult } }
+    func me() async throws -> UserIdentity { try record("me") { $0.meResult } }
+    func modelInfo(profile: String?) async throws -> ModelInfo { try record("modelInfo") { $0.modelInfoResult } }
+
+    func listSessions(profile: String?, limit: Int, offset: Int) async throws -> SessionPage {
+        try record("listSessions(offset:\(offset))") { $0.sessionsResult }
+    }
+
+    func searchSessions(query: String, profile: String?, limit: Int) async throws -> [SessionSummary] {
+        try record("search(\(query))") { $0.searchResult }
+    }
+
+    func messages(sessionID: String, profile: String?) async throws -> [RawMessage] {
+        try record("messages(\(sessionID))") { $0.messagesResult }
+    }
+
+    func setPinned(_ pinned: Bool, sessionID: String, profile: String?) async throws {
+        try recordMutation("setPinned(\(pinned),\(sessionID))")
+    }
+
+    func setArchived(_ archived: Bool, sessionID: String, profile: String?) async throws {
+        try recordMutation("setArchived(\(archived),\(sessionID))")
+    }
+
+    func setUnread(_ unread: Bool, sessionID: String, profile: String?) async throws {
+        try recordMutation("setUnread(\(unread),\(sessionID))")
+    }
+
+    func rename(sessionID: String, title: String?, profile: String?) async throws {
+        try recordMutation("rename(\(sessionID),\(title ?? "nil"))")
+    }
+
+    func deleteSession(sessionID: String, profile: String?) async throws {
+        try recordMutation("delete(\(sessionID))")
+    }
+
+    func media(path: String) async throws -> Data { try record("media(\(path))") { $0.mediaResult } }
+
+    func transcribe(audio: Data, mimeType: String, profile: String?) async throws -> String {
+        try record("transcribe") { $0.transcribeResult }
+    }
+
+    func gatewayConnectionURL() async throws -> URL {
+        URL(string: "ws://127.0.0.1:9119/api/ws")!
+    }
+}
+
+/// Scriptable `GatewayServicing`. Tests push events/requests with `emit`/`request` and read `calls`.
+final class FakeGateway: GatewayServicing {
+    struct State {
+        var calls: [String] = []
+        var eventContinuations: [UUID: AsyncStream<GatewayEvent>.Continuation] = [:]
+        var requestContinuations: [UUID: AsyncStream<ServerRequest>.Continuation] = [:]
+        var stateContinuations: [UUID: AsyncStream<GatewayConnectionState>.Continuation] = [:]
+        var connectionState: GatewayConnectionState = .connected
+        var nextRuntimeID = 1
+        var resumeRunning = false
+        var resumeError: (any Error)?
+        var submitResult: Result<SubmitReceipt, any Error> = .success(SubmitReceipt(status: .streaming, userRowID: 1))
+        var bots: [BotProfile] = []
+        var avatars: [String: Data] = [:]
+        var approvalAnswers: [(id: String, choice: ApprovalChoice)] = []
+        var clarifyAnswers: [(id: String, answers: [String: String]?)] = []
+    }
+
+    let state = Mutex(State())
+
+    var calls: [String] { state.withLock { $0.calls } }
+
+    func update(_ body: (inout State) -> Void) {
+        state.withLock { body(&$0) }
+    }
+
+    func emit(_ event: GatewayEvent) {
+        let continuations = state.withLock { Array($0.eventContinuations.values) }
+        for continuation in continuations { continuation.yield(event) }
+    }
+
+    func request(_ request: ServerRequest) {
+        let continuations = state.withLock { Array($0.requestContinuations.values) }
+        for continuation in continuations { continuation.yield(request) }
+    }
+
+    func setConnectionState(_ newState: GatewayConnectionState) {
+        let continuations = state.withLock { state in
+            state.connectionState = newState
+            return Array(state.stateContinuations.values)
+        }
+        for continuation in continuations { continuation.yield(newState) }
+    }
+
+    private func record(_ call: String) {
+        state.withLock { $0.calls.append(call) }
+    }
+
+    func start() async { record("start") }
+    func stop() async { record("stop") }
+
+    func connectionStates() -> AsyncStream<GatewayConnectionState> {
+        let (stream, continuation) = AsyncStream.makeStream(of: GatewayConnectionState.self)
+        let id = UUID()
+        let current = state.withLock { state in
+            state.stateContinuations[id] = continuation
+            return state.connectionState
+        }
+        continuation.yield(current)
+        continuation.onTermination = { [weak self] _ in self?.state.withLock { _ = $0.stateContinuations.removeValue(forKey: id) } }
+        return stream
+    }
+
+    func events() -> AsyncStream<GatewayEvent> {
+        let (stream, continuation) = AsyncStream.makeStream(of: GatewayEvent.self)
+        let id = UUID()
+        state.withLock { $0.eventContinuations[id] = continuation }
+        continuation.onTermination = { [weak self] _ in self?.state.withLock { _ = $0.eventContinuations.removeValue(forKey: id) } }
+        return stream
+    }
+
+    func serverRequests() -> AsyncStream<ServerRequest> {
+        let (stream, continuation) = AsyncStream.makeStream(of: ServerRequest.self)
+        let id = UUID()
+        state.withLock { $0.requestContinuations[id] = continuation }
+        continuation.onTermination = { [weak self] _ in self?.state.withLock { _ = $0.requestContinuations.removeValue(forKey: id) } }
+        return stream
+    }
+
+    /// True once a view model has subscribed to events (lets tests wait for subscription instead of sleeping).
+    var hasEventSubscribers: Bool { state.withLock { !$0.eventContinuations.isEmpty } }
+
+    func createSession(profile: String?, title: String?, hidden: Bool) async throws -> LiveSession {
+        state.withLock { state in
+            state.calls.append("create(\(profile ?? "nil"),\(title ?? "nil"),\(hidden))")
+            defer { state.nextRuntimeID += 1 }
+            return LiveSession(runtimeID: "rt\(state.nextRuntimeID)", storedID: "stored\(state.nextRuntimeID)", running: false, model: "test-model")
+        }
+    }
+
+    func resumeSession(storedID: String, profile: String?) async throws -> LiveSession {
+        try state.withLock { state in
+            state.calls.append("resume(\(storedID))")
+            if let error = state.resumeError { throw error }
+            return LiveSession(runtimeID: "rt-\(storedID)", storedID: storedID, running: state.resumeRunning, model: "test-model")
+        }
+    }
+
+    func submit(runtimeID: String, text: String) async throws -> SubmitReceipt {
+        try state.withLock { state in
+            state.calls.append("submit(\(runtimeID),\(text))")
+            return try state.submitResult.get()
+        }
+    }
+
+    func interrupt(runtimeID: String) async throws { record("interrupt(\(runtimeID))") }
+
+    func attachImage(runtimeID: String, data: Data, filename: String) async throws -> AttachedImage {
+        record("attachImage(\(runtimeID),\(filename))")
+        return AttachedImage(path: "/host/images/\(filename)", name: filename)
+    }
+
+    func detachImage(runtimeID: String, path: String) async throws { record("detachImage(\(path))") }
+
+    func attachFile(runtimeID: String, data: Data, mimeType: String, filename: String) async throws -> AttachedFile {
+        record("attachFile(\(runtimeID),\(filename))")
+        return AttachedFile(path: "/host/attachments/\(filename)", name: filename, refText: "@file:/host/attachments/\(filename)")
+    }
+
+    func answer(_ request: ApprovalRequest, choice: ApprovalChoice) async throws {
+        state.withLock { state in
+            state.calls.append("approval(\(request.id),\(choice.rawValue))")
+            state.approvalAnswers.append((request.id, choice))
+        }
+    }
+
+    func answer(_ request: ClarifyRequest, answers: [String: String]?) async throws {
+        state.withLock { state in
+            state.calls.append("clarify(\(request.id))")
+            state.clarifyAnswers.append((request.id, answers))
+        }
+    }
+
+    func listBots() async throws -> [BotProfile] {
+        state.withLock { state in
+            state.calls.append("listBots")
+            return state.bots
+        }
+    }
+
+    func botAvatar(profile: String) async throws -> Data? {
+        state.withLock { $0.avatars[profile] }
+    }
+}
+
+/// Scriptable recorder for composer tests.
+@MainActor
+final class FakeVoiceRecorder: VoiceRecording {
+    var isRecording = false
+    var level: Float = 0
+    var elapsed: TimeInterval = 0
+    var startError: DictationError?
+    var stopResult: Result<RecordedAudio, DictationError> = .success(
+        RecordedAudio(url: URL(fileURLWithPath: "/tmp/voice.m4a"), duration: 2, mimeType: "audio/mp4")
+    )
+    private(set) var cancelCount = 0
+
+    func start() async throws {
+        if let startError { throw startError }
+        isRecording = true
+    }
+
+    func stop() async throws -> RecordedAudio {
+        isRecording = false
+        return try stopResult.get()
+    }
+
+    func cancel() {
+        isRecording = false
+        cancelCount += 1
+    }
+}
+
+struct FakeTranscriber: SpeechTranscribing {
+    var result: Result<String, DictationError>
+
+    func transcribe(_ audio: RecordedAudio) async throws -> String {
+        try result.get()
+    }
+}
+
+/// Polls `condition` on the main actor until it holds, yielding between checks (no wall-clock sleeps).
+@MainActor
+func eventually(_ iterations: Int = 2_000, _ condition: () -> Bool) async -> Bool {
+    for _ in 0..<iterations {
+        if condition() { return true }
+        await Task.yield()
+    }
+    return condition()
+}
