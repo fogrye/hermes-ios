@@ -1,0 +1,102 @@
+import Foundation
+
+// Shared contract between HermesNetworking (implementations) and the app (view models + test fakes).
+// Do not change these signatures without coordinating with every consumer.
+
+/// What a dashboard offers before sign-in.
+public struct AuthDiscovery: Hashable, Sendable {
+    public var server: ServerAddress
+    public var status: ServerStatus
+    public var providers: [AuthProviderInfo]
+
+    public init(server: ServerAddress, status: ServerStatus, providers: [AuthProviderInfo]) {
+        self.server = server
+        self.status = status
+        self.providers = providers
+    }
+
+    /// Loopback dashboard with the auth gate off: connect without credentials.
+    public var requiresSignIn: Bool { status.authRequired }
+    public var passwordProviders: [AuthProviderInfo] { providers.filter(\.supportsPassword) }
+    public var browserProviders: [AuthProviderInfo] { providers.filter { !$0.supportsPassword } }
+}
+
+/// Presents a URL in a system browser sheet (ASWebAuthenticationSession) for the duration of `until`.
+public protocol BrowserAuthPresenting: Sendable {
+    /// Shows `url` and runs `until` concurrently. Returns `until`'s value and dismisses the sheet.
+    /// Throws `AuthError.cancelled` when the user closes the sheet first.
+    func authenticate<T: Sendable>(at url: URL, until: @escaping @Sendable () async throws -> T) async throws -> T
+}
+
+/// Sign-in flows. Every successful call returns a ready-to-use `Account` (already validated with `/api/auth/me`).
+public protocol AuthServicing: Sendable {
+    func discover(_ server: ServerAddress) async throws -> AuthDiscovery
+    /// Native broker flow: `/auth/native/authorize` → `/auth/password-login` → `/auth/native/token`.
+    func signInWithPassword(server: ServerAddress, provider: String, username: String, password: String) async throws -> Account
+    /// RFC 8252 loopback flow through the system browser (OIDC / OAuth providers). `provider == nil` lets the server choose.
+    func signInWithBrowser(server: ServerAddress, provider: String?, presenter: any BrowserAuthPresenting) async throws -> Account
+    /// Deployment session token used as a bearer.
+    func signInWithSessionToken(server: ServerAddress, token: String) async throws -> Account
+    /// Loopback dashboards (`auth_required == false`).
+    func connectWithoutSignIn(server: ServerAddress) async throws -> Account
+}
+
+/// Keychain persistence of the signed-in account.
+public protocol AccountStoring: Sendable {
+    func load() throws -> Account?
+    func save(_ account: Account) throws
+    func clear() throws
+}
+
+/// Authenticated dashboard REST API for one account. Refreshes tokens transparently (401 → refresh → retry once);
+/// throws `AuthError.sessionExpired` when the account can no longer authenticate.
+public protocol DashboardServicing: Sendable {
+    func status() async throws -> ServerStatus
+    func me() async throws -> UserIdentity
+    func modelInfo(profile: String?) async throws -> ModelInfo
+
+    /// `order=recent`, `archived=exclude`; pinned rows the server back-fills beyond `limit` are kept.
+    func listSessions(profile: String?, limit: Int, offset: Int) async throws -> SessionPage
+    func searchSessions(query: String, profile: String?, limit: Int) async throws -> [SessionSummary]
+    /// Full stored transcript, oldest first.
+    func messages(sessionID: String, profile: String?) async throws -> [RawMessage]
+
+    // Fenced mutations (mutation-snapshot → PATCH/DELETE with request_id + expected_revision/generation).
+    func setPinned(_ pinned: Bool, sessionID: String, profile: String?) async throws
+    func setArchived(_ archived: Bool, sessionID: String, profile: String?) async throws
+    func setUnread(_ unread: Bool, sessionID: String, profile: String?) async throws
+    /// `nil` or empty clears the title.
+    func rename(sessionID: String, title: String?, profile: String?) async throws
+    /// Idempotent: an already-deleted session succeeds.
+    func deleteSession(sessionID: String, profile: String?) async throws
+
+    /// Image bytes for a host path referenced as `@image:<path>` (`/api/media`).
+    func media(path: String) async throws -> Data
+    /// Server-side speech-to-text. Throws `DashboardError.transcriptionUnavailable` when the host has no STT provider.
+    func transcribe(audio: Data, mimeType: String, profile: String?) async throws -> String
+
+    /// A fresh `/api/ws` URL for one connection attempt: `?ticket=` minted via `/api/auth/ws-ticket` for bearer
+    /// credentials, `?token=` for session tokens, no query for loopback dashboards. Tickets are single use.
+    func gatewayConnectionURL() async throws -> URL
+}
+
+public enum AuthError: Error, Equatable, Sendable {
+    case invalidCredentials
+    case rateLimited
+    case providerUnavailable(String)
+    case unknownProvider
+    case cancelled
+    case stateMismatch
+    case insecureServer
+    case sessionExpired
+    case unexpected(String)
+}
+
+public enum DashboardError: Error, Equatable, Sendable {
+    case unreachable(String)
+    case http(status: Int, detail: String?)
+    case decoding(String)
+    case transcriptionUnavailable(String)
+    case notFound
+    case conflict(String)
+}

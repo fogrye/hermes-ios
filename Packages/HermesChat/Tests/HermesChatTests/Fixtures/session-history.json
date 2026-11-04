@@ -1,0 +1,75 @@
+{
+  "count": 10,
+  "messages": [
+    {
+      "role": "user",
+      "text": "Think briefly, then reply with a short markdown list of 2 fruits and one inline `code` word.",
+      "timestamp": 1793834083.538356,
+      "row_id": 5
+    },
+    {
+      "role": "assistant",
+      "text": "- Apple\n- Mango\n\n`fruit`",
+      "timestamp": 1793834091.04532,
+      "row_id": 6,
+      "reasoning_details": null
+    },
+    {
+      "role": "user",
+      "text": "Use the terminal tool to run: echo hermes-ios-probe — then tell me the output in one sentence.",
+      "timestamp": 1793834098.8404438,
+      "row_id": 7
+    },
+    {
+      "role": "assistant",
+      "text": "",
+      "timestamp": 1793834101.6572108,
+      "row_id": 8,
+      "reasoning": "**Figuring out tool usage**\n\nI’m considering the task related to the terminal and how it might involve using a skill. It seems a simple terminal command is what the user is after, but maybe there’s no relevant skill for this? I’m thinking about how instructions indicate that I should scan for skills that match. The user is asking for a specific terminal command, and I’m just looking to run it exactly without any unnecessary configuration.",
+      "reasoning_content": "**Figuring out tool usage**\n\nI’m considering the task related to the terminal and how it might involve using a skill. It seems a simple terminal command is what the user is after, but maybe there’s no relevant skill for this? I’m thinking about how instructions indicate that I should scan for skills that match. The user is asking for a specific terminal command, and I’m just looking to run it exactly without any unnecessary configuration.",
+      "reasoning_details": null
+    },
+    {
+      "role": "tool",
+      "name": "terminal",
+      "context": "echo hermes-ios-probe",
+      "tool_call_id": "call_yvw7z4vMzTGFhB0WNgdpvrzu",
+      "timestamp": 1793834101.816148,
+      "args": {
+        "command": "echo hermes-ios-probe"
+      }
+    },
+    {
+      "role": "assistant",
+      "text": "The output was `hermes-ios-probe`.",
+      "timestamp": 1793834103.433862,
+      "row_id": 10
+    },
+    {
+      "role": "user",
+      "text": "Describe the attached image in 5 words and quote the note file.\n\n@file:/Users/yuriikuvshynov/.hermes/attachments/note.txt\n\n--- Attached Context ---\n\n📄 @file:/Users/yuriikuvshynov/.hermes/attachments/note.txt (8 tokens)\n```\nhello from a text attachment\n\n```\n@image:/Users/yuriikuvshynov/.hermes/images/upload_lbyaywpa.png",
+      "timestamp": 1793834143.56206,
+      "row_id": 11
+    },
+    {
+      "role": "tool",
+      "name": "vision_analyze",
+      "context": "Describe the image in exactly 5 words.",
+      "tool_call_id": "call_ZV69yqlB0VzqJDgZ0eRf8Vtz",
+      "timestamp": 1793834152.844825,
+      "args": {
+        "image_url": "/Users/yuriikuvshynov/.hermes/images/upload_lbyaywpa.png",
+        "question": "Describe the image in exactly 5 words."
+      }
+    },
+    {
+      "role": "assistant",
+      "text": "A blank white document icon.\n\nThe note says: “hello from a text attachment”",
+      "timestamp": 1793834158.357971,
+      "row_id": 14,
+      "reasoning": "**Preparing quote attachment**\n\nI need to ensure I have the quote attachment text exactly as required. I also need to create a brief five-word description for the image, specifying \"A blank white document icon.\" This gives me the key identifiers to include: A1 blank, 2 white, 3 document, 4 icon, and 5 overall. I wonder if I should combine this into one sentence, but it wasn't specified. I think I'm on the right track here!",
+      "reasoning_content": "**Preparing quote attachment**\n\nI need to ensure I have the quote attachment text exactly as required. I also need to create a brief five-word description for the image, specifying \"A blank white document icon.\" This gives me the key identifiers to include: A1 blank, 2 white, 3 document, 4 icon, and 5 overall. I wonder if I should combine this into one sentence, but it wasn't specified. I think I'm on the right track here!",
+      "reasoning_details": null
+    }
+  ]
+}

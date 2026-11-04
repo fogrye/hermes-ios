@@ -1,0 +1,40 @@
+{
+  "profiles": [
+    {
+      "name": "default",
+      "path": "/Users/yuriikuvshynov/.hermes",
+      "is_default": true,
+      "model": "anthropic/claude-opus-4.6",
+      "provider": "auto",
+      "description": "",
+      "display_name": "",
+      "skill_count": 59,
+      "previous_names": [],
+      "last_session": {
+        "id": "20261105_001437_866cfd",
+        "title": "List two fruits",
+        "preview": "A blank white document icon. The note says: “hello from a text attachment”",
+        "started_at": 1793834083.536841,
+        "last_active": 1793834158.357971,
+        "message_count": 10,
+        "live_message_count": 10
+      },
+      "worker_session": null,
+      "canonical_session": {
+        "id": "local-51afe146f0ccc2a8e06bc435942b9e622c3570136cdeb63295a3d2d6afcb952e",
+        "resolved_id": "local-51afe146f0ccc2a8e06bc435942b9e622c3570136cdeb63295a3d2d6afcb952e",
+        "root_title": "Bot Chat",
+        "title": "Bot Chat",
+        "preview": "",
+        "started_at": 1793271298.20747,
+        "last_active": 1793271298.20747,
+        "message_count": 0,
+        "live_message_count": 0
+      },
+      "ui_meta_revisions": {},
+      "has_avatar": false
+    }
+  ],
+  "bot_mode_protocol": true,
+  "install_id": "3da1534ad82e40d18db4a6467d994925"
+}

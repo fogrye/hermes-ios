@@ -1,0 +1,74 @@
+{
+  "version": "0.22.7",
+  "release_date": "2026.9.24",
+  "config_version": 52,
+  "latest_config_version": 52,
+  "can_update_hermes": true,
+  "gateway_running": true,
+  "gateway_state": "running",
+  "gateway_platforms": {},
+  "gateway_exit_reason": null,
+  "gateway_updated_at": "2026-11-04T23:17:11.132244+00:00",
+  "gateway_heartbeat_stale_s": null,
+  "gateway_shared_with": [],
+  "active_agents": 0,
+  "gateway_busy": false,
+  "gateway_drainable": true,
+  "restart_drain_timeout": 0,
+  "active_sessions": 1,
+  "auth_required": true,
+  "auth_providers": [
+    "basic"
+  ],
+  "auth_flows": [
+    "cookie",
+    "native_pkce"
+  ],
+  "nous_session_valid": "valid",
+  "install_id": "3da1534ad82e40d18db4a6467d994925",
+  "shared_profile_warning": false,
+  "components": {
+    "gateway": {
+      "status": "ok",
+      "state": "running"
+    },
+    "dashboard": {
+      "status": "ok",
+      "recent_unhandled_errors": 0,
+      "last_error_at": null,
+      "selftest": "unknown"
+    },
+    "storage": {
+      "status": "ok"
+    },
+    "platforms": {
+      "status": "ok",
+      "configured": 0,
+      "connected": 0
+    }
+  },
+  "overall": "ok",
+  "memory": {
+    "pressure": "unknown",
+    "gateway_rss_mb": null,
+    "system_total_mb": null,
+    "system_available_mb": null,
+    "swap_used_mb": null,
+    "sampled_at": null,
+    "last_boot_unclean": false,
+    "last_boot_suspected_oom": false,
+    "boot_id": "2026-11-04T22:36:39.643125+00:00"
+  },
+  "disk": {
+    "pressure": "ok",
+    "total_mb": 471482,
+    "free_mb": 33743,
+    "used_percent": 92.8
+  },
+  "profiles": [
+    "default"
+  ],
+  "parked_profiles": [],
+  "gateway_mode": "single",
+  "multiplex_standalone_reason": null
+}

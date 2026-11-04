@@ -1,0 +1,271 @@
+import Foundation
+
+// Shared contract between HermesGateway (implementation), HermesChat (reducer) and the app.
+// Do not change these declarations without coordinating with every consumer.
+
+/// A typed `/api/ws` event notification. `sessionID` is the RUNTIME session id (`params.session_id`).
+public struct GatewayEvent: Hashable, Sendable {
+    public var sessionID: String?
+    public var seq: Int?
+    public var kind: Kind
+
+    public init(sessionID: String?, seq: Int? = nil, kind: Kind) {
+        self.sessionID = sessionID
+        self.seq = seq
+        self.kind = kind
+    }
+
+    public enum Kind: Hashable, Sendable {
+        case gatewayReady
+        case messageStart(turnID: String?)
+        /// `text == nil` marks a segment boundary.
+        case messageDelta(text: String?, segment: Int?, turnID: String?)
+        case messageInterim(text: String)
+        case messageComplete(MessageCompletion)
+        case reasoningDelta(text: String)
+        case reasoningAvailable(text: String)
+        /// Transient status line (spinner text). Empty string clears it. Never transcript content.
+        case thinkingStatus(text: String)
+        case toolGenerating(name: String)
+        case toolStart(ToolStart)
+        case toolProgress(toolID: String, message: String?, percent: Double?)
+        case toolComplete(ToolCompletion)
+        case statusUpdate(kind: String?, text: String?)
+        /// `storedSessionID` is the payload's stored id; the event's `sessionID` stays the runtime id.
+        case sessionTitle(storedSessionID: String?, title: String)
+        case sessionInfo(model: String?, provider: String?, running: Bool?)
+        case sessionsChanged
+        case error(message: String)
+        /// A server request (approval/clarify) was withdrawn.
+        case requestCancelled(requestID: String)
+        case approvalCancelled(requestIDs: [String])
+        case unknown(type: String)
+    }
+}
+
+public struct MessageCompletion: Hashable, Sendable {
+    public enum Status: String, Hashable, Sendable {
+        case complete, error, interrupted
+    }
+
+    public var text: String
+    public var status: Status
+    public var reasoning: String?
+    public var errorMessage: String?
+    public var finalAssistantRowID: Int?
+
+    public init(text: String, status: Status, reasoning: String? = nil, errorMessage: String? = nil, finalAssistantRowID: Int? = nil) {
+        self.text = text
+        self.status = status
+        self.reasoning = reasoning
+        self.errorMessage = errorMessage
+        self.finalAssistantRowID = finalAssistantRowID
+    }
+}
+
+public struct ToolStart: Hashable, Sendable {
+    public var toolID: String
+    public var name: String
+    /// Short human context (command, path, query…).
+    public var context: String?
+    public var args: JSONValue?
+
+    public init(toolID: String, name: String, context: String? = nil, args: JSONValue? = nil) {
+        self.toolID = toolID
+        self.name = name
+        self.context = context
+        self.args = args
+    }
+}
+
+public struct ToolCompletion: Hashable, Sendable {
+    public var toolID: String
+    public var name: String
+    public var args: JSONValue?
+    public var duration: TimeInterval?
+    public var result: JSONValue?
+    public var summary: String?
+
+    public init(toolID: String, name: String, args: JSONValue? = nil, duration: TimeInterval? = nil, result: JSONValue? = nil, summary: String? = nil) {
+        self.toolID = toolID
+        self.name = name
+        self.args = args
+        self.duration = duration
+        self.result = result
+        self.summary = summary
+    }
+}
+
+// MARK: - Server → client requests
+
+public enum ApprovalChoice: String, Hashable, Sendable, CaseIterable {
+    case once, session, always, deny
+}
+
+public struct ApprovalRequest: Hashable, Sendable {
+    /// JSON-RPC id (`srq-…`) to answer.
+    public var id: String
+    public var sessionID: String?
+    public var command: String
+    public var description: String
+    public var choices: [ApprovalChoice]
+    public var toolName: String?
+
+    public init(id: String, sessionID: String?, command: String, description: String, choices: [ApprovalChoice], toolName: String?) {
+        self.id = id
+        self.sessionID = sessionID
+        self.command = command
+        self.description = description
+        self.choices = choices
+        self.toolName = toolName
+    }
+}
+
+public struct ClarifyQuestion: Hashable, Sendable, Identifiable {
+    public var id: String
+    public var question: String
+    public var choices: [String]
+    public var multiSelect: Bool
+
+    public init(id: String, question: String, choices: [String], multiSelect: Bool) {
+        self.id = id
+        self.question = question
+        self.choices = choices
+        self.multiSelect = multiSelect
+    }
+}
+
+public struct ClarifyRequest: Hashable, Sendable {
+    public var id: String
+    public var sessionID: String?
+    public var questions: [ClarifyQuestion]
+
+    public init(id: String, sessionID: String?, questions: [ClarifyQuestion]) {
+        self.id = id
+        self.sessionID = sessionID
+        self.questions = questions
+    }
+}
+
+/// Requests the server sends to the client. The gateway client answers unsupported methods itself.
+public enum ServerRequest: Hashable, Sendable {
+    case approval(ApprovalRequest)
+    case clarify(ClarifyRequest)
+
+    public var id: String {
+        switch self {
+        case let .approval(request): request.id
+        case let .clarify(request): request.id
+        }
+    }
+
+    public var sessionID: String? {
+        switch self {
+        case let .approval(request): request.sessionID
+        case let .clarify(request): request.sessionID
+        }
+    }
+}
+
+// MARK: - RPC results
+
+public enum GatewayConnectionState: Hashable, Sendable {
+    case disconnected
+    case connecting
+    case connected
+    /// Lost the socket; retrying after `retryIn` seconds.
+    case reconnecting(attempt: Int, retryIn: TimeInterval)
+}
+
+/// `session.create` / `session.resume` result.
+public struct LiveSession: Hashable, Sendable {
+    /// Runtime id: used for prompt.submit, interrupt, attachments, and matches event `sessionID`.
+    public var runtimeID: String
+    /// Stored id: used for REST (messages, pin, delete).
+    public var storedID: String
+    public var running: Bool
+    public var model: String?
+
+    public init(runtimeID: String, storedID: String, running: Bool, model: String?) {
+        self.runtimeID = runtimeID
+        self.storedID = storedID
+        self.running = running
+        self.model = model
+    }
+}
+
+public struct SubmitReceipt: Hashable, Sendable {
+    public enum Status: String, Hashable, Sendable {
+        case streaming, queued, steered, redirected
+    }
+
+    public var status: Status
+    public var userRowID: Int?
+
+    public init(status: Status, userRowID: Int?) {
+        self.status = status
+        self.userRowID = userRowID
+    }
+}
+
+/// `image.attach_bytes` result: queued for the next `prompt.submit` of that session.
+public struct AttachedImage: Hashable, Sendable {
+    public var path: String
+    public var name: String
+
+    public init(path: String, name: String) {
+        self.path = path
+        self.name = name
+    }
+}
+
+/// `file.attach` result. Append `"\n\n" + refText` to the prompt text.
+public struct AttachedFile: Hashable, Sendable {
+    public var path: String
+    public var name: String
+    public var refText: String
+
+    public init(path: String, name: String, refText: String) {
+        self.path = path
+        self.name = name
+        self.refText = refText
+    }
+}
+
+public enum GatewayError: Error, Equatable, Sendable {
+    case notConnected
+    case timeout(method: String)
+    case rpc(code: Int, message: String)
+    case decoding(String)
+    case closed(code: Int?)
+}
+
+/// Realtime chat API for one account. One WebSocket shared by the whole app; reconnects automatically
+/// (exponential backoff 1·2ⁿ s with jitter, capped at 30 s; fresh ticket each attempt).
+public protocol GatewayServicing: Sendable {
+    func start() async
+    func stop() async
+    /// Current and future connection states (replays the current state first). Each call is an independent subscriber.
+    func connectionStates() -> AsyncStream<GatewayConnectionState>
+    /// Every event notification, for every session. Each call is an independent subscriber.
+    func events() -> AsyncStream<GatewayEvent>
+    /// Approval / clarify requests. Each call is an independent subscriber.
+    func serverRequests() -> AsyncStream<ServerRequest>
+
+    func createSession(profile: String?, title: String?, hidden: Bool) async throws -> LiveSession
+    /// Attaches this socket to a stored session so its events arrive. Safe to call again after reconnect.
+    func resumeSession(storedID: String, profile: String?) async throws -> LiveSession
+    func submit(runtimeID: String, text: String) async throws -> SubmitReceipt
+    func interrupt(runtimeID: String) async throws
+    func attachImage(runtimeID: String, data: Data, filename: String) async throws -> AttachedImage
+    func detachImage(runtimeID: String, path: String) async throws
+    func attachFile(runtimeID: String, data: Data, mimeType: String, filename: String) async throws -> AttachedFile
+
+    func answer(_ request: ApprovalRequest, choice: ApprovalChoice) async throws
+    /// `answers == nil` cancels the clarify request.
+    func answer(_ request: ClarifyRequest, answers: [String: String]?) async throws
+
+    func listBots() async throws -> [BotProfile]
+    /// Avatar image bytes, `nil` when the profile has none.
+    func botAvatar(profile: String) async throws -> Data?
+}

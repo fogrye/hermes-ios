@@ -1,0 +1,50 @@
+import Foundation
+
+/// A block-level Markdown node. Inline content stays Markdown source for `AttributedString(markdown:)`.
+public indirect enum MarkdownBlock: Hashable, Sendable {
+    case heading(level: Int, text: String)
+    case paragraph(text: String)
+    case codeBlock(language: String?, code: String)
+    case quote([MarkdownBlock])
+    case list(MarkdownList)
+    case table(MarkdownTable)
+    case thematicBreak
+}
+
+public struct MarkdownList: Hashable, Sendable {
+    public struct Item: Hashable, Sendable {
+        /// `nil` for a plain item, `true`/`false` for `- [x]` / `- [ ]`.
+        public var checked: Bool?
+        public var blocks: [MarkdownBlock]
+
+        public init(checked: Bool?, blocks: [MarkdownBlock]) {
+            self.checked = checked
+            self.blocks = blocks
+        }
+    }
+
+    /// Starting number for ordered lists, `nil` for bullets.
+    public var start: Int?
+    public var items: [Item]
+
+    public init(start: Int?, items: [Item]) {
+        self.start = start
+        self.items = items
+    }
+}
+
+public struct MarkdownTable: Hashable, Sendable {
+    public enum Alignment: Hashable, Sendable {
+        case leading, center, trailing
+    }
+
+    public var alignments: [Alignment]
+    public var header: [String]
+    public var rows: [[String]]
+
+    public init(alignments: [Alignment], header: [String], rows: [[String]]) {
+        self.alignments = alignments
+        self.header = header
+        self.rows = rows
+    }
+}

@@ -1,0 +1,153 @@
+import Foundation
+import HermesCore
+
+// Shared contract between HermesChat (reducer) and the app (rendering).
+// Do not change these declarations without coordinating with every consumer.
+
+/// One renderable transcript entry. Items are flat and ordered; the UI groups consecutive `.tool` items.
+public enum TranscriptItem: Identifiable, Hashable, Sendable {
+    case user(UserMessage)
+    case reasoning(ReasoningBlock)
+    case tool(ToolActivity)
+    case assistant(AssistantMessage)
+    case notice(TranscriptNotice)
+
+    public var id: String {
+        switch self {
+        case let .user(item): item.id
+        case let .reasoning(item): item.id
+        case let .tool(item): item.id
+        case let .assistant(item): item.id
+        case let .notice(item): item.id
+        }
+    }
+}
+
+public struct MessageAttachment: Identifiable, Hashable, Sendable {
+    public enum Kind: Hashable, Sendable {
+        case image
+        case file
+    }
+
+    public var kind: Kind
+    /// Absolute path on the Hermes host (load images via `DashboardServicing.media(path:)`).
+    public var path: String
+    public var name: String
+    /// Local bytes for attachments sent from this device (shown before the server copy loads).
+    public var localPreview: Data?
+
+    public var id: String { path }
+
+    public init(kind: Kind, path: String, name: String, localPreview: Data? = nil) {
+        self.kind = kind
+        self.path = path
+        self.name = name
+        self.localPreview = localPreview
+    }
+}
+
+public struct UserMessage: Identifiable, Hashable, Sendable {
+    public enum Delivery: Hashable, Sendable {
+        case sending
+        case sent
+        case queued
+        case failed(String)
+    }
+
+    public var id: String
+    /// Display text with attachment references and the `--- Attached Context ---` block removed.
+    public var text: String
+    public var attachments: [MessageAttachment]
+    public var timestamp: Date?
+    public var delivery: Delivery
+
+    public init(id: String, text: String, attachments: [MessageAttachment] = [], timestamp: Date? = nil, delivery: Delivery = .sent) {
+        self.id = id
+        self.text = text
+        self.attachments = attachments
+        self.timestamp = timestamp
+        self.delivery = delivery
+    }
+}
+
+public struct AssistantMessage: Identifiable, Hashable, Sendable {
+    public var id: String
+    /// Markdown.
+    public var text: String
+    public var isStreaming: Bool
+    public var timestamp: Date?
+
+    public init(id: String, text: String, isStreaming: Bool = false, timestamp: Date? = nil) {
+        self.id = id
+        self.text = text
+        self.isStreaming = isStreaming
+        self.timestamp = timestamp
+    }
+}
+
+public struct ReasoningBlock: Identifiable, Hashable, Sendable {
+    public var id: String
+    /// Markdown.
+    public var text: String
+    public var isStreaming: Bool
+    public var startedAt: Date?
+    /// Measured live; `nil` for history rows (render "Thought").
+    public var duration: TimeInterval?
+
+    public init(id: String, text: String, isStreaming: Bool = false, startedAt: Date? = nil, duration: TimeInterval? = nil) {
+        self.id = id
+        self.text = text
+        self.isStreaming = isStreaming
+        self.startedAt = startedAt
+        self.duration = duration
+    }
+}
+
+public struct ToolActivity: Identifiable, Hashable, Sendable {
+    public enum Status: Hashable, Sendable {
+        case running
+        case succeeded
+        case failed
+    }
+
+    /// `tool_id` / `tool_call_id`.
+    public var id: String
+    public var name: String
+    public var context: String?
+    public var arguments: JSONValue?
+    /// Parsed result (tool rows hold JSON text; non-JSON text becomes `.string`).
+    public var result: JSONValue?
+    public var status: Status
+    public var startedAt: Date?
+    public var duration: TimeInterval?
+
+    public init(id: String, name: String, context: String? = nil, arguments: JSONValue? = nil, result: JSONValue? = nil,
+                status: Status, startedAt: Date? = nil, duration: TimeInterval? = nil) {
+        self.id = id
+        self.name = name
+        self.context = context
+        self.arguments = arguments
+        self.result = result
+        self.status = status
+        self.startedAt = startedAt
+        self.duration = duration
+    }
+}
+
+public struct TranscriptNotice: Identifiable, Hashable, Sendable {
+    public enum Kind: Hashable, Sendable {
+        case error
+        case interrupted
+        case info
+    }
+
+    public var id: String
+    public var kind: Kind
+    public var message: String
+
+    public init(id: String, kind: Kind, message: String) {
+        self.id = id
+        self.kind = kind
+        self.message = message
+    }
+}

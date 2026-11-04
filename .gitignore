@@ -1,0 +1,10 @@
+.DS_Store
+.build/
+build/
+DerivedData/
+*.xcodeproj/
+*.xcworkspace/xcuserdata/
+xcuserdata/
+*.xcresult
+Packages/HermesKit/.swiftpm/
+Packages/HermesKit/.build/

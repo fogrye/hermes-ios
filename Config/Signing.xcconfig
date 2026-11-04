@@ -1,0 +1,2 @@
+// Simulator builds need no team. Device builds and archives sign with this team.
+DEVELOPMENT_TEAM = X6MQJZ5R84
