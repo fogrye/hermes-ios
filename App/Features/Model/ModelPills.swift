@@ -7,12 +7,17 @@ struct ModelPills: View {
     let controls: ModelControls
     let onOpenPicker: () -> Void
 
+    /// Extra hit height above and below each 30pt pill (44pt in all); the row's layout gives it back.
+    private static let hitInset: CGFloat = 7
+
     var body: some View {
         HStack(spacing: Theme.Spacing.xs) {
             Button(action: onOpenPicker) {
                 HStack(spacing: Theme.Spacing.xs) {
                     if let label = controls.pillLabel {
                         Text(label).lineLimit(1)
+                            .contentTransition(.opacity)
+                            .animation(.smooth(duration: 0.2), value: label)
                     } else if controls.catalog.hasFailed(controls.profile) {
                         Text("Choose model")
                     } else {
@@ -32,6 +37,7 @@ struct ModelPills: View {
             }
             Spacer(minLength: 0)
         }
+        .padding(.vertical, -Self.hitInset)
         .animation(.smooth(duration: 0.2), value: controls.supportsReasoning)
         .task { await controls.catalog.load(profile: controls.profile) }
     }
@@ -63,6 +69,9 @@ private struct ReasoningMenu: View {
         } label: {
             HStack(spacing: Theme.Spacing.xs) {
                 Text(controls.effectiveReasoning.shortLabel)
+                    .redacted(reason: controls.isReasoningKnown ? [] : .placeholder)
+                    .contentTransition(.opacity)
+                    .animation(.smooth(duration: 0.2), value: controls.effectiveReasoning)
                 Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).opacity(0.6)
             }
             .pillStyle()
@@ -80,6 +89,8 @@ private extension View {
             .padding(.horizontal, Theme.Spacing.s + 2)
             .frame(minHeight: 30)
             .background(.quaternary.opacity(0.7), in: Capsule())
-            .contentShape(Capsule())
+            // The capsule stays 30pt tall; the hit area grows to 44pt (the row gives the extra height back below).
+            .frame(minHeight: 44)
+            .contentShape(.rect)
     }
 }

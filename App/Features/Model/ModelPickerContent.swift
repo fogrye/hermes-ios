@@ -53,10 +53,16 @@ nonisolated struct ModelManageSection: Identifiable, Equatable {
     var slug: String
     var title: String
     var rows: [ModelManageRow]
+    /// Models of the whole provider (a search narrows `rows`, not these).
+    var totalCount: Int
+    var shownCount: Int
 
     var id: String { slug }
-    /// The provider switch: on while any of its models shows.
-    var isOn: Bool { rows.contains(where: \.isVisible) }
+    /// The provider switch: on while any of its models shows (partially on when only some do).
+    var isOn: Bool { shownCount > 0 }
+    var isPartial: Bool { shownCount > 0 && shownCount < totalCount }
+    /// "3 of 14 shown"
+    var summary: String { "\(shownCount) of \(totalCount) shown" }
 }
 
 /// What the picker lists: Favorites first, then the authenticated providers' visible models, filtered by the search text,
@@ -150,7 +156,11 @@ nonisolated enum ModelPickerContent {
                     isCustom: preferences.isCustom(provider: provider.slug, model: family.id)
                 )
             }
-            return rows.isEmpty ? nil : ModelManageSection(slug: provider.slug, title: provider.name, rows: rows)
+            let families = ModelVisibility.collapseFamilies(provider.models)
+            let shown = families.filter { visibleKeys.contains(ModelVisibility.key(provider.slug, $0.id)) }.count
+            return rows.isEmpty ? nil : ModelManageSection(
+                slug: provider.slug, title: provider.name, rows: rows, totalCount: families.count, shownCount: shown
+            )
         }
     }
 

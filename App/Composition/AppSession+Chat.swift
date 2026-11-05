@@ -19,7 +19,8 @@ extension AppSession {
             history: target.storedID.flatMap { transcripts.history(for: $0) },
             fallbackModel: settings.modelName,
             models: models,
-            modelFilter: modelFilter
+            modelFilter: modelFilter,
+            modelSnapshots: modelSnapshots
         )
         model.pinStore = chatList.pins
         model.onSessionCreated = { [weak chatList] _ in

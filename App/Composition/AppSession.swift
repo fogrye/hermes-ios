@@ -22,6 +22,8 @@ final class AppSession {
     let models: ModelCatalog
     /// Which models the pickers list, which are starred: kept on this device, per gateway.
     let modelFilter: ModelFilterStore
+    /// What each chat last showed as model and reasoning level (its next opening starts from it).
+    let modelSnapshots: ModelSnapshotStore
     /// Stored transcripts of recently seen chats (instant re-open) and the background fill of it.
     let transcripts: TranscriptCache
     let prefetcher: HistoryPrefetcher
@@ -56,6 +58,7 @@ final class AppSession {
         self.models = models
         let modelFilter = ModelFilterStore(server: account.server.description)
         self.modelFilter = modelFilter
+        modelSnapshots = ModelSnapshotStore(server: account.server.description)
         settings = SettingsViewModel(
             account: account, dashboard: dashboard, preferences: preferences, catalog: models, filter: modelFilter,
             signOut: signOut

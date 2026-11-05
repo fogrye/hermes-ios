@@ -34,6 +34,11 @@ final class ModelControls {
     /// `nil`: the provider's default level.
     private(set) var reasoning: ReasoningEffort?
     private(set) var fast = false
+    /// False for an existing chat until something (the server, or what the chat showed last time) has told its level:
+    /// the pill then holds its place with a placeholder instead of showing a default that flips.
+    private(set) var isReasoningKnown: Bool
+    /// Called with the state worth remembering each time the server (or a confirmed change) set it.
+    @ObservationIgnored var onChange: ((Remembered) -> Void)?
     var message: Message?
     var confirmation: Confirmation?
 
@@ -50,13 +55,19 @@ final class ModelControls {
     @ObservationIgnored private var inFlight = 0
 
     init(
-        catalog: ModelCatalog, filter: ModelFilterStore, profile: String?, gateway: any GatewayServicing, model: String? = nil
+        catalog: ModelCatalog,
+        filter: ModelFilterStore,
+        profile: String?,
+        gateway: any GatewayServicing,
+        model: String? = nil,
+        awaitsServerState: Bool = false
     ) {
         self.filter = filter
         self.catalog = catalog
         self.profile = profile
         self.gateway = gateway
         self.model = model?.isEmpty == true ? nil : model
+        isReasoningKnown = !awaitsServerState
     }
 
     // MARK: Derived state
@@ -121,8 +132,38 @@ final class ModelControls {
             self.model = model
         }
         if let provider, !provider.isEmpty { self.provider = provider }
-        if let reasoning { self.reasoning = ReasoningEffort(serverValue: reasoning) }
+        if let reasoning {
+            self.reasoning = ReasoningEffort(serverValue: reasoning)
+            isReasoningKnown = true
+        }
         if let fast { self.fast = fast }
+        onChange?(remembered)
+    }
+
+    /// What the chat last showed, for the first frame of its next opening.
+    struct Remembered: Codable, Equatable {
+        var model: String?
+        var provider: String?
+        /// The server's word for the level (`""` provider default); `nil` while never reported.
+        var reasoning: String?
+        var fast: Bool
+    }
+
+    var remembered: Remembered {
+        Remembered(model: model, provider: provider, reasoning: isReasoningKnown ? (reasoning?.rawValue ?? "") : nil, fast: fast)
+    }
+
+    /// Shows what the chat last showed before the live session has answered. Never reported back as server truth.
+    func seed(_ remembered: Remembered) {
+        if let model = remembered.model, !model.isEmpty {
+            self.model = model
+            provider = remembered.provider
+        }
+        if let level = remembered.reasoning {
+            reasoning = ReasoningEffort(serverValue: level)
+            isReasoningKnown = true
+        }
+        fast = remembered.fast
     }
 
     // MARK: Intents
@@ -149,6 +190,7 @@ final class ModelControls {
             guard mine == modelGeneration else { return }
             switch result {
             case let .applied(_, deferred):
+                onChange?(remembered)
                 if deferred {
                     let name = ModelDisplayName.displayName(selection.model)
                     message = Message(text: "\(name) applies from the next turn.", isInfo: true)
@@ -189,6 +231,8 @@ final class ModelControls {
                 return
             }
             try await gateway.setSessionReasoning(runtimeID: runtimeID, effort: effort)
+            isReasoningKnown = true
+            onChange?(remembered)
         } catch {
             guard mine == reasoningGeneration else { return }
             reasoning = before
@@ -210,6 +254,7 @@ final class ModelControls {
                 return
             }
             try await gateway.setSessionFast(runtimeID: runtimeID, enabled: enabled)
+            onChange?(remembered)
         } catch {
             guard mine == fastGeneration else { return }
             fast = before
