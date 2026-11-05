@@ -90,7 +90,7 @@ final class LoginAndNavigationUITests: XCTestCase {
         let rows = app.elements(withIdentifierPrefix: "chat.row.")
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 10))
         XCTAssertGreaterThanOrEqual(rows.count, 1)
-        XCTAssertTrue(app.buttons["chats.new"].exists)
+        XCTAssertTrue(app.element("chats.new").exists)
 
         // Bots tab.
         app.selectTab("bots")

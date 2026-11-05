@@ -17,10 +17,7 @@ struct MainTabView: View {
         TabView(selection: $selection) {
             Tab("Chats", systemImage: "bubble.left.and.bubble.right", value: AppTab.chats) {
                 NavigationStack(path: $chatsPath) {
-                    ChatListView(
-                        model: session.chatList, bots: session.bots, open: { chatsPath.append($0) },
-                        isActive: selection == .chats
-                    )
+                    ChatListView(model: session.chatList, bots: session.bots, open: { chatsPath.append($0) })
                         .connectionStatusTitle(session.status)
                         .chatDestinations(session: session)
                 }
@@ -30,7 +27,7 @@ struct MainTabView: View {
             Tab("Bots", systemImage: "person.2", value: AppTab.bots) {
                 NavigationStack(path: $botsPath) {
                     BotsView(
-                        model: session.bots, isActive: selection == .bots,
+                        model: session.bots,
                         openAgent: { botsPath.append(AgentRoute(name: $0)) },
                         setPinned: { bot, pinned in Task { await session.agentPage(named: bot.name).setPinned(pinned) } },
                         setHidden: { bot, hidden in Task { await session.agentPage(named: bot.name).setHidden(hidden) } }

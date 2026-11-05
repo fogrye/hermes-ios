@@ -8,8 +8,6 @@ struct ChatListView: View {
     let bots: BotsViewModel
     /// Pushes a chat screen on this tab's stack.
     var open: (ChatTarget) -> Void
-    /// Whether this tab is the selected one (the search field is shown again when it is selected).
-    var isActive = true
     @State private var renaming: SessionSummary?
     @State private var deleting: SessionSummary?
     /// Ages and date sections are recomputed every minute (and on midnight rollover) by `minuteClock`.
@@ -19,7 +17,7 @@ struct ChatListView: View {
         content
             .animation(.easeOut(duration: 0.2), value: stateKey)
             .navigationTitle("Chats")
-            .lateSearchable(text: $model.searchText, prompt: "Search sessions", isActive: isActive, settleKey: stateKey == 0 ? 0 : 1)
+            .searchable(text: $model.searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search sessions")
             .overlay(alignment: .bottomTrailing) { newChatButton }
             .contentMargins(.bottom, 72, for: .scrollContent)
             .task { await model.revalidate() }
