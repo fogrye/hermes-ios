@@ -70,6 +70,20 @@ extension GatewayClient {
         _ = try await call("session.interrupt", .object(["session_id": .string(runtimeID)]))
     }
 
+    public func activeSessions() async throws -> [ActiveSession] {
+        let result = try await call("session.active_list", .object([:]))
+        return Self.activeSessions(in: result)
+    }
+
+    /// `session.active_list` rows: `{id (runtime), session_key (stored), status}`; rows without both ids are skipped.
+    static func activeSessions(in result: JSONValue) -> [ActiveSession] {
+        (result["sessions"]?.arrayValue ?? []).compactMap { row in
+            guard let runtimeID = row["id"]?.stringValue, let storedID = row["session_key"]?.stringValue,
+                  !runtimeID.isEmpty, !storedID.isEmpty else { return nil }
+            return ActiveSession(runtimeID: runtimeID, storedID: storedID, status: row["status"]?.stringValue ?? "")
+        }
+    }
+
     // MARK: - GatewayServicing: per-chat model settings
 
     public func setSessionModel(

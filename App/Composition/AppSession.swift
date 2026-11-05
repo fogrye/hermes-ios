@@ -16,6 +16,8 @@ final class AppSession {
     /// Half-typed messages of this account's chats, kept while the app runs.
     let drafts = ChatDraftStore()
     let chatList: ChatListViewModel
+    /// Chats that wait for the user's answer to an approval or clarify request (row marker and Chats tab badge).
+    let awaitingInput: AwaitingInput
     let bots: BotsViewModel
     let settings: SettingsViewModel
     /// The host's model catalog, shared by every chat and Settings.
@@ -55,6 +57,9 @@ final class AppSession {
         chatList = ChatListViewModel(
             dashboard: dashboard, gateway: gateway, sleep: sleep, pins: LocalPinStore(server: account.server.description)
         )
+        // Its poll interval is real time: the injected `sleep` of the other timers may return at once (tests), which
+        // would turn the poll into a busy loop.
+        awaitingInput = AwaitingInput(gateway: gateway)
         let bots = BotsViewModel(gateway: gateway, sleep: sleep)
         self.bots = bots
         let models = ModelCatalog(dashboard: dashboard)
@@ -94,6 +99,7 @@ final class AppSession {
         }
         chatList.agentProfiles = { [bots] in bots.bots.filter { !$0.isDefault }.map(\.name) }
         chatList.start()
+        awaitingInput.start()
         bots.start()
         let gateway = gateway
         let start = Task { await gateway.start() }
@@ -125,6 +131,7 @@ final class AppSession {
         chatList.onSessionsLoaded = nil
         transcripts.removeAll()
         chatList.stop()
+        awaitingInput.stop()
         bots.stop()
         await startTask?.value
         startTask = nil

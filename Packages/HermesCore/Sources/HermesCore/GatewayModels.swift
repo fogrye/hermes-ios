@@ -277,6 +277,23 @@ public struct AttachedFile: Hashable, Sendable {
     }
 }
 
+/// One session the gateway process holds live (`session.active_list`). `status` is the server's own word:
+/// `idle`, `working`, `waiting` (blocked on an approval or clarify answer), `starting`, `streaming`, `resuming`.
+public struct ActiveSession: Hashable, Sendable {
+    public var runtimeID: String
+    public var storedID: String
+    public var status: String
+
+    public init(runtimeID: String, storedID: String, status: String) {
+        self.runtimeID = runtimeID
+        self.storedID = storedID
+        self.status = status
+    }
+
+    /// The session waits for the user's answer to an approval or clarify request.
+    public var isAwaitingInput: Bool { status == "waiting" }
+}
+
 public enum GatewayError: Error, Equatable, Sendable {
     case notConnected
     case timeout(method: String)
@@ -302,6 +319,9 @@ public protocol GatewayServicing: Sendable {
     func resumeSession(storedID: String, profile: String?) async throws -> LiveSession
     func submit(runtimeID: String, text: String) async throws -> SubmitReceipt
     func interrupt(runtimeID: String) async throws
+    /// `session.active_list`: every session the server holds live, whichever client started it. The only way to learn
+    /// that a session this socket is not attached to waits for an answer.
+    func activeSessions() async throws -> [ActiveSession]
     func attachImage(runtimeID: String, data: Data, filename: String) async throws -> AttachedImage
     func detachImage(runtimeID: String, path: String) async throws
     func attachFile(runtimeID: String, data: Data, mimeType: String, filename: String) async throws -> AttachedFile

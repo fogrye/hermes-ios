@@ -60,6 +60,10 @@ final class ChatViewModel {
     @ObservationIgnored var onHistoryLoaded: ((_ storedID: String, _ rows: [RawMessage]) -> Void)?
     /// Called when the screen goes away after live events changed the chat: the cached copy is out of date.
     @ObservationIgnored var onHistoryStale: ((_ storedID: String) -> Void)?
+    /// Called with the server's open approval/clarify requests of the session after each `session.resume`.
+    @ObservationIgnored var onOpenRequests: ((_ runtimeID: String, _ storedID: String, _ open: [ServerRequest]) -> Void)?
+    /// Called when an approval/clarify request of this chat was answered.
+    @ObservationIgnored var onRequestAnswered: ((_ requestID: String) -> Void)?
 
     private(set) var allRows: [ChatRow] = []
     /// Rows that appeared after the chat was loaded (they fade in; rows of the loaded history just appear).
@@ -453,6 +457,7 @@ final class ChatViewModel {
         }
         for request in open { transcript.receive(request) }
         transcriptDidChange()
+        onOpenRequests?(live.runtimeID, live.storedID, open)
     }
 
     // MARK: Rows

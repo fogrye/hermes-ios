@@ -1,0 +1,239 @@
+import HermesCore
+import Observation
+import SwiftUI
+
+/// Which chats wait for the user's answer to an approval or clarify request ("Needs your input" on Desktop).
+///
+/// Three sources, because the server only pushes a request to the socket attached to its session:
+/// - requests pushed to this socket (`serverRequests()`), withdrawn by `request.cancel` / `approval.cancelled` or
+///   by the end of the turn;
+/// - `open_requests` of a `session.resume` (reported by the chat screen through `replace`) and answers given there
+///   (`resolve`);
+/// - `session.active_list` (`status == "waiting"`), the only view of sessions this socket is not attached to, polled
+///   while the app runs and refreshed on every `sessions.changed` / new request.
+///
+/// A chat awaits input while any source says so; the `session.active_list` reading is authoritative for requests
+/// that were already tracked before it was asked.
+@MainActor
+@Observable
+final class AwaitingInput {
+    /// Stored ids of the chats that wait for an answer.
+    private(set) var storedIDs: Set<String> = []
+
+    /// Number of chats that wait for an answer (the Chats tab badge).
+    var count: Int { storedIDs.count }
+
+    func isAwaiting(_ storedID: String) -> Bool { storedIDs.contains(storedID) }
+
+    private struct Tracked {
+        var request: ServerRequest
+        /// Order of arrival; a `session.active_list` answer only overrules requests that arrived before it was asked.
+        var order: Int
+    }
+
+    @ObservationIgnored private let gateway: any GatewayServicing
+    @ObservationIgnored private let sleep: Sleep
+    @ObservationIgnored private let pollInterval: Duration
+    @ObservationIgnored private var tracked: [String: Tracked] = [:]
+    @ObservationIgnored private var runtimeToStored: [String: String] = [:]
+    /// Stored ids `session.active_list` last reported as waiting.
+    @ObservationIgnored private var serverWaiting: Set<String> = []
+    @ObservationIgnored private var counter = 0
+    @ObservationIgnored private var tasks: [Task<Void, Never>] = []
+    @ObservationIgnored private var refreshing: Task<Void, Never>?
+    @ObservationIgnored private var refreshQueued = false
+
+    init(gateway: any GatewayServicing, sleep: @escaping Sleep = Sleeper.real, pollInterval: Duration = .seconds(6)) {
+        self.gateway = gateway
+        self.sleep = sleep
+        self.pollInterval = pollInterval
+    }
+
+    /// Starts listening and polling. Idempotent.
+    func start() {
+        guard tasks.isEmpty else { return }
+        let events = gateway.events()
+        let requests = gateway.serverRequests()
+        tasks = [
+            Task { [weak self] in
+                for await event in events { self?.receive(event) }
+            },
+            Task { [weak self] in
+                for await request in requests { self?.receive(request) }
+            },
+            Task { [weak self, sleep, pollInterval] in
+                while !Task.isCancelled {
+                    await self?.refresh()
+                    do { try await sleep(pollInterval) } catch { return }
+                }
+            },
+        ]
+    }
+
+    func stop() {
+        tasks.forEach { $0.cancel() }
+        tasks = []
+        refreshing?.cancel()
+        refreshing = nil
+        tracked = [:]
+        runtimeToStored = [:]
+        serverWaiting = []
+        publish()
+    }
+
+    // MARK: Fed by the gateway streams
+
+    func receive(_ request: ServerRequest) {
+        counter += 1
+        tracked[request.id] = Tracked(request: request, order: counter)
+        publish()
+        // The runtime id may not be mapped to a stored id yet.
+        if let runtime = request.sessionID, runtimeToStored[runtime] == nil { requestRefresh() }
+    }
+
+    func receive(_ event: GatewayEvent) {
+        switch event.kind {
+        case let .requestCancelled(requestID):
+            resolve(requestID: requestID)
+        case let .approvalCancelled(requestIDs):
+            let runtime = event.sessionID
+            var doomed: [String] = []
+            for entry in tracked.values {
+                guard case let .approval(approval) = entry.request else { continue }
+                let matches = if requestIDs.isEmpty {
+                    runtime == nil || approval.sessionID == nil || approval.sessionID == runtime
+                } else {
+                    requestIDs.contains(approval.id) || approval.approvalRequestID.map(requestIDs.contains) == true
+                }
+                if matches { doomed.append(approval.id) }
+            }
+            forget(doomed)
+        case .messageComplete, .error:
+            // A finished turn cannot still wait for an answer.
+            guard let runtime = event.sessionID, !runtime.isEmpty else { return }
+            dropRequests(ofRuntime: runtime)
+        case let .sessionTitle(stored, _):
+            if let runtime = event.sessionID, let stored, !runtime.isEmpty { runtimeToStored[runtime] = stored }
+        case .sessionsChanged:
+            requestRefresh()
+        default:
+            break
+        }
+    }
+
+    // MARK: Fed by the chat screen
+
+    /// The request was answered (or no longer exists).
+    func resolve(requestID: String) {
+        forget([requestID])
+    }
+
+    /// `session.resume` reported what the session waits for: it replaces everything known about that session.
+    func replace(runtimeID: String, storedID: String, with open: [ServerRequest]) {
+        runtimeToStored[runtimeID] = storedID
+        for (id, entry) in tracked where entry.request.sessionID == runtimeID { tracked[id] = nil }
+        if open.isEmpty { serverWaiting.remove(storedID) }
+        for request in open { receive(request, mappedTo: runtimeID) }
+        publish()
+    }
+
+    private func receive(_ request: ServerRequest, mappedTo runtimeID: String) {
+        counter += 1
+        var request = request
+        // Open requests carry the runtime id in their params; keep it if the server left it out.
+        if request.sessionID == nil { request = request.withSessionID(runtimeID) }
+        tracked[request.id] = Tracked(request: request, order: counter)
+    }
+
+    // MARK: session.active_list
+
+    /// Asks the server which sessions wait. Calls overlap safely: one runs, one more is queued.
+    func requestRefresh() {
+        if refreshing != nil {
+            refreshQueued = true
+            return
+        }
+        refreshing = Task { [weak self] in
+            await self?.refresh()
+            self?.refreshFinished()
+        }
+    }
+
+    private func refreshFinished() {
+        refreshing = nil
+        if refreshQueued {
+            refreshQueued = false
+            requestRefresh()
+        }
+    }
+
+    /// One `session.active_list` round trip, applied. A failed request keeps what is known.
+    func refresh() async {
+        let startedAt = counter
+        guard let sessions = try? await gateway.activeSessions() else { return }
+        guard !Task.isCancelled else { return }
+        var waiting: Set<String> = []
+        for session in sessions {
+            runtimeToStored[session.runtimeID] = session.storedID
+            if session.isAwaitingInput {
+                waiting.insert(session.storedID)
+            } else {
+                // The server no longer waits: forget requests tracked before the question was asked.
+                for (id, entry) in tracked where entry.order <= startedAt && entry.request.sessionID == session.runtimeID {
+                    tracked[id] = nil
+                }
+            }
+        }
+        serverWaiting = waiting
+        publish()
+    }
+
+    // MARK: Internals
+
+    private func dropRequests(ofRuntime runtime: String) {
+        forget(tracked.filter { $0.value.request.sessionID == runtime }.map(\.key))
+    }
+
+    /// Forgets answered / withdrawn requests. The server's own flag for their session is cleared at once (a second,
+    /// unseen request brings it back with the refresh that follows).
+    private func forget(_ ids: [String]) {
+        var affected: Set<String> = []
+        for id in ids {
+            guard let entry = tracked.removeValue(forKey: id) else { continue }
+            if let runtime = entry.request.sessionID, let stored = runtimeToStored[runtime] { affected.insert(stored) }
+        }
+        guard !affected.isEmpty else { return }
+        for stored in affected where !tracked.values.contains(where: { entry in
+            entry.request.sessionID.flatMap { runtimeToStored[$0] } == stored
+        }) {
+            serverWaiting.remove(stored)
+        }
+        publish()
+        requestRefresh()
+    }
+
+    private func publish() {
+        var ids = serverWaiting
+        for entry in tracked.values {
+            if let runtime = entry.request.sessionID, let stored = runtimeToStored[runtime] { ids.insert(stored) }
+        }
+        if ids != storedIDs { storedIDs = ids }
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var awaitingInput: AwaitingInput?
+}
+
+extension ServerRequest {
+    fileprivate func withSessionID(_ id: String) -> ServerRequest {
+        switch self {
+        case var .approval(request):
+            request.sessionID = id
+            return .approval(request)
+        case var .clarify(request):
+            request.sessionID = id
+            return .clarify(request)
+        }
+    }
+}

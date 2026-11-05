@@ -22,6 +22,7 @@ struct MainTabView: View {
                         .chatDestinations(session: session)
                 }
             }
+            .badge(session.awaitingInput.count)
             .accessibilityIdentifier("tab.chats")
 
             Tab("Bots", systemImage: "person.2", value: AppTab.bots) {
@@ -50,6 +51,7 @@ struct MainTabView: View {
         }
         .tabBarMinimizeBehavior(.onScrollDown)
         .environment(\.connectionStatus, session.status)
+        .environment(\.awaitingInput, session.awaitingInput)
         .environment(\.newAgent, NewAgentAction { cloneFrom in newAgentSeed = NewAgentSeed(cloneFrom: cloneFrom) })
         .sheet(item: $newAgentSeed) { seed in
             NewAgentView(model: session.makeNewAgentModel(cloneFrom: seed.cloneFrom)) { agent, notice in

@@ -15,11 +15,13 @@ struct SessionRow: View, Equatable {
     var now: Date
     /// Set for chats of an agent other than the default one.
     var agent: AgentBadge?
+    /// The chat waits for the user's answer to an approval or clarify request.
+    var awaitingInput = false
     var formatter = RelativeTimeFormatter()
 
     /// Equal when what is drawn is equal: the session, its agent badge and its age text (`now` itself changes every tick).
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.session == rhs.session && lhs.agent == rhs.agent && lhs.age == rhs.age
+        lhs.session == rhs.session && lhs.agent == rhs.agent && lhs.age == rhs.age && lhs.awaitingInput == rhs.awaitingInput
     }
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -69,7 +71,7 @@ struct SessionRow: View, Equatable {
     private func previewLine(lineLimit: Int) -> some View {
         Text(previewText)
             .font(.subheadline)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(awaitingInput ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
             .lineLimit(lineLimit)
     }
 
@@ -85,7 +87,9 @@ struct SessionRow: View, Equatable {
     /// Running sessions pulse, unread ones get a dot, pinned ones a pin; otherwise the gutter stays empty so titles align.
     private var gutter: some View {
         ZStack {
-            if session.isActive {
+            if awaitingInput {
+                StatusDot(color: .orange, size: dotSize)
+            } else if session.isActive {
                 StatusDot(pulsing: true, size: dotSize)
             } else if session.unread {
                 StatusDot(size: dotSize)
@@ -100,6 +104,7 @@ struct SessionRow: View, Equatable {
     }
 
     private var previewText: String {
+        if awaitingInput { return "Waiting for your answer" }
         let text = (session.preview ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         return text.isEmpty ? " " : text
     }
@@ -110,10 +115,15 @@ struct SessionRow: View, Equatable {
 
     private var accessibilityText: String {
         var parts = [session.displayTitle]
+        if awaitingInput { parts.append("Needs your input") }
         if session.isActive { parts.append("Running") }
         if session.unread { parts.append("Unread") }
         if session.pinned { parts.append("Pinned") }
-        if let preview = session.preview, !preview.isEmpty { parts.append(preview) }
+        if awaitingInput {
+            parts.append("Waiting for your answer")
+        } else if let preview = session.preview, !preview.isEmpty {
+            parts.append(preview)
+        }
         if let agent { parts.append("Agent \(agent.name)") }
         if let age { parts.append(age) }
         return parts.joined(separator: ", ")

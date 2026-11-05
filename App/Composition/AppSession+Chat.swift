@@ -23,6 +23,10 @@ extension AppSession {
             modelSnapshots: modelSnapshots
         )
         model.pinStore = chatList.pins
+        model.onOpenRequests = { [awaitingInput] runtimeID, storedID, open in
+            awaitingInput.replace(runtimeID: runtimeID, storedID: storedID, with: open)
+        }
+        model.onRequestAnswered = { [awaitingInput] id in awaitingInput.resolve(requestID: id) }
         model.onSessionCreated = { [weak chatList] _ in
             chatList?.requestRefresh()
         }

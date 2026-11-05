@@ -1,0 +1,16 @@
+{
+ "sessions": [
+  {
+   "current": false,
+   "id": "a9249c06",
+   "last_active": 1793916162.0962281,
+   "message_count": 0,
+   "model": "nous/welcome",
+   "preview": "Use the terminal tool to run exactly: chmod -R 777 /tmp/hermes-approve-probe-dir",
+   "session_key": "20261105_230242_1c0e72",
+   "started_at": 1793916162.0616682,
+   "status": "waiting",
+   "title": "Set permissions on probe directory"
+  }
+ ]
+}

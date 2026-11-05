@@ -231,6 +231,8 @@ final class FakeGateway: GatewayServicing {
         var avatarError: (any Error)?
         var profileReasoning: [String: ReasoningEffort] = [:]
         var reasoningError: (any Error)?
+        var activeSessions: [ActiveSession] = []
+        var activeSessionsError: (any Error)?
     }
 
     let state = Mutex(State())
@@ -362,6 +364,14 @@ final class FakeGateway: GatewayServicing {
     }
 
     func interrupt(runtimeID: String) async throws { record("interrupt(\(runtimeID))") }
+
+    func activeSessions() async throws -> [ActiveSession] {
+        try state.withLock { state in
+            state.calls.append("activeSessions")
+            if let error = state.activeSessionsError { throw error }
+            return state.activeSessions
+        }
+    }
 
     func attachImage(runtimeID: String, data: Data, filename: String) async throws -> AttachedImage {
         record("attachImage(\(runtimeID),\(filename))")

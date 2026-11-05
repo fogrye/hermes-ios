@@ -12,6 +12,7 @@ struct ChatListView: View {
     @State private var deleting: SessionSummary?
     /// Ages and date sections are recomputed every minute (and on midnight rollover) by `minuteClock`.
     @State private var now = Date()
+    @Environment(\.awaitingInput) private var awaitingInput
 
     var body: some View {
         content
@@ -171,8 +172,11 @@ struct ChatListView: View {
     }
 
     private func row(for session: SessionSummary, now: Date) -> some View {
-        SessionListRow(session: session, now: now, agent: badge(for: session), model: model, renaming: $renaming, deleting: $deleting)
-            .equatable()
+        SessionListRow(
+            session: session, now: now, agent: badge(for: session), awaitingInput: awaitingInput?.isAwaiting(session.id) ?? false,
+            model: model, renaming: $renaming, deleting: $deleting
+        )
+        .equatable()
     }
 
     /// Hermes first, then the other agents as the Bots tab orders them.
@@ -199,17 +203,20 @@ private struct SessionListRow: View, Equatable {
     let session: SessionSummary
     let now: Date
     let agent: AgentBadge?
+    /// The chat waits for an approval / clarify answer.
+    let awaitingInput: Bool
     let model: ChatListViewModel
     @Binding var renaming: SessionSummary?
     @Binding var deleting: SessionSummary?
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        SessionRow(session: lhs.session, now: lhs.now, agent: lhs.agent) == SessionRow(session: rhs.session, now: rhs.now, agent: rhs.agent)
+        SessionRow(session: lhs.session, now: lhs.now, agent: lhs.agent, awaitingInput: lhs.awaitingInput)
+            == SessionRow(session: rhs.session, now: rhs.now, agent: rhs.agent, awaitingInput: rhs.awaitingInput)
     }
 
     var body: some View {
         NavigationLink(value: ChatTarget.session(session)) {
-            SessionRow(session: session, now: now, agent: agent)
+            SessionRow(session: session, now: now, agent: agent, awaitingInput: awaitingInput)
         }
         .accessibilityIdentifier("chat.row.\(session.id)")
         .onAppear { Task { await model.rowAppeared(session) } }
