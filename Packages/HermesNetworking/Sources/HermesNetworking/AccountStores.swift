@@ -39,7 +39,7 @@ public struct KeychainAccountStore: AccountStoring {
         let status = SecItemCopyMatching(query as CFDictionary, &result)
         if status == errSecItemNotFound { return nil }
         guard status == errSecSuccess else { throw KeychainError(status: status) }
-        guard let data = result as? Data else { return nil }
+        guard let data = result as? Data else { throw KeychainError(status: errSecDecode) }
         return try JSONDecoder().decode(Account.self, from: data)
     }
 

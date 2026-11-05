@@ -70,24 +70,7 @@ public enum ModelDisplayName {
         return String(trimmed[trimmed.index(after: slash)...])
     }
 
-    /// Provider labels where the slug alone would mislead (`xai-oauth` is not plain `xai`); other slugs pass through.
-    public static func providerName(_ provider: String) -> String {
-        let trimmed = provider.trimmingCharacters(in: .whitespacesAndNewlines)
-        return providerNames[trimmed.lowercased()] ?? trimmed
-    }
-
     // MARK: - Implementation
-
-    private static let providerNames: [String: String] = [
-        "anthropic": "Anthropic Account",
-        "claude-code": "Anthropic OAuth: Required Extra Usage Credits to Use Subscription",
-        "minimax-oauth": "MiniMax",
-        "nous": "Nous Portal",
-        "openai-codex": "ChatGPT or Codex Subscription",
-        "qwen-oauth": "Qwen Code",
-        "xai": "xAI",
-        "xai-oauth": "xAI Grok",
-    ]
 
     /// Trailing id variants that render as a tag rather than collapsing two distinct ids to one name.
     private static let variantTags: [(suffix: String, label: String)] = [

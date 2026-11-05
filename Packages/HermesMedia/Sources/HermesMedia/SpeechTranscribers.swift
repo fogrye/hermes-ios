@@ -9,14 +9,12 @@ private let speechLog = Logger(subsystem: "xyz.kuvshynov.hermes", category: "spe
 
 // MARK: - Server
 
-/// Sends the recording to the dashboard's `/api/audio/transcribe`.
+/// Sends the recording to the dashboard's `/api/audio/transcribe` through `transcribe(audio bytes, MIME type)`.
 public struct ServerSpeechTranscriber: SpeechTranscribing {
-    private let dashboard: any DashboardServicing
-    private let profile: String?
+    private let upload: @Sendable (_ audio: Data, _ mimeType: String) async throws -> String
 
-    public init(dashboard: any DashboardServicing, profile: String?) {
-        self.dashboard = dashboard
-        self.profile = profile
+    public init(transcribe upload: @escaping @Sendable (_ audio: Data, _ mimeType: String) async throws -> String) {
+        self.upload = upload
     }
 
     public func transcribe(_ audio: RecordedAudio) async throws -> String {
@@ -28,7 +26,7 @@ public struct ServerSpeechTranscriber: SpeechTranscribing {
         }
         let transcript: String
         do {
-            transcript = try await dashboard.transcribe(audio: data, mimeType: audio.mimeType, profile: profile)
+            transcript = try await upload(data, audio.mimeType)
         } catch DashboardError.transcriptionUnavailable(let message) {
             throw DictationError.transcriptionUnavailable(message)
         } catch is CancellationError {

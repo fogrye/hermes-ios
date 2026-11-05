@@ -102,10 +102,4 @@ struct ModelDisplayNameTests {
         #expect(name("anthropic/claude-opus-4.6") == "Opus 4.6")
         #expect(name("claude-sonnet-4-6") == "Sonnet 4.6")
     }
-
-    @Test func providerNamesKeepOAuthRoutesApart() {
-        #expect(ModelDisplayName.providerName("xai-oauth") == "xAI Grok")
-        #expect(ModelDisplayName.providerName("XAI") == "xAI")
-        #expect(ModelDisplayName.providerName("custom-endpoint") == "custom-endpoint")
-    }
 }

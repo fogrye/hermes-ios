@@ -206,10 +206,6 @@ public struct ModelPreferences: Hashable, Sendable, Codable {
         ModelVisibility.effectiveVisibleKeys(stored: visible, providers: catalog(providers), known: known)
     }
 
-    public func isVisible(provider: String, model: String, in providers: [ModelProviderOption]) -> Bool {
-        visibleKeys(providers).contains(ModelVisibility.key(provider, model))
-    }
-
     public func isFavorite(provider: String, model: String) -> Bool {
         favorites.contains(ModelVisibility.key(provider, model))
     }

@@ -220,7 +220,7 @@ private final class ProxySignInSheet: NSObject, WKNavigationDelegate, UIAdaptive
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         navigationController?.topViewController?.title = webView.url?.host
-        Self.log.info("web view at \(webView.url?.host ?? "?", privacy: .public)\(webView.url?.path ?? "", privacy: .public)")
+        Self.log.debug("web view at \(webView.url?.host ?? "?", privacy: .public)\(webView.url?.path ?? "", privacy: .public)")
         evaluate()
     }
 

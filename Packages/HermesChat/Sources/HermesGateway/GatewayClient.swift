@@ -20,6 +20,8 @@ public actor GatewayClient: GatewayServicing {
         /// Drop the socket when no response arrived for this long while a ping is unanswered.
         public var heartbeatDeadline: TimeInterval = 45
         public var maxBackoff: TimeInterval = 30
+        /// How long `reconnectNow()` waits for a ping answer before it drops the socket.
+        public var probeDeadline: Duration = .seconds(3)
 
         public init() {}
     }
@@ -69,6 +71,12 @@ public actor GatewayClient: GatewayServicing {
     private var heartbeatSequence = 0
     private var awaitingPong = false
     private var lastLiveness = Date.distantPast
+    private var attempt = 0
+    private var probeTask: Task<Void, Never>?
+    private var backoffTimer: Task<Void, Never>?
+    private var backoffWoken = false
+    /// Set when an unanswered `reconnectNow()` probe dropped the socket: reconnect without the backoff delay.
+    private var retryImmediately = false
     private var pending: [Int: Pending] = [:]
     private var waiters: [UUID: Waiter] = [:]
     private var state: GatewayConnectionState = .disconnected
@@ -121,7 +129,21 @@ public actor GatewayClient: GatewayServicing {
     public func start() async {
         guard !started else { return }
         started = true
-        runTask = Task { [weak self] in await self?.runLoop() }
+        attempt = 0
+        backoffWoken = false
+        retryImmediately = false
+        publish(.connecting)
+        runTask = Task { [weak self] in
+            // The client is only referenced while a pass runs, never while the loop waits out a backoff.
+            while let backoff = await Self.connectOnce(of: self) {
+                await withTaskCancellationHandler { await backoff.value } onCancel: { backoff.cancel() }
+                if Task.isCancelled { return }
+            }
+        }
+    }
+
+    private static func connectOnce(of client: GatewayClient?) async -> Task<Void, Never>? {
+        await client?.connectOnce()
     }
 
     public func stop() async {
@@ -148,24 +170,37 @@ public actor GatewayClient: GatewayServicing {
 
     // MARK: - Connection loop
 
-    private func runLoop() async {
-        var attempt = 0
-        publish(.connecting)
-        while !Task.isCancelled {
-            let result = await connectAndServe()
-            if Task.isCancelled { break }
-            if let reason = result.rejection {
-                started = false
-                runTask = nil
-                failEverything(GatewayError.notConnected)
-                publish(.failed(reason: reason))
-                return
-            }
-            attempt = result.reachedReady ? 1 : attempt + 1
-            let delay = backoff(attempt: attempt)
-            publish(.reconnecting(attempt: attempt, retryIn: delay))
-            do { try await sleep(.seconds(delay)) } catch { break }
+    /// One pass of the connection loop: serves one connection lifetime, then returns the backoff timer to wait on, or
+    /// `nil` when the loop is over. The caller waits outside the actor so a sleeping loop does not keep the client alive.
+    private func connectOnce() async -> Task<Void, Never>? {
+        if backoffWoken {
+            backoffWoken = false
+            publish(.connecting)
         }
+        backoffTimer = nil
+        let result = await connectAndServe()
+        if Task.isCancelled { return nil }
+        if let reason = result.rejection {
+            started = false
+            runTask = nil
+            failEverything(GatewayError.notConnected)
+            publish(.failed(reason: reason))
+            return nil
+        }
+        attempt = result.reachedReady ? 1 : attempt + 1
+        if retryImmediately {
+            retryImmediately = false
+            publish(.connecting)
+            return Task {}
+        }
+        let delay = backoff(attempt: attempt)
+        publish(.reconnecting(attempt: attempt, retryIn: delay))
+        let sleep = sleep
+        let timer = Task {
+            do { try await sleep(.seconds(delay)) } catch {}
+        }
+        backoffTimer = timer
+        return timer
     }
 
     /// 1·2ⁿ seconds plus jitter, capped.
@@ -247,8 +282,44 @@ public actor GatewayClient: GatewayServicing {
         outbound = nil
         heartbeatTask?.cancel()
         heartbeatTask = nil
+        probeTask?.cancel()
+        probeTask = nil
         let closeCode: Int? = if case let GatewayError.closed(code) = error { code } else { nil }
         failPending(GatewayError.closed(code: closeCode))
+    }
+
+    // MARK: - Reconnect on demand
+
+    /// For a moment the network is likely to have changed (app back in the foreground, path update). Connected: pings
+    /// now and drops the socket when nothing answers within `Timing.probeDeadline`, which reconnects at once. Backing off:
+    /// skips the rest of the delay. Not started, or mid-handshake: nothing to do.
+    public func reconnectNow() async {
+        guard started else { return }
+        if let backoffTimer {
+            backoffWoken = true
+            backoffTimer.cancel()
+            return
+        }
+        guard let outbound, transport != nil else { return }
+        heartbeatSequence += 1
+        awaitingPong = true
+        outbound.yield(GatewayFrame.encodeHeartbeat(id: "heartbeat-\(heartbeatSequence)"))
+        let sequence = heartbeatSequence
+        let sleep = sleep
+        let deadline = timing.probeDeadline
+        probeTask?.cancel()
+        probeTask = Task { [weak self] in
+            do { try await sleep(deadline) } catch { return }
+            await self?.probeExpired(sequence: sequence)
+        }
+    }
+
+    /// Only the newest ping may drop the socket: an older probe's timer can fire after a newer ping went out. Sequence
+    /// numbers are never reused, so a probe of a previous connection never matches either.
+    private func probeExpired(sequence: Int) {
+        guard sequence == heartbeatSequence, awaitingPong, let transport else { return }
+        retryImmediately = true
+        transport.close()
     }
 
     /// Reads until `gateway.ready`; returns frames that arrived after it in the same message.

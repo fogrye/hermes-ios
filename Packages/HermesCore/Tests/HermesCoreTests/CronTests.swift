@@ -271,50 +271,22 @@ struct CronSchedulePresetTests {
 
 @Suite("Cron timing")
 struct CronTimingTests {
-    private var calendar: Calendar {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "UTC")!
-        calendar.locale = Locale(identifier: "en_US_POSIX")
-        return calendar
-    }
-
     private let now = Fixture.date(1793872800)  // 2026-11-05 10:00 UTC
 
-    @Test func relativeFuture() {
-        #expect(CronTiming.until(now.addingTimeInterval(20), now: now) == "in <1m")
-        #expect(CronTiming.until(now.addingTimeInterval(12 * 60 + 30), now: now) == "in 12m")
-        #expect(CronTiming.until(now.addingTimeInterval(2 * 3600 + 600), now: now) == "in 2h")
-        #expect(CronTiming.until(now.addingTimeInterval(3 * 86400 + 3600), now: now) == "in 3d")
-    }
-
-    @Test func relativePast() {
-        #expect(CronTiming.ago(now.addingTimeInterval(-10), now: now) == "just now")
-        #expect(CronTiming.ago(now.addingTimeInterval(-300), now: now) == "5m ago")
-        #expect(CronTiming.ago(now.addingTimeInterval(-7200), now: now) == "2h ago")
-        #expect(CronTiming.ago(now.addingTimeInterval(-2 * 86400), now: now) == "2d ago")
-    }
-
-    @Test func nextRunTextOfAJob() {
+    @Test func nextRunOfAJob() {
         func job(next: TimeInterval?, enabled: Bool = true, state: String = "scheduled", live: Bool = false) -> CronJob {
             CronJob(
                 id: "a", enabled: enabled, state: state, nextRunAt: next.map { now.addingTimeInterval($0) },
                 liveExecution: live ? CronExecution(id: "e", status: "running") : nil
             )
         }
-        let calendar = calendar
-        #expect(CronTiming.nextRunText(for: job(next: 7300), now: now, calendar: calendar) == "in 2h")
-        #expect(CronTiming.nextRunText(for: job(next: -30), now: now, calendar: calendar) == "in <1m", "a tick of lateness is not overdue")
-        #expect(CronTiming.nextRunText(for: job(next: -3600), now: now, calendar: calendar) == "Overdue since 9:00")
-        #expect(CronTiming.nextRunText(for: job(next: -2 * 86400), now: now, calendar: calendar) == "Overdue since Nov 3, 10:00")
-        #expect(CronTiming.nextRunText(for: job(next: -3600, live: true), now: now, calendar: calendar) == "Running now")
-        #expect(CronTiming.nextRunText(for: job(next: 3600, enabled: false, state: "paused"), now: now, calendar: calendar) == nil)
-        #expect(CronTiming.nextRunText(for: job(next: nil), now: now, calendar: calendar) == nil)
-    }
-
-    @Test func durations() {
-        #expect(CronTiming.duration(4.6) == "5s")
-        #expect(CronTiming.duration(125) == "2m 05s")
-        #expect(CronTiming.duration(3780) == "1h 3m")
+        #expect(CronTiming.nextRun(for: job(next: 7300), now: now) == .upcoming(now.addingTimeInterval(7300)))
+        let late = CronTiming.nextRun(for: job(next: -30), now: now)
+        #expect(late == .upcoming(now.addingTimeInterval(-30)), "a tick of lateness is not overdue")
+        #expect(CronTiming.nextRun(for: job(next: -3600), now: now) == .overdue(since: now.addingTimeInterval(-3600)))
+        #expect(CronTiming.nextRun(for: job(next: -3600, live: true), now: now) == .running)
+        #expect(CronTiming.nextRun(for: job(next: 3600, enabled: false, state: "paused"), now: now) == nil)
+        #expect(CronTiming.nextRun(for: job(next: nil), now: now) == nil)
     }
 }
 
@@ -430,20 +402,20 @@ struct CronFailureTests {
         let data = try Fixture.data("cron-error-bad-schedule")
         let detail = try #require(JSONDecoder().decode(JSONValue.self, from: data)["detail"]?.stringValue)
         let failure = CronFailure.from(DashboardError.http(status: 400, detail: detail))
-        #expect(failure == .schedule("Invalid schedule 'not a schedule'. Try 0 9 * * *, every 2h or weekdays at 9am."))
-        #expect(!failure.text.contains("Interval:"), "the server's multi-line help is not shown")
+        #expect(failure == .schedule("Invalid schedule 'not a schedule'"), "the server's multi-line help is dropped")
     }
 
     @Test func otherMappings() {
         let positive = DashboardError.http(status: 400, detail: "repeat must be a positive integer")
-        #expect(CronFailure.from(positive) == .message("repeat must be a positive integer"))
+        #expect(CronFailure.from(positive) == .rejected(detail: "repeat must be a positive integer"))
         #expect(CronFailure.from(DashboardError.conflict("Job is already running")) == .alreadyRunning)
         #expect(CronFailure.from(DashboardError.notFound) == .gone)
-        #expect(CronFailure.from(DashboardError.http(status: 400, detail: nil)) == .message("The server refused the change."))
-        #expect(CronFailure.from(DashboardError.http(status: 500, detail: nil)) == .message("Something went wrong. Try again."))
-        #expect(CronFailure.from(DashboardError.unreachable("offline")).text == "Could not reach the server: offline")
+        #expect(CronFailure.from(DashboardError.http(status: 400, detail: nil)) == .rejected(detail: nil))
+        #expect(CronFailure.from(DashboardError.http(status: 503, detail: nil)) == .storeNotReady)
+        #expect(CronFailure.from(DashboardError.http(status: 500, detail: nil)) == .unknown)
+        #expect(CronFailure.from(DashboardError.unreachable("offline")) == .unreachable(reason: "offline"))
+        #expect(CronFailure.from(AuthError.sessionExpired) == .sessionExpired)
         #expect(CronFailure.from(CronFailure.gone) == .gone)
-        #expect(CronFailure.alreadyRunning.text == "This job is already running.")
     }
 }
 

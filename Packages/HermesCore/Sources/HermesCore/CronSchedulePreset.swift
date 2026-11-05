@@ -129,51 +129,24 @@ public enum CronSchedulePreset {
     }
 }
 
-/// Short relative times of the job rows.
+/// Date math of the job rows; the app words it.
 public enum CronTiming {
     /// How late a due job may be before it counts as overdue (the scheduler ticks within seconds).
     public static let overdueGrace: TimeInterval = 120
 
-    /// "in 12m", "in 2h", "in 3d", "in <1m".
-    public static func until(_ date: Date, now: Date) -> String {
-        let seconds = date.timeIntervalSince(now)
-        if seconds < 60 { return "in <1m" }
-        if seconds < 3600 { return "in \(Int(seconds / 60))m" }
-        if seconds < 86400 { return "in \(Int(seconds / 3600))h" }
-        return "in \(Int(seconds / 86400))d"
+    /// Where a job's next run stands.
+    public enum NextRun: Hashable, Sendable {
+        case running
+        /// Due more than `overdueGrace` ago.
+        case overdue(since: Date)
+        case upcoming(Date)
     }
 
-    /// "now", "5m ago", "2h ago", "3d ago".
-    public static func ago(_ date: Date, now: Date) -> String {
-        let seconds = now.timeIntervalSince(date)
-        if seconds < 60 { return "just now" }
-        if seconds < 3600 { return "\(Int(seconds / 60))m ago" }
-        if seconds < 86400 { return "\(Int(seconds / 3600))h ago" }
-        return "\(Int(seconds / 86400))d ago"
-    }
-
-    /// "9:00" today, "Nov 3, 9:00" before.
-    public static func clock(_ date: Date, now: Date, calendar: Calendar = .current) -> String {
-        let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
-        let time = CronSchedulePreset.timeText(hour: parts.hour ?? 0, minute: parts.minute ?? 0)
-        if calendar.isDate(date, inSameDayAs: now) { return time }
-        let month = calendar.shortMonthSymbols[(parts.month ?? 1) - 1]
-        return "\(month) \(parts.day ?? 1), \(time)"
-    }
-
-    /// The next run as the list shows it: "in 2h" or "Overdue since 9:00"; `nil` for a job that will not run on its own.
-    public static func nextRunText(for job: CronJob, now: Date, calendar: Calendar = .current) -> String? {
+    /// The next run of an active job; `nil` for a job that will not run on its own.
+    public static func nextRun(for job: CronJob, now: Date) -> NextRun? {
         guard job.phase == .active, let next = job.nextRunAt else { return nil }
-        if job.isRunning { return "Running now" }
-        if next < now.addingTimeInterval(-overdueGrace) { return "Overdue since \(clock(next, now: now, calendar: calendar))" }
-        return until(next, now: now)
-    }
-
-    /// "45s", "2m 05s", "1h 3m".
-    public static func duration(_ seconds: TimeInterval) -> String {
-        let total = max(0, Int(seconds.rounded()))
-        if total < 60 { return "\(total)s" }
-        if total < 3600 { return "\(total / 60)m \(String(format: "%02d", total % 60))s" }
-        return "\(total / 3600)h \(total % 3600 / 60)m"
+        if job.isRunning { return .running }
+        if next < now.addingTimeInterval(-overdueGrace) { return .overdue(since: next) }
+        return .upcoming(next)
     }
 }

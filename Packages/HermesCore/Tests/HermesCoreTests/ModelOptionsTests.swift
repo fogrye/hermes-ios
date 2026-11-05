@@ -24,8 +24,6 @@ struct ModelOptionsTests {
         #expect(anthropic.capabilities(of: "claude-sonnet-5").canDisableReasoning == nil)
         // A model the catalog says nothing about can do nothing special.
         #expect(anthropic.capabilities(of: "unknown") == ModelCapabilities())
-        #expect(options.capabilities(provider: "anthropic", model: "claude-opus-5") == ModelCapabilities(fast: true, reasoning: true))
-        #expect(options.capabilities(provider: "nope", model: "claude-opus-5") == nil)
     }
 
     @Test func onlyAuthenticatedProvidersAreOffered() throws {

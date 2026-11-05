@@ -1,8 +1,5 @@
 import Foundation
 
-// Shared contract between HermesNetworking (implementations) and the app (view models + test fakes).
-// Do not change these signatures without coordinating with every consumer.
-
 /// What a dashboard offers before sign-in.
 public struct AuthDiscovery: Hashable, Sendable {
     public var server: ServerAddress
@@ -116,20 +113,6 @@ public protocol DashboardServicing: Sendable {
     func media(path: String) async throws -> Data
     /// Server-side speech-to-text. Throws `DashboardError.transcriptionUnavailable` when the host has no STT provider.
     func transcribe(audio: Data, mimeType: String, profile: String?) async throws -> String
-
-    /// A fresh `/api/ws` URL for one connection attempt: `?ticket=` minted via `/api/auth/ws-ticket` for bearer
-    /// credentials, `?token=` for session tokens, no query for loopback dashboards. Tickets are single use.
-    func gatewayConnectionURL() async throws -> URL
-
-    /// `gatewayConnectionURL()` as a request for the WebSocket upgrade, carrying the account's proxy cookies.
-    func gatewayConnectionRequest() async throws -> URLRequest
-}
-
-extension DashboardServicing {
-    /// For services without a sign-in proxy: the URL alone is the whole request.
-    public func gatewayConnectionRequest() async throws -> URLRequest {
-        URLRequest(url: try await gatewayConnectionURL())
-    }
 }
 
 /// Scheduled jobs (`/api/cron/*`). Every call about one job carries the job's `profile` (`nil` = the default agent):

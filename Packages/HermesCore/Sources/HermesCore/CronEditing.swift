@@ -104,22 +104,21 @@ public struct CronEditorValues: Hashable, Sendable {
 
 // MARK: - Errors
 
-/// What went wrong in a cron call, in words for the user. `schedule` belongs under the Schedule field.
+/// What went wrong in a cron call: a classification only; the app words it. `schedule` belongs under the Schedule field.
 public enum CronFailure: Error, Hashable, Sendable {
+    /// The server refused the schedule; carries its first sentence ("Invalid schedule 'x'").
     case schedule(String)
     case alreadyRunning
     case gone
-    case message(String)
+    /// 503: the agent's session store is not up yet.
+    case storeNotReady
+    case unreachable(reason: String)
+    case sessionExpired
+    /// Another 400/422; carries the first line of the server's detail, `nil` when it gave none.
+    case rejected(detail: String?)
+    case unknown
 
-    public var text: String {
-        switch self {
-        case let .schedule(text), let .message(text): text
-        case .alreadyRunning: "This job is already running."
-        case .gone: "This job no longer exists. It may have been deleted elsewhere."
-        }
-    }
-
-    /// Maps a failed call: the server's 400 detail strings, 404 and 409.
+    /// Maps a failed call: the server's 400 detail strings, 404, 409 and 503.
     public static func from(_ error: any Error) -> Self {
         if let failure = error as? Self { return failure }
         switch error as? DashboardError {
@@ -130,22 +129,21 @@ public enum CronFailure: Error, Hashable, Sendable {
         case let .http(status, detail)? where status == 400 || status == 422:
             return from(detail: detail ?? "")
         case let .http(status, _)? where status == 503:
-            return .message("The agent's session store is not ready yet. Start its gateway and try again.")
+            return .storeNotReady
         case let .unreachable(reason)?:
-            return .message("Could not reach the server: \(reason)")
+            return .unreachable(reason: reason)
         default:
-            if let auth = error as? AuthError, auth == .sessionExpired { return .message("Your session ended. Sign in again.") }
-            return .message("Something went wrong. Try again.")
+            if let auth = error as? AuthError, auth == .sessionExpired { return .sessionExpired }
+            return .unknown
         }
     }
 
     static func from(detail: String) -> Self {
         let firstLine = detail.split(whereSeparator: \.isNewline).first.map(String.init) ?? detail
         if detail.hasPrefix("Invalid schedule") || detail.hasPrefix("Invalid cron") {
-            let quoted = firstLine.split(separator: ".", maxSplits: 1).first.map(String.init) ?? firstLine
-            return .schedule("\(quoted). Try 0 9 * * *, every 2h or weekdays at 9am.")
+            return .schedule(firstLine.split(separator: ".", maxSplits: 1).first.map(String.init) ?? firstLine)
         }
-        return .message(firstLine.isEmpty ? "The server refused the change." : firstLine)
+        return .rejected(detail: firstLine.isEmpty ? nil : firstLine)
     }
 }
 

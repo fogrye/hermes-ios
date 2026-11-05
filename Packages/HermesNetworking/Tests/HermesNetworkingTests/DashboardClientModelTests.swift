@@ -23,7 +23,7 @@ struct DashboardClientModelTests {
         }
         let options = try await makeClient(transport: transport).modelOptions(profile: "work")
         #expect(options.providers.map(\.slug) == ["nous"])
-        #expect(options.capabilities(provider: "nous", model: "nous/welcome")?.canDisableReasoning == true)
+        #expect(options.providers.first?.capabilities(of: "nous/welcome").canDisableReasoning == true)
         #expect(options.model == "anthropic/claude-opus-4.6")
         let request = try #require(transport.requests.first)
         #expect(request.method == "GET")

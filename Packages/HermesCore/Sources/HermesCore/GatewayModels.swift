@@ -189,6 +189,16 @@ public enum ServerRequest: Hashable, Sendable {
         case let .clarify(request): request.sessionID
         }
     }
+
+    /// Whether an `approval.cancelled` event (`queueIDs`, from runtime session `sessionID`) withdraws this request.
+    /// Listed ids match the JSON-RPC `id` or the approval queue's own `approvalRequestID`. An empty list withdraws every
+    /// approval of that session; an unknown (`nil`) event session or request session counts as a match, because the runtime
+    /// id may not be adopted yet. Clarify requests are never withdrawn by an approval cancel.
+    public func isWithdrawn(byQueueIDs queueIDs: [String], sessionID: String?) -> Bool {
+        guard case let .approval(approval) = self else { return false }
+        if queueIDs.isEmpty { return sessionID == nil || approval.sessionID == nil || approval.sessionID == sessionID }
+        return queueIDs.contains(approval.id) || approval.approvalRequestID.map(queueIDs.contains) == true
+    }
 }
 
 // MARK: - RPC results
@@ -309,6 +319,9 @@ public enum GatewayError: Error, Equatable, Sendable {
 public protocol GatewayServicing: Sendable {
     func start() async
     func stop() async
+    /// The network probably changed (app foregrounded, path update). Connected: pings now and reconnects at once when
+    /// the socket does not answer within seconds. Backing off: retries without waiting out the delay. Not started: no-op.
+    func reconnectNow() async
     /// Current and future connection states (replays the current state first). Each call is an independent subscriber.
     func connectionStates() -> AsyncStream<GatewayConnectionState>
     /// Every event notification, for every session. Each call is an independent subscriber.

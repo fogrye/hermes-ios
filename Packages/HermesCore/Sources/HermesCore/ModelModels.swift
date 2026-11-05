@@ -101,10 +101,6 @@ public struct ModelOptions: Hashable, Sendable, Decodable {
 
     /// Providers the user can actually pick from: Desktop lists only authenticated ones.
     public var authenticatedProviders: [ModelProviderOption] { providers.filter(\.authenticated) }
-
-    public func capabilities(provider: String, model: String) -> ModelCapabilities? {
-        providers.first { $0.slug == provider }?.capabilities[model]
-    }
 }
 
 /// A model and the provider that serves it: what a pick names on the wire (`<model> --provider <slug>`).

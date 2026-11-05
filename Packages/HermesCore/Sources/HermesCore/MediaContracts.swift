@@ -1,8 +1,4 @@
 import Foundation
-import Observation
-
-// Shared contract between HermesMedia (device implementations) and the app (composer view model + test fakes).
-// Do not change these declarations without coordinating with every consumer.
 
 /// A finished voice note on disk.
 public struct RecordedAudio: Hashable, Sendable {

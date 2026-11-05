@@ -80,7 +80,7 @@ public actor DashboardClient: DashboardServicing, CronServicing {
             envelope = try await getJSON("/api/sessions", query: query)
         }
         // The server back-fills pinned rows beyond `limit`; they are kept on purpose.
-        Self.log.info("""
+        Self.log.debug("""
             sessions page offset=\(offset) profile=\(profile ?? "-", privacy: .public) rows=\(envelope.sessions.count) \
             pinned=\(envelope.sessions.filter(\.pinned).count) total=\(envelope.total ?? -1)
             """)
@@ -264,7 +264,10 @@ public actor DashboardClient: DashboardServicing, CronServicing {
         return try decodeJSON(Envelope.self, from: data).transcript ?? ""
     }
 
-    public func gatewayConnectionURL() async throws -> URL {
+    /// A fresh `/api/ws` URL for one connection attempt: `?ticket=` minted via `/api/auth/ws-ticket` for bearer
+    /// credentials, `?token=` for session tokens (the server mints tickets only for OAuth sessions), no query for
+    /// loopback dashboards. Tickets are single use.
+    func gatewayConnectionURL() async throws -> URL {
         let server = account.server
         switch account.credential {
         case .none:
@@ -278,6 +281,7 @@ public actor DashboardClient: DashboardServicing, CronServicing {
         }
     }
 
+    /// `gatewayConnectionURL()` as a request for the WebSocket upgrade, carrying the account's proxy cookies.
     public func gatewayConnectionRequest() async throws -> URLRequest {
         var request = URLRequest(url: try await gatewayConnectionURL())
         request.attachProxyCookies(account.proxyCookies, now: now())
@@ -367,7 +371,7 @@ public actor DashboardClient: DashboardServicing, CronServicing {
     public func instantiateCronBlueprint(key: String, values: [String: String], profile: String?) async throws -> CronJob {
         let body = try Self.json(["blueprint": .string(key), "values": .object(values.mapValues(JSONValue.string))])
         return try await decoded(Call(
-            method: .post, path: "/api/cron/blueprints/instantiate", query: [URLQueryItem(name: "profile", value: profile ?? "default")],
+            method: .post, path: "/api/cron/blueprints/instantiate", query: [profileItem(profile)],
             body: body
         ))
     }
@@ -408,7 +412,7 @@ public actor DashboardClient: DashboardServicing, CronServicing {
         guard !(200..<300).contains(response.statusCode) else { return }
         let detail = errorDetail(in: data)
         log.error("""
-            HTTP \(response.statusCode) \(response.url?.path ?? "?", privacy: .public): \(detail ?? "-", privacy: .public)
+            HTTP \(response.statusCode) \(response.url?.path ?? "?", privacy: .public): \(detail ?? "-", privacy: .private)
             """)
         switch response.statusCode {
         case 404: throw DashboardError.notFound
@@ -509,12 +513,23 @@ public actor DashboardClient: DashboardServicing, CronServicing {
     /// then live in memory only. The check is load-then-save, so a clear racing in between the two calls could still
     /// lose; the `AccountStoring` contract has no atomic compare-and-set.
     private func persistIfStillSignedIn(replacing replaced: TokenSet) {
-        guard let store,
-              let stored = try? store.load(), stored.server == account.server,
+        guard let store else { return }
+        let stored: Account?
+        do {
+            stored = try store.load()
+        } catch {
+            Self.log.error("could not read the stored account to persist rotated tokens: \(String(describing: error), privacy: .public)")
+            return
+        }
+        guard let stored, stored.server == account.server,
               case let .bearer(storedTokens) = stored.credential, storedTokens.accessToken == replaced.accessToken
         else { return }
         // A failed Keychain write must not break the live session; the next launch would sign in again.
-        try? store.save(account)
+        do {
+            try store.save(account)
+        } catch {
+            Self.log.error("could not persist rotated tokens: \(String(describing: error), privacy: .public)")
+        }
     }
 
     private func expire() -> AuthError {

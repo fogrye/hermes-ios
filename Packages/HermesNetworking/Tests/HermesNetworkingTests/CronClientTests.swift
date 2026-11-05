@@ -127,7 +127,7 @@ struct CronClientTests {
         let error = await #expect(throws: DashboardError.self) {
             _ = try await makeClient(transport: transport).createCronJob(body: [:], profile: nil)
         }
-        #expect(CronFailure.from(try #require(error)) == .schedule("Invalid schedule 'x'. Try 0 9 * * *, every 2h or weekdays at 9am."))
+        #expect(CronFailure.from(try #require(error)) == .schedule("Invalid schedule 'x'"))
     }
 
     @Test func deleteIsIdempotent() async throws {
@@ -155,14 +155,16 @@ struct CronClientTests {
         #expect(transport.requests[0].query == ["profile": "scout"])
     }
 
-    @Test func instantiatingABlueprintNamesTheProfile() async throws {
+    @Test func instantiatingABlueprintScopesToTheProfileAndLeavesTheDefaultUnscoped() async throws {
         let transport = FakeHTTPTransport { _ in .json(jobJSON) }
         let client = makeClient(transport: transport)
         _ = try await client.instantiateCronBlueprint(key: "morning-brief", values: ["time": "08:00"], profile: nil)
+        _ = try await client.instantiateCronBlueprint(key: "morning-brief", values: [:], profile: "scout")
         let request = try #require(transport.requests.first)
         #expect(request.method == "POST")
         #expect(request.path == "/api/cron/blueprints/instantiate")
-        #expect(request.query == ["profile": "default"])
+        #expect(request.query.isEmpty)  // the server's `profile` defaults to "default"
+        #expect(transport.requests[1].query == ["profile": "scout"])
         #expect(request.json == .object(["blueprint": .string("morning-brief"), "values": .object(["time": .string("08:00")])]))
     }
 
