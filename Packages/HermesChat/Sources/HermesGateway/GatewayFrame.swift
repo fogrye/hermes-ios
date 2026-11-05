@@ -179,7 +179,9 @@ enum GatewayEventDecoder {
             return .sessionInfo(
                 model: payload["model"]?.stringValue,
                 provider: payload["provider"]?.stringValue,
-                running: payload["running"]?.boolValue
+                running: payload["running"]?.boolValue,
+                reasoningEffort: payload["reasoning_effort"]?.stringValue,
+                fast: payload["fast"]?.boolValue
             )
         case "sessions.changed":
             return .sessionsChanged

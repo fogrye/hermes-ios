@@ -4,7 +4,9 @@ import HermesCore
 // MARK: - GatewayServicing: sessions
 
 extension GatewayClient {
-    public func createSession(profile: String?, title: String?, hidden: Bool) async throws -> LiveSession {
+    public func createSession(
+        profile: String?, title: String?, hidden: Bool, overrides: SessionOverrides
+    ) async throws -> LiveSession {
         var params: [String: JSONValue] = ["source": .string("gui")]
         if let profile { params["profile"] = .string(profile) }
         if let title { params["title"] = .string(title) }
@@ -12,16 +14,31 @@ extension GatewayClient {
             params["hidden"] = .bool(true)
             params["follow_profile_config"] = .bool(true)
         }
+        if let model = overrides.model {
+            params["model"] = .string(model.model)
+            params["provider"] = .string(model.provider)
+        }
+        if let reasoning = overrides.reasoning { params["reasoning_effort"] = .string(reasoning.rawValue) }
+        if let fast = overrides.fast { params["fast"] = .bool(fast) }
         let result = try await call("session.create", .object(params))
         guard let runtimeID = result["session_id"]?.stringValue else {
             throw GatewayError.decoding("session.create: missing session_id")
         }
+        return Self.liveSession(from: result, runtimeID: runtimeID, fallbackStoredID: runtimeID)
+    }
+
+    /// The `session.create` / `session.resume` result; `info` carries the session's model, provider, reasoning and speed.
+    static func liveSession(from result: JSONValue, runtimeID: String, fallbackStoredID: String) -> LiveSession {
+        let info = result["info"]
         return LiveSession(
             runtimeID: runtimeID,
-            storedID: result["stored_session_id"]?.stringValue ?? runtimeID,
+            storedID: result["stored_session_id"]?.stringValue ?? fallbackStoredID,
             running: result["running"]?.boolValue ?? false,
-            model: result["info"]?["model"]?.stringValue,
-            openRequests: Self.openRequests(in: result)
+            model: info?["model"]?.stringValue,
+            provider: info?["provider"]?.stringValue,
+            reasoningEffort: info?["reasoning_effort"]?.stringValue,
+            fast: info?["fast"]?.boolValue,
+            openRequests: openRequests(in: result)
         )
     }
 
@@ -32,13 +49,7 @@ extension GatewayClient {
         guard let runtimeID = result["session_id"]?.stringValue else {
             throw GatewayError.decoding("session.resume: missing session_id")
         }
-        return LiveSession(
-            runtimeID: runtimeID,
-            storedID: result["stored_session_id"]?.stringValue ?? storedID,
-            running: result["running"]?.boolValue ?? false,
-            model: result["info"]?["model"]?.stringValue,
-            openRequests: Self.openRequests(in: result)
-        )
+        return Self.liveSession(from: result, runtimeID: runtimeID, fallbackStoredID: storedID)
     }
 
     /// `open_requests`: `[{id: "srq-…", method, params}]` — requests the server still waits on.
@@ -57,6 +68,36 @@ extension GatewayClient {
 
     public func interrupt(runtimeID: String) async throws {
         _ = try await call("session.interrupt", .object(["session_id": .string(runtimeID)]))
+    }
+
+    // MARK: - GatewayServicing: per-chat model settings
+
+    public func setSessionModel(
+        runtimeID: String, provider: String, model: String, confirmExpensive: Bool
+    ) async throws -> ModelSwitchResult {
+        var params: [String: JSONValue] = [
+            "session_id": .string(runtimeID),
+            "key": .string("model"),
+            "value": .string("\(model) --provider \(provider)"),
+        ]
+        if confirmExpensive { params["confirm_expensive_model"] = .bool(true) }
+        let result = try await call("config.set", .object(params))
+        if result["confirm_required"]?.boolValue == true {
+            return .confirmationRequired(message: result["confirm_message"]?.stringValue ?? result["warning"]?.stringValue ?? "")
+        }
+        return .applied(model: result["value"]?.stringValue ?? model, deferred: result["deferred"]?.boolValue ?? false)
+    }
+
+    public func setSessionReasoning(runtimeID: String, effort: ReasoningEffort) async throws {
+        _ = try await call("config.set", .object([
+            "session_id": .string(runtimeID), "key": .string("reasoning"), "value": .string(effort.rawValue),
+        ]))
+    }
+
+    public func setSessionFast(runtimeID: String, enabled: Bool) async throws {
+        _ = try await call("config.set", .object([
+            "session_id": .string(runtimeID), "key": .string("fast"), "value": .string(enabled ? "fast" : "normal"),
+        ]))
     }
 
     public func attachImage(runtimeID: String, data: Data, filename: String) async throws -> AttachedImage {

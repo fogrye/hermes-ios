@@ -21,7 +21,7 @@ struct ChatViewModelTests {
         #expect(harness.model.transcript.assistantTexts == ["Apple and pear."])
         #expect(harness.model.title == "List two fruits")
         #expect(harness.model.storedSessionID == "s1")
-        #expect(harness.model.modelSubtitle == "test-model", "the live session's model replaces the list row's")
+        #expect(harness.model.modelSubtitle == "Test Model", "the live session's model replaces the list row's")
     }
 
     @Test("a resumed session that is mid-turn shows the running state")
@@ -324,7 +324,7 @@ struct ChatViewModelTests {
         harness.emit(.sessionTitle(storedSessionID: "stored1", title: "Greeting"), runtimeID: "rt1")
         harness.emit(.sessionInfo(model: "openai/gpt-5", provider: nil, running: nil), runtimeID: "rt1")
         #expect(await eventually { harness.model.title == "Greeting" })
-        #expect(await eventually { harness.model.modelSubtitle == "gpt-5" })
+        #expect(await eventually { harness.model.modelSubtitle == "GPT-5" })
     }
 
     @Test("an error completion adds a notice and offers retry of the last message")

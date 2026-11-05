@@ -126,7 +126,7 @@ struct LoadingPolishTests {
         #expect(!model.allRows.isEmpty)
         #expect(model.windowAnchorID != nil, "the window is pinned, so the first layout shows the end")
         #expect(model.title == "List two fruits", "the navigation title is known before the first frame")
-        #expect(model.modelSubtitle == "claude-opus-4.6")
+        #expect(model.modelSubtitle == "Opus 4.6")
     }
 
     @Test("an uncached chat shows the loading phase with the chrome (title, model) already set")
@@ -134,7 +134,7 @@ struct LoadingPolishTests {
         let model = makeChat(target: .session(Fixture.summary()), history: nil)
         #expect(model.phase == .loading)
         #expect(model.title == "List two fruits")
-        #expect(model.modelSubtitle == "claude-opus-4.6")
+        #expect(model.modelSubtitle == "Opus 4.6")
     }
 
     @Test("a new chat starts with the account's default model as its subtitle")
@@ -145,7 +145,7 @@ struct LoadingPolishTests {
             makeRecorder: { FakeVoiceRecorder() }, makeTranscriber: { FakeTranscriber(result: .success("")) },
             fallbackModel: "anthropic/claude-opus-4.6", haptics: .none, sleep: noSleep
         )
-        #expect(model.modelSubtitle == "claude-opus-4.6")
+        #expect(model.modelSubtitle == "Opus 4.6")
         #expect(model.phase == .ready)
     }
 

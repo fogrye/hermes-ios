@@ -14,6 +14,7 @@ struct ComposerView: View {
     @State private var showsPhotoPicker = false
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var showsCamera = false
+    @State private var showsModelPicker = false
     @State private var showsFileImporter = false
     @Environment(\.openURL) private var openURL
 
@@ -32,7 +33,18 @@ struct ComposerView: View {
                 NoticeBar(text: error, isInfo: false, offersSettings: false, onSettings: {}, onDismiss: { model.attachmentError = nil })
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
+            if let message = model.modelControls?.message {
+                NoticeBar(
+                    text: message.text, isInfo: message.isInfo, offersSettings: false, onSettings: {},
+                    onDismiss: { model.modelControls?.message = nil }
+                )
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
             VStack(spacing: Theme.Spacing.s) {
+                if let controls = model.modelControls, model.dictationState == .idle {
+                    ModelPills(controls: controls, onOpenPicker: { showsModelPicker = true })
+                        .padding(.horizontal, Theme.Spacing.xs)
+                }
                 if !model.attachments.isEmpty || model.loadingAttachmentCount > 0 {
                     AttachmentStrip(
                         attachments: model.attachments, loadingCount: model.loadingAttachmentCount,
@@ -49,6 +61,29 @@ struct ComposerView: View {
         .padding(.bottom, Theme.Spacing.xs)
         .animation(.smooth(duration: 0.25), value: model.attachments.map(\.id))
         .animation(.smooth(duration: 0.25), value: model.loadingAttachmentCount)
+        .animation(.smooth(duration: 0.25), value: model.modelControls?.message)
+        .sheet(isPresented: $showsModelPicker) {
+            if let controls = model.modelControls {
+                ModelPickerSheet(
+                    mode: .chat, catalog: controls.catalog, profile: controls.profile, current: controls.current,
+                    isTurnRunning: model.isTurnRunning, controls: controls,
+                    onPick: { selection in Task { await controls.pick(selection) } }
+                )
+            }
+        }
+        .alert(
+            "Use this model?",
+            isPresented: Binding(
+                get: { model.modelControls?.confirmation != nil },
+                set: { if !$0 { model.modelControls?.confirmation = nil } }
+            ),
+            presenting: model.modelControls?.confirmation
+        ) { _ in
+            Button("Use model") { Task { await model.modelControls?.confirmPendingModel() } }
+            Button("Cancel", role: .cancel) {}
+        } message: { confirmation in
+            Text(confirmation.message)
+        }
         .animation(.smooth(duration: 0.25), value: model.notice)
         .animation(.smooth(duration: 0.25), value: model.attachmentError)
         .animation(.smooth(duration: 0.25), value: model.dictationState)

@@ -69,7 +69,9 @@ struct GatewayFrameTests {
         #expect(delta.seq == 220)
 
         let info = try #require(events.first { if case .sessionInfo = $0.kind { true } else { false } })
-        #expect(info.kind == .sessionInfo(model: "nous/welcome", provider: "nous", running: false))
+        #expect(info.kind == .sessionInfo(
+            model: "nous/welcome", provider: "nous", running: false, reasoningEffort: "medium", fast: false
+        ))
     }
 
     @Test("session-less broadcast events have no session id")

@@ -99,6 +99,8 @@ final class ComposerViewModel {
     /// Attachments still being decoded/downscaled (shown as placeholder chips).
     private(set) var loadingAttachmentCount = 0
     private(set) var dictationState: DictationState = .idle
+    /// The chat's model, reasoning level and speed (the pills above the input and their picker); `nil` in previews.
+    @ObservationIgnored var modelControls: ModelControls?
     /// Incremented every time a transcript lands in the draft (the view restores keyboard focus).
     private(set) var insertionCount = 0
     var notice: DictationNotice?

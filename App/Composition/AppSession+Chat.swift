@@ -17,7 +17,8 @@ extension AppSession {
             makeTranscriber: { media.makeTranscriber(preferences.dictationEngine, dashboard, profile) },
             drafts: drafts,
             history: target.storedID.flatMap { transcripts.history(for: $0) },
-            fallbackModel: settings.modelName
+            fallbackModel: settings.modelName,
+            models: models
         )
         model.pinStore = chatList.pins
         model.onSessionCreated = { [weak chatList] _ in

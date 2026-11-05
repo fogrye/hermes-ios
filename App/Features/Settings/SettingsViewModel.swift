@@ -14,6 +14,14 @@ final class SettingsViewModel {
     private(set) var identity: UserIdentity?
     private(set) var modelInfo: ModelInfo?
     private(set) var isLoading = false
+    /// The model catalog the default-model picker lists.
+    let catalog: ModelCatalog
+    var isPickingDefaultModel = false
+    private(set) var isSavingDefaultModel = false
+    /// A guarded default model awaiting the user's agreement (the alert shows its message).
+    var defaultModelConfirmation: ModelControls.Confirmation?
+    /// One-shot failure text of the last default-model change.
+    var defaultModelError: String?
     /// True once the first load finished (answered or not): rows still without a value then show "—", not a placeholder.
     private(set) var hasLoaded = false
     var isConfirmingSignOut = false
@@ -30,6 +38,7 @@ final class SettingsViewModel {
         account: Account,
         dashboard: any DashboardServicing,
         preferences: Preferences,
+        catalog: ModelCatalog? = nil,
         now: @escaping () -> Date = Date.init,
         staleAfter: TimeInterval = 30,
         signOut: @escaping () async -> Void
@@ -37,6 +46,7 @@ final class SettingsViewModel {
         self.account = account
         self.dashboard = dashboard
         self.preferences = preferences
+        self.catalog = catalog ?? ModelCatalog(dashboard: dashboard)
         self.now = now
         self.staleAfter = staleAfter
         signOutAction = signOut
@@ -69,6 +79,12 @@ final class SettingsViewModel {
     var modelName: String? { modelInfo?.model.flatMap { $0.isEmpty ? nil : $0 } }
 
     var modelProvider: String? { modelInfo?.provider.flatMap { $0.isEmpty ? nil : $0 } }
+
+    /// The profile default as the picker marks it.
+    var defaultModelSelection: CurrentModel { CurrentModel(provider: modelProvider, model: modelName) }
+
+    /// "Opus 4.6" for the default model, `nil` until it is known.
+    var defaultModelTitle: String? { modelName.map(ModelDisplayName.displayName) }
 
     var contextLength: String? {
         modelInfo?.effectiveContextLength.map { "\($0.formatted()) tokens" }
@@ -117,6 +133,43 @@ final class SettingsViewModel {
 
     func requestSignOut() {
         isConfirmingSignOut = true
+    }
+
+    /// Sets the profile default for NEW chats (`POST /api/model/set`, which writes the host's config). A guarded model
+    /// asks first: `defaultModelConfirmation` is set and `confirmDefaultModel()` resends it.
+    func pickDefaultModel(_ selection: ModelSelection, confirmExpensive: Bool = false) async {
+        guard !isSavingDefaultModel else { return }
+        isSavingDefaultModel = true
+        defer { isSavingDefaultModel = false }
+        defaultModelError = nil
+        do {
+            let result = try await dashboard.setDefaultModel(
+                provider: selection.provider, model: selection.model, profile: nil, confirmExpensive: confirmExpensive
+            )
+            switch result {
+            case .applied:
+                modelInfo = ModelInfo(model: selection.model, provider: selection.provider, effectiveContextLength: nil)
+                async let info = try? dashboard.modelInfo(profile: nil)
+                async let options: Void = catalog.load(profile: nil, force: true)
+                modelInfo = await info ?? modelInfo
+                await options
+            case let .confirmationRequired(message):
+                if confirmExpensive {
+                    defaultModelError = "The server asked for confirmation again. The default model was not changed."
+                } else {
+                    defaultModelConfirmation = ModelControls.Confirmation(message: message, selection: selection)
+                }
+            }
+        } catch {
+            defaultModelError = "Couldn't change the default model. \(ChatErrorText.describe(error))"
+        }
+    }
+
+    /// The user agreed to the pending `defaultModelConfirmation`.
+    func confirmDefaultModel() async {
+        guard let pending = defaultModelConfirmation else { return }
+        defaultModelConfirmation = nil
+        await pickDefaultModel(pending.selection, confirmExpensive: true)
     }
 
     func confirmSignOut() async {

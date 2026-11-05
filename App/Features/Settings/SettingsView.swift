@@ -33,10 +33,35 @@ struct SettingsView: View {
                 }
             }
 
-            Section("Model") {
-                row("Model", model.modelName, placeholder: "provider/model-name")
+            Section {
+                Button { model.isPickingDefaultModel = true } label: {
+                    LabeledContent("Default model") {
+                        HStack(spacing: Theme.Spacing.xs) {
+                            if let title = model.defaultModelTitle {
+                                Text(title)
+                            } else if model.hasLoaded {
+                                Text("—")
+                            } else {
+                                Text("model name").redacted(reason: .placeholder)
+                            }
+                            if model.isSavingDefaultModel {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                            }
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(model.isSavingDefaultModel)
+                .accessibilityIdentifier("settings.defaultModel")
                 row("Provider", model.modelProvider, placeholder: "provider")
                 row("Context length", model.contextLength, placeholder: "1,000,000 tokens")
+            } header: {
+                Text("Model")
+            } footer: {
+                Text("Used for new chats. Change a single chat's model from its composer.")
             }
 
             Section("Chat") {
@@ -70,6 +95,37 @@ struct SettingsView: View {
                 .accessibilityIdentifier("settings.signOut.confirm")
         } message: {
             Text("You'll need to sign in again to use \(model.serverURL).")
+        }
+        .sheet(isPresented: $model.isPickingDefaultModel) {
+            ModelPickerSheet(
+                mode: .defaultModel, catalog: model.catalog, profile: nil, current: model.defaultModelSelection,
+                onPick: { selection in Task { await model.pickDefaultModel(selection) } }
+            )
+        }
+        .alert(
+            "Change the default model?",
+            isPresented: Binding(
+                get: { model.defaultModelConfirmation != nil },
+                set: { if !$0 { model.defaultModelConfirmation = nil } }
+            ),
+            presenting: model.defaultModelConfirmation
+        ) { _ in
+            Button("Use model") { Task { await model.confirmDefaultModel() } }
+                .accessibilityIdentifier("settings.defaultModel.confirm")
+            Button("Cancel", role: .cancel) {}
+        } message: { confirmation in
+            Text(confirmation.message)
+        }
+        .alert(
+            "Default model not changed",
+            isPresented: Binding(
+                get: { model.defaultModelError != nil },
+                set: { if !$0 { model.defaultModelError = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(model.defaultModelError ?? "")
         }
     }
 

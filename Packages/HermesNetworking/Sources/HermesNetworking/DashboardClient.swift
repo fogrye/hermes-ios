@@ -50,6 +50,37 @@ public actor DashboardClient: DashboardServicing {
         try await getJSON("/api/model/info", query: [profileItem(profile)])
     }
 
+    public func modelOptions(profile: String?) async throws -> ModelOptions {
+        try await getJSON("/api/model/options", query: [profileItem(profile)])
+    }
+
+    public func setDefaultModel(
+        provider: String, model: String, profile: String?, confirmExpensive: Bool
+    ) async throws -> ModelSwitchResult {
+        struct Reply: Decodable {
+            var ok: Bool?
+            var model: String?
+            var confirmRequired: Bool?
+            var confirmMessage: String?
+
+            enum CodingKeys: String, CodingKey {
+                case ok, model
+                case confirmRequired = "confirm_required"
+                case confirmMessage = "confirm_message"
+            }
+        }
+        var body: [String: Any] = ["scope": "main", "provider": provider, "model": model]
+        if confirmExpensive { body["confirm_expensive_model"] = true }
+        let reply: Reply = try await decoded(
+            Call(method: .post, path: "/api/model/set", query: [profileItem(profile)], body: serializeJSON(body))
+        )
+        if reply.confirmRequired == true {
+            return .confirmationRequired(message: reply.confirmMessage ?? "")
+        }
+        guard reply.ok != false else { throw DashboardError.http(status: 200, detail: "The model was not changed.") }
+        return .applied(model: reply.model ?? model, deferred: false)
+    }
+
     public func listSessions(profile: String?, limit: Int, offset: Int) async throws -> SessionPage {
         struct Envelope: Decodable {
             var sessions: [SessionSummary]

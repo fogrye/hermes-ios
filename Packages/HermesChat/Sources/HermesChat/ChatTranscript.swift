@@ -193,7 +193,7 @@ public struct ChatTranscript: Sendable, Equatable {
             appendNotice(.error, message)
             endTurn()
 
-        case let .sessionInfo(_, _, running):
+        case let .sessionInfo(_, _, running, _, _):
             if running == false, isRunning { setRunning(false, at: now) }
 
         case let .requestCancelled(requestID):

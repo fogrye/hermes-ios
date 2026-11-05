@@ -113,8 +113,9 @@ extension ChatViewModel {
             case let .sessionTitle(_, newTitle):
                 let trimmed = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !trimmed.isEmpty { title = trimmed }
-            case let .sessionInfo(newModel, _, _):
+            case let .sessionInfo(newModel, provider, _, reasoningEffort, fast):
                 if let newModel, !newModel.isEmpty { model = newModel }
+                modelControls.adopt(model: newModel, provider: provider, reasoningEffort: reasoningEffort, fast: fast)
             default:
                 break
             }

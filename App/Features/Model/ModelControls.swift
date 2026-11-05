@@ -1,0 +1,229 @@
+import Foundation
+import HermesCore
+import Observation
+
+/// Model, reasoning level and speed of one chat, as the composer pills and the picker show and change them.
+///
+/// Changes apply at once on screen and are sent as session-scoped `config.set` calls; a refusal rolls the screen back.
+/// A chat that has no session yet (new chat before its first message) keeps the picks locally and hands them to
+/// `session.create` through `overrides`. What the server reports (`session.info`, the session result) is the truth
+/// whenever no change of this chat is in flight.
+@MainActor
+@Observable
+final class ModelControls {
+    /// A line shown above the composer: a heads-up or a failure.
+    struct Message: Equatable, Identifiable {
+        let id = UUID()
+        var text: String
+        var isInfo: Bool
+    }
+
+    /// A guarded model the server will only apply once the user agrees to `message`.
+    struct Confirmation: Equatable, Identifiable {
+        let id = UUID()
+        var message: String
+        var selection: ModelSelection
+    }
+
+    let catalog: ModelCatalog
+    let profile: String?
+
+    /// Raw model id (`claude-opus-4-6`, `nous/welcome`) and provider slug; either may be unknown.
+    private(set) var model: String?
+    private(set) var provider: String?
+    /// `nil`: the provider's default level.
+    private(set) var reasoning: ReasoningEffort?
+    private(set) var fast = false
+    var message: Message?
+    var confirmation: Confirmation?
+
+    @ObservationIgnored private let gateway: any GatewayServicing
+    /// The chat's runtime session id, resuming a stored session when needed; `nil` while the chat has no session yet.
+    /// Set by the chat view model right after it exists (the closure refers back to it).
+    @ObservationIgnored var resolveRuntime: @MainActor () async throws -> String? = { nil }
+    /// Picks made before the chat has a session.
+    @ObservationIgnored private var draft = SessionOverrides.none
+    @ObservationIgnored private var modelGeneration = 0
+    @ObservationIgnored private var reasoningGeneration = 0
+    @ObservationIgnored private var fastGeneration = 0
+    @ObservationIgnored private var inFlight = 0
+
+    init(catalog: ModelCatalog, profile: String?, gateway: any GatewayServicing, model: String? = nil) {
+        self.catalog = catalog
+        self.profile = profile
+        self.gateway = gateway
+        self.model = model?.isEmpty == true ? nil : model
+    }
+
+    // MARK: Derived state
+
+    var current: CurrentModel { CurrentModel(provider: provider, model: model) }
+
+    /// The catalog's idea of the chat's model, while a model is known and the catalog has loaded.
+    var capabilities: ModelCapabilities? {
+        guard let model, let options = catalog.options(for: profile) else { return nil }
+        return ModelPickerContent.capabilities(in: options, provider: provider, model: model)
+    }
+
+    /// Hidden only when the catalog says the model cannot reason (or says nothing and the session reported no level).
+    var supportsReasoning: Bool {
+        if let capabilities { return capabilities.reasoning }
+        return reasoning != nil
+    }
+
+    var supportsFast: Bool { capabilities?.fast == true }
+
+    /// "Off" is offered unless the model cannot run without thinking.
+    var canDisableReasoning: Bool { capabilities?.canDisableReasoning != false }
+
+    var reasoningLevels: [ReasoningEffort] {
+        (canDisableReasoning ? [.none] : []) + ReasoningEffort.selectable + (reasoning == .ultra ? [.ultra] : [])
+    }
+
+    /// What the reasoning pill shows: the chat's level, else the server's default.
+    var effectiveReasoning: ReasoningEffort { reasoning ?? .default }
+
+    /// Fast mode as shown: only on a model that has it (a switch away from one drops it).
+    var showsFast: Bool { fast && (capabilities?.fast ?? true) }
+
+    /// The text of the model pill; `nil` while no model is known.
+    var pillLabel: String? {
+        guard let model, !model.isEmpty else { return nil }
+        return ModelDisplayName.pillLabel(model, fastMode: showsFast)
+    }
+
+    /// Picks the user made before the chat had a session: what `session.create` should start with.
+    var overrides: SessionOverrides { draft }
+
+    // MARK: Server truth
+
+    /// A session was created or resumed: its state replaces everything, the local draft has been delivered.
+    func adopt(_ live: LiveSession) {
+        draft = .none
+        guard inFlight == 0 else { return }
+        apply(model: live.model, provider: live.provider, reasoning: live.reasoningEffort, fast: live.fast)
+    }
+
+    /// `session.info`: fields the event carries replace the local state unless a change of this chat is still in flight.
+    func adopt(model: String?, provider: String?, reasoningEffort: String?, fast: Bool?) {
+        guard inFlight == 0 else { return }
+        apply(model: model, provider: provider, reasoning: reasoningEffort, fast: fast)
+    }
+
+    private func apply(model: String?, provider: String?, reasoning: String?, fast: Bool?) {
+        if let model, !model.isEmpty {
+            // A provider belongs to its model: a different model invalidates what was known.
+            if model != self.model { self.provider = nil }
+            self.model = model
+        }
+        if let provider, !provider.isEmpty { self.provider = provider }
+        if let reasoning { self.reasoning = ReasoningEffort(serverValue: reasoning) }
+        if let fast { self.fast = fast }
+    }
+
+    // MARK: Intents
+
+    /// Switches the chat's model. `confirmExpensive` answers a `Confirmation`.
+    func pick(_ selection: ModelSelection, confirmExpensive: Bool = false) async {
+        guard !selection.model.isEmpty else { return }
+        modelGeneration += 1
+        let mine = modelGeneration
+        let before = snapshot
+        model = selection.model
+        provider = selection.provider.isEmpty ? nil : selection.provider
+        message = nil
+        inFlight += 1
+        defer { inFlight -= 1 }
+        do {
+            guard let runtimeID = try await resolveRuntime() else {
+                if mine == modelGeneration { draft.model = selection }
+                return
+            }
+            let result = try await gateway.setSessionModel(
+                runtimeID: runtimeID, provider: selection.provider, model: selection.model, confirmExpensive: confirmExpensive
+            )
+            guard mine == modelGeneration else { return }
+            switch result {
+            case let .applied(_, deferred):
+                if deferred {
+                    let name = ModelDisplayName.displayName(selection.model)
+                    message = Message(text: "\(name) applies from the next turn.", isInfo: true)
+                }
+            case let .confirmationRequired(text):
+                restore(before)
+                if confirmExpensive {
+                    message = Message(text: "The server asked for confirmation again. The model was not changed.", isInfo: false)
+                } else {
+                    confirmation = Confirmation(message: text, selection: selection)
+                }
+            }
+        } catch {
+            guard mine == modelGeneration else { return }
+            restore(before)
+            message = Message(text: "Couldn't switch the model. \(ChatErrorText.describe(error))", isInfo: false)
+        }
+    }
+
+    /// The user agreed to the pending `confirmation`.
+    func confirmPendingModel() async {
+        guard let pending = confirmation else { return }
+        confirmation = nil
+        await pick(pending.selection, confirmExpensive: true)
+    }
+
+    func setReasoning(_ effort: ReasoningEffort) async {
+        reasoningGeneration += 1
+        let mine = reasoningGeneration
+        let before = reasoning
+        reasoning = effort
+        message = nil
+        inFlight += 1
+        defer { inFlight -= 1 }
+        do {
+            guard let runtimeID = try await resolveRuntime() else {
+                if mine == reasoningGeneration { draft.reasoning = effort }
+                return
+            }
+            try await gateway.setSessionReasoning(runtimeID: runtimeID, effort: effort)
+        } catch {
+            guard mine == reasoningGeneration else { return }
+            reasoning = before
+            message = Message(text: "Couldn't change the reasoning level. \(ChatErrorText.describe(error))", isInfo: false)
+        }
+    }
+
+    func setFast(_ enabled: Bool) async {
+        fastGeneration += 1
+        let mine = fastGeneration
+        let before = fast
+        fast = enabled
+        message = nil
+        inFlight += 1
+        defer { inFlight -= 1 }
+        do {
+            guard let runtimeID = try await resolveRuntime() else {
+                if mine == fastGeneration { draft.fast = enabled }
+                return
+            }
+            try await gateway.setSessionFast(runtimeID: runtimeID, enabled: enabled)
+        } catch {
+            guard mine == fastGeneration else { return }
+            fast = before
+            message = Message(text: "Couldn't change the speed. \(ChatErrorText.describe(error))", isInfo: false)
+        }
+    }
+
+    // MARK: Rollback
+
+    private struct Snapshot {
+        var model: String?
+        var provider: String?
+    }
+
+    private var snapshot: Snapshot { Snapshot(model: model, provider: provider) }
+
+    private func restore(_ snapshot: Snapshot) {
+        model = snapshot.model
+        provider = snapshot.provider
+    }
+}

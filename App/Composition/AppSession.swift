@@ -18,6 +18,8 @@ final class AppSession {
     let chatList: ChatListViewModel
     let bots: BotsViewModel
     let settings: SettingsViewModel
+    /// The host's model catalog, shared by every chat and Settings.
+    let models: ModelCatalog
     /// Stored transcripts of recently seen chats (instant re-open) and the background fill of it.
     let transcripts: TranscriptCache
     let prefetcher: HistoryPrefetcher
@@ -48,7 +50,11 @@ final class AppSession {
             dashboard: dashboard, gateway: gateway, sleep: sleep, pins: LocalPinStore(server: account.server.description)
         )
         bots = BotsViewModel(gateway: gateway, sleep: sleep)
-        settings = SettingsViewModel(account: account, dashboard: dashboard, preferences: preferences, signOut: signOut)
+        let models = ModelCatalog(dashboard: dashboard)
+        self.models = models
+        settings = SettingsViewModel(
+            account: account, dashboard: dashboard, preferences: preferences, catalog: models, signOut: signOut
+        )
         let transcripts = TranscriptCache()
         self.transcripts = transcripts
         prefetcher = HistoryPrefetcher(dashboard: dashboard, cache: transcripts)
@@ -79,6 +85,7 @@ final class AppSession {
         let chatList = chatList
         let bots = bots
         let settings = settings
+        let models = models
         chatList.onSessionsLoaded = { [weak self] sessions in
             self?.prefetcher.prefetch(HistoryPrefetcher.candidates(in: sessions))
         }
@@ -87,7 +94,8 @@ final class AppSession {
             async let list: Void = chatList.loadIfNeeded()
             async let botList: Void = bots.loadIfNeeded()
             async let facts: Void = settings.load()
-            _ = await (list, botList, facts)
+            async let modelOptions: Void = models.load(profile: nil)
+            _ = await (list, botList, facts, modelOptions)
         }
     }
 

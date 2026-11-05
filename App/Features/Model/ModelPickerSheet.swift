@@ -1,0 +1,154 @@
+import HermesCore
+import SwiftUI
+
+/// What the sheet changes.
+enum ModelPickerMode {
+    /// This chat's model, reasoning level and speed.
+    case chat
+    /// The profile default for new chats (Settings).
+    case defaultModel
+}
+
+/// The model picker: authenticated providers as sections, search, capability badges, the current model checked.
+/// In chat mode the reasoning level and fast mode of the current model sit above the list.
+struct ModelPickerSheet: View {
+    let mode: ModelPickerMode
+    let catalog: ModelCatalog
+    let profile: String?
+    let current: CurrentModel
+    /// A turn is streaming: a pick applies from the next one.
+    var isTurnRunning = false
+    var controls: ModelControls?
+    let onPick: (ModelSelection) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+
+    var body: some View {
+        NavigationStack {
+            content
+                .navigationTitle(mode == .chat ? "Model" : "Default model")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { dismiss() }
+                            .accessibilityIdentifier("model.done")
+                    }
+                }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .task { await catalog.load(profile: profile) }
+        .accessibilityIdentifier("model.picker")
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if let options = catalog.options(for: profile) {
+            list(options)
+        } else if catalog.hasFailed(profile), !catalog.isLoading(profile) {
+            ContentUnavailableView {
+                Label("Couldn't load models", systemImage: "exclamationmark.triangle")
+            } description: {
+                Text("Hermes couldn't reach the model list on this gateway.")
+            } actions: {
+                Button("Try again") { Task { await catalog.load(profile: profile, force: true) } }
+                    .buttonStyle(.borderedProminent)
+            }
+        } else {
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func list(_ options: ModelOptions) -> some View {
+        let sections = ModelPickerContent.sections(options: options, current: current, query: query)
+        return List {
+            if mode == .chat, let controls, controls.supportsReasoning || controls.supportsFast {
+                ThinkingSection(controls: controls)
+            }
+            ForEach(sections) { section in
+                Section {
+                    ForEach(section.rows) { row in
+                        Button {
+                            onPick(row.selection)
+                            dismiss()
+                        } label: {
+                            ModelRow(row: row)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("model.row.\(row.model)")
+                    }
+                } header: {
+                    Text(section.title)
+                } footer: {
+                    if section.id == sections.last?.id, isTurnRunning, mode == .chat {
+                        Text("A model picked while Hermes is working applies from the next turn.")
+                    }
+                }
+            }
+            if sections.isEmpty {
+                ContentUnavailableView.search(text: query)
+                    .listRowBackground(Color.clear)
+            }
+        }
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search models")
+        .scrollDismissesKeyboard(.interactively)
+    }
+}
+
+private struct ModelRow: View {
+    let row: ModelPickerRow
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.m) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
+                Text(row.title).font(.body).foregroundStyle(.primary)
+                Text(row.model).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            }
+            Spacer(minLength: Theme.Spacing.s)
+            if row.capabilities.reasoning {
+                Image(systemName: "brain").foregroundStyle(.secondary).accessibilityLabel("Reasoning")
+            }
+            if row.capabilities.fast {
+                Image(systemName: "bolt.fill").foregroundStyle(.secondary).accessibilityLabel("Fast mode")
+            }
+            Image(systemName: "checkmark")
+                .fontWeight(.semibold)
+                .foregroundStyle(Color.accentColor)
+                .opacity(row.isCurrent ? 1 : 0)
+                .accessibilityHidden(!row.isCurrent)
+                .accessibilityLabel("Current")
+        }
+        .font(.footnote)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(row.isCurrent ? .isSelected : [])
+    }
+}
+
+/// Reasoning level and fast mode of the chat's current model.
+private struct ThinkingSection: View {
+    let controls: ModelControls
+
+    var body: some View {
+        Section("Thinking") {
+            if controls.supportsReasoning {
+                Picker("Reasoning", selection: Binding(
+                    get: { controls.effectiveReasoning },
+                    set: { level in Task { await controls.setReasoning(level) } }
+                )) {
+                    ForEach(controls.reasoningLevels, id: \.self) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.menu)
+                .accessibilityIdentifier("model.reasoning")
+            }
+            if controls.supportsFast {
+                Toggle("Fast mode", isOn: Binding(
+                    get: { controls.fast },
+                    set: { enabled in Task { await controls.setFast(enabled) } }
+                ))
+                .accessibilityIdentifier("model.fast")
+            }
+        }
+    }
+}

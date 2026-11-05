@@ -55,6 +55,13 @@ final class FakeDashboard: DashboardServicing {
         var modelInfoResult: Result<ModelInfo, any Error> = .success(
             ModelInfo(model: "anthropic/claude-opus-4.6", provider: "auto", effectiveContextLength: 1_000_000)
         )
+        var modelOptionsResult: Result<ModelOptions, any Error> = .success(FakeDashboard.sampleModelOptions)
+        /// Held (after the call was recorded) until the gate opens.
+        var modelOptionsGate: AsyncGate?
+        /// Scripted answers of `setDefaultModel`, consumed in order; the last one repeats.
+        var setDefaultModelResults: [Result<ModelSwitchResult, any Error>] = [.success(.applied(model: nil, deferred: false))]
+        /// `(provider, model, confirmExpensive)` of every `setDefaultModel` call.
+        var setDefaultModelRequests: [(provider: String, model: String, confirm: Bool)] = []
     }
 
     let state = Mutex(State())
@@ -82,6 +89,47 @@ final class FakeDashboard: DashboardServicing {
     func status() async throws -> ServerStatus { try record("status") { $0.statusResult } }
     func me() async throws -> UserIdentity { try record("me") { $0.meResult } }
     func modelInfo(profile: String?) async throws -> ModelInfo { try record("modelInfo") { $0.modelInfoResult } }
+
+    /// Like the live host (a free tier with one reasoning model, Anthropic with a fast-capable model) plus one provider
+    /// the account has no credentials for.
+    static let sampleModelOptions = ModelOptions(
+        providers: [
+            ModelProviderOption(
+                slug: "nous", name: "Nous · free tier", models: ["nous/welcome"],
+                capabilities: ["nous/welcome": ModelCapabilities(reasoning: true, canDisableReasoning: true)]
+            ),
+            ModelProviderOption(
+                slug: "anthropic", name: "Anthropic", models: ["claude-opus-5", "claude-sonnet-4-6"],
+                capabilities: [
+                    "claude-opus-5": ModelCapabilities(fast: true, reasoning: true),
+                    "claude-sonnet-4-6": ModelCapabilities(reasoning: true),
+                ]
+            ),
+            ModelProviderOption(slug: "openrouter", name: "OpenRouter", models: ["x/y"], authenticated: false),
+        ],
+        model: "anthropic/claude-opus-4.6", provider: "auto"
+    )
+
+    func modelOptions(profile: String?) async throws -> ModelOptions {
+        let (gate, outcome) = state.withLock { state -> (AsyncGate?, Result<ModelOptions, any Error>) in
+            state.calls.append("modelOptions")
+            return (state.modelOptionsGate, state.modelOptionsResult)
+        }
+        await gate?.wait()
+        return try outcome.get()
+    }
+
+    func setDefaultModel(
+        provider: String, model: String, profile: String?, confirmExpensive: Bool
+    ) async throws -> ModelSwitchResult {
+        try state.withLock { state in
+            state.calls.append("setDefaultModel(\(provider),\(model),\(confirmExpensive))")
+            state.setDefaultModelRequests.append((provider, model, confirmExpensive))
+            let queue = state.setDefaultModelResults
+            let result = queue.count > 1 ? state.setDefaultModelResults.removeFirst() : queue[0]
+            return try result.get()
+        }
+    }
 
     func listSessions(profile: String?, limit: Int, offset: Int) async throws -> SessionPage {
         state.withLock { $0.sessionLimits.append(limit) }
@@ -155,6 +203,18 @@ final class FakeGateway: GatewayServicing {
         var listBotsGate: AsyncGate?
         var approvalAnswers: [(id: String, choice: ApprovalChoice)] = []
         var clarifyAnswers: [(id: String, answers: [String: String]?)] = []
+        /// Overrides of every `createSession` call.
+        var createOverrides: [SessionOverrides] = []
+        /// What `resumeSession` reports about the session's provider, reasoning level and speed.
+        var resumeProvider: String?
+        var resumeReasoning: String?
+        var resumeFast: Bool?
+        /// Scripted answers of `setSessionModel`, consumed in order; the last one repeats.
+        var setModelResults: [Result<ModelSwitchResult, any Error>] = [.success(.applied(model: nil, deferred: false))]
+        /// Held (after the call was recorded) until the gate opens.
+        var setModelGate: AsyncGate?
+        /// Makes `setSessionReasoning` / `setSessionFast` throw.
+        var settingError: (any Error)?
     }
 
     let state = Mutex(State())
@@ -224,11 +284,42 @@ final class FakeGateway: GatewayServicing {
     /// True once a view model has subscribed to events (lets tests wait for subscription instead of sleeping).
     var hasEventSubscribers: Bool { state.withLock { !$0.eventContinuations.isEmpty } }
 
-    func createSession(profile: String?, title: String?, hidden: Bool) async throws -> LiveSession {
+    func createSession(profile: String?, title: String?, hidden: Bool, overrides: SessionOverrides) async throws -> LiveSession {
         state.withLock { state in
             state.calls.append("create(\(profile ?? "nil"),\(title ?? "nil"),\(hidden))")
+            state.createOverrides.append(overrides)
             defer { state.nextRuntimeID += 1 }
-            return LiveSession(runtimeID: "rt\(state.nextRuntimeID)", storedID: "stored\(state.nextRuntimeID)", running: false, model: "test-model")
+            return LiveSession(
+                runtimeID: "rt\(state.nextRuntimeID)", storedID: "stored\(state.nextRuntimeID)", running: false,
+                model: overrides.model?.model ?? "test-model", provider: overrides.model?.provider ?? "test-provider",
+                reasoningEffort: overrides.reasoning?.rawValue, fast: overrides.fast
+            )
+        }
+    }
+
+    func setSessionModel(
+        runtimeID: String, provider: String, model: String, confirmExpensive: Bool
+    ) async throws -> ModelSwitchResult {
+        let (gate, outcome) = state.withLock { state -> (AsyncGate?, Result<ModelSwitchResult, any Error>) in
+            state.calls.append("setModel(\(runtimeID),\(provider),\(model),\(confirmExpensive))")
+            let result = state.setModelResults.count > 1 ? state.setModelResults.removeFirst() : state.setModelResults[0]
+            return (state.setModelGate, result)
+        }
+        await gate?.wait()
+        return try outcome.get()
+    }
+
+    func setSessionReasoning(runtimeID: String, effort: ReasoningEffort) async throws {
+        try state.withLock { state in
+            state.calls.append("setReasoning(\(runtimeID),\(effort.rawValue))")
+            if let error = state.settingError { throw error }
+        }
+    }
+
+    func setSessionFast(runtimeID: String, enabled: Bool) async throws {
+        try state.withLock { state in
+            state.calls.append("setFast(\(runtimeID),\(enabled))")
+            if let error = state.settingError { throw error }
         }
     }
 
@@ -238,6 +329,7 @@ final class FakeGateway: GatewayServicing {
             if let error = state.resumeError { return (state.resumeGate, .failure(error)) }
             let live = LiveSession(
                 runtimeID: "rt-\(storedID)", storedID: storedID, running: state.resumeRunning, model: "test-model",
+                provider: state.resumeProvider, reasoningEffort: state.resumeReasoning, fast: state.resumeFast,
                 openRequests: state.resumeOpenRequests
             )
             return (state.resumeGate, .success(live))

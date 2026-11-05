@@ -36,7 +36,8 @@ public struct GatewayEvent: Hashable, Sendable {
         case statusUpdate(kind: String?, text: String?)
         /// `storedSessionID` is the payload's stored id; the event's `sessionID` stays the runtime id.
         case sessionTitle(storedSessionID: String?, title: String)
-        case sessionInfo(model: String?, provider: String?, running: Bool?)
+        /// `reasoningEffort`: the session's level (`""`/nil = provider default, `"none"` = thinking off); `fast`: speed tier.
+        case sessionInfo(model: String?, provider: String?, running: Bool?, reasoningEffort: String? = nil, fast: Bool? = nil)
         case sessionsChanged
         case error(message: String)
         /// A server request (approval/clarify) was withdrawn.
@@ -209,15 +210,31 @@ public struct LiveSession: Hashable, Sendable {
     public var storedID: String
     public var running: Bool
     public var model: String?
+    public var provider: String?
+    /// `session.info.reasoning_effort` as the server reported it (`""` = provider default).
+    public var reasoningEffort: String?
+    public var fast: Bool?
     /// Approval / clarify requests the server still waits on for this session (`open_requests` of `session.resume`).
     /// Authoritative after a (re)attach: replace any locally pending requests with this list.
     public var openRequests: [ServerRequest]
 
-    public init(runtimeID: String, storedID: String, running: Bool, model: String?, openRequests: [ServerRequest] = []) {
+    public init(
+        runtimeID: String,
+        storedID: String,
+        running: Bool,
+        model: String?,
+        provider: String? = nil,
+        reasoningEffort: String? = nil,
+        fast: Bool? = nil,
+        openRequests: [ServerRequest] = []
+    ) {
         self.runtimeID = runtimeID
         self.storedID = storedID
         self.running = running
         self.model = model
+        self.provider = provider
+        self.reasoningEffort = reasoningEffort
+        self.fast = fast
         self.openRequests = openRequests
     }
 }
@@ -280,7 +297,7 @@ public protocol GatewayServicing: Sendable {
     /// Approval / clarify requests. Each call is an independent subscriber.
     func serverRequests() -> AsyncStream<ServerRequest>
 
-    func createSession(profile: String?, title: String?, hidden: Bool) async throws -> LiveSession
+    func createSession(profile: String?, title: String?, hidden: Bool, overrides: SessionOverrides) async throws -> LiveSession
     /// Attaches this socket to a stored session so its events arrive. Safe to call again after reconnect.
     func resumeSession(storedID: String, profile: String?) async throws -> LiveSession
     func submit(runtimeID: String, text: String) async throws -> SubmitReceipt
@@ -296,4 +313,21 @@ public protocol GatewayServicing: Sendable {
     func listBots() async throws -> [BotProfile]
     /// Avatar image bytes, `nil` when the profile has none.
     func botAvatar(profile: String) async throws -> Data?
+
+    // MARK: Per-chat model settings (`config.set`, session scoped)
+
+    /// Switches the chat's model. A busy session answers `.applied(deferred: true)`: the pick lands at the next turn.
+    /// A guarded target answers `.confirmationRequired` until `confirmExpensive` is sent.
+    func setSessionModel(
+        runtimeID: String, provider: String, model: String, confirmExpensive: Bool
+    ) async throws -> ModelSwitchResult
+    func setSessionReasoning(runtimeID: String, effort: ReasoningEffort) async throws
+    func setSessionFast(runtimeID: String, enabled: Bool) async throws
+}
+
+extension GatewayServicing {
+    /// A chat that starts with the profile's own model, reasoning level and speed.
+    public func createSession(profile: String?, title: String?, hidden: Bool) async throws -> LiveSession {
+        try await createSession(profile: profile, title: title, hidden: hidden, overrides: .none)
+    }
 }

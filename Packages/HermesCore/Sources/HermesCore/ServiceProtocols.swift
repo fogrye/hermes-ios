@@ -85,6 +85,13 @@ public protocol DashboardServicing: Sendable {
     func status() async throws -> ServerStatus
     func me() async throws -> UserIdentity
     func modelInfo(profile: String?) async throws -> ModelInfo
+    /// `GET /api/model/options`: the providers and models the host offers, with their capabilities.
+    func modelOptions(profile: String?) async throws -> ModelOptions
+    /// `POST /api/model/set` (scope `main`): the profile's default model for NEW chats; writes the host's config.
+    /// A guarded target answers `.confirmationRequired` until `confirmExpensive` is sent.
+    func setDefaultModel(
+        provider: String, model: String, profile: String?, confirmExpensive: Bool
+    ) async throws -> ModelSwitchResult
 
     /// `order=recent`, `archived=exclude`; pinned rows the server back-fills beyond `limit` are kept.
     func listSessions(profile: String?, limit: Int, offset: Int) async throws -> SessionPage

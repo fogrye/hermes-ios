@@ -56,6 +56,12 @@ struct SlowDeleteDashboard: DashboardServicing {
     func status() async throws -> ServerStatus { try await base.status() }
     func me() async throws -> UserIdentity { try await base.me() }
     func modelInfo(profile: String?) async throws -> ModelInfo { try await base.modelInfo(profile: profile) }
+    func modelOptions(profile: String?) async throws -> ModelOptions { try await base.modelOptions(profile: profile) }
+    func setDefaultModel(
+        provider: String, model: String, profile: String?, confirmExpensive: Bool
+    ) async throws -> ModelSwitchResult {
+        try await base.setDefaultModel(provider: provider, model: model, profile: profile, confirmExpensive: confirmExpensive)
+    }
     func listSessions(profile: String?, limit: Int, offset: Int) async throws -> SessionPage {
         // A held call answers with what the server said when it was *issued*, after the gate opens: stale data.
         if let listHold, listHold.takeArmed() {

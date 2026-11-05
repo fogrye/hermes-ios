@@ -34,6 +34,8 @@ final class ChatViewModel {
     let target: ChatTarget
     let composer: ComposerViewModel
     let images: MediaImageLoader
+    /// Model, reasoning level and speed of this chat (the composer's pills and picker).
+    let modelControls: ModelControls
 
     private(set) var phase: Phase
     private(set) var transcript = ChatTranscript()
@@ -114,6 +116,7 @@ final class ChatViewModel {
         drafts: ChatDraftStore = ChatDraftStore(),
         history cachedHistory: [RawMessage]? = nil,
         fallbackModel: String? = nil,
+        models: ModelCatalog? = nil,
         haptics: ComposerHaptics = .live,
         sleep: @escaping Sleep = Sleeper.real,
         coalescingInterval: Duration = .milliseconds(33),
@@ -129,6 +132,9 @@ final class ChatViewModel {
         self.now = now
         composer = ComposerViewModel(makeRecorder: makeRecorder, makeTranscriber: makeTranscriber, haptics: haptics)
         images = MediaImageLoader(dashboard: dashboard)
+        modelControls = ModelControls(
+            catalog: models ?? ModelCatalog(dashboard: dashboard), profile: target.profile, gateway: gateway
+        )
 
         let stored: String?
         switch target {
@@ -165,6 +171,9 @@ final class ChatViewModel {
             phase = stored == nil ? .ready : .loading
             tracksFreshness = stored == nil
         }
+        modelControls.adopt(model: model, provider: nil, reasoningEffort: nil, fast: nil)
+        modelControls.resolveRuntime = { [weak self] in try await self?.runtimeIDForModelChange() }
+        composer.modelControls = modelControls
         if let key = target.draftKey, let draft = drafts.draft(for: key) { composer.draft = draft }
     }
 
@@ -206,10 +215,10 @@ final class ChatViewModel {
         return text.isEmpty ? "Thinking" : text
     }
 
-    /// Model name without the provider prefix ("anthropic/claude-opus-4.6" → "claude-opus-4.6").
+    /// The model's friendly name for the header ("claude-opus-4-6" → "Opus 4.6"); follows picks made on this screen.
     var modelSubtitle: String? {
-        guard let model, !model.isEmpty else { return nil }
-        return model.split(separator: "/").last.map(String.init) ?? model
+        guard let model = modelControls.model, !model.isEmpty else { return nil }
+        return ModelDisplayName.displayName(model)
     }
 
     var isReconnecting: Bool {
@@ -420,6 +429,7 @@ final class ChatViewModel {
         runtime = live
         storedSessionID = live.storedID
         if let liveModel = live.model, !liveModel.isEmpty { model = liveModel }
+        modelControls.adopt(live)
     }
 
     /// The server's open approval/clarify requests are the truth after a resume: drop cards it no longer waits for.

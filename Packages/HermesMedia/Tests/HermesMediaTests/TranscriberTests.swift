@@ -16,6 +16,10 @@ private struct FakeDashboard: DashboardServicing {
     func status() async throws -> ServerStatus { throw Unused() }
     func me() async throws -> UserIdentity { throw Unused() }
     func modelInfo(profile: String?) async throws -> ModelInfo { throw Unused() }
+    func modelOptions(profile: String?) async throws -> ModelOptions { throw Unused() }
+    func setDefaultModel(
+        provider: String, model: String, profile: String?, confirmExpensive: Bool
+    ) async throws -> ModelSwitchResult { throw Unused() }
     func listSessions(profile: String?, limit: Int, offset: Int) async throws -> SessionPage { throw Unused() }
     func searchSessions(query: String, profile: String?, limit: Int) async throws -> [SessionSummary] { throw Unused() }
     func messages(sessionID: String, profile: String?) async throws -> [RawMessage] { throw Unused() }
