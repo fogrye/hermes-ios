@@ -162,4 +162,75 @@ extension GatewayClient {
               let comma = dataURL.firstIndex(of: ",") else { return nil }
         return Data(base64Encoded: String(dataURL[dataURL.index(after: comma)...]))
     }
+
+    // MARK: - GatewayServicing: agents (profiles)
+
+    public func describeProfile(name: String) async throws -> ProfileDescription {
+        let result = try await call("profiles.describe", .object(["name": .string(name)]))
+        guard let data = try? JSONEncoder().encode(result), let description = try? JSONDecoder().decode(ProfileDescription.self, from: data)
+        else { throw GatewayError.decoding("profiles.describe: unexpected result") }
+        return description
+    }
+
+    public func configureProfile(name: String, changes: ProfileChanges) async throws -> ProfileConfigureResult {
+        var params: [String: JSONValue] = ["name": .string(name)]
+        if let soul = changes.soul { params["soul"] = .string(soul) }
+        if let description = changes.description { params["description"] = .string(description) }
+        if let model = changes.model {
+            params["model"] = .string(model.model)
+            params["provider"] = .string(model.provider)
+            if changes.confirmExpensiveModel { params["confirm_expensive_model"] = .bool(true) }
+        }
+        if let skills = changes.disabledSkills { params["disabled_skills"] = .array(skills.map { .string($0) }) }
+        if let toolsets = changes.enabledToolsets { params["enabled_toolsets"] = .array(toolsets.map { .string($0) }) }
+        if let servers = changes.enabledMCPServers { params["enabled_mcp_servers"] = .array(servers.map { .string($0) }) }
+        if let uiMeta = changes.uiMeta { params["ui_meta"] = .object(uiMeta.mapValues { $0 }) }
+        if let revisions = changes.uiMetaExpectedRevisions {
+            params["ui_meta_expected_revisions"] = .object(revisions.mapValues { .number(Double($0)) })
+        }
+        return ProfileConfigureResult(result: try await call("profiles.configure", .object(params)))
+    }
+
+    public func createProfile(_ profile: NewProfile) async throws -> ProfileCreation {
+        var params: [String: JSONValue] = [
+            "name": .string(profile.name),
+            "description": .string(profile.description),
+            "no_skills": .bool(profile.noSkills),
+            "mirror_credentials": .bool(profile.mirrorCredentials),
+        ]
+        if let cloneFrom = profile.cloneFrom { params["clone_from"] = .string(cloneFrom) }
+        if let soul = profile.soul { params["soul"] = .string(soul) }
+        if let model = profile.model {
+            params["model"] = .string(model.model)
+            params["provider"] = .string(model.provider)
+        }
+        let result = try await call("profiles.create", .object(params))
+        return ProfileCreation(
+            name: result["name"]?.stringValue ?? profile.name,
+            soulWritten: result["soul_written"]?.boolValue ?? false,
+            modelSet: result["model_set"]?.boolValue ?? false
+        )
+    }
+
+    public func setProfileAvatar(name: String, imageData: Data, mimeType: String) async throws {
+        _ = try await call("profiles.set_asset", .object([
+            "name": .string(name), "asset": .string("avatar"),
+            "data": .string("data:\(mimeType);base64,\(imageData.base64EncodedString())"),
+        ]))
+    }
+
+    public func clearProfileAvatar(name: String) async throws {
+        _ = try await call("profiles.set_asset", .object(["name": .string(name), "asset": .string("avatar"), "clear": .bool(true)]))
+    }
+
+    public func profileReasoning(name: String) async throws -> ReasoningEffort {
+        let result = try await call("config.get", .object(["key": .string("reasoning"), "profile": .string(name)]))
+        return ReasoningEffort(serverValue: result["value"]?.stringValue) ?? .default
+    }
+
+    public func setProfileReasoning(name: String, effort: ReasoningEffort) async throws {
+        _ = try await call("config.set", .object([
+            "key": .string("reasoning"), "value": .string(effort.rawValue), "scope": .string("global"), "profile": .string(name),
+        ]))
+    }
 }

@@ -1,0 +1,38 @@
+[
+  {
+    "name": "apple-notes",
+    "description": "Manage Apple Notes via memo CLI: create, search, edit.",
+    "category": "apple",
+    "locked": false,
+    "enabled": true,
+    "usage": 0,
+    "provenance": "bundled"
+  },
+  {
+    "name": "apple-reminders",
+    "description": "Apple Reminders via remindctl: add, list, complete.",
+    "category": "apple",
+    "locked": false,
+    "enabled": false,
+    "usage": 0,
+    "provenance": "bundled"
+  },
+  {
+    "name": "findmy",
+    "description": "Track Apple devices/AirTags via FindMy.app on macOS.",
+    "category": "apple",
+    "locked": false,
+    "enabled": true,
+    "usage": 0,
+    "provenance": "bundled"
+  },
+  {
+    "name": "imessage",
+    "description": "Send and receive iMessages/SMS via the imsg CLI on macOS.",
+    "category": "apple",
+    "locked": false,
+    "enabled": true,
+    "usage": 0,
+    "provenance": "bundled"
+  }
+]

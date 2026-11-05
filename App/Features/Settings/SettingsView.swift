@@ -1,12 +1,13 @@
 import HermesCore
 import SwiftUI
 
-/// Settings tab: account and server facts, chat preferences, about, sign out.
+/// Settings tab: account, the agents (each configured on its own page), chat preferences, models, about, sign out.
 ///
 /// Every row exists from the first frame: values that are still on their way show as redacted placeholders of the same
 /// size and are replaced in place, so nothing is inserted above or below what the reader sees.
 struct SettingsView: View {
     @Bindable var model: SettingsViewModel
+    var bots: BotsViewModel
     var connectionState: GatewayConnectionState
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -33,36 +34,7 @@ struct SettingsView: View {
                 }
             }
 
-            Section {
-                Button { model.isPickingDefaultModel = true } label: {
-                    LabeledContent("Default model") {
-                        HStack(spacing: Theme.Spacing.xs) {
-                            if let title = model.defaultModelTitle {
-                                Text(title)
-                            } else if model.hasLoaded {
-                                Text("—")
-                            } else {
-                                Text("model name").redacted(reason: .placeholder)
-                            }
-                            if model.isSavingDefaultModel {
-                                ProgressView().controlSize(.small)
-                            } else {
-                                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-                            }
-                        }
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(model.isSavingDefaultModel)
-                .accessibilityIdentifier("settings.defaultModel")
-                row("Provider", model.modelProvider, placeholder: "provider")
-                row("Context length", model.contextLength, placeholder: "1,000,000 tokens")
-            } header: {
-                Text("Model")
-            } footer: {
-                Text("Used for new chats. Change a single chat's model from its composer.")
-            }
+            agentsSection
 
             Section("Chat") {
                 Toggle("Show reasoning", isOn: $preferences.showReasoning)
@@ -72,6 +44,14 @@ struct SettingsView: View {
                         Text(engine.title).tag(engine)
                     }
                 }
+            }
+
+            Section {
+                editModelsRow
+            } header: {
+                Text("Models")
+            } footer: {
+                Text("Choose which models the pickers list. This stays on this iPhone.")
             }
 
             Section("About") {
@@ -87,8 +67,15 @@ struct SettingsView: View {
         }
         .navigationTitle("Settings")
         // The session already loaded these when it started; this only refreshes values older than half a minute.
-        .task { await model.revalidate() }
-        .refreshable { await model.load() }
+        .task {
+            await model.revalidate()
+            await bots.revalidate()
+            await model.catalog.load(profile: nil)
+        }
+        .refreshable {
+            await model.load()
+            await bots.refresh()
+        }
         .animation(.easeOut(duration: 0.2), value: model.hasLoaded)
         .confirmationDialog("Sign out of Hermes?", isPresented: $model.isConfirmingSignOut, titleVisibility: .visible) {
             Button("Sign out", role: .destructive) { Task { await model.confirmSignOut() } }
@@ -96,39 +83,70 @@ struct SettingsView: View {
         } message: {
             Text("You'll need to sign in again to use \(model.serverURL).")
         }
-        .sheet(isPresented: $model.isPickingDefaultModel) {
-            ModelPickerSheet(
-                mode: .defaultModel, catalog: model.catalog, profile: nil, current: model.defaultModelSelection,
-                filter: model.filter,
-                onPick: { selection in Task { await model.pickDefaultModel(selection) } }
-            )
-        }
-        .alert(
-            "Change the default model?",
-            isPresented: Binding(
-                get: { model.defaultModelConfirmation != nil },
-                set: { if !$0 { model.defaultModelConfirmation = nil } }
-            ),
-            presenting: model.defaultModelConfirmation
-        ) { _ in
-            Button("Use model") { Task { await model.confirmDefaultModel() } }
-                .accessibilityIdentifier("settings.defaultModel.confirm")
-            Button("Cancel", role: .cancel) {}
-        } message: { confirmation in
-            Text(confirmation.message)
-        }
-        .alert(
-            "Default model not changed",
-            isPresented: Binding(
-                get: { model.defaultModelError != nil },
-                set: { if !$0 { model.defaultModelError = nil } }
-            )
-        ) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(model.defaultModelError ?? "")
+    }
+
+    // MARK: Agents
+
+    /// "Hermes (Default)" first, then the specialised agents. Rows of the same height stand in until the list is known.
+    private var agentsSection: some View {
+        Section {
+            if bots.bots.isEmpty {
+                ForEach(0..<2, id: \.self) { _ in agentPlaceholder }
+            } else {
+                ForEach(Self.ordered(bots.bots)) { bot in
+                    NavigationLink(value: AgentRoute(name: bot.name)) {
+                        AgentSettingsRow(bot: bot, avatar: bots.avatar(for: bot), size: avatarSize)
+                    }
+                    .accessibilityIdentifier("agent.row.\(bot.name)")
+                }
+            }
+        } header: {
+            Text("Agents")
+        } footer: {
+            Text("Hermes handles everyday chats. Agents are specialists with their own model, skills and instructions.")
         }
     }
+
+    private var agentPlaceholder: some View {
+        HStack(spacing: Theme.Spacing.m) {
+            Circle().fill(.quaternary).frame(width: avatarSize, height: avatarSize)
+            VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
+                Text("Agent name").font(.headline)
+                Text("@handle").font(.subheadline)
+            }
+            .redacted(reason: .placeholder)
+        }
+        .frame(minHeight: avatarSize)
+        .padding(.vertical, Theme.Spacing.xs)
+        .accessibilityHidden(true)
+    }
+
+    /// The default agent first, then the others by name.
+    nonisolated static func ordered(_ bots: [BotProfile]) -> [BotProfile] {
+        bots.sorted { lhs, rhs in
+            if lhs.isDefault != rhs.isDefault { return lhs.isDefault }
+            return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
+        }
+    }
+
+    // MARK: Models
+
+    @ViewBuilder private var editModelsRow: some View {
+        if let options = model.catalog.options(for: nil) {
+            NavigationLink {
+                ManageModelsView(options: options, filter: model.filter)
+            } label: {
+                Label("Edit Models", systemImage: "slider.horizontal.3")
+            }
+            .accessibilityIdentifier("settings.editModels")
+        } else {
+            Label("Edit Models", systemImage: "slider.horizontal.3")
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("settings.editModels")
+        }
+    }
+
+    // MARK: Rows
 
     /// A value row: the value, a placeholder while the first load is out, "—" when the server had none.
     private func row(_ title: String, _ value: String?, placeholder: String) -> some View {
@@ -191,5 +209,32 @@ struct SettingsView: View {
         let version = info?["CFBundleShortVersionString"] as? String ?? "—"
         let build = info?["CFBundleVersion"] as? String ?? "—"
         return "\(version) (\(build))"
+    }
+}
+
+/// One agent in Settings: avatar, name (the default one is "Hermes (Default)"), handle and model.
+private struct AgentSettingsRow: View {
+    let bot: BotProfile
+    let avatar: UIImage?
+    let size: CGFloat
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.m) {
+            AvatarView(name: bot.title, image: avatar, color: bot.meta?.color.flatMap(Color.init(hex:)), size: size)
+            VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
+                Text(bot.isDefault ? "\(bot.title) (Default)" : bot.title).font(.headline).lineLimit(1)
+                Text(subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+            }
+        }
+        .frame(minHeight: size)
+        .padding(.vertical, Theme.Spacing.xs)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var subtitle: String {
+        var parts = ["@\(bot.name)"]
+        if let model = bot.model, !model.isEmpty { parts.append(ModelDisplayName.displayName(model)) }
+        if bot.meta?.hidden == true { parts.append("Hidden") }
+        return parts.joined(separator: " · ")
     }
 }

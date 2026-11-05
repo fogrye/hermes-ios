@@ -32,6 +32,8 @@ final class AppSession {
     private(set) var connectionState: GatewayConnectionState = .disconnected
 
     @ObservationIgnored private var connectionTask: Task<Void, Never>?
+    /// Agent pages by profile name, kept for the session so reopening one shows what it last knew at once.
+    @ObservationIgnored private var agentPages: [String: AgentPageViewModel] = [:]
     @ObservationIgnored private var warmUpTask: Task<Void, Never>?
     /// The gateway start; exposed so callers (and tests) can wait for it.
     @ObservationIgnored private(set) var startTask: Task<Void, Never>?
@@ -121,5 +123,29 @@ final class AppSession {
         await startTask?.value
         startTask = nil
         await gateway.stop()
+    }
+
+    /// The page of agent `name` (created on first use).
+    func agentPage(named name: String) -> AgentPageViewModel {
+        if let page = agentPages[name] { return page }
+        let page = AgentPageViewModel(
+            name: name, gateway: gateway, dashboard: dashboard, bots: bots, catalog: models, filter: modelFilter
+        )
+        page.onModelChanged = { [weak self] in
+            guard let self, name == "default" else { return }
+            Task { await self.settings.load() }
+        }
+        page.onDeleted = { [weak self] name in self?.agentWasDeleted(name) }
+        agentPages[name] = page
+        return page
+    }
+
+    private func agentWasDeleted(_ name: String) {
+        agentPages[name] = nil
+        bots.forget(name)
+        Task {
+            await bots.refresh()
+            chatList.requestRefresh()
+        }
     }
 }

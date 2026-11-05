@@ -1,0 +1,66 @@
+{
+  "name": "scout",
+  "description": "Research helper",
+  "soul": "# Scout\nYou research.",
+  "model": {
+    "provider": "anthropic",
+    "default": "claude-sonnet-5"
+  },
+  "skills": [
+    {
+      "name": "apple-notes",
+      "enabled": true
+    },
+    {
+      "name": "apple-reminders",
+      "enabled": false
+    },
+    {
+      "name": "findmy",
+      "enabled": true
+    }
+  ],
+  "toolsets": [
+    {
+      "name": "web",
+      "label": "🔍 Web Search & Scraping",
+      "description": "web_search, web_extract",
+      "tool_count": 2,
+      "enabled": true
+    },
+    {
+      "name": "browser",
+      "label": "🌐 Browser Automation",
+      "description": "navigate, click, type, scroll",
+      "tool_count": 4,
+      "enabled": false
+    },
+    {
+      "name": "terminal",
+      "label": "💻 Terminal & Processes",
+      "description": "terminal, process",
+      "tool_count": 2,
+      "enabled": true
+    },
+    {
+      "name": "file",
+      "label": "📁 File Operations",
+      "description": "read, write, patch, search",
+      "tool_count": 4,
+      "enabled": true
+    }
+  ],
+  "toolsets_pinned": false,
+  "mcp_servers": [
+    {
+      "name": "github",
+      "enabled": true,
+      "transport": "http"
+    },
+    {
+      "name": "local-files",
+      "enabled": false,
+      "transport": "stdio"
+    }
+  ]
+}

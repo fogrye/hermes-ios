@@ -30,52 +30,69 @@ struct DashboardClientModelTests {
         #expect(request.path == "/api/model/options")
         #expect(request.query == ["profile": "work"])
     }
+}
 
-    @Test func settingTheDefaultPostsTheMainScopeAssignment() async throws {
-        let transport = FakeHTTPTransport { _ in .json(#"{"ok":true,"provider":"anthropic","model":"claude-opus-5"}"#) }
-        let result = try await makeClient(transport: transport).setDefaultModel(
-            provider: "anthropic", model: "claude-opus-5", profile: nil, confirmExpensive: false
-        )
-        #expect(result == .applied(model: "claude-opus-5", deferred: false))
-        let request = try #require(transport.requests.first)
-        #expect(request.method == "POST")
-        #expect(request.path == "/api/model/set")
-        #expect(request.query.isEmpty)
-        #expect(request.json == .object([
-            "scope": .string("main"), "provider": .string("anthropic"), "model": .string("claude-opus-5"),
-        ]))
-    }
-
-    @Test func aGuardedModelAsksForConfirmationAndTheResendCarriesTheFlag() async throws {
-        let transport = FakeHTTPTransport { request in
-            request.json?["confirm_expensive_model"]?.boolValue == true
-                ? .json(#"{"ok":true,"provider":"anthropic","model":"claude-opus-5"}"#)
-                : .json(
-                    #"{"ok":false,"scope":"main","provider":"anthropic","model":"claude-opus-5","#
-                        + #""confirm_required":true,"confirm_message":"Opus is expensive."}"#
-                )
-        }
-        let client = makeClient(transport: transport)
-        let first = try await client.setDefaultModel(
-            provider: "anthropic", model: "claude-opus-5", profile: "work", confirmExpensive: false
-        )
-        #expect(first == .confirmationRequired(message: "Opus is expensive."))
-        #expect(transport.requests[0].json?["confirm_expensive_model"] == nil)
-
-        let second = try await client.setDefaultModel(
-            provider: "anthropic", model: "claude-opus-5", profile: "work", confirmExpensive: true
-        )
-        #expect(second == .applied(model: "claude-opus-5", deferred: false))
-        #expect(transport.requests[1].json?["confirm_expensive_model"] == .bool(true))
-        #expect(transport.requests[1].query == ["profile": "work"])
-    }
-
-    @Test func aRejectedAssignmentSurfacesTheServerDetail() async throws {
-        let transport = FakeHTTPTransport { _ in .json(400, #"{"detail":"scope must be 'main' or 'auxiliary'"}"#) }
-        await #expect(throws: DashboardError.http(status: 400, detail: "scope must be 'main' or 'auxiliary'")) {
-            try await makeClient(transport: transport).setDefaultModel(
-                provider: "p", model: "m", profile: nil, confirmExpensive: false
+@Suite("DashboardClient – agents (profiles)")
+struct DashboardClientAgentTests {
+    @Test func skillsAreFetchedForTheProfile() async throws {
+        let transport = FakeHTTPTransport { _ in
+            .json(
+                #"[{"name":"apple-notes","description":"Manage Apple Notes","category":"apple","locked":false,"enabled":true,"usage":0},"#
+                    + #"{"name":"findmy","description":"Track devices","category":"apple","enabled":false}]"#
             )
+        }
+        let skills = try await makeClient(transport: transport).skills(profile: "scout")
+        #expect(skills.map(\.name) == ["apple-notes", "findmy"])
+        #expect(skills.map(\.enabled) == [true, false])
+        let request = try #require(transport.requests.first)
+        #expect(request.method == "GET" && request.path == "/api/skills" && request.query == ["profile": "scout"])
+    }
+
+    @Test func theDefaultAgentsSkillsAreUnscoped() async throws {
+        let transport = FakeHTTPTransport { _ in .json("[]") }
+        _ = try await makeClient(transport: transport).skills(profile: nil)
+        #expect(try #require(transport.requests.first).query.isEmpty)
+    }
+
+    @Test func theInstructionsAreReadFromTheSoulEndpoint() async throws {
+        let transport = FakeHTTPTransport { _ in .json(##"{"content":"# Scout\nYou research.","exists":true}"##) }
+        let soul = try await makeClient(transport: transport).soul(profile: "scout")
+        #expect(soul == "# Scout\nYou research.")
+        #expect(try #require(transport.requests.first).path == "/api/profiles/scout/soul")
+    }
+
+    @Test func anAgentWithoutInstructionsReadsAsEmpty() async throws {
+        let transport = FakeHTTPTransport { _ in .json(#"{"content":null,"exists":false}"#) }
+        #expect(try await makeClient(transport: transport).soul(profile: "scout").isEmpty)
+    }
+
+    @Test func deletingAnAgentCallsTheProfileEndpoint() async throws {
+        let transport = FakeHTTPTransport { _ in .json(#"{"ok":true,"path":"/home/hermes/profiles/scout"}"#) }
+        let result = try await makeClient(transport: transport).deleteProfile(name: "scout")
+        #expect(result == ProfileDeletion(settlementPending: false))
+        let request = try #require(transport.requests.first)
+        #expect(request.method == "DELETE" && request.path == "/api/profiles/scout")
+    }
+
+    @Test func aDeletionThatIsStillSettlingIsReportedAsPending() async throws {
+        let transport = FakeHTTPTransport { _ in
+            .json(
+                #"{"ok":true,"path":"/p","identity_settled":false,"settlement_pending":true,"retry_command":"hermes profile delete scout"}"#
+            )
+        }
+        let result = try await makeClient(transport: transport).deleteProfile(name: "scout")
+        #expect(result.settlementPending)
+    }
+
+    @Test func deletingAnAlreadyDeletedAgentSucceeds() async throws {
+        let transport = FakeHTTPTransport { _ in .json(404, #"{"detail":"No profile named 'scout'."}"#) }
+        #expect(try await makeClient(transport: transport).deleteProfile(name: "scout") == ProfileDeletion())
+    }
+
+    @Test func theDefaultProfileCannotBeDeleted() async throws {
+        let transport = FakeHTTPTransport { _ in .json(400, #"{"detail":"Cannot delete the default profile (~/.hermes)."}"#) }
+        await #expect(throws: DashboardError.http(status: 400, detail: "Cannot delete the default profile (~/.hermes).")) {
+            try await makeClient(transport: transport).deleteProfile(name: "default")
         }
     }
 }

@@ -57,11 +57,6 @@ struct SlowDeleteDashboard: DashboardServicing {
     func me() async throws -> UserIdentity { try await base.me() }
     func modelInfo(profile: String?) async throws -> ModelInfo { try await base.modelInfo(profile: profile) }
     func modelOptions(profile: String?) async throws -> ModelOptions { try await base.modelOptions(profile: profile) }
-    func setDefaultModel(
-        provider: String, model: String, profile: String?, confirmExpensive: Bool
-    ) async throws -> ModelSwitchResult {
-        try await base.setDefaultModel(provider: provider, model: model, profile: profile, confirmExpensive: confirmExpensive)
-    }
     func listSessions(profile: String?, limit: Int, offset: Int) async throws -> SessionPage {
         // A held call answers with what the server said when it was *issued*, after the gate opens: stale data.
         if let listHold, listHold.takeArmed() {
@@ -95,6 +90,9 @@ struct SlowDeleteDashboard: DashboardServicing {
         try await base.deleteSession(sessionID: sessionID, profile: profile)
     }
     func media(path: String) async throws -> Data { try await base.media(path: path) }
+    func skills(profile: String?) async throws -> [SkillInfo] { try await base.skills(profile: profile) }
+    func soul(profile: String) async throws -> String { try await base.soul(profile: profile) }
+    func deleteProfile(name: String) async throws -> ProfileDeletion { try await base.deleteProfile(name: name) }
     func transcribe(audio: Data, mimeType: String, profile: String?) async throws -> String {
         try await base.transcribe(audio: audio, mimeType: mimeType, profile: profile)
     }

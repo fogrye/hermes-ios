@@ -95,6 +95,10 @@ public struct BotProfile: Hashable, Sendable, Decodable, Identifiable {
     /// A worker session is running a turn right now.
     public var isWorking: Bool
     public var meta: BotMeta?
+    /// The `hermes-bots` object exactly as the server holds it (keys this app does not know included), for merging writes.
+    public var rawMeta: JSONValue?
+    /// Revision of `hermes-bots` for compare-and-set writes; `nil` when the server does not report revisions.
+    public var metaRevision: Int?
 
     public var id: String { name }
 
@@ -121,7 +125,9 @@ public struct BotProfile: Hashable, Sendable, Decodable, Identifiable {
         lastSession: BotSessionRef? = nil,
         canonicalSession: BotSessionRef? = nil,
         isWorking: Bool = false,
-        meta: BotMeta? = nil
+        meta: BotMeta? = nil,
+        rawMeta: JSONValue? = nil,
+        metaRevision: Int? = nil
     ) {
         self.name = name
         self.displayName = displayName
@@ -134,6 +140,8 @@ public struct BotProfile: Hashable, Sendable, Decodable, Identifiable {
         self.canonicalSession = canonicalSession
         self.isWorking = isWorking
         self.meta = meta
+        self.rawMeta = rawMeta
+        self.metaRevision = metaRevision
     }
 
     enum CodingKeys: String, CodingKey {
@@ -145,14 +153,15 @@ public struct BotProfile: Hashable, Sendable, Decodable, Identifiable {
         case canonicalSession = "canonical_session"
         case workerSession = "worker_session"
         case uiMeta = "ui_meta"
+        case uiMetaRevisions = "ui_meta_revisions"
     }
 
     private struct UIMeta: Decodable {
-        var bots: BotMeta?
+        var bots: JSONValue?
         enum CodingKeys: String, CodingKey { case bots = "hermes-bots" }
         init(from decoder: any Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
-            bots = try? c.decodeIfPresent(BotMeta.self, forKey: .bots)
+            bots = try? c.decodeIfPresent(JSONValue.self, forKey: .bots)
         }
     }
 
@@ -168,6 +177,15 @@ public struct BotProfile: Hashable, Sendable, Decodable, Identifiable {
         lastSession = try? c.decodeIfPresent(BotSessionRef.self, forKey: .lastSession)
         canonicalSession = try? c.decodeIfPresent(BotSessionRef.self, forKey: .canonicalSession)
         isWorking = (try? c.decodeIfPresent(JSONValue.self, forKey: .workerSession)).map { !$0.isNull } ?? false
-        meta = (try? c.decodeIfPresent(UIMeta.self, forKey: .uiMeta))?.bots
+        let rawUIMeta = (try? c.decodeIfPresent(UIMeta.self, forKey: .uiMeta))?.bots
+        rawMeta = rawUIMeta
+        meta = rawUIMeta.flatMap { value in
+            (try? JSONEncoder().encode(value)).flatMap { try? JSONDecoder().decode(BotMeta.self, from: $0) }
+        }
+        if let revisions = try? c.decodeIfPresent([String: Int].self, forKey: .uiMetaRevisions) {
+            metaRevision = revisions["hermes-bots"] ?? 0
+        } else {
+            metaRevision = nil
+        }
     }
 }

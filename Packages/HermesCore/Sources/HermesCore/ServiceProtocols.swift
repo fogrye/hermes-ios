@@ -87,12 +87,6 @@ public protocol DashboardServicing: Sendable {
     func modelInfo(profile: String?) async throws -> ModelInfo
     /// `GET /api/model/options`: the providers and models the host offers, with their capabilities.
     func modelOptions(profile: String?) async throws -> ModelOptions
-    /// `POST /api/model/set` (scope `main`): the profile's default model for NEW chats; writes the host's config.
-    /// A guarded target answers `.confirmationRequired` until `confirmExpensive` is sent.
-    func setDefaultModel(
-        provider: String, model: String, profile: String?, confirmExpensive: Bool
-    ) async throws -> ModelSwitchResult
-
     /// `order=recent`, `archived=exclude`; pinned rows the server back-fills beyond `limit` are kept.
     func listSessions(profile: String?, limit: Int, offset: Int) async throws -> SessionPage
     func searchSessions(query: String, profile: String?, limit: Int) async throws -> [SessionSummary]
@@ -107,6 +101,15 @@ public protocol DashboardServicing: Sendable {
     func rename(sessionID: String, title: String?, profile: String?) async throws
     /// Idempotent: an already-deleted session succeeds.
     func deleteSession(sessionID: String, profile: String?) async throws
+
+    // MARK: Agents (profiles)
+
+    /// `GET /api/skills?profile=`: the profile's installed skills with category, description and on/off state.
+    func skills(profile: String?) async throws -> [SkillInfo]
+    /// `GET /api/profiles/{name}/soul`: the agent's instructions (SOUL.md); empty when it has none.
+    func soul(profile: String) async throws -> String
+    /// `DELETE /api/profiles/{name}`. Idempotent: an agent that is already gone succeeds. The default profile cannot be deleted.
+    func deleteProfile(name: String) async throws -> ProfileDeletion
 
     /// Image bytes for a host path referenced as `@image:<path>` (`/api/media`).
     func media(path: String) async throws -> Data

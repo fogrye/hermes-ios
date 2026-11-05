@@ -58,10 +58,9 @@ final class FakeDashboard: DashboardServicing {
         var modelOptionsResult: Result<ModelOptions, any Error> = .success(FakeDashboard.sampleModelOptions)
         /// Held (after the call was recorded) until the gate opens.
         var modelOptionsGate: AsyncGate?
-        /// Scripted answers of `setDefaultModel`, consumed in order; the last one repeats.
-        var setDefaultModelResults: [Result<ModelSwitchResult, any Error>] = [.success(.applied(model: nil, deferred: false))]
-        /// `(provider, model, confirmExpensive)` of every `setDefaultModel` call.
-        var setDefaultModelRequests: [(provider: String, model: String, confirm: Bool)] = []
+        var skillsResult: Result<[SkillInfo], any Error> = .success([])
+        var soulResult: Result<String, any Error> = .success("")
+        var deleteProfileResult: Result<ProfileDeletion, any Error> = .success(ProfileDeletion())
     }
 
     let state = Mutex(State())
@@ -119,18 +118,6 @@ final class FakeDashboard: DashboardServicing {
         return try outcome.get()
     }
 
-    func setDefaultModel(
-        provider: String, model: String, profile: String?, confirmExpensive: Bool
-    ) async throws -> ModelSwitchResult {
-        try state.withLock { state in
-            state.calls.append("setDefaultModel(\(provider),\(model),\(confirmExpensive))")
-            state.setDefaultModelRequests.append((provider, model, confirmExpensive))
-            let queue = state.setDefaultModelResults
-            let result = queue.count > 1 ? state.setDefaultModelResults.removeFirst() : queue[0]
-            return try result.get()
-        }
-    }
-
     func listSessions(profile: String?, limit: Int, offset: Int) async throws -> SessionPage {
         state.withLock { $0.sessionLimits.append(limit) }
         return try record("listSessions(offset:\(offset))") { $0.sessionsByOffset[offset] ?? $0.sessionsResult }
@@ -171,6 +158,10 @@ final class FakeDashboard: DashboardServicing {
 
     func media(path: String) async throws -> Data { try record("media(\(path))") { $0.mediaResult } }
 
+    func skills(profile: String?) async throws -> [SkillInfo] { try record("skills(\(profile ?? "nil"))") { $0.skillsResult } }
+    func soul(profile: String) async throws -> String { try record("soul(\(profile))") { $0.soulResult } }
+    func deleteProfile(name: String) async throws -> ProfileDeletion { try record("deleteProfile(\(name))") { $0.deleteProfileResult } }
+
     func transcribe(audio: Data, mimeType: String, profile: String?) async throws -> String {
         try record("transcribe") { $0.transcribeResult }
     }
@@ -196,6 +187,8 @@ final class FakeGateway: GatewayServicing {
         var resumeError: (any Error)?
         var submitResult: Result<SubmitReceipt, any Error> = .success(SubmitReceipt(status: .streaming, userRowID: 1))
         var bots: [BotProfile] = []
+        /// Answers of the next `listBots` calls, consumed in order; `bots` answers once the queue is empty.
+        var botsQueue: [[BotProfile]] = []
         var avatars: [String: Data] = [:]
         /// Makes `listBots` throw.
         var listBotsError: (any Error)?
@@ -215,6 +208,23 @@ final class FakeGateway: GatewayServicing {
         var setModelGate: AsyncGate?
         /// Makes `setSessionReasoning` / `setSessionFast` throw.
         var settingError: (any Error)?
+        /// `profiles.describe` answers by profile name.
+        var descriptions: [String: ProfileDescription] = [:]
+        var describeError: (any Error)?
+        /// Scripted answers of `configureProfile`, consumed in order; the last one repeats.
+        var configureResults: [Result<ProfileConfigureResult, any Error>] = [
+            .success(ProfileConfigureResult(ok: true, applied: .init()))
+        ]
+        /// Name and changes of every `configureProfile` call.
+        var configureRequests: [(name: String, changes: ProfileChanges)] = []
+        /// Held (after the call was recorded) until the gate opens.
+        var configureGate: AsyncGate?
+        var createResults: [Result<ProfileCreation, any Error>] = []
+        var createRequests: [NewProfile] = []
+        var avatarRequests: [(name: String, bytes: Int?)] = []
+        var avatarError: (any Error)?
+        var profileReasoning: [String: ReasoningEffort] = [:]
+        var reasoningError: (any Error)?
     }
 
     let state = Mutex(State())
@@ -378,6 +388,7 @@ final class FakeGateway: GatewayServicing {
             state.calls.append("listBots")
             defer { state.listBotsGate = nil }  // only the next call is held
             if let error = state.listBotsError { return (state.listBotsGate, .failure(error)) }
+            if !state.botsQueue.isEmpty { return (state.listBotsGate, .success(state.botsQueue.removeFirst())) }
             return (state.listBotsGate, .success(state.bots))
         }
         await gate?.wait()
@@ -386,6 +397,67 @@ final class FakeGateway: GatewayServicing {
 
     func botAvatar(profile: String) async throws -> Data? {
         state.withLock { $0.avatars[profile] }
+    }
+
+    func describeProfile(name: String) async throws -> ProfileDescription {
+        try state.withLock { state in
+            state.calls.append("describe(\(name))")
+            if let error = state.describeError { throw error }
+            return state.descriptions[name] ?? ProfileDescription(name: name)
+        }
+    }
+
+    func configureProfile(name: String, changes: ProfileChanges) async throws -> ProfileConfigureResult {
+        let (gate, outcome) = state.withLock { state -> (AsyncGate?, Result<ProfileConfigureResult, any Error>) in
+            state.calls.append("configure(\(name))")
+            state.configureRequests.append((name, changes))
+            let result = state.configureResults.count > 1 ? state.configureResults.removeFirst() : state.configureResults[0]
+            return (state.configureGate, result)
+        }
+        await gate?.wait()
+        return try outcome.get()
+    }
+
+    func createProfile(_ profile: NewProfile) async throws -> ProfileCreation {
+        try state.withLock { state in
+            state.calls.append("create-profile(\(profile.name))")
+            state.createRequests.append(profile)
+            if state.createResults.isEmpty { return ProfileCreation(name: profile.name, soulWritten: profile.soul != nil) }
+            let result = state.createResults.count > 1 ? state.createResults.removeFirst() : state.createResults[0]
+            return try result.get()
+        }
+    }
+
+    func setProfileAvatar(name: String, imageData: Data, mimeType: String) async throws {
+        try state.withLock { state in
+            state.calls.append("avatar(\(name))")
+            state.avatarRequests.append((name, imageData.count))
+            if let error = state.avatarError { throw error }
+        }
+    }
+
+    func clearProfileAvatar(name: String) async throws {
+        try state.withLock { state in
+            state.calls.append("clear-avatar(\(name))")
+            state.avatarRequests.append((name, nil))
+            if let error = state.avatarError { throw error }
+        }
+    }
+
+    func profileReasoning(name: String) async throws -> ReasoningEffort {
+        try state.withLock { state in
+            state.calls.append("reasoning(\(name))")
+            if let error = state.reasoningError { throw error }
+            return state.profileReasoning[name] ?? .medium
+        }
+    }
+
+    func setProfileReasoning(name: String, effort: ReasoningEffort) async throws {
+        try state.withLock { state in
+            state.calls.append("set-reasoning(\(name),\(effort.rawValue))")
+            if let error = state.reasoningError { throw error }
+            state.profileReasoning[name] = effort
+        }
     }
 }
 

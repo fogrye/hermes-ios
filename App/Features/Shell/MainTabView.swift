@@ -32,8 +32,9 @@ struct MainTabView: View {
 
             Tab("Settings", systemImage: "gearshape", value: AppTab.settings) {
                 NavigationStack {
-                    SettingsView(model: session.settings, connectionState: session.connectionState)
+                    SettingsView(model: session.settings, bots: session.bots, connectionState: session.connectionState)
                         .reconnectingBanner(session.isReconnecting)
+                        .agentDestinations(session: session)
                 }
             }
             .accessibilityIdentifier("tab.settings")

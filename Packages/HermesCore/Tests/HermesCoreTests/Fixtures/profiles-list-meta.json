@@ -1,0 +1,44 @@
+{
+  "profiles": [
+    {
+      "name": "default",
+      "path": "/home/hermes",
+      "is_default": true,
+      "model": null,
+      "provider": null,
+      "description": "",
+      "display_name": "",
+      "skill_count": 44,
+      "previous_names": [],
+      "ui_meta_revisions": {},
+      "has_avatar": false
+    },
+    {
+      "name": "scout",
+      "path": "/home/hermes/profiles/scout",
+      "is_default": false,
+      "model": "claude-sonnet-5",
+      "provider": "anthropic",
+      "description": "Research helper",
+      "display_name": "",
+      "skill_count": 44,
+      "previous_names": [],
+      "ui_meta_revisions": {
+        "hermes-bots": 1
+      },
+      "ui_meta": {
+        "hermes-bots": {
+          "title": "Scout",
+          "color": "#3b82f6",
+          "shape": "circle",
+          "imageKind": "shape",
+          "pinned": false,
+          "hidden": false
+        }
+      },
+      "has_avatar": false
+    }
+  ],
+  "bot_mode_protocol": true,
+  "install_id": "becf0ce1f60f43af9dd8579becbbc944"
+}

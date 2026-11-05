@@ -87,6 +87,37 @@ final class BotsViewModel {
     }
 
     func avatar(for bot: BotProfile) -> UIImage? { avatarImages[bot.name] }
+    func avatarImage(named name: String) -> UIImage? { avatarImages[name] }
+
+    func bot(named name: String) -> BotProfile? { bots.first { $0.name == name } }
+
+    /// Shows an edit at once on every screen; the next fetch replaces it with what the server holds.
+    func applyLocally(_ name: String, _ edit: (inout BotProfile) -> Void) {
+        guard let index = bots.firstIndex(where: { $0.name == name }) else { return }
+        edit(&bots[index])
+    }
+
+    /// A new photo (or `nil`: the photo was removed) for `name`, shown at once.
+    func setAvatar(_ data: Data?, for name: String) async {
+        requestedAvatars.insert(name)
+        guard let data else {
+            avatars[name] = nil
+            avatarImages[name] = nil
+            decodedSources[name] = nil
+            return
+        }
+        avatars[name] = data
+        await decodeThumbnails()
+    }
+
+    /// The agent was deleted: nothing about it stays on screen before the next fetch confirms.
+    func forget(_ name: String) {
+        bots.removeAll { $0.name == name }
+        avatars[name] = nil
+        avatarImages[name] = nil
+        decodedSources[name] = nil
+        requestedAvatars.remove(name)
+    }
 
     // MARK: Loading
 

@@ -23,8 +23,10 @@ final class ModelCatalog {
         self.staleAfter = staleAfter
     }
 
+    /// The default agent is the unscoped profile: `nil`, `""` and `"default"` share one entry.
     nonisolated static func key(_ profile: String?) -> String {
-        profile?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let trimmed = profile?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed == "default" ? "" : trimmed
     }
 
     func options(for profile: String?) -> ModelOptions? { optionsByProfile[Self.key(profile)] }
@@ -50,7 +52,7 @@ final class ModelCatalog {
         loadingProfiles.insert(key)
         defer { loadingProfiles.remove(key) }
         do {
-            optionsByProfile[key] = try await dashboard.modelOptions(profile: profile?.isEmpty == true ? nil : profile)
+            optionsByProfile[key] = try await dashboard.modelOptions(profile: key.isEmpty ? nil : key)
             loadedAt[key] = now()
             failedProfiles.remove(key)
         } catch is CancellationError {

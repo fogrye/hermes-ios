@@ -314,6 +314,23 @@ public protocol GatewayServicing: Sendable {
     /// Avatar image bytes, `nil` when the profile has none.
     func botAvatar(profile: String) async throws -> Data?
 
+    // MARK: Agents (profiles)
+
+    /// `profiles.describe`: instructions, pinned model, skills, toolsets and MCP servers of one profile.
+    func describeProfile(name: String) async throws -> ProfileDescription
+    /// `profiles.configure`: applies any subset of the profile's sections; read `applied`, sections fail independently.
+    func configureProfile(name: String, changes: ProfileChanges) async throws -> ProfileConfigureResult
+    /// `profiles.create`.
+    func createProfile(_ profile: NewProfile) async throws -> ProfileCreation
+    /// `profiles.set_asset` (avatar): PNG, JPEG or WebP up to 2 MB.
+    func setProfileAvatar(name: String, imageData: Data, mimeType: String) async throws
+    /// `profiles.set_asset` with `clear`: removes the avatar.
+    func clearProfileAvatar(name: String) async throws
+    /// `config.get reasoning` scoped to the profile: the default reasoning level of its new chats.
+    func profileReasoning(name: String) async throws -> ReasoningEffort
+    /// `config.set reasoning` (global scope) scoped to the profile.
+    func setProfileReasoning(name: String, effort: ReasoningEffort) async throws
+
     // MARK: Per-chat model settings (`config.set`, session scoped)
 
     /// Switches the chat's model. A busy session answers `.applied(deferred: true)`: the pick lands at the next turn.

@@ -28,8 +28,6 @@ struct SettingsViewModelTests {
         #expect(model.serverURL == "http://127.0.0.1:9119")
         #expect(model.hermesVersion == "0.22.7")
         #expect(model.modelName == "anthropic/claude-opus-4.6")
-        #expect(model.modelProvider == "auto")
-        #expect(model.contextLength == "\(1_000_000.formatted()) tokens")
         #expect(!model.isLoading)
     }
 

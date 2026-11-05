@@ -117,4 +117,17 @@ extension XCUIApplication {
     func tab(_ name: String) -> XCUIElement {
         element("tab.\(name)")
     }
+
+    /// Taps a tab until it is selected. A system sheet that is still animating away (the Save Password prompt)
+    /// swallows the first tap, so one tap is not reliable right after signing in. Found by identifier, so it
+    /// works for the bottom tab bar on iPhone and the top tab bar on iPad.
+    func selectTab(_ name: String, file: StaticString = #filePath, line: UInt = #line) {
+        let tab = tab(name)
+        XCTAssertTrue(tab.waitForExistence(timeout: 10), "tab \(name) missing", file: file, line: line)
+        for _ in 0..<5 {
+            tab.tap()
+            if UITestSupport.waitUntil(timeout: 2, { tab.isSelected }) { return }
+        }
+        XCTFail("tab \(name) could not be selected", file: file, line: line)
+    }
 }
