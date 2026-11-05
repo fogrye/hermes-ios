@@ -8,8 +8,11 @@ extension ChatSessionContext {
     /// A context of fresh in-memory stores (own `UserDefaults` suite) for one test.
     @MainActor
     static func testing(
-        dashboard: any DashboardServicing, gateway: any GatewayServicing, drafts: ChatDraftStore = ChatDraftStore(),
-        transcripts: TranscriptCache = TranscriptCache(), modelSnapshots: ModelSnapshotStore? = nil,
+        dashboard: any DashboardServicing,
+        gateway: any GatewayServicing,
+        drafts: ChatDraftStore = ChatDraftStore(),
+        transcripts: TranscriptCache = TranscriptCache(),
+        modelSnapshots: ModelSnapshotStore? = nil,
         sessionCreated: @escaping () -> Void = {}
     ) -> ChatSessionContext {
         let defaults = UserDefaults(suiteName: "hermes.tests.\(UUID().uuidString)")!

@@ -2,8 +2,8 @@ import HermesChat
 import HermesCore
 import SwiftUI
 
-/// The scrolling transcript: rows, turn anchoring, following, paging in older rows. A view of its own so that the
-/// screen's chrome (toolbar, composer, alerts) does not re-evaluate with every streamed batch.
+/// The scrolling transcript: rows, following the end, landing a sent message at the top, paging in older rows. A view of
+/// its own so that the screen's chrome (toolbar, composer, alerts) does not re-evaluate with every streamed batch.
 struct ChatTranscriptView: View {
     nonisolated static let contentSpace = "chat.transcript.content"
     /// How many screens above the first visible row the next page of older rows is requested.
@@ -11,7 +11,7 @@ struct ChatTranscriptView: View {
     private static let prependCooldown = Duration.milliseconds(500)
     /// Space kept between the end of the content and the composer.
     private static let endMargin = Theme.Spacing.l
-    /// Space between the navigation bar and the user message a send anchors at the top.
+    /// Space between the navigation bar and the user message a send lands at the top.
     private static let anchorGap = Theme.Spacing.s
     /// How long opening a chat keeps the end pinned while the lazily measured rows settle.
     private static let openSettle = Duration.seconds(1.5)
@@ -23,30 +23,20 @@ struct ChatTranscriptView: View {
     @Environment(\.displayScale) private var displayScale
     @State private var scrollPosition = ScrollPosition(edge: .bottom)
     /// True while the transcript follows its end (new content scrolls into view). Starts true so that opening a chat
-    /// lands at the end and stays there while the layout settles; after that only the jump button starts it and only
-    /// the user's own scrolling or a send stops it. Layout changes (streaming growth, the composer resizing, the
-    /// keyboard) never change it.
+    /// lands at the end and stays there while the layout settles; a send and the jump button start it too. Only the
+    /// user's own scrolling, the sent message reaching the top, or the end of the opening grace period stop it. Layout
+    /// changes (streaming growth, the composer resizing, the keyboard) never change it.
     @State private var isFollowing = true
     /// The follow state is still the one of opening the chat (ends by itself once the layout has settled).
     @State private var followsFromOpen = true
-    /// Real content extends below the viewport (the jump button shows).
+    /// Content extends below the viewport (the jump button shows).
     @State private var hasContentBelow = false
-    /// `model.sendCount` when this screen opened: the sends since then are the turns grouped (and anchored) below.
-    @State private var sendsAtOpen: Int
-    /// Height the last turn reserves (see `TurnFill`): the scroll frame less the end margin, measured from the scroll
-    /// geometry (it only changes with the nav bar or the orientation, not with the composer or the keyboard).
-    @State private var reservedHeight: CGFloat = 0
+    /// The user message a send is landing at the top: following the end stops once it gets there. `nil` otherwise.
+    @State private var anchorRowID: String?
     @State private var scrollPhase = ScrollPhase.idle
     /// Last scroll measurements. A reference type on purpose: writing to it must not re-render the view (a `@State`
     /// distance fed back into body and the re-pin made the transcript relayout endlessly).
     @State private var tracker = ScrollTracker()
-
-    init(model: ChatViewModel, viewing: Binding<MessageAttachment?>, selecting: Binding<SelectableText?>) {
-        self.model = model
-        _viewing = viewing
-        _selecting = selecting
-        _sendsAtOpen = State(initialValue: model.sendCount)
-    }
 
     var body: some View {
         let rows = model.rows
@@ -59,7 +49,7 @@ struct ChatTranscriptView: View {
                         .transition(.scale(scale: 0.6).combined(with: .opacity))
                 }
             }
-            .onChange(of: model.sendCount) { anchorSentMessage() }
+            .onChange(of: model.sendCount) { landSentMessage() }
             .onDisappear { tracker.cancelTasks() }
     }
 
@@ -101,30 +91,10 @@ struct ChatTranscriptView: View {
 
     private func transcript(_ rows: [ChatRow], hasEarlier: Bool) -> some View {
         let retryID = retryNoticeID(in: rows)
-        // The turns sent since this screen opened are grouped (see `TranscriptTurns`); everything older is flat.
-        let groupStart = TranscriptTurns.groupStart(in: rows, sends: model.sendCount - sendsAtOpen)
-        let head = groupStart.map { rows[..<$0] } ?? rows[...]
-        let turns = groupStart.map { TranscriptTurns.turns(in: rows, from: $0) } ?? []
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: Theme.Spacing.l) {
-                ForEach(head) { rowView($0, retryID: retryID) }
-                ForEach(turns) { turn in
-                    let isLast = turn.id == turns.last?.id
-                    TurnFill(
-                        minHeight: isLast ? reservedHeight : 0, topGap: isLast ? Self.anchorGap : 0, scale: displayScale,
-                        onFrame: isLast ? { frame in
-                            tracker.turnID = turn.id
-                            tracker.turnTop = frame.x
-                            tracker.realEnd = frame.y
-                            if tracker.pendingAnchor == turn.id { beginAnchoring() }
-                            refreshBelow()
-                        } : nil
-                    ) {
-                        ForEach(turn.rows) { rowView($0, retryID: retryID) }
-                        if isLast { statusLine }
-                    }
-                }
-                if turns.isEmpty { statusLine }
+                ForEach(rows) { rowView($0, retryID: retryID) }
+                statusLine
             }
             .padding(.horizontal, Theme.Spacing.l)
             .padding(.top, Theme.Spacing.s)
@@ -136,19 +106,14 @@ struct ChatTranscriptView: View {
         .defaultScrollAnchor(.bottom, for: .alignment)
         .scrollPosition($scrollPosition)
         .scrollDismissesKeyboard(.interactively)
-        // The scroll frame (what a turn reserves, see `TurnFill`) and the navigation bar's height, measured from the
-        // layout itself so that the values the keyboard passes through while it animates are never taken as final.
-        .onGeometryChange(for: CGSize.self) {
-            CGSize(width: $0.safeAreaInsets.top, height: $0.size.height + $0.safeAreaInsets.bottom)
-        } action: { measured in
-            tracker.topInset = ScrollExtent.snap(measured.width, displayScale)
-            let reserved = measured.height - Self.endMargin
-            if abs(reserved - reservedHeight) >= 1 { reservedHeight = reserved }
+        // The navigation bar's height, measured from the layout itself.
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { top in
+            tracker.topInset = ScrollExtent.snap(top, displayScale)
         }
         .onScrollPhaseChange { _, newPhase in
             if newPhase == .interacting {
                 tracker.hasScrolled = true
-                tracker.anchoring = nil
+                anchorRowID = nil
             }
             scrollPhase = newPhase
             if newPhase == .idle { loadEarlierIfNeeded(hasEarlier: hasEarlier) }
@@ -164,6 +129,7 @@ struct ChatTranscriptView: View {
             tracker.offset = extent.offset
             tracker.isNearTop = extent.offset < extent.size.containerHeight * Self.prefetchScreens
             compensatePrepend(extent)
+            landIfReached(extent)
             tracker.extent = extent
             let below = refreshBelow()
             apply(.scrolled(phase: scrollPhase, distance: below))
@@ -190,6 +156,7 @@ struct ChatTranscriptView: View {
             row: row, expansion: model.presentation.expansion(of: row),
             isAnswering: Self.isAnswering(row, in: model.answeringRequestIDs),
             offersRetry: row.id == retryID, animatesIn: model.presentation.freshIDs.contains(row.id),
+            isLanding: row.id == anchorRowID,
             actions: actions
         )
         .equatable()
@@ -212,6 +179,7 @@ struct ChatTranscriptView: View {
             answerApproval: { model.answer($0, choice: $1) },
             answerClarify: { model.answer($0, answers: $1) },
             selectText: { selecting = $0 },
+            landingTopChanged: { [tracker] in tracker.anchorTop = $0 },
             images: model.images
         )
     }
@@ -236,6 +204,7 @@ struct ChatTranscriptView: View {
     /// The jump button: scroll to the latest content and follow it until the user scrolls away.
     private func jumpToBottom() {
         followsFromOpen = false
+        anchorRowID = nil
         apply(.jumpTapped)
         withAnimation(.smooth) { scrollToEnd() }
     }
@@ -247,42 +216,25 @@ struct ChatTranscriptView: View {
         withAnimation(.snappy(duration: 0.2)) { isFollowing = next }
     }
 
-    // MARK: Anchoring a send
+    // MARK: Landing a send
 
-    /// A send: the new user message goes to the top of the viewport (the turn it starts is at least a viewport tall,
-    /// see `TurnFill`), and the reply streams below it without moving the view.
-    private func anchorSentMessage() {
+    /// A send follows the end (the new message and the status line appear right above the composer, the reply fills in
+    /// below them) until the message has risen to the top of the viewport; from there the reply streams below it and the
+    /// view stays put. Nothing is reserved below the reply: a chat shorter than the screen just fills up.
+    private func landSentMessage() {
         followsFromOpen = false
+        tracker.anchorTop = nil
+        anchorRowID = model.rows.newestUserRowID
         apply(.sent)
-        guard let id = TranscriptTurns.anchorID(in: model.rows) else { return }
-        let turnID = TranscriptTurns.turnID(for: id)
-        tracker.pendingAnchor = turnID
-        // The new turn may have been laid out (and reported) before this runs.
-        if tracker.turnID == turnID { beginAnchoring() }
     }
 
-    /// Landing a send takes two steps, because rows far from the viewport only have estimated heights, and a position
-    /// computed from estimates lands anywhere: first go to the real end (the new turn is right there, so it is laid
-    /// out and measured for real), then scroll that measured turn to the top. Each step is repeated at rest until it
-    /// holds. The user's own scrolling ends it.
-    private func beginAnchoring() {
-        tracker.pendingAnchor = nil
-        tracker.anchoring = tracker.turnID
-        tracker.anchorLanding = false
-        tracker.anchorRetries = 0
-        tracker.anchorTask?.cancel()
-        tracker.anchorTask = Task { @MainActor in
-            for _ in 0..<60 {
-                guard tracker.anchoring != nil else { return }
-                if scrollPhase == .idle { anchorStep() }
-                try? await Task.sleep(for: .milliseconds(120))
-                if Task.isCancelled { return }
-            }
-            tracker.anchoring = nil
-        }
+    /// Content offset at which the landing message sits at the top, below the navigation bar.
+    private var anchorLimit: CGFloat? {
+        guard anchorRowID != nil, let top = tracker.anchorTop else { return nil }
+        return top - Self.anchorGap - tracker.topInset
     }
 
-    private var anchorOffset: CGFloat { tracker.turnTop - Self.anchorGap - tracker.topInset }
+    // MARK: Geometry
 
     /// `ScrollPosition.scrollTo(y:)` counts from the top of the content, `ScrollGeometry.contentOffset` from the top of
     /// the visible area (the navigation bar's height above it): this scrolls to a content offset as reported.
@@ -290,43 +242,43 @@ struct ChatTranscriptView: View {
         scrollPosition.scrollTo(y: offset + tracker.topInset)
     }
 
-    private func anchorStep() {
-        guard let turn = tracker.anchoring else { return }
-        guard turn == tracker.turnID, tracker.anchorRetries < 12 else {
-            tracker.anchoring = nil
+    /// Scrolls to the end of the content by offset: the scroll position plus how far the content still extends below
+    /// it. Not by the identity of the last row: a row taller than the viewport lands on its top, not its bottom. While a
+    /// sent message is landing, the end is only followed as far as that message at the top.
+    private func scrollToEnd() {
+        guard let extent = tracker.extent else {
+            scrollPosition.scrollTo(edge: .bottom)
             return
         }
-        if !tracker.anchorLanding {
-            guard tracker.distance > 1 else {
-                tracker.anchorLanding = true
-                tracker.anchorRetries = 0
-                withAnimation(.smooth(duration: 0.4)) { scrollTo(offset: anchorOffset) }
-                return
-            }
-            tracker.anchorRetries += 1
-            scrollToEnd()
-        } else if abs(anchorOffset - tracker.offset) <= 1 {
-            tracker.anchoring = nil
-        } else {
-            tracker.anchorRetries += 1
-            scrollTo(offset: anchorOffset)
-        }
+        guard tracker.distance > 0 else { return }
+        var target = extent.offset + tracker.distance
+        // Rows far from the viewport only have estimated heights: the end may be farther than it really is, and a scroll
+        // past the real end is clamped. So the message only counts as landed once the offset has really reached it
+        // (see `landIfReached`); until then the end keeps being followed.
+        if let limit = anchorLimit { target = min(target, limit) }
+        if abs(target - extent.offset) > ChatFollowRule.settled { scrollTo(offset: target) }
     }
 
-    // MARK: Geometry
+    /// The sent message sits at the top: stop following, the reply streams below it without moving the view. Only
+    /// counts when the content really reaches that far (`distance` not negative): a scroll past the real end (estimated
+    /// row heights) reports the target for a moment and is then clamped back.
+    private func landIfReached(_ extent: ScrollExtent) {
+        guard let limit = anchorLimit, extent.offset >= limit - ChatFollowRule.settled, extent.distance >= 0 else { return }
+        anchorRowID = nil
+        apply(.anchorLanded)
+    }
 
-    /// How far (pt) real content extends below the visible bottom edge: the scroll distance to the end less the blank
-    /// space the last turn keeps below its reply. Also updates whether the jump button is offered.
+    /// How far (pt) content extends below the visible bottom edge. Also updates whether the jump button is offered.
     @discardableResult
     private func refreshBelow() -> CGFloat {
         guard let extent = tracker.extent else { return tracker.distance }
-        var below = extent.distance
-        if let end = tracker.realEnd { below -= max(0, extent.size.contentHeight - end) }
-        tracker.distance = below
-        let extends = ChatFollowRule.extendsBelow(distance: below)
+        tracker.distance = extent.distance
+        let extends = ChatFollowRule.extendsBelow(distance: extent.distance)
         if extends != hasContentBelow { withAnimation(.snappy(duration: 0.2)) { hasContentBelow = extends } }
-        return below
+        return extent.distance
     }
+
+    // MARK: Paging in older rows
 
     /// Prepends the next page of older rows while the reader is still screens away from the top, and keeps what they
     /// look at exactly in place. Only at rest: the content grows above the viewport, and putting the offset right while a
@@ -359,17 +311,5 @@ struct ChatTranscriptView: View {
             try? await Task.sleep(for: Self.prependCooldown + .milliseconds(50))
             if !Task.isCancelled { loadEarlierIfNeeded(hasEarlier: model.hasEarlierRows) }
         }
-    }
-
-    /// Scrolls to the end of the real content (not the blank space under a short reply) by offset: the scroll position
-    /// plus how far the content still extends below it. Not by the identity of the last row: a row taller than the
-    /// viewport lands on its top, not its bottom.
-    private func scrollToEnd() {
-        guard let extent = tracker.extent else {
-            scrollPosition.scrollTo(edge: .bottom)
-            return
-        }
-        guard tracker.distance > 0 else { return }
-        scrollTo(offset: extent.offset + tracker.distance)
     }
 }

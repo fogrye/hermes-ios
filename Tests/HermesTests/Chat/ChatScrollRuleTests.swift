@@ -20,69 +20,34 @@ struct ChatScrollRuleTests {
         .assistant(AssistantMessage(id: id, text: id))
     }
 
-    // MARK: Send anchors the user message
+    // MARK: Send lands the user message at the top
 
-    @Test("a send stops following: the message is anchored at the top, nothing chases the reply")
-    func sendDoesNotFollow() {
-        #expect(!follow(true, [.sent]))
-        #expect(!follow(false, [.sent]))
+    @Test("a send follows the end until the message reaches the top, then stops: the reply streams without moving the view")
+    func sendFollowsUntilLanded() {
+        #expect(follow(false, [.sent]))
+        #expect(follow(true, [.sent, .scrolled(phase: .idle, distance: 300)]), "growth while the reply starts keeps following")
+        #expect(!follow(true, [.sent, .anchorLanded]))
+        let updates = (0..<20).map { ChatFollowRule.Event.scrolled(phase: .idle, distance: CGFloat($0) * 40) }
+        #expect(!follow(true, [.sent, .anchorLanded] + updates), "streaming below the landed message never follows")
     }
 
-    @Test("a send anchors the newest user message, whatever follows it")
-    func sendAnchorsTheNewestUserMessage() {
-        #expect(TranscriptTurns.anchorID(in: []) == nil)
-        #expect(TranscriptTurns.anchorID(in: [answer("a0")]) == nil)
-        #expect(TranscriptTurns.anchorID(in: [user("u0"), answer("a0"), user("u1")]) == "u1")
-        #expect(TranscriptTurns.anchorID(in: [user("u0"), answer("a0"), user("u1"), answer("a1"), answer("a2")]) == "u1")
-    }
-
-    @Test("nothing is grouped until something is sent; then from the oldest message sent since the screen opened")
-    func groupingStartsAtTheFirstSend() {
-        let rows = [user("u0"), answer("a0"), user("u1"), answer("a1"), user("u2"), answer("a2")]
-        #expect(TranscriptTurns.groupStart(in: rows, sends: 0) == nil, "opening a chat renders it flat, at its end")
-        #expect(TranscriptTurns.groupStart(in: rows, sends: 1) == 4)
-        #expect(TranscriptTurns.groupStart(in: rows, sends: 2) == 2)
-        #expect(TranscriptTurns.groupStart(in: rows, sends: 3) == 0)
-        #expect(TranscriptTurns.groupStart(in: rows, sends: 9) == 0, "never past the first user message")
-        #expect(TranscriptTurns.groupStart(in: [answer("a0")], sends: 1) == nil)
-    }
-
-    @Test("a turn is a user message and the rows that answer it, and keeps its identity as the reply grows")
-    func turnsKeepTheirIdentity() {
-        var rows = [user("u0"), answer("a0"), user("u1")]
-        var turns = TranscriptTurns.turns(in: rows, from: 0)
-        #expect(turns.map(\.id) == ["turn:u0", "turn:u1"])
-        #expect(turns.map { $0.rows.map(\.id) } == [["u0", "a0"], ["u1"]])
-
-        // The reply streams in, a new send follows: the turns already there keep their ids.
-        rows += [answer("a1"), user("u2")]
-        turns = TranscriptTurns.turns(in: rows, from: 0)
-        #expect(turns.map(\.id) == ["turn:u0", "turn:u1", "turn:u2"])
-        #expect(turns.map { $0.rows.map(\.id) } == [["u0", "a0"], ["u1", "a1"], ["u2"]])
-        #expect(turns.flatMap(\.rows).map(\.id) == rows.map(\.id), "every row is in exactly one turn, in order")
-        #expect(
-            turns.allSatisfy { turn in !rows.contains { $0.id == turn.id } },
-            "a turn's id never clashes with a row's id"
-        )
-    }
-
-    @Test("turns from the middle leave the older rows to the flat part")
-    func turnsFromTheMiddle() {
-        let rows = [user("u0"), answer("a0"), user("u1"), answer("a1")]
-        let turns = TranscriptTurns.turns(in: rows, from: 2)
-        #expect(turns.map { $0.rows.map(\.id) } == [["u1", "a1"]])
-        #expect(TranscriptTurns.turns(in: rows, from: 3).map { $0.rows.map(\.id) } == [["a1"]])
+    @Test("a send lands the newest user message, whatever follows it")
+    func sendLandsTheNewestUserMessage() {
+        #expect([ChatRow]().newestUserRowID == nil)
+        #expect([answer("a0")].newestUserRowID == nil)
+        #expect([user("u0"), answer("a0"), user("u1")].newestUserRowID == "u1")
+        #expect([user("u0"), answer("a0"), user("u1"), answer("a1"), answer("a2")].newestUserRowID == "u1")
     }
 
     // MARK: Streaming never moves the view
 
-    @Test("streaming growth, layout and idle scroll updates leave following off")
+    @Test("once nothing follows, streaming growth, layout and idle scroll updates leave it off")
     func streamingNeverFollows() {
         let updates = (0..<20).map { ChatFollowRule.Event.scrolled(phase: .idle, distance: CGFloat($0) * 40) }
-        #expect(!follow(false, [.sent] + updates))
-        #expect(!follow(false, [.sent, .scrolled(phase: .animating, distance: 0), .scrolled(phase: .tracking, distance: 900)]))
-        // Even a drag back to the very end does not start following: only the button does.
-        #expect(!follow(false, [.sent, .scrolled(phase: .interacting, distance: 0), .scrolled(phase: .decelerating, distance: 0)]))
+        #expect(!follow(false, updates))
+        #expect(!follow(false, [.scrolled(phase: .animating, distance: 0), .scrolled(phase: .tracking, distance: 900)]))
+        // Even a drag back to the very end does not start following: only the button (or a send) does.
+        #expect(!follow(false, [.scrolled(phase: .interacting, distance: 0), .scrolled(phase: .decelerating, distance: 0)]))
         // And nothing re-pins while not following.
         #expect(!ChatFollowRule.shouldRepin(phase: .idle, isFollowing: false, distance: 400))
     }
@@ -118,8 +83,8 @@ struct ChatScrollRuleTests {
         #expect(follow(false, [.jumpTapped, .scrolled(phase: .animating, distance: 300), .scrolled(phase: .idle, distance: 40)]))
         // …a finger on the end (overscroll bounce included) does too…
         #expect(follow(false, [.jumpTapped, .scrolled(phase: .interacting, distance: 0), .scrolled(phase: .decelerating, distance: -12)]))
-        // …and a new send ends it.
-        #expect(!follow(false, [.jumpTapped, .sent]))
+        // …and landing a sent message ends it.
+        #expect(!follow(false, [.jumpTapped, .anchorLanded]))
     }
 
     // MARK: The user's drag cancels

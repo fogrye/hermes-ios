@@ -38,7 +38,10 @@ struct LoadingPolishTests {
 
     /// A chat whose cache holds `history` (`nil`: never seen). Returns the context so tests can read what the chat wrote.
     private func makeChat(
-        target: ChatTarget, history: [RawMessage]?, dashboard: FakeDashboard = FakeDashboard(), gateway: FakeGateway = FakeGateway(),
+        target: ChatTarget,
+        history: [RawMessage]?,
+        dashboard: FakeDashboard = FakeDashboard(),
+        gateway: FakeGateway = FakeGateway(),
         fallbackModel: String? = nil
     ) -> (model: ChatViewModel, context: ChatSessionContext) {
         let transcripts = TranscriptCache()

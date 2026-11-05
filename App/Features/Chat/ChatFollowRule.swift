@@ -2,14 +2,14 @@ import SwiftUI
 
 /// How the transcript scrolls, as pure rules (the view only feeds them scroll phase and distances).
 ///
-/// The model is the one of ChatGPT and Claude:
-/// - **Send** scrolls the new user message to the top of the viewport (`TranscriptTurns.anchorID`). The turn it
-///   starts is laid out at least a viewport tall (`TurnFill`), which makes that possible while the reply is short.
-/// - **Streaming never moves the view.** The reply grows downward past the bottom edge; the reading position stays
-///   where it is. Only an explicit tap on the jump button starts following the end, and the user's own scrolling stops
-///   it again. Scrolling back to the end by hand does not start it.
-/// - The jump button is offered whenever real content (not the blank space under a short reply) extends below the
-///   viewport.
+/// The model is the one of ChatGPT and Claude, without reserved blank space:
+/// - **Send** follows the end while the reply starts to fill in, until the new user message reaches the top of the
+///   viewport (`anchorLanded`): from there the reply grows downward past the bottom edge and the reading position stays
+///   where it is. Nothing is reserved below the reply, so a short chat just fills up from the bottom.
+/// - **Streaming never moves the view** once the message is at the top (or the user scrolled): only an explicit tap on
+///   the jump button starts following the end again, and the user's own scrolling stops it. Scrolling back to the end by
+///   hand does not start it.
+/// - The jump button is offered whenever content extends below the viewport and nothing follows it.
 enum ChatFollowRule {
     /// Real content this far (pt) below the visible bottom edge or more is "extends below the viewport": the jump
     /// button shows. Less is rounding and the bottom margin.
@@ -21,8 +21,10 @@ enum ChatFollowRule {
 
     /// What happened to the transcript, as far as following the end is concerned.
     enum Event: Equatable {
-        /// The user sent a message: it is anchored at the top and nothing follows.
+        /// The user sent a message: follow the end until that message sits at the top of the viewport.
         case sent
+        /// The sent message reached the top of the viewport: the reply streams below it without moving the view.
+        case anchorLanded
         /// The user tapped the jump button: scroll to the latest content and follow it.
         case jumpTapped
         /// The grace period after opening a chat (which lands at the end and follows it while the rows settle) is over.
@@ -34,13 +36,13 @@ enum ChatFollowRule {
     }
 
     /// Whether the end is followed (new content scrolls into view) after `event`. Streaming growth, the composer
-    /// resizing, the keyboard and programmatic scrolls never change it; only a tap starts it and only the user's own
-    /// drag or fling (moving away from the end), a new send or the end of the opening grace period stop it.
+    /// resizing, the keyboard and programmatic scrolls never change it; a tap or a send starts it; the user's own drag or
+    /// fling (moving away from the end), the sent message reaching the top and the end of the opening grace period stop it.
     nonisolated static func following(_ current: Bool, after event: Event) -> Bool {
         switch event {
-        case .sent, .openSettled, .pagedEarlier:
+        case .anchorLanded, .openSettled, .pagedEarlier:
             false
-        case .jumpTapped:
+        case .jumpTapped, .sent:
             true
         case let .scrolled(phase, distance):
             switch phase {

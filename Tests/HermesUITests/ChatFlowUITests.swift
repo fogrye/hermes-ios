@@ -36,13 +36,14 @@ class ChatFlowUITests: LiveUITestCase {
 
         let message = app.element("chat.message.user")
         XCTAssertTrue(message.waitForExistence(timeout: 20), "the sent message should appear")
-        // Let the scroll to the top settle: the frame is the same across two samples.
+        // The message rises as the reply fills in below it and lands near the top; wait until it holds still there
+        // (the frame is the same across two samples).
         var lastY = message.frame.minY
-        let settled = UITestSupport.waitUntil(timeout: 5) {
+        let settled = UITestSupport.waitUntil(timeout: 90) {
             defer { lastY = message.frame.minY }
             return message.frame.minY == lastY && message.frame.minY < app.frame.height * 0.3
         }
-        XCTAssertTrue(settled, "the sent message should sit near the top of the screen, not at the bottom")
+        XCTAssertTrue(settled, "the sent message should land near the top of the screen as the reply fills in")
         let anchoredY = message.frame.minY
 
         // Follow the reply until the turn ends (the composer goes back to dictation): the message must not move.
