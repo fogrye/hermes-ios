@@ -23,14 +23,17 @@ struct ChatView: View {
     @State private var isConfirmingDelete = false
 
     private static let statusID = "status-line"
+    private static let earlierID = "show-earlier"
 
     init(model: ChatViewModel) {
         self.model = model
     }
 
     var body: some View {
-        let rows = model.rows
-        content(rows)
+        let all = model.rows
+        let start = model.windowStart(in: all)
+        let rows = start > 0 ? Array(all[start...]) : all
+        content(rows, hasEarlier: start > 0)
             .overlay(alignment: .bottomTrailing) {
                 if !isFollowing, !rows.isEmpty {
                     ScrollToBottomButton(isStreaming: model.isRunning, action: jumpToBottom)
@@ -87,7 +90,7 @@ struct ChatView: View {
     // MARK: Transcript
 
     @ViewBuilder
-    private func content(_ rows: [ChatRow]) -> some View {
+    private func content(_ rows: [ChatRow], hasEarlier: Bool) -> some View {
         switch model.phase {
         case .failed(let message) where rows.isEmpty:
             ContentUnavailableView {
@@ -102,14 +105,23 @@ struct ChatView: View {
         case .loading where rows.isEmpty:
             TranscriptSkeleton()
         default:
-            transcript(rows)
+            transcript(rows, hasEarlier: hasEarlier)
         }
     }
 
-    private func transcript(_ rows: [ChatRow]) -> some View {
+    private func transcript(_ rows: [ChatRow], hasEarlier: Bool) -> some View {
         let retryID = retryNoticeID(in: rows)
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: Theme.Spacing.l) {
+                if hasEarlier {
+                    Button("Show earlier messages", systemImage: "chevron.up") { revealEarlier(before: rows.first?.id) }
+                        .font(.footnote.weight(.medium))
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .id(Self.earlierID)
+                        .accessibilityIdentifier("chat.showEarlier")
+                }
                 ForEach(rows) { row in
                     ChatRowView(
                         row: row, expansion: model.expansion(of: row),
@@ -154,6 +166,11 @@ struct ChatView: View {
                 scrollToEnd()
             }
         }
+        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top <= 8 } action: { wasAtTop, isAtTop in
+            // Reaching the top edge by the user's own scrolling pages in older rows (never on open or on layout changes).
+            guard hasEarlier, isAtTop, !wasAtTop, scrollPhase == .interacting || scrollPhase == .decelerating else { return }
+            revealEarlier(before: rows.first?.id)
+        }
         .onChange(of: rows.last?.id, initial: true) { _, id in endRowID = id }
         .overlay {
             if rows.isEmpty, model.phase == .ready { EmptyChat(isBot: isBot) }
@@ -191,6 +208,14 @@ struct ChatView: View {
     private func jumpToBottom() {
         isFollowing = true
         withAnimation(.smooth) { scrollToEnd() }
+    }
+
+    /// Reveals the next page of older rows and keeps what the reader is looking at in place: the row that was first stays
+    /// pinned at the top (no animation), so the new rows appear above the fold.
+    private func revealEarlier(before firstID: String?) {
+        isFollowing = false
+        model.showEarlier()
+        if let firstID { scrollPosition.scrollTo(id: firstID, anchor: .top) }
     }
 
     /// The last thing in the transcript: pinning aligns its bottom with the visible bottom. (`scrollTo(edge: .bottom)` alone

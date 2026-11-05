@@ -10,13 +10,13 @@ import XCTest
 /// (for example one stored for a dashboard that has since gone away).
 @MainActor
 enum UITestSupport {
-    private static let environment = ProcessInfo.processInfo.environment
-    static let server = environment["HERMES_UITEST_SERVER"] ?? ""
-    static let username = environment["HERMES_UITEST_USERNAME"] ?? ""
-    static let password = environment["HERMES_UITEST_PASSWORD"] ?? ""
+    nonisolated private static let environment = ProcessInfo.processInfo.environment
+    nonisolated static let server = environment["HERMES_UITEST_SERVER"] ?? ""
+    nonisolated static let username = environment["HERMES_UITEST_USERNAME"] ?? ""
+    nonisolated static let password = environment["HERMES_UITEST_PASSWORD"] ?? ""
 
-    /// Skips the calling test when no live dashboard is configured.
-    static func requireLiveDashboard() throws {
+    /// Skips the calling test when no live dashboard is configured. Callable from XCTest's nonisolated `setUp`.
+    nonisolated static func requireLiveDashboard() throws {
         guard !server.isEmpty, !username.isEmpty, !password.isEmpty else {
             throw XCTSkip("Set HERMES_UITEST_SERVER, HERMES_UITEST_USERNAME and HERMES_UITEST_PASSWORD to run live UI tests.")
         }

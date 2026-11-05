@@ -56,6 +56,9 @@ final class ChatViewModel {
     private(set) var allRows: [ChatRow] = []
     /// Rows that appeared after the chat was loaded (they fade in; rows of the loaded history just appear).
     private(set) var freshRowIDs: Set<String> = []
+    /// First row of the rendered window (see `TranscriptWindow`); fixed once the chat has loaded so streaming appends
+    /// extend the window instead of sliding it, and moved earlier only by `showEarlier()`. Resets with a new chat open.
+    private(set) var windowAnchorID: String?
 
     // MARK: Dependencies and internal state (shared with the extensions)
 
@@ -319,6 +322,7 @@ final class ChatViewModel {
             phase = .ready
             transcriptDidChange()
             hasLoadedHistory = true
+            pinWindowIfNeeded()
             tracksFreshness = true
         } catch is CancellationError {
             return
@@ -404,8 +408,31 @@ final class ChatViewModel {
             freshRowIDs.insert(row.id)
         }
         allRows = built
+        pinWindowIfNeeded()
         composer.isTurnRunning = transcript.isRunning
         composer.hasConversation = transcript.items.contains { if case .user = $0 { true } else { false } }
+    }
+
+    /// Fixes the window's first row the first time rows exist after the history is in (so it never pins to a partial load).
+    func pinWindowIfNeeded() {
+        guard windowAnchorID == nil, hasLoadedHistory, !allRows.isEmpty else { return }
+        windowAnchorID = allRows[TranscriptWindow.pageStart(before: allRows.count, in: allRows)].id
+    }
+
+    // MARK: Transcript window
+
+    /// Index of the first rendered row among `rows` (the preference-filtered rows).
+    func windowStart(in rows: [ChatRow]) -> Int {
+        TranscriptWindow.start(in: rows, anchorID: windowAnchorID)
+    }
+
+    /// Reveals the next page of older rows.
+    func showEarlier() {
+        let rows = self.rows
+        let current = windowStart(in: rows)
+        let next = TranscriptWindow.revealedStart(in: rows, from: current)
+        guard next < current else { return }
+        windowAnchorID = rows[next].id
     }
 
     /// The reducer re-keys a finished turn's live reasoning/assistant items to their persisted ids; the row keeps the

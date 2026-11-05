@@ -103,7 +103,7 @@ struct SessionRow: View, Equatable {
         return text.isEmpty ? " " : text
     }
 
-    private var age: String? {
+    nonisolated private var age: String? {
         DateGrouping.activityDate(session).map { formatter.string(for: $0, now: now) }
     }
 

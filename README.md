@@ -1,6 +1,6 @@
 # Hermes for iOS
 
-A native iPhone and iPad client for a self-hosted [Hermes Agent](https://github.com/NousResearch/hermes-agent) dashboard. It signs in to your own Hermes dashboard and uses the same sessions, profiles and tools as Hermes Desktop. There is no Hermes-for-iOS backend and no telemetry.
+A native iPhone client for a self-hosted [Hermes Agent](https://github.com/NousResearch/hermes-agent) dashboard. It signs in to your own Hermes dashboard and uses the same sessions, profiles and tools as Hermes Desktop. There is no Hermes-for-iOS backend and no telemetry. iPad is not supported yet (iPhone only, portrait).
 
 MVP scope:
 - **Sign-in:** username and password, browser sign-in for OIDC/OAuth providers (RFC 8252 loopback redirect), a deployment session token, or no sign-in for a loopback dashboard with the auth gate off.

@@ -45,7 +45,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: xyz.kuvshynov.hermes
         PRODUCT_NAME: Hermes
-        TARGETED_DEVICE_FAMILY: "1,2"
+        # iPhone only for now; iPad is not supported yet.
+        TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         INFOPLIST_KEY_CFBundleDisplayName: Hermes
@@ -63,13 +64,6 @@ targets:
           UIApplicationSupportsMultipleScenes: false
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
-          - UIInterfaceOrientationLandscapeLeft
-          - UIInterfaceOrientationLandscapeRight
-        UISupportedInterfaceOrientations~ipad:
-          - UIInterfaceOrientationPortrait
-          - UIInterfaceOrientationPortraitUpsideDown
-          - UIInterfaceOrientationLandscapeLeft
-          - UIInterfaceOrientationLandscapeRight
         NSMicrophoneUsageDescription: Hermes records voice notes that are transcribed into your message.
         NSCameraUsageDescription: Hermes uses the camera to attach photos to a message.
         NSSpeechRecognitionUsageDescription: Hermes transcribes your voice notes on this device.
@@ -105,7 +99,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: xyz.kuvshynov.hermes.tests
         GENERATE_INFOPLIST_FILE: "YES"
-        TARGETED_DEVICE_FAMILY: "1,2"
+        TARGETED_DEVICE_FAMILY: "1"
     dependencies:
       - target: Hermes
 
@@ -119,7 +113,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: xyz.kuvshynov.hermes.uitests
         GENERATE_INFOPLIST_FILE: "YES"
-        TARGETED_DEVICE_FAMILY: "1,2"
+        TARGETED_DEVICE_FAMILY: "1"
     dependencies:
       - target: Hermes
 
