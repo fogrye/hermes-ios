@@ -45,15 +45,14 @@ struct ChatViewModelTests {
         defer { harness.stop() }
 
         harness.gateway.update { $0.resumeError = nil }
-        await harness.model.reload()
+        await harness.model.attach()
         #expect(harness.model.phase == .ready)
     }
 
     @Test("a new chat touches nothing until the first send, then creates a visible session")
     func newChatCreatesLazily() async throws {
         let harness = ChatHarness(target: .newChat(profile: "default"))
-        var created: [String] = []
-        harness.model.onSessionCreated = { created.append($0) }
+        #expect(harness.sessionsCreated == 0)
         await harness.start()
         defer { harness.stop() }
         #expect(!harness.gateway.calls.contains { $0.hasPrefix("create") || $0.hasPrefix("resume") })
@@ -64,7 +63,7 @@ struct ChatViewModelTests {
 
         #expect(harness.gateway.calls.contains("create(default,nil,false)"))
         #expect(harness.gateway.calls.last == "submit(rt1,Reply with exactly: pong)")
-        #expect(created == ["stored1"])
+        #expect(harness.sessionsCreated == 1)
         #expect(harness.model.storedSessionID == "stored1")
         #expect(harness.model.composer.draft.isEmpty)
         let sent = try #require(harness.model.transcript.lastUser)
@@ -460,8 +459,7 @@ struct ChatViewModelTests {
     @Test("pins are local first: a refused server request shows no error and keeps the pin")
     func pinFailureIsSilent() async {
         let harness = ChatHarness(target: .session(Fixture.summary()), history: Fixture.history())
-        let pins = LocalPinStore.isolated()
-        harness.model.pinStore = pins
+        let pins = harness.context.pins
         await harness.start()
         defer { harness.stop() }
         harness.dashboard.update { $0.mutationError = DashboardError.http(status: 403, detail: "permission_denied") }

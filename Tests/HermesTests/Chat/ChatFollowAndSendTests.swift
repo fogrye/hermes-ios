@@ -90,13 +90,13 @@ struct ChatFollowAndSendTests {
         defer { harness.stop() }
         #expect(await eventually { gate.waiterCount == 1 })
         harness.gateway.request(.approval(Fixture.approval(id: "srq-mine", session: "rt-s1")))
-        #expect(await eventually { harness.model.heldRequests.count == 1 })
+        #expect(await eventually { harness.model.attachBuffer.requests.count == 1 })
 
         harness.emit(.approvalCancelled(requestIDs: []), runtimeID: "rt-other")
-        #expect(await eventually { harness.model.heldRequests.count == 1 }, "another session's withdrawal leaves it")
+        #expect(await eventually { harness.model.attachBuffer.requests.count == 1 }, "another session's withdrawal leaves it")
 
         harness.emit(.approvalCancelled(requestIDs: []), runtimeID: "rt-s1")
-        #expect(await eventually { harness.model.heldRequests.isEmpty })
+        #expect(await eventually { harness.model.attachBuffer.requests.isEmpty })
         gate.open()
         #expect(await eventually { harness.model.phase == .ready })
         #expect(harness.model.transcript.pendingRequests.isEmpty)
@@ -123,10 +123,10 @@ struct ChatFollowAndSendTests {
         harness.model.composer.draft = "first words"
         harness.model.send()
         // The chat was left and opened again: the store holds what was typed since.
-        drafts.save("typed afterwards", for: "session:s1")
+        drafts.save("typed afterwards", for: "session::s1")
         gate.open()
 
-        #expect(await eventually { drafts.draft(for: "session:s1") == "first words\ntyped afterwards" })
+        #expect(await eventually { drafts.draft(for: "session::s1") == "first words\ntyped afterwards" })
     }
 
     @Test("a failed send with nothing stored simply saves the restored text")
@@ -139,7 +139,7 @@ struct ChatFollowAndSendTests {
         defer { harness.stop() }
         harness.model.composer.draft = "keep me"
         harness.model.send()
-        #expect(await eventually { drafts.draft(for: "session:s1") == "keep me" })
+        #expect(await eventually { drafts.draft(for: "session::s1") == "keep me" })
     }
 
     @Test("bot chats keep their drafts under the bot's name")

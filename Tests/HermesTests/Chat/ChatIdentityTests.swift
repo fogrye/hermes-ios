@@ -36,8 +36,8 @@ struct ChatIdentityTests {
 
         #expect(harness.model.transcript.items.contains { $0.id == "row-9" }, "the reducer re-keyed the final bubble")
         #expect(harness.model.rows.map(\.id) == liveIDs, "the rows did not change identity")
-        #expect(harness.model.isExpanded(reasoningID))
-        #expect(harness.model.expansion(of: harness.model.rows[2]) == [reasoningID])
+        #expect(harness.model.presentation.expandedIDs.contains(reasoningID))
+        #expect(harness.model.presentation.expansion(of: harness.model.rows[2]) == [reasoningID])
     }
 
     @Test("aliases follow a live id that was re-keyed in place and nothing else")
@@ -72,13 +72,60 @@ struct ChatIdentityTests {
         let harness = ChatHarness(target: .session(Fixture.summary()), history: Fixture.history())
         await harness.start()
         defer { harness.stop() }
-        #expect(harness.model.freshRowIDs.isEmpty, "the loaded history just appears")
+        #expect(harness.model.presentation.freshIDs.isEmpty, "the loaded history just appears")
 
         harness.model.composer.draft = "next"
         harness.model.send()
         let localID = harness.model.transcript.lastUser?.id ?? ""
         #expect(!localID.isEmpty)
-        #expect(harness.model.freshRowIDs == [localID])
+        #expect(harness.model.presentation.freshIDs == [localID])
+    }
+
+    @Test("a cached chat's first server copy just appears, whatever it changed: nothing slides in")
+    func cachedOpenDoesNotAnimateTheRefresh() async {
+        let stale = Fixture.history()
+        let fresh = stale + [
+            RawMessage(rowID: 3, role: .user, content: "And a third?", timestamp: Date(timeIntervalSince1970: 3)),
+            RawMessage(rowID: 4, role: .assistant, content: "Plum.", timestamp: Date(timeIntervalSince1970: 4)),
+        ]
+        let harness = ChatHarness(target: .session(Fixture.summary()), history: fresh, cached: stale)
+        #expect(harness.model.rows.count == 2, "the cached copy is on screen in the first frame")
+        await harness.start()
+        defer { harness.stop() }
+        #expect(await eventually { harness.model.rows.count == 4 })
+        #expect(harness.model.presentation.freshIDs.isEmpty, "rows the refresh added are not animated")
+
+        harness.emit(.messageStart(turnID: "t"), runtimeID: "rt-s1")
+        harness.emit(.messageDelta(text: "Later", segment: 0, turnID: "t"), runtimeID: "rt-s1")
+        #expect(await eventually { harness.model.transcript.assistantTexts.last == "Later" })
+        #expect(!harness.model.presentation.freshIDs.isEmpty, "rows that arrive live fade in")
+    }
+
+    @Test("a sent message keeps its row when the history later shows it under its persisted id")
+    func sentMessageKeepsItsRowAcrossReattach() async {
+        let harness = ChatHarness(target: .session(Fixture.summary()), history: Fixture.history()) { _, gateway in
+            gateway.update { $0.submitResult = .success(SubmitReceipt(status: .streaming, userRowID: 3)) }
+        }
+        await harness.start()
+        defer { harness.stop() }
+
+        harness.model.composer.draft = "next"
+        harness.model.send()
+        #expect(await eventually { harness.model.transcript.lastUser?.delivery == .sent })
+        let shownID = harness.model.rows.last { if case .user = $0 { true } else { false } }?.id
+        #expect(shownID?.hasPrefix("local-") == true)
+
+        // The socket drops and comes back: the history now holds the message as row 3.
+        harness.dashboard.update {
+            $0.messagesResult = .success(
+                Fixture.history() + [RawMessage(rowID: 3, role: .user, content: "next", timestamp: Date(timeIntervalSince1970: 3))]
+            )
+        }
+        harness.gateway.setConnectionState(.reconnecting(attempt: 1, retryIn: 1))
+        harness.gateway.setConnectionState(.connected)
+        #expect(await eventually { harness.model.transcript.items.contains { $0.id == "row-3" } })
+        #expect(harness.model.rows.contains { $0.id == shownID }, "the row did not change identity")
+        #expect(harness.model.presentation.freshIDs == [shownID ?? ""], "and it did not fade in a second time")
     }
 
     @Test("tool groups only expose their own expanded ids")
@@ -93,9 +140,10 @@ struct ChatIdentityTests {
         harness.model.toggleExpanded("tools-tool-a")
         harness.model.toggleExpanded("tool-b")
         harness.model.toggleExpanded("tool-z")
-        #expect(harness.model.expansion(of: group) == ["tools-tool-a", "tool-b"])
-        #expect(harness.model.expansion(of: other) == ["tool-z"])
-        #expect(harness.model.expansion(of: .answered(AnsweredRequest(id: "x", afterItemID: nil, symbol: "s", text: "t"))).isEmpty)
+        let presentation = harness.model.presentation
+        #expect(presentation.expansion(of: group) == ["tools-tool-a", "tool-b"])
+        #expect(presentation.expansion(of: other) == ["tool-z"])
+        #expect(presentation.expansion(of: .answered(AnsweredRequest(id: "x", afterItemID: nil, symbol: "s", text: "t"))).isEmpty)
     }
 
     // MARK: Opening phase
@@ -122,7 +170,7 @@ struct ChatIdentityTests {
 
         // Once the socket is back, "Try again" opens the chat.
         harness.gateway.update { $0.connectionState = .connected }
-        await harness.model.reload()
+        await harness.model.attach()
         #expect(harness.model.phase == .ready)
     }
 
@@ -146,18 +194,23 @@ struct ChatIdentityTests {
         await first.start()
         first.model.composer.draft = "almost done typ"
         first.stop()
-        #expect(await eventually { drafts.draft(for: "session:s1") == "almost done typ" })
+        let key = ChatTarget.draftKey(forStoredID: "s1", profile: nil)
+        #expect(await eventually { drafts.draft(for: key) == "almost done typ" })
 
         let second = ChatHarness(target: .session(Fixture.summary()), history: Fixture.history(), drafts: drafts)
         #expect(second.model.composer.draft == "almost done typ")
         await second.start()
         second.model.send()
         second.stop()
-        #expect(await eventually { drafts.draft(for: "session:s1") == nil })
+        #expect(await eventually { drafts.draft(for: key) == nil })
 
         let third = ChatHarness(target: .session(Fixture.summary()), history: Fixture.history(), drafts: drafts)
         #expect(third.model.composer.draft.isEmpty)
         #expect(ChatHarness(target: .session(Fixture.summary(id: "other")), drafts: drafts).model.composer.draft.isEmpty)
+        #expect(
+            ChatHarness(target: .session(Fixture.summary(profile: "scout")), drafts: drafts).model.composer.draft.isEmpty,
+            "the same id in another agent is another chat"
+        )
     }
 
     // MARK: Pure view helpers
@@ -189,8 +242,8 @@ struct ChatIdentityTests {
             )
         }
         // Resting at the end: the scroll view's offset is content + inset - container.
-        let atEnd = ChatView.distanceFromBottom(geometry(offsetY: 2000 + 90 - 800))
-        let above = ChatView.distanceFromBottom(geometry(offsetY: 2000 + 90 - 800 - 150))
+        let atEnd = ScrollExtent.distanceFromBottom(geometry(offsetY: 2000 + 90 - 800))
+        let above = ScrollExtent.distanceFromBottom(geometry(offsetY: 2000 + 90 - 800 - 150))
         #expect(abs(atEnd) < 0.001)
         #expect(abs(above - 150) < 0.001)
     }

@@ -18,12 +18,13 @@ final class ChatDraftStore {
 }
 
 extension ChatTarget {
-    nonisolated static func draftKey(forStoredID id: String) -> String { "session:\(id)" }
+    /// Session ids are only unique within one agent, so the draft key carries the profile.
+    nonisolated static func draftKey(forStoredID id: String, profile: String?) -> String { "session:\(profile ?? ""):\(id)" }
 
     /// Stable key of the chat's draft; `nil` for a new chat (it has no identity until its first send).
     var draftKey: String? {
         switch self {
-        case let .session(summary): Self.draftKey(forStoredID: summary.id)
+        case let .session(summary): Self.draftKey(forStoredID: summary.id, profile: profile)
         case let .bot(bot): "bot:\(bot.name)"
         case .newChat: nil
         }

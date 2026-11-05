@@ -4,6 +4,34 @@ import HermesCore
 import Testing
 @testable import Hermes
 
+extension ChatSessionContext {
+    /// A context of fresh in-memory stores (own `UserDefaults` suite) for one test.
+    @MainActor
+    static func testing(
+        dashboard: any DashboardServicing, gateway: any GatewayServicing, drafts: ChatDraftStore = ChatDraftStore(),
+        transcripts: TranscriptCache = TranscriptCache(), modelSnapshots: ModelSnapshotStore? = nil,
+        sessionCreated: @escaping () -> Void = {}
+    ) -> ChatSessionContext {
+        let defaults = UserDefaults(suiteName: "hermes.tests.\(UUID().uuidString)")!
+        let server = "http://127.0.0.1:1"
+        return ChatSessionContext(
+            drafts: drafts,
+            pins: LocalPinStore(server: server, defaults: defaults),
+            awaitingInput: AwaitingInput(gateway: gateway),
+            transcripts: transcripts,
+            catalog: ModelCatalog(dashboard: dashboard),
+            modelFilter: ModelFilterStore(server: server, defaults: defaults),
+            modelSnapshots: modelSnapshots ?? ModelSnapshotStore(server: server, defaults: defaults),
+            sessionCreated: sessionCreated
+        )
+    }
+}
+
+/// Counts how often a chat reported creating its session.
+final class SessionCreations {
+    var count = 0
+}
+
 /// A chat view model wired to scriptable fakes, already running (subscribed and attached).
 @MainActor
 final class ChatHarness {
@@ -11,13 +39,20 @@ final class ChatHarness {
     let gateway = FakeGateway()
     let recorder = FakeVoiceRecorder()
     let preferences: Preferences
+    let context: ChatSessionContext
     let model: ChatViewModel
+    private let creations: SessionCreations
     private var runTask: Task<Void, Never>?
     private var seq = 0
 
+    /// How often the chat reported that it created its session.
+    var sessionsCreated: Int { creations.count }
+
+    /// `cached`: the stored transcript the chat shows in its first frame; `history`: what the server returns.
     init(
         target: ChatTarget,
         history: [RawMessage] = [],
+        cached: [RawMessage]? = nil,
         transcriber: SpeechTranscribing = FakeTranscriber(result: .success("")),
         drafts: ChatDraftStore = ChatDraftStore(),
         modelSnapshots: ModelSnapshotStore? = nil,
@@ -29,10 +64,19 @@ final class ChatHarness {
         dashboard.update { $0.messagesResult = .success(history) }
         configure(dashboard, gateway)
         let recorder = recorder
+        let transcripts = TranscriptCache()
+        if let cached, let stored = target.storedID {
+            transcripts.store(cached, for: SessionKey(id: stored, profile: target.profile))
+        }
+        let counter = SessionCreations()
+        creations = counter
+        context = .testing(
+            dashboard: dashboard, gateway: gateway, drafts: drafts, transcripts: transcripts,
+            modelSnapshots: modelSnapshots, sessionCreated: { counter.count += 1 }
+        )
         model = ChatViewModel(
-            target: target, dashboard: dashboard, gateway: gateway, preferences: preferences,
-            makeRecorder: { recorder }, makeTranscriber: { transcriber },
-            drafts: drafts, modelSnapshots: modelSnapshots, haptics: .none, sleep: sleep
+            target: target, dashboard: dashboard, gateway: gateway, preferences: preferences, context: context,
+            makeRecorder: { recorder }, makeTranscriber: { transcriber }, haptics: .none, sleep: sleep
         )
     }
 

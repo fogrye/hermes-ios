@@ -34,7 +34,7 @@ extension ChatViewModel {
 
     private func finishAnswering(_ id: String, symbol: String, text: String) {
         answeringRequestIDs.remove(id)
-        onRequestAnswered?(id)
+        context.awaitingInput.resolve(requestID: id)
         answered.append(AnsweredRequest(id: id, afterItemID: transcript.items.last?.id, symbol: symbol, text: text))
         updateTranscript { $0.resolveRequest(id: id) }
         transcriptDidChange()
@@ -42,7 +42,7 @@ extension ChatViewModel {
 
     private func failAnswering(_ id: String, _ error: any Error) {
         answeringRequestIDs.remove(id)
-        errorMessage = ChatErrorText.describe(error)
+        errorMessage = ErrorText.describe(error)
     }
 
     nonisolated static func summary(of choice: ApprovalChoice) -> String {

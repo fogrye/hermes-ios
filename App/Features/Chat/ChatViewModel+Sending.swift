@@ -8,8 +8,13 @@ extension ChatViewModel {
     func send() {
         guard let content = composer.takeContent() else { return }
         composer.haptics.send()
-        let message = OutgoingMessage(localID: "local-\(UUID().uuidString)", text: content.text, attachments: content.attachments)
+        show(OutgoingMessage(localID: "local-\(UUID().uuidString)", text: content.text, attachments: content.attachments))
+    }
+
+    /// The message shows at once as the newest user row (the view anchors it at the top); delivery follows in order.
+    private func show(_ message: OutgoingMessage) {
         outgoing[message.localID] = message
+        animateNewRows()
         let preview = message.attachments.map(Self.preview(of:))
         updateTranscript { $0.appendLocalUserMessage(id: message.localID, text: message.text, attachments: preview, at: now()) }
         sendCount += 1
@@ -36,12 +41,7 @@ extension ChatViewModel {
             return nil
         }.first
         guard let text = lastUserText, !text.isEmpty else { return }
-        let message = OutgoingMessage(localID: "local-\(UUID().uuidString)", text: text, attachments: [])
-        outgoing[message.localID] = message
-        updateTranscript { $0.appendLocalUserMessage(id: message.localID, text: text, attachments: [], at: now()) }
-        sendCount += 1
-        transcriptDidChange()
-        enqueueDelivery(message)
+        show(OutgoingMessage(localID: "local-\(UUID().uuidString)", text: text, attachments: []))
     }
 
     private func enqueueDelivery(_ message: OutgoingMessage) {
@@ -79,8 +79,12 @@ extension ChatViewModel {
             let receipt = try await gateway.submit(runtimeID: live.runtimeID, text: text)
             outgoing[message.localID] = nil
             updateTranscript { $0.updateDelivery(of: message.localID, to: receipt.status == .queued ? .queued : .sent) }
-            if holdDepth > 0, receipt.status != .queued, let sent = userMessage(id: message.localID) {
-                sentDuringAttach.append((sent, receipt.userRowID))
+            if let rowID = receipt.userRowID {
+                // The history will show this message as `row-N`; the row keeps the view it has now.
+                keepRowIdentity("row-\(rowID)", of: message.localID)
+            }
+            if attachBuffer.isHolding, receipt.status != .queued, let sent = userMessage(id: message.localID) {
+                attachBuffer.sent.append(.init(message: sent, rowID: receipt.userRowID))
             }
             if receipt.status != .queued, eventCount == eventsBefore, !transcript.isRunning {
                 updateTranscript { $0.setRunning(true, at: now()) }
@@ -90,7 +94,7 @@ extension ChatViewModel {
             if let runtimeID {
                 for path in stagedImages { try? await gateway.detachImage(runtimeID: runtimeID, path: path) }
             }
-            updateTranscript { $0.updateDelivery(of: message.localID, to: .failed(ChatErrorText.describe(error))) }
+            updateTranscript { $0.updateDelivery(of: message.localID, to: .failed(ErrorText.describe(error))) }
             composer.restore(text: message.text, attachments: message.attachments)
             saveDraftKeepingStored()
             transcriptDidChange()
@@ -109,7 +113,7 @@ extension ChatViewModel {
             let live = try await self.createSession()
             self.adopt(live)
             self.hasLoadedHistory = true // a session created here has nothing stored to load; a later reattach just refreshes
-            self.onSessionCreated?(live.storedID)
+            self.context.sessionCreated()
             return live
         }
         creationTask = task
@@ -142,12 +146,15 @@ extension ChatViewModel {
 
     /// Interrupts the running turn.
     func stop() {
-        guard let runtime else { return }
-        Task { [weak self, gateway] in
+        guard runtime != nil || storedSessionID != nil || creationTask != nil else { return }
+        Task { [weak self] in
+            guard let self else { return }
             do {
-                try await gateway.interrupt(runtimeID: runtime.runtimeID)
+                // After a reconnect the runtime is resumed again first (shared with the attach that may be running).
+                let live = try await ensureSession()
+                try await gateway.interrupt(runtimeID: live.runtimeID)
             } catch {
-                self?.errorMessage = ChatErrorText.describe(error)
+                errorMessage = ErrorText.describe(error)
             }
         }
     }

@@ -16,62 +16,24 @@ extension ChatViewModel {
         default:
             break
         }
-        if holdDepth > 0 {
-            // A resume/create is in flight: the runtime id may not be adopted yet. Replayed by `endHolding()`.
-            if heldEvents.count < Self.heldEventLimit { heldEvents.append(event) }
-            return
-        }
-        accept(event)
+        // While a resume/create is in flight the runtime id may not be adopted yet: replayed by `endHolding()`.
+        if !attachBuffer.offer(event) { accept(event) }
     }
 
     func receive(_ request: ServerRequest) {
-        if holdDepth > 0 {
-            heldRequests.append(request)
-            return
-        }
-        accept(request)
+        if !attachBuffer.offer(request) { accept(request) }
     }
 
     /// Starts buffering gateway events and requests (the runtime id may not be known yet, or history is being replaced).
     func beginHolding() {
-        holdDepth += 1
+        attachBuffer.hold()
     }
 
     /// Stops buffering; once nothing else holds, what arrived meanwhile is applied in order.
     func endHolding() {
-        holdDepth -= 1
-        guard holdDepth == 0 else { return }
-        let persisted = Set(transcript.items.map(\.id))
-        let events = Self.droppingPersistedTurns(heldEvents, persistedIDs: persisted)
-        let requests = heldRequests
-        heldEvents = []
-        heldRequests = []
-        for event in events { accept(event) }
-        for request in requests { accept(request) }
-    }
-
-    /// Held events can describe a turn that finished while the history was being fetched; that turn is already in the
-    /// fetched history, and replaying it would leave a second live copy. Turn content up to the last completion whose
-    /// persisted assistant row is in `persistedIDs` is dropped (titles, model info and the like are kept).
-    nonisolated static func droppingPersistedTurns(_ events: [GatewayEvent], persistedIDs: Set<String>) -> [GatewayEvent] {
-        let lastPersisted = events.lastIndex { event in
-            guard case let .messageComplete(completion) = event.kind, let row = completion.finalAssistantRowID else { return false }
-            return persistedIDs.contains("row-\(row)")
-        }
-        guard let lastPersisted else { return events }
-        return events.enumerated().compactMap { index, event in
-            index > lastPersisted || !isTurnContent(event.kind) ? event : nil
-        }
-    }
-
-    nonisolated private static func isTurnContent(_ kind: GatewayEvent.Kind) -> Bool {
-        switch kind {
-        case .messageStart, .messageDelta, .messageInterim, .messageComplete, .reasoningDelta, .reasoningAvailable,
-             .thinkingStatus, .toolGenerating, .toolStart, .toolProgress, .toolComplete, .statusUpdate, .error:
-            true
-        case .gatewayReady, .sessionTitle, .sessionInfo, .sessionsChanged, .cronChanged, .requestCancelled, .approvalCancelled, .unknown:
-            false
-        }
+        guard let held = attachBuffer.release(persistedIDs: { Set(transcript.items.map(\.id)) }) else { return }
+        for event in held.events { accept(event) }
+        for request in held.requests { accept(request) }
     }
 
     private func accept(_ event: GatewayEvent) {
@@ -114,7 +76,6 @@ extension ChatViewModel {
                 let trimmed = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !trimmed.isEmpty { title = trimmed }
             case let .sessionInfo(newModel, provider, _, reasoningEffort, fast):
-                if let newModel, !newModel.isEmpty { model = newModel }
                 modelControls.adopt(model: newModel, provider: provider, reasoningEffort: reasoningEffort, fast: fast)
             default:
                 break
@@ -125,7 +86,7 @@ extension ChatViewModel {
     }
 
     private func resolve(requestID: String) {
-        heldRequests.removeAll { $0.id == requestID }
+        attachBuffer.discardRequests { $0.id == requestID }
         guard transcript.pendingRequests.contains(where: { $0.id == requestID }) else { return }
         updateTranscript { $0.resolveRequest(id: requestID) }
         transcriptDidChange()
@@ -134,13 +95,9 @@ extension ChatViewModel {
     /// `approval.cancelled` lists the approval queue's own ids; an empty list withdraws every pending approval of the event's
     /// session (held ones too: the runtime id may not be adopted yet, and a withdrawal must not outrun the replay).
     private func resolveApprovals(queueIDs: [String], sessionID: String?) {
-        func isCancelled(_ request: ServerRequest) -> Bool {
-            guard case let .approval(approval) = request else { return false }
-            if queueIDs.isEmpty { return sessionID == nil || request.sessionID == nil || request.sessionID == sessionID }
-            return queueIDs.contains(approval.id) || approval.approvalRequestID.map(queueIDs.contains) == true
-        }
-        heldRequests.removeAll(where: isCancelled)
-        let doomed = transcript.pendingRequests.filter(isCancelled).map(\.id)
+        let isWithdrawn = { (request: ServerRequest) in request.isWithdrawn(byQueueIDs: queueIDs, sessionID: sessionID) }
+        attachBuffer.discardRequests(where: isWithdrawn)
+        let doomed = transcript.pendingRequests.filter(isWithdrawn).map(\.id)
         guard !doomed.isEmpty else { return }
         updateTranscript { transcript in doomed.forEach { transcript.resolveRequest(id: $0) } }
         transcriptDidChange()

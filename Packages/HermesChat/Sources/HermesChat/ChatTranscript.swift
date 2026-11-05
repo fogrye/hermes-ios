@@ -207,19 +207,9 @@ public struct ChatTranscript: Sendable, Equatable {
         }
     }
 
+    /// The caller pre-filters events by runtime session, so every pending approval belongs to the event's session.
     private mutating func cancelApprovals(_ requestIDs: [String]) {
-        if requestIDs.isEmpty {
-            pendingRequests.removeAll { if case .approval = $0 { true } else { false } }
-            return
-        }
-        // `approval.cancelled` lists the approval queue's ids; `srq-…` ids are accepted too.
-        pendingRequests.removeAll { request in
-            if requestIDs.contains(request.id) { return true }
-            if case let .approval(approval) = request, let queueID = approval.approvalRequestID {
-                return requestIDs.contains(queueID)
-            }
-            return false
-        }
+        pendingRequests.removeAll { $0.isWithdrawn(byQueueIDs: requestIDs, sessionID: nil) }
     }
 
     // MARK: - Turn helpers

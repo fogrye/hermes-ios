@@ -27,6 +27,8 @@ enum ChatFollowRule {
         case jumpTapped
         /// The grace period after opening a chat (which lands at the end and follows it while the rows settle) is over.
         case openSettled
+        /// Older rows were paged in: the reader is away from the end.
+        case pagedEarlier
         /// A scroll or layout measurement: the phase and how far (pt) real content extends below the visible bottom.
         case scrolled(phase: ScrollPhase, distance: CGFloat)
     }
@@ -36,7 +38,7 @@ enum ChatFollowRule {
     /// drag or fling (moving away from the end), a new send or the end of the opening grace period stop it.
     nonisolated static func following(_ current: Bool, after event: Event) -> Bool {
         switch event {
-        case .sent, .openSettled:
+        case .sent, .openSettled, .pagedEarlier:
             false
         case .jumpTapped:
             true

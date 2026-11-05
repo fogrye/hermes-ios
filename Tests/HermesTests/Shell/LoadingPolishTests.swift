@@ -36,15 +36,24 @@ struct LoadingPolishTests {
         dashboard.calls.filter { $0.hasPrefix("messages(") }
     }
 
+    /// A chat whose cache holds `history` (`nil`: never seen). Returns the context so tests can read what the chat wrote.
     private func makeChat(
-        target: ChatTarget, history: [RawMessage]?, dashboard: FakeDashboard = FakeDashboard(), gateway: FakeGateway = FakeGateway()
-    ) -> ChatViewModel {
-        ChatViewModel(
+        target: ChatTarget, history: [RawMessage]?, dashboard: FakeDashboard = FakeDashboard(), gateway: FakeGateway = FakeGateway(),
+        fallbackModel: String? = nil
+    ) -> (model: ChatViewModel, context: ChatSessionContext) {
+        let transcripts = TranscriptCache()
+        if let history, let stored = target.storedID {
+            transcripts.store(history, for: SessionKey(id: stored, profile: target.profile))
+        }
+        let context = ChatSessionContext.testing(dashboard: dashboard, gateway: gateway, transcripts: transcripts)
+        let model = ChatViewModel(
             target: target, dashboard: dashboard, gateway: gateway,
             preferences: Preferences(defaults: UserDefaults(suiteName: "LoadingPolish-\(UUID().uuidString)")!),
+            context: context,
             makeRecorder: { FakeVoiceRecorder() }, makeTranscriber: { FakeTranscriber(result: .success("")) },
-            history: history, haptics: .none, sleep: noSleep
+            fallbackModel: fallbackModel, haptics: .none, sleep: noSleep
         )
+        return (model, context)
     }
 
     // MARK: Session start
@@ -130,19 +139,20 @@ struct LoadingPolishTests {
 
     @Test("a cached chat opens with its history, ready, in the first frame — before anything runs")
     func cachedChatIsCompleteImmediately() {
-        let model = makeChat(target: .session(Fixture.summary()), history: Fixture.history())
+        let model = makeChat(target: .session(Fixture.summary()), history: Fixture.history()).model
         #expect(model.phase == .ready)
         #expect(model.transcript.userTexts == ["List two fruits"])
         #expect(model.transcript.assistantTexts == ["Apple and pear."])
-        #expect(!model.allRows.isEmpty)
-        #expect(model.windowAnchorID != nil, "the window is pinned, so the first layout shows the end")
+        #expect(!model.presentation.allRows.isEmpty)
+        #expect(model.presentation.windowAnchorID != nil, "the window is pinned, so the first layout shows the end")
+        #expect(model.presentation.freshIDs.isEmpty, "the cached rows just appear")
         #expect(model.title == "List two fruits", "the navigation title is known before the first frame")
         #expect(model.modelSubtitle == "Opus 4.6")
     }
 
     @Test("an uncached chat shows the loading phase with the chrome (title, model) already set")
     func uncachedChatHasChromeAndLoadingPhase() {
-        let model = makeChat(target: .session(Fixture.summary()), history: nil)
+        let model = makeChat(target: .session(Fixture.summary()), history: nil).model
         #expect(model.phase == .loading)
         #expect(model.title == "List two fruits")
         #expect(model.modelSubtitle == "Opus 4.6")
@@ -150,12 +160,7 @@ struct LoadingPolishTests {
 
     @Test("a new chat starts with the account's default model as its subtitle")
     func newChatSubtitle() {
-        let model = ChatViewModel(
-            target: .newChat(profile: nil), dashboard: FakeDashboard(), gateway: FakeGateway(),
-            preferences: Preferences(defaults: UserDefaults(suiteName: "LoadingPolish-\(UUID().uuidString)")!),
-            makeRecorder: { FakeVoiceRecorder() }, makeTranscriber: { FakeTranscriber(result: .success("")) },
-            fallbackModel: "anthropic/claude-opus-4.6", haptics: .none, sleep: noSleep
-        )
+        let model = makeChat(target: .newChat(profile: nil), history: nil, fallbackModel: "anthropic/claude-opus-4.6").model
         #expect(model.modelSubtitle == "Opus 4.6")
         #expect(model.phase == .ready)
     }
@@ -168,16 +173,14 @@ struct LoadingPolishTests {
             RawMessage(rowID: 4, role: .assistant, content: "Cherry.", timestamp: Date(timeIntervalSince1970: 4)),
         ]
         dashboard.update { $0.messagesResult = .success(fresh) }
-        let model = makeChat(target: .session(Fixture.summary()), history: Fixture.history(), dashboard: dashboard)
-        var stored: [(String, Int)] = []
-        model.onHistoryLoaded = { id, rows in stored.append((id, rows.count)) }
+        let (model, context) = makeChat(target: .session(Fixture.summary()), history: Fixture.history(), dashboard: dashboard)
 
         #expect(model.transcript.userTexts == ["List two fruits"])
         let task = Task { await model.run() }
         defer { task.cancel() }
         #expect(await eventually { model.transcript.userTexts.count == 2 })
         #expect(model.phase == .ready, "never went back to loading")
-        #expect(stored.map(\.0) == ["s1"] && stored.map(\.1) == [4])
+        #expect(context.transcripts.history(for: SessionKey(id: "s1", profile: nil))?.count == 4, "the cache holds the fresh copy")
     }
 
     @Test("an uncached chat fetches its history while the socket resumes the session (one latency, not two)")
@@ -187,7 +190,7 @@ struct LoadingPolishTests {
         let gate = AsyncGate()
         dashboard.update { $0.messagesResult = .success(Fixture.history()) }
         gateway.update { $0.resumeGate = gate }
-        let model = makeChat(target: .session(Fixture.summary()), history: nil, dashboard: dashboard, gateway: gateway)
+        let model = makeChat(target: .session(Fixture.summary()), history: nil, dashboard: dashboard, gateway: gateway).model
         let task = Task { await model.run() }
         defer { task.cancel() }
 
@@ -204,23 +207,23 @@ struct LoadingPolishTests {
         let dashboard = FakeDashboard()
         let midTurn = [RawMessage(rowID: 1, role: .user, content: "still working", timestamp: Date(timeIntervalSince1970: 1))]
         dashboard.update { $0.messagesResult = .success(midTurn) }
-        let model = makeChat(target: .session(Fixture.summary()), history: nil, dashboard: dashboard)
+        let model = makeChat(target: .session(Fixture.summary()), history: nil, dashboard: dashboard).model
         let task = Task { await model.run() }
         defer { task.cancel() }
         #expect(await eventually { model.phase == .ready })
         #expect(messageCalls(dashboard).count == 2)
     }
 
-    @Test("a chat changed by live events reports its cached copy stale when the screen goes away")
+    @Test("a chat changed by live events drops its cached copy when the screen goes away: the next open fetches a fresh one")
     func staleAfterLiveEvents() async {
         let harness = ChatHarness(target: .session(Fixture.summary()), history: Fixture.history())
-        var stale: [String] = []
-        harness.model.onHistoryStale = { stale.append($0) }
+        let key = SessionKey(id: "s1", profile: nil)
         await harness.start()
+        #expect(harness.context.transcripts.contains(key), "the fetched copy is cached")
         harness.emit(.messageDelta(text: "x", segment: nil, turnID: nil), runtimeID: "rt-s1")
         _ = await eventually { harness.model.eventCount == 1 }
         harness.stop()
-        #expect(await eventually { stale == ["s1"] })
+        #expect(await eventually { !harness.context.transcripts.contains(key) })
     }
 
     @Test("a pushed chat screen creates exactly one model however often its view is rebuilt")
@@ -229,7 +232,7 @@ struct LoadingPolishTests {
         var created = 0
         func make() -> ChatViewModel {
             created += 1
-            return makeChat(target: .session(Fixture.summary()), history: nil)
+            return makeChat(target: .session(Fixture.summary()), history: nil).model
         }
         let first = holder.model(make: make)
         for _ in 0..<5 { #expect(holder.model(make: make) === first) }
@@ -250,8 +253,11 @@ struct LoadingPolishTests {
         #expect(warm.phase == .ready)
         #expect(warm.transcript.userTexts == ["List two fruits"])
 
-        warm.onHistoryLoaded?("cached", Fixture.history() + Fixture.history())
-        #expect(session.transcripts.history(for: key)?.count == 4)
+        // Once it attaches, the fetched copy refills the cache.
+        dashboard.update { $0.messagesResult = .success(Fixture.history() + Fixture.history()) }
+        let task = Task { await warm.run() }
+        defer { task.cancel() }
+        #expect(await eventually { session.transcripts.history(for: key)?.count == 4 })
 
         // The same stored id in another agent's profile is another chat.
         let other = session.makeChatViewModel(for: .session(Fixture.summary(id: "cached", profile: "scout")))

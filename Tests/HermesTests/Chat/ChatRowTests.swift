@@ -111,11 +111,11 @@ struct ChatFormatTests {
 
     @Test("errors map to plain sentences")
     func errorText() {
-        #expect(ChatErrorText.describe(GatewayError.notConnected) == "Not connected to Hermes.")
-        #expect(ChatErrorText.describe(GatewayError.timeout(method: "x")) == "Hermes didn't respond in time.")
-        #expect(ChatErrorText.describe(GatewayError.rpc(code: 4007, message: "session not found")) == "session not found")
-        #expect(ChatErrorText.describe(DashboardError.http(status: 500, detail: nil)) == "The request failed.")
-        #expect(ChatErrorText.describe(AuthError.sessionExpired) == "Your session expired. Sign in again.")
-        #expect(ChatErrorText.describe(CancellationError()) == "Something went wrong.")
+        #expect(ErrorText.describe(GatewayError.notConnected) == "Not connected to Hermes.")
+        #expect(ErrorText.describe(GatewayError.timeout(method: "x")) == "Hermes didn't respond in time.")
+        #expect(ErrorText.describe(GatewayError.rpc(code: 4007, message: "session not found")) == "session not found")
+        #expect(ErrorText.describe(DashboardError.http(status: 500, detail: nil)) == "The request failed.")
+        #expect(ErrorText.describe(AuthError.sessionExpired) == "Your session expired. Sign in again.")
+        #expect(ErrorText.describe(CancellationError()) == "Something went wrong.")
     }
 }

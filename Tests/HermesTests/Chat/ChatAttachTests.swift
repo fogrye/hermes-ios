@@ -38,7 +38,7 @@ struct ChatAttachTests {
         harness.emit(.messageDelta(text: "early words", segment: 0, turnID: "t"), runtimeID: "rt-s1")
         harness.emit(.messageDelta(text: "not mine", segment: 0, turnID: "t"), runtimeID: "rt-other")
         // All three were consumed and are waiting (the foreign one is only filtered once the runtime id is known).
-        #expect(await eventually { harness.model.heldEvents.count == 3 })
+        #expect(await eventually { harness.model.attachBuffer.events.count == 3 })
         #expect(harness.model.transcript.items.isEmpty, "nothing applies before the transcript is loaded")
 
         resume.open()
@@ -46,7 +46,7 @@ struct ChatAttachTests {
         #expect(harness.model.isRunning)
         #expect(harness.model.transcript.userTexts == ["List two fruits"], "history is still there")
         #expect(!harness.model.transcript.assistantTexts.contains("not mine"))
-        #expect(harness.model.heldEvents.isEmpty)
+        #expect(harness.model.attachBuffer.events.isEmpty)
     }
 
     @Test("a turn that finished while the history was loading is not replayed on top of the history that already holds it")
@@ -63,10 +63,10 @@ struct ChatAttachTests {
             .messageComplete(MessageCompletion(text: "Apple and pear.", status: .complete, finalAssistantRowID: 2)), runtimeID: "rt-s1"
         )
         harness.emit(.sessionTitle(storedSessionID: "s1", title: "Fruit"), runtimeID: "rt-s1")
-        #expect(await eventually { harness.model.heldEvents.count == 4 })
+        #expect(await eventually { harness.model.attachBuffer.events.count == 4 })
 
         resume.open()
-        #expect(await eventually { harness.model.phase == .ready && harness.model.heldEvents.isEmpty })
+        #expect(await eventually { harness.model.phase == .ready && harness.model.attachBuffer.events.isEmpty })
         #expect(await eventually { harness.model.title == "Fruit" }, "events that are not turn content still apply")
         #expect(harness.model.transcript.assistantTexts == ["Apple and pear."])
         #expect(!harness.model.isRunning)
@@ -147,17 +147,17 @@ struct ChatAttachTests {
 
         // Before the runtime id is known…
         harness.gateway.request(.approval(Fixture.approval(id: "srq-early", session: "rt-s1")))
-        #expect(await eventually { harness.model.heldRequests.count == 1 })
+        #expect(await eventually { harness.model.attachBuffer.requests.count == 1 })
         resume.open()
 
         // …and while the history is being fetched (after the resume snapshot was applied).
         #expect(await eventually { history.waiterCount == 1 })
         harness.gateway.request(.approval(Fixture.approval(id: "srq-late", session: "rt-s1")))
         harness.gateway.request(.approval(Fixture.approval(id: "srq-other-session", session: "rt-other")))
-        #expect(await eventually { harness.model.heldRequests.count == 3 })
+        #expect(await eventually { harness.model.attachBuffer.requests.count == 3 })
         history.open()
 
-        #expect(await eventually { harness.model.phase == .ready && harness.model.heldRequests.isEmpty })
+        #expect(await eventually { harness.model.phase == .ready && harness.model.attachBuffer.requests.isEmpty })
         #expect(harness.model.transcript.pendingRequests.map(\.id) == ["srq-open", "srq-early", "srq-late"])
     }
 
@@ -169,9 +169,9 @@ struct ChatAttachTests {
         #expect(await eventually { resume.waiterCount == 1 })
 
         harness.gateway.request(.approval(Fixture.approval(id: "srq-gone", session: "rt-s1")))
-        #expect(await eventually { harness.model.heldRequests.count == 1 })
+        #expect(await eventually { harness.model.attachBuffer.requests.count == 1 })
         harness.emit(.requestCancelled(requestID: "srq-gone"), runtimeID: "rt-s1")
-        #expect(await eventually { harness.model.heldRequests.isEmpty })
+        #expect(await eventually { harness.model.attachBuffer.requests.isEmpty })
 
         resume.open()
         #expect(await eventually { harness.model.phase == .ready })
@@ -251,10 +251,10 @@ struct ChatAttachTests {
             event(.messageStart(turnID: "t2")),
             event(.messageDelta(text: "b", segment: 0, turnID: "t2")),
         ]
-        let kept = ChatViewModel.droppingPersistedTurns(events, persistedIDs: ["row-2"])
+        let kept = AttachBuffer.droppingPersistedTurns(events, persistedIDs: ["row-2"])
         #expect(kept == [events[2], events[4], events[5]])
-        #expect(ChatViewModel.droppingPersistedTurns(events, persistedIDs: ["row-9"]) == events, "an unknown row id drops nothing")
-        #expect(ChatViewModel.droppingPersistedTurns(events, persistedIDs: []) == events)
+        #expect(AttachBuffer.droppingPersistedTurns(events, persistedIDs: ["row-9"]) == events, "an unknown row id drops nothing")
+        #expect(AttachBuffer.droppingPersistedTurns(events, persistedIDs: []) == events)
     }
 }
 
