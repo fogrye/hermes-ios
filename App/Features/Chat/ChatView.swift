@@ -53,7 +53,7 @@ struct ChatView: View {
                 toast = .error(message)
                 model.errorMessage = nil
             }
-            .onChange(of: model.composer.draft) { model.saveDraft() }
+            .background { DraftPersistence(composer: model.composer, save: model.saveDraft) }
             .onChange(of: model.sendCount) {
                 isFollowing = true
                 scrollToEnd()
@@ -286,4 +286,17 @@ private struct ScrollExtent: Equatable {
 private final class ScrollTracker {
     var distance: CGFloat = 0
     var size: ScrollSize?
+}
+
+/// Saves the draft whenever it changes. A leaf of its own so that reading `draft` (every keystroke) re-evaluates only
+/// this empty view, not the whole chat screen.
+private struct DraftPersistence: View {
+    let composer: ComposerViewModel
+    let save: () -> Void
+
+    var body: some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .onChange(of: composer.draft) { save() }
+    }
 }

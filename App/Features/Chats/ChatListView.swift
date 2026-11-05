@@ -137,6 +137,25 @@ struct ChatListView: View {
     }
 
     private func row(for session: SessionSummary, now: Date) -> some View {
+        SessionListRow(session: session, now: now, model: model, renaming: $renaming, deleting: $deleting).equatable()
+    }
+}
+
+/// One list row with its navigation, swipe actions and context menu. Equatable on what it shows (the session and its age
+/// text), so a refetch or the minute tick re-evaluates only the rows whose content changed; the model and the bindings
+/// it holds are stable references, so skipping a body never leaves a stale action behind.
+private struct SessionListRow: View, Equatable {
+    let session: SessionSummary
+    let now: Date
+    let model: ChatListViewModel
+    @Binding var renaming: SessionSummary?
+    @Binding var deleting: SessionSummary?
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        SessionRow(session: lhs.session, now: lhs.now) == SessionRow(session: rhs.session, now: rhs.now)
+    }
+
+    var body: some View {
         NavigationLink(value: ChatTarget.session(session)) {
             SessionRow(session: session, now: now)
         }

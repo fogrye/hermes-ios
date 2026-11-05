@@ -2,10 +2,15 @@ import HermesCore
 import SwiftUI
 
 /// One row of the chat list: status gutter, title + preview, age.
-struct SessionRow: View {
+struct SessionRow: View, Equatable {
     var session: SessionSummary
     var now: Date
     var formatter = RelativeTimeFormatter()
+
+    /// Equal when what is drawn is equal: the session and its age text (`now` itself changes every tick).
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.session == rhs.session && lhs.age == rhs.age
+    }
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .body) private var dotSize = 8

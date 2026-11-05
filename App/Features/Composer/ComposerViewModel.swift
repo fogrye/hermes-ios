@@ -80,7 +80,21 @@ final class ComposerViewModel {
 
     // MARK: State
 
-    var draft = ""
+    /// The typed text. Tracked by hand so that typing (every keystroke) only notifies readers of `draft` itself; views
+    /// that merely need to know whether there is text read `hasDraftText`, which flips only when text appears or vanishes.
+    var draft: String {
+        get {
+            access(keyPath: \.draft)
+            return storedDraft
+        }
+        set {
+            withMutation(keyPath: \.draft) { storedDraft = newValue }
+            let hasText = newValue.unicodeScalars.contains { !CharacterSet.whitespacesAndNewlines.contains($0) }
+            if hasText != hasDraftText { hasDraftText = hasText }
+        }
+    }
+    @ObservationIgnored private var storedDraft = ""
+    private(set) var hasDraftText = false
     private(set) var attachments: [PendingAttachment] = []
     /// Attachments still being decoded/downscaled (shown as placeholder chips).
     private(set) var loadingAttachmentCount = 0
@@ -133,7 +147,7 @@ final class ComposerViewModel {
     }
 
     var hasContent: Bool {
-        !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty
+        hasDraftText || !attachments.isEmpty
     }
 
     var primaryAction: PrimaryAction {

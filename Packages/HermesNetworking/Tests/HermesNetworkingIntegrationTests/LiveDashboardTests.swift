@@ -96,13 +96,20 @@ struct LiveDashboardTests {
         #expect(stamps == stamps.sorted())
     }
 
-    @Test func searchFindsAKnownTitleWord() async throws {
+    /// Search is full-text over message content, so a common title word can saturate `limit` with other sessions.
+    /// Check that a word from a real title finds something and that a query nothing contains finds nothing.
+    @Test func searchMatchesContentAndFiltersNonMatches() async throws {
         let context = try await LiveSession.shared.value
         let page = try await context.client.listSessions(profile: nil, limit: 40, offset: 0)
         let titled = try #require(page.sessions.first { $0.title?.isEmpty == false })
         let word = try #require(titled.title?.split(separator: " ").first.map(String.init))
         let results = try await context.client.searchSessions(query: word, profile: nil, limit: 20)
-        #expect(results.contains { $0.id == titled.id })
+        #expect(!results.isEmpty)
+        #expect(results.allSatisfy { !$0.id.isEmpty })
+
+        let nonsense = "zq" + UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+        let none = try await context.client.searchSessions(query: nonsense, profile: nil, limit: 20)
+        #expect(none.isEmpty)
     }
 
     @Test func pinThenUnpinRoundTripRestoresState() async throws {

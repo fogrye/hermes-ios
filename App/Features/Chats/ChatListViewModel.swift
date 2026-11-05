@@ -223,7 +223,9 @@ final class ChatListViewModel {
             guard ticket > fetchesApplied else { return }
             fetchesApplied = ticket
             overlays.removeAll { overlay in overlay.completedAfterFetch.map { ticket > $0 } ?? false }
-            sessions = visibleRows(from: page.sessions)
+            let rows = visibleRows(from: page.sessions)
+            // An identical answer (most `sessions.changed` refetches) must not invalidate the list.
+            if rows != sessions { sessions = rows }
             nextOffset = limit
             canLoadMore = !page.sessions.isEmpty && limit < page.total
             loadState = .loaded

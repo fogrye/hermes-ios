@@ -103,6 +103,28 @@ struct ComposerViewModelTests {
         #expect(composer.isSendEnabled)
     }
 
+    @Test("typing notifies readers of the primary action only when text appears or vanishes, never per keystroke")
+    func typingDoesNotInvalidatePrimaryAction() {
+        let composer = make()
+        let changes = Mutex(0)
+        func observe() {
+            withObservationTracking { _ = composer.primaryAction } onChange: { changes.withLock { $0 += 1 } }
+        }
+
+        observe()
+        composer.draft = "h"
+        #expect(changes.withLock { $0 } == 1, "the first character flips dictate → send")
+
+        observe()
+        composer.draft = "he"
+        composer.draft = "hel"
+        composer.draft = "hell"
+        #expect(changes.withLock { $0 } == 1, "further keystrokes leave the primary action's readers alone")
+
+        composer.draft = ""
+        #expect(changes.withLock { $0 } == 2, "clearing the text flips send → dictate")
+    }
+
     // MARK: Attachments
 
     @Test("attachments load in the background, then become part of the sendable content")

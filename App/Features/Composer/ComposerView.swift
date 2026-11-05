@@ -86,12 +86,7 @@ struct ComposerView: View {
         case .idle:
             HStack(alignment: .bottom, spacing: Theme.Spacing.s) {
                 attachMenu
-                TextField(model.placeholder, text: $model.draft, axis: .vertical)
-                    .lineLimit(1...6)
-                    .focused($isFocused)
-                    .padding(.vertical, 8)
-                    .accessibilityLabel("Message")
-                    .accessibilityIdentifier("composer.text")
+                DraftField(model: model, isFocused: $isFocused)
                 primaryButton
             }
             .transition(.opacity)
@@ -198,6 +193,22 @@ struct ComposerView: View {
 
     private func openSettings() {
         if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+    }
+}
+
+/// The text field alone: it reads the draft, so each keystroke re-evaluates only this leaf and not the whole composer
+/// (glass container, attach menu, primary button).
+private struct DraftField: View {
+    @Bindable var model: ComposerViewModel
+    var isFocused: FocusState<Bool>.Binding
+
+    var body: some View {
+        TextField(model.placeholder, text: $model.draft, axis: .vertical)
+            .lineLimit(1...6)
+            .focused(isFocused)
+            .padding(.vertical, 8)
+            .accessibilityLabel("Message")
+            .accessibilityIdentifier("composer.text")
     }
 }
 
