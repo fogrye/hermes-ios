@@ -43,8 +43,24 @@ struct ManageModelsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button("Reset to Defaults") { isConfirmingReset = true }
+                Menu {
+                    ForEach(options.authenticatedProviders) { provider in
+                        Button("Show All in \(provider.name)", systemImage: "eye") {
+                            filter.setProviderVisible(true, provider: provider.slug, in: options)
+                        }
+                        Button("Hide All in \(provider.name)", systemImage: "eye.slash") {
+                            filter.setProviderVisible(false, provider: provider.slug, in: options)
+                        }
+                    }
+                    Divider()
+                    Button("Reset to Defaults", systemImage: "arrow.counterclockwise", role: .destructive) {
+                        isConfirmingReset = true
+                    }
                     .accessibilityIdentifier("model.manage.reset")
+                } label: {
+                    Label("More", systemImage: "ellipsis.circle")
+                }
+                .accessibilityIdentifier("model.manage.more")
             }
         }
         .confirmationDialog("Reset the model list?", isPresented: $isConfirmingReset, titleVisibility: .visible) {
@@ -56,8 +72,8 @@ struct ManageModelsView: View {
     }
 }
 
-/// The provider's master row: name, "3 of 14 shown" and a switch. The whole row flips it (on → provider hidden outright,
-/// off or partial → every model shown); while only some models show, "Show All" is one tap away.
+/// The provider's master row: name, "3 of 14 shown" and one switch. On while any model shows. The whole row flips it:
+/// hidden → every model shown, shown (fully or partly) → the provider hidden. Bulk actions live in the row's context menu.
 private struct ProviderRow: View {
     let section: ModelManageSection
     let filter: ModelFilterStore
@@ -65,43 +81,37 @@ private struct ProviderRow: View {
 
     var body: some View {
         HStack(spacing: Theme.Spacing.s) {
-            Button {
-                filter.setProviderVisible(section.isPartial || !section.isOn, provider: section.slug, in: options)
-            } label: {
-                VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                    Text(section.title).font(.headline)
-                    Text(section.summary).font(.caption).foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .contentShape(.rect)
+            VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
+                Text(section.title).font(.headline)
+                Text(section.summary).font(.caption).foregroundStyle(.secondary)
             }
-            .buttonStyle(.plain)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isToggle)
-            .accessibilityValue(section.isPartial ? "Partially on" : (section.isOn ? "On" : "Off"))
-            .accessibilityIdentifier("model.manage.provider.\(section.slug)")
-
-            if section.isPartial {
-                Button("Show All") { filter.setProviderVisible(true, provider: section.slug, in: options) }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .accessibilityIdentifier("model.manage.provider.\(section.slug).all")
-            }
-            Toggle("\(section.title) models", isOn: Binding(
-                get: { section.isOn },
-                set: { filter.setProviderVisible($0, provider: section.slug, in: options) }
-            ))
-            .labelsHidden()
-            .opacity(section.isPartial ? 0.6 : 1)
+            Spacer(minLength: Theme.Spacing.s)
+            Toggle("\(section.title) models", isOn: binding).labelsHidden()
         }
         .frame(minHeight: 44)
+        .contentShape(.rect)
+        .onTapGesture { binding.wrappedValue.toggle() }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isToggle)
+        .accessibilityValue(section.isOn ? "On" : "Off")
+        .accessibilityAction { binding.wrappedValue.toggle() }
+        .accessibilityIdentifier("model.manage.provider.\(section.slug)")
         .sensoryFeedback(.selection, trigger: section.shownCount)
-        .swipeActions(edge: .leading) {
-            Button(section.isOn ? "Hide All" : "Show All") {
-                filter.setProviderVisible(!section.isOn, provider: section.slug, in: options)
+        .contextMenu {
+            Button("Show All in \(section.title)", systemImage: "eye") {
+                filter.setProviderVisible(true, provider: section.slug, in: options)
             }
-            .tint(section.isOn ? .gray : .accentColor)
+            Button("Hide All in \(section.title)", systemImage: "eye.slash") {
+                filter.setProviderVisible(false, provider: section.slug, in: options)
+            }
         }
+    }
+
+    private var binding: Binding<Bool> {
+        Binding(
+            get: { section.isOn },
+            set: { filter.setProviderVisible($0, provider: section.slug, in: options) }
+        )
     }
 }
 
