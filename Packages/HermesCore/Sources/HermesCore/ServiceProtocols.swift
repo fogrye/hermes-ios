@@ -132,6 +132,30 @@ extension DashboardServicing {
     }
 }
 
+/// Scheduled jobs (`/api/cron/*`). Every call about one job carries the job's `profile` (`nil` = the default agent):
+/// the server resolves the owner again, but the hint spares it a search.
+public protocol CronServicing: Sendable {
+    /// Every agent's jobs (`profile=all`).
+    func cronJobs() async throws -> [CronJob]
+    func cronJob(id: String, profile: String?) async throws -> CronJob
+    /// Newest first; `limit` 1–100. A profile whose session store does not exist yet has no runs.
+    func cronRuns(jobID: String, profile: String?, limit: Int) async throws -> [CronRun]
+    func createCronJob(body: [String: JSONValue], profile: String?) async throws -> CronJob
+    func updateCronJob(id: String, updates: [String: JSONValue], profile: String?) async throws -> CronJob
+    func pauseCronJob(id: String, profile: String?) async throws -> CronJob
+    func resumeCronJob(id: String, profile: String?) async throws -> CronJob
+    /// Runs the job now. The server answers when the run has finished, so this call takes as long as the run (up to a day);
+    /// a job that is already running answers `DashboardError.conflict`.
+    func triggerCronJob(id: String, profile: String?) async throws -> CronJob
+    /// Asks the running attempt to stop; it settles within a few seconds (poll the job).
+    func cancelCronRun(id: String, profile: String?) async throws -> CronCancelResult
+    /// Idempotent: a job that is already gone succeeds.
+    func deleteCronJob(id: String, profile: String?) async throws
+    func cronDeliveryTargets(profile: String?) async throws -> [CronDeliveryTarget]
+    func cronBlueprints(profile: String?) async throws -> [CronBlueprint]
+    func instantiateCronBlueprint(key: String, values: [String: String], profile: String?) async throws -> CronJob
+}
+
 public enum AuthError: Error, Equatable, Sendable {
     case invalidCredentials
     case rateLimited

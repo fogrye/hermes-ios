@@ -7,6 +7,8 @@ enum ModelPickerMode {
     case chat
     /// The profile default for new chats (Settings).
     case defaultModel
+    /// The model one scheduled job runs with (the job editor).
+    case cronJob
 }
 
 /// The model picker: authenticated providers as sections, search, capability badges, the current model checked.
@@ -28,7 +30,7 @@ struct ModelPickerSheet: View {
     var body: some View {
         NavigationStack {
             content
-                .navigationTitle(mode == .chat ? "Model" : "Default model")
+                .navigationTitle(mode == .defaultModel ? "Default model" : "Model")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {

@@ -185,6 +185,8 @@ enum GatewayEventDecoder {
             )
         case "sessions.changed":
             return .sessionsChanged
+        case "cron.changed":
+            return .cronChanged
         case "error":
             return .error(message: payload["message"]?.stringValue ?? "Unknown error")
         case "request.cancel":

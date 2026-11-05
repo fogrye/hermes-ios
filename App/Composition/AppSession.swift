@@ -19,6 +19,8 @@ final class AppSession {
     /// Chats that wait for the user's answer to an approval or clarify request (row marker and Chats tab badge).
     let awaitingInput: AwaitingInput
     let bots: BotsViewModel
+    /// The scheduled jobs (Scheduled tab).
+    let cron: CronViewModel
     let settings: SettingsViewModel
     /// The host's model catalog, shared by every chat and Settings.
     let models: ModelCatalog
@@ -44,6 +46,7 @@ final class AppSession {
         account: Account,
         dashboard: any DashboardServicing,
         gateway: any GatewayServicing,
+        cron: any CronServicing,
         preferences: Preferences,
         media: MediaFactory,
         sleep: @escaping Sleep = Sleeper.real,
@@ -61,6 +64,7 @@ final class AppSession {
         // would turn the poll into a busy loop.
         awaitingInput = AwaitingInput(gateway: gateway)
         let bots = BotsViewModel(gateway: gateway, sleep: sleep)
+        self.cron = CronViewModel(cron: cron, gateway: gateway, sleep: sleep)
         self.bots = bots
         let models = ModelCatalog(dashboard: dashboard)
         self.models = models
@@ -101,6 +105,7 @@ final class AppSession {
         chatList.start()
         awaitingInput.start()
         bots.start()
+        self.cron.start()
         let gateway = gateway
         let start = Task { await gateway.start() }
         startTask = start
@@ -108,6 +113,7 @@ final class AppSession {
         let bots = bots
         let settings = settings
         let models = models
+        let cron = cron
         chatList.onSessionsLoaded = { [weak self] sessions in
             self?.prefetcher.prefetch(HistoryPrefetcher.candidates(in: sessions))
         }
@@ -117,7 +123,8 @@ final class AppSession {
             async let botList: Void = bots.loadIfNeeded()
             async let facts: Void = settings.load()
             async let modelOptions: Void = models.load(profile: nil)
-            _ = await (list, botList, facts, modelOptions)
+            async let jobs: Void = cron.loadIfNeeded()
+            _ = await (list, botList, facts, modelOptions, jobs)
         }
     }
 
@@ -133,6 +140,7 @@ final class AppSession {
         chatList.stop()
         awaitingInput.stop()
         bots.stop()
+        cron.stop()
         await startTask?.value
         startTask = nil
         await gateway.stop()
@@ -141,6 +149,11 @@ final class AppSession {
     /// The New Agent sheet's model; `cloneFrom` starts it as a copy of that agent ("Duplicate").
     func makeNewAgentModel(cloneFrom: String?) -> NewAgentViewModel {
         NewAgentViewModel(gateway: gateway, bots: bots, catalog: models, filter: modelFilter, cloneFrom: cloneFrom)
+    }
+
+    /// The job editor sheet's model (a new job, or an existing one).
+    func makeCronEditor(_ mode: CronEditorModel.Mode) -> CronEditorModel {
+        CronEditorModel(mode: mode, cron: cron, agents: bots.bots, catalog: models, filter: modelFilter)
     }
 
     /// The page of agent `name` (created on first use).

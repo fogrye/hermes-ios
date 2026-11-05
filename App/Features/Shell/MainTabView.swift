@@ -2,15 +2,16 @@ import HermesCore
 import SwiftUI
 
 enum AppTab: Hashable {
-    case chats, bots, settings
+    case chats, bots, scheduled, settings
 }
 
-/// The signed-in shell: Chats / Bots / Settings, each in its own navigation stack.
+/// The signed-in shell: Chats / Bots / Scheduled / Settings, each in its own navigation stack.
 struct MainTabView: View {
     let session: AppSession
     @State private var selection: AppTab = .chats
     @State private var chatsPath = NavigationPath()
     @State private var botsPath = NavigationPath()
+    @State private var scheduledPath = NavigationPath()
     @State private var newAgentSeed: NewAgentSeed?
 
     var body: some View {
@@ -39,6 +40,15 @@ struct MainTabView: View {
                 }
             }
             .accessibilityIdentifier("tab.bots")
+
+            Tab("Scheduled", systemImage: "clock.arrow.circlepath", value: AppTab.scheduled) {
+                NavigationStack(path: $scheduledPath) {
+                    CronView(model: session.cron, bots: session.bots, makeEditor: session.makeCronEditor)
+                        .connectionStatusTitle(session.status)
+                        .chatDestinations(session: session)
+                }
+            }
+            .accessibilityIdentifier("tab.scheduled")
 
             Tab("Settings", systemImage: "gearshape", value: AppTab.settings) {
                 NavigationStack {

@@ -1,0 +1,14 @@
+{
+ "success": true,
+ "cancelled": true,
+ "execution_id": "abd82155a9fc462db62bd0d62d746d43",
+ "status": "running",
+ "pid": 30501,
+ "detail": "Cancel requested; the run stops at its next cancel check.",
+ "profile": "default",
+ "profile_name": "default",
+ "hermes_home": "/tmp/hermes-ios/home-cron",
+ "is_default_profile": true,
+ "scheduler_heartbeat_age_s": 37.84525680541992,
+ "job_id": "93ebdfc1b53b"
+}

@@ -1,0 +1,12 @@
+{
+ "success": true,
+ "cancelled": false,
+ "execution_id": null,
+ "detail": "No run of this job is in flight — nothing to cancel.",
+ "profile": "default",
+ "profile_name": "default",
+ "hermes_home": "/tmp/hermes-ios/home-cron",
+ "is_default_profile": true,
+ "scheduler_heartbeat_age_s": 46.01735496520996,
+ "job_id": "93ebdfc1b53b"
+}

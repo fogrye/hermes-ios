@@ -39,6 +39,8 @@ public struct GatewayEvent: Hashable, Sendable {
         /// `reasoningEffort`: the session's level (`""`/nil = provider default, `"none"` = thinking off); `fast`: speed tier.
         case sessionInfo(model: String?, provider: String?, running: Bool?, reasoningEffort: String? = nil, fast: Bool? = nil)
         case sessionsChanged
+        /// `cron.changed`: the scheduled jobs changed on disk (an edit or a scheduler tick). A signal only; refetch.
+        case cronChanged
         case error(message: String)
         /// A server request (approval/clarify) was withdrawn.
         case requestCancelled(requestID: String)

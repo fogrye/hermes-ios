@@ -69,7 +69,7 @@ extension ChatViewModel {
         case .messageStart, .messageDelta, .messageInterim, .messageComplete, .reasoningDelta, .reasoningAvailable,
              .thinkingStatus, .toolGenerating, .toolStart, .toolProgress, .toolComplete, .statusUpdate, .error:
             true
-        case .gatewayReady, .sessionTitle, .sessionInfo, .sessionsChanged, .requestCancelled, .approvalCancelled, .unknown:
+        case .gatewayReady, .sessionTitle, .sessionInfo, .sessionsChanged, .cronChanged, .requestCancelled, .approvalCancelled, .unknown:
             false
         }
     }

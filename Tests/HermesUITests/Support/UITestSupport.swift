@@ -42,6 +42,24 @@ enum UITestSupport {
         return app
     }
 
+    /// For tests that create, edit or delete data. A stored session of another dashboard (the user's real one) would be
+    /// reused by `launchSignedIn`, so this always starts clean, signs in to the test server and refuses to go on unless
+    /// Settings shows that server as the gateway.
+    static func launchOnTestServer(file: StaticString = #filePath, line: UInt = #line) -> XCUIApplication {
+        let app = launch(resetState: true)
+        XCTAssertTrue(app.textFields["login.url"].waitForExistence(timeout: 20), "login screen missing", file: file, line: line)
+        signIn(app, file: file, line: line)
+        XCTAssertTrue(app.tab("chats").waitForExistence(timeout: 30), "main UI did not appear", file: file, line: line)
+        app.selectTab("settings", file: file, line: line)
+        let gateway = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", server)).firstMatch
+        if !gateway.waitForExistence(timeout: 10) {
+            XCTFail("the app is not signed in to \(server): refusing to mutate", file: file, line: line)
+            fatalError("wrong dashboard")
+        }
+        app.selectTab("chats", file: file, line: line)
+        return app
+    }
+
     /// Launches without resetting; signs in through the login screen when there is no stored session.
     static func launchSignedIn(file: StaticString = #filePath, line: UInt = #line) -> XCUIApplication {
         var app = launch(resetState: false)

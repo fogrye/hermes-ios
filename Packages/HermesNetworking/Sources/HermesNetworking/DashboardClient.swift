@@ -7,7 +7,7 @@ import os
 /// Token handling: bearer tokens are refreshed proactively when `TokenSet.needsRefresh` and reactively on a 401
 /// (request is retried once). Concurrent callers share one refresh. When the account can no longer authenticate,
 /// `onSessionExpired` runs exactly once and calls throw `AuthError.sessionExpired`.
-public actor DashboardClient: DashboardServicing {
+public actor DashboardClient: DashboardServicing, CronServicing {
     public private(set) var account: Account
 
     private let store: (any AccountStoring)?
@@ -65,6 +65,7 @@ public actor DashboardClient: DashboardServicing {
             URLQueryItem(name: "offset", value: String(offset)),
             URLQueryItem(name: "order", value: "recent"),
             URLQueryItem(name: "archived", value: "exclude"),
+            Self.excludeCronItem,
             profileItem(profile),
         ]
         let envelope: Envelope
@@ -91,6 +92,7 @@ public actor DashboardClient: DashboardServicing {
         let envelope: Envelope = try await getJSON("/api/sessions/search", query: [
             URLQueryItem(name: "q", value: query),
             URLQueryItem(name: "limit", value: String(limit)),
+            Self.excludeCronItem,
             profileItem(profile),
         ])
         return envelope.results
@@ -280,6 +282,100 @@ public actor DashboardClient: DashboardServicing {
         var request = URLRequest(url: try await gatewayConnectionURL())
         request.attachProxyCookies(account.proxyCookies, now: now())
         return request
+    }
+
+    // MARK: Scheduled jobs
+
+    private static let triggerTimeout: TimeInterval = 24 * 60 * 60
+    private static let cronRunLimits = 1...100
+
+    /// Cron-produced sessions belong to their job's run history, not to the chat lists (Desktop's `recents` slice).
+    private static let excludeCronItem = URLQueryItem(name: "exclude_sources", value: CronSource.excludedFromChats.joined(separator: ","))
+
+    public func cronJobs() async throws -> [CronJob] {
+        try await getJSON("/api/cron/jobs", query: [URLQueryItem(name: "profile", value: ProfileScope.all)])
+    }
+
+    public func cronJob(id: String, profile: String?) async throws -> CronJob {
+        try await getJSON(Self.cronPath(id), query: [profileItem(profile)])
+    }
+
+    public func cronRuns(jobID: String, profile: String?, limit: Int) async throws -> [CronRun] {
+        struct Envelope: Decodable { var runs: [CronRun] }
+        let query = [
+            profileItem(profile),
+            URLQueryItem(name: "limit", value: String(min(max(limit, Self.cronRunLimits.lowerBound), Self.cronRunLimits.upperBound))),
+        ]
+        do {
+            let envelope: Envelope = try await getJSON(Self.cronPath(jobID) + "/runs", query: query)
+            return envelope.runs
+        } catch DashboardError.http(status: 503, _) {
+            return []  // The agent's session store does not exist until its first session: no runs yet.
+        }
+    }
+
+    public func createCronJob(body: [String: JSONValue], profile: String?) async throws -> CronJob {
+        try await decoded(Call(method: .post, path: "/api/cron/jobs", query: [profileItem(profile)], body: try Self.json(body)))
+    }
+
+    public func updateCronJob(id: String, updates: [String: JSONValue], profile: String?) async throws -> CronJob {
+        try await decoded(Call(
+            method: .put, path: Self.cronPath(id), query: [profileItem(profile)],
+            body: try Self.json(["updates": .object(updates)])
+        ))
+    }
+
+    public func pauseCronJob(id: String, profile: String?) async throws -> CronJob {
+        try await decoded(Call(method: .post, path: Self.cronPath(id) + "/pause", query: [profileItem(profile)]))
+    }
+
+    public func resumeCronJob(id: String, profile: String?) async throws -> CronJob {
+        try await decoded(Call(method: .post, path: Self.cronPath(id) + "/resume", query: [profileItem(profile)]))
+    }
+
+    public func triggerCronJob(id: String, profile: String?) async throws -> CronJob {
+        try await decoded(Call(
+            method: .post, path: Self.cronPath(id) + "/trigger", query: [profileItem(profile)], timeout: Self.triggerTimeout
+        ))
+    }
+
+    public func cancelCronRun(id: String, profile: String?) async throws -> CronCancelResult {
+        try await decoded(Call(method: .post, path: Self.cronPath(id) + "/cancel", query: [profileItem(profile)]))
+    }
+
+    public func deleteCronJob(id: String, profile: String?) async throws {
+        do {
+            let (data, response) = try await send(Call(method: .delete, path: Self.cronPath(id), query: [profileItem(profile)]))
+            try Self.ensureSuccess(data, response)
+        } catch DashboardError.notFound {
+            return  // Already gone: deleting is idempotent.
+        }
+    }
+
+    public func cronDeliveryTargets(profile: String?) async throws -> [CronDeliveryTarget] {
+        struct Envelope: Decodable { var targets: [CronDeliveryTarget] }
+        let envelope: Envelope = try await getJSON("/api/cron/delivery-targets", query: [profileItem(profile)])
+        return envelope.targets
+    }
+
+    public func cronBlueprints(profile: String?) async throws -> [CronBlueprint] {
+        struct Envelope: Decodable { var blueprints: [CronBlueprint] }
+        let envelope: Envelope = try await getJSON("/api/cron/blueprints", query: [profileItem(profile)])
+        return envelope.blueprints
+    }
+
+    public func instantiateCronBlueprint(key: String, values: [String: String], profile: String?) async throws -> CronJob {
+        let body = try Self.json(["blueprint": .string(key), "values": .object(values.mapValues(JSONValue.string))])
+        return try await decoded(Call(
+            method: .post, path: "/api/cron/blueprints/instantiate", query: [URLQueryItem(name: "profile", value: profile ?? "default")],
+            body: body
+        ))
+    }
+
+    private static func cronPath(_ id: String) -> String { "/api/cron/jobs/\(pathComponent(id))" }
+
+    private static func json(_ object: [String: JSONValue]) throws -> Data {
+        try JSONEncoder().encode(object)
     }
 
     // MARK: Request pipeline

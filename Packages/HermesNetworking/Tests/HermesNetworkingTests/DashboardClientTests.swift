@@ -270,7 +270,10 @@ struct DashboardClientReadTests {
         let request = try #require(transport.requests.first)
         #expect(request.method == "GET")
         #expect(request.path == "/api/sessions")
-        #expect(request.query == ["limit": "2", "offset": "0", "order": "recent", "archived": "exclude", "profile": "work"])
+        #expect(request.query == [
+            "limit": "2", "offset": "0", "order": "recent", "archived": "exclude", "exclude_sources": "cron,cron_output",
+            "profile": "work",
+        ])
         // limit was 2, the server returned a third (pinned) row: nothing is trimmed.
         #expect(page.sessions.map(\.id) == ["a", "b", "old-pinned"])
         #expect(page.sessions.filter(\.pinned).count == 2)
@@ -296,7 +299,10 @@ struct DashboardClientReadTests {
         let page = try await makeClient(transport: transport).listSessions(profile: ProfileScope.all, limit: 900, offset: 0)
         let request = try #require(transport.requests.first)
         #expect(request.path == "/api/profiles/sessions")
-        #expect(request.query == ["limit": "500", "offset": "0", "order": "recent", "archived": "exclude", "profile": "all"])
+        #expect(request.query == [
+            "limit": "500", "offset": "0", "order": "recent", "archived": "exclude", "exclude_sources": "cron,cron_output",
+            "profile": "all",
+        ])
         #expect(page.sessions.map(\.profile) == [nil, "scout"])
         #expect(page.total == 2)
     }
@@ -318,7 +324,7 @@ struct DashboardClientReadTests {
         #expect(results.map(\.id) == ["r1"])
         let request = transport.requests[0]
         #expect(request.path == "/api/sessions/search")
-        #expect(request.query == ["q": "c++ & more", "limit": "20"])
+        #expect(request.query == ["q": "c++ & more", "limit": "20", "exclude_sources": "cron,cron_output"])
         #expect(request.request.url?.query?.contains("q=c%2B%2B%20%26%20more") == true)
     }
 

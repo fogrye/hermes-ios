@@ -22,6 +22,7 @@ enum LiveComposition {
                 account: account,
                 dashboard: dashboard,
                 gateway: gateway,
+                cron: dashboard,
                 preferences: preferences,
                 media: .live,
                 signOut: hooks.signOut

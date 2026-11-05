@@ -93,7 +93,7 @@ final class AgentFlowUITests: XCTestCase {
 
     // swiftlint:disable:next function_body_length
     func testAgentLifecycle() throws {
-        app = UITestSupport.launchSignedIn()
+        app = UITestSupport.launchOnTestServer()
 
         // MARK: Create "scout" from Settings
         deleteAgents(["scout-2", "scout"], required: false)  // leftovers of an earlier run

@@ -85,6 +85,16 @@ struct GatewayFrameTests {
         #expect(event.kind == .sessionsChanged)
     }
 
+    @Test("cron.changed is a payload-less signal for the scheduled jobs")
+    func cronChanged() throws {
+        let frame = try GatewayFrame.decode(
+            line: #"{"jsonrpc":"2.0","method":"event","params":{"type":"cron.changed","session_id":"","payload":{}}}"#
+        )
+        guard case let .event(event) = frame else { return fail("not an event") }
+        #expect(event.sessionID == nil)
+        #expect(event.kind == .cronChanged)
+    }
+
     @Test("responses: result, error and integer ids")
     func responses() throws {
         let ok = try GatewayFrame.decode(line: #"{"jsonrpc":"2.0","id":11,"result":{"status":"streaming","user_row_id":11}}"#)
