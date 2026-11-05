@@ -52,6 +52,27 @@ final class LoginAndNavigationUITests: XCTestCase {
         XCTAssertEqual(app.elements(withIdentifierPrefix: "chat.row.").count, 0)
     }
 
+    /// The Chats and Bots tabs keep their search field (under a large title) on first show and when re-selected.
+    func testSearchFieldsSurviveTabSwitches() {
+        let app = UITestSupport.launchSignedIn()
+        self.app = app
+        XCTAssertTrue(app.element("chats.list").waitForExistence(timeout: 20), "chat list missing")
+        func hasField(_ name: String) -> Bool {
+            app.searchFields[name].waitForExistence(timeout: 5) || app.textFields[name].waitForExistence(timeout: 2)
+        }
+        XCTAssertTrue(hasField("Search sessions"), "Chats search field missing on first show")
+        for _ in 0..<2 {
+            selectTab("bots", in: app)
+            XCTAssertTrue(app.element("bots.list").waitForExistence(timeout: 15), "bots list did not load")
+            XCTAssertTrue(hasField("Search profiles..."), "Bots search field missing")
+            XCTAssertFalse(app.navigationBars["Bots"].staticTexts["Bots"].exists && app.navigationBars["Bots"].frame.height < 60,
+                           "Bots must keep a large title")
+            selectTab("chats", in: app)
+            XCTAssertTrue(app.element("chats.list").waitForExistence(timeout: 10))
+            XCTAssertTrue(hasField("Search sessions"), "Chats search field missing after re-selecting the tab")
+        }
+    }
+
     func testSignInBrowseTabsOpenAChatAndSignOut() {
         let app = UITestSupport.launch(resetState: true)
         self.app = app

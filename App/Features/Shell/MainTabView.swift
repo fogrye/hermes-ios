@@ -14,7 +14,7 @@ struct MainTabView: View {
         TabView(selection: $selection) {
             Tab("Chats", systemImage: "bubble.left.and.bubble.right", value: AppTab.chats) {
                 NavigationStack {
-                    ChatListView(model: session.chatList)
+                    ChatListView(model: session.chatList, isActive: selection == .chats)
                         .reconnectingBanner(session.isReconnecting)
                         .chatDestinations(session: session)
                 }
@@ -23,7 +23,7 @@ struct MainTabView: View {
 
             Tab("Bots", systemImage: "person.2", value: AppTab.bots) {
                 NavigationStack {
-                    BotsView(model: session.bots)
+                    BotsView(model: session.bots, isActive: selection == .bots)
                         .reconnectingBanner(session.isReconnecting)
                         .chatDestinations(session: session)
                 }

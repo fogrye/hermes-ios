@@ -4,6 +4,8 @@ import SwiftUI
 /// Root of the Chats tab: pinned + date-grouped sessions with search, swipe actions and context menus.
 struct ChatListView: View {
     @Bindable var model: ChatListViewModel
+    /// Whether this tab is the selected one (the search field is shown again when it is selected).
+    var isActive = true
     @State private var renaming: SessionSummary?
     @State private var deleting: SessionSummary?
     /// Ages and date sections are recomputed every minute (and on midnight rollover) by `minuteClock`.
@@ -13,7 +15,7 @@ struct ChatListView: View {
         content
             .animation(.easeOut(duration: 0.2), value: stateKey)
             .navigationTitle("Chats")
-            .lateSearchable(text: $model.searchText, prompt: "Search sessions")
+            .lateSearchable(text: $model.searchText, prompt: "Search sessions", isActive: isActive, settleKey: stateKey == 0 ? 0 : 1)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     NavigationLink(value: ChatTarget.newChat(profile: nil)) {

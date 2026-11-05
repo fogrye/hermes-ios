@@ -4,6 +4,8 @@ import SwiftUI
 /// Root of the Bots tab: Hermes profiles; tapping one opens its "Bot Chat".
 struct BotsView: View {
     @Bindable var model: BotsViewModel
+    /// Whether this tab is the selected one (the search field is shown again when it is selected).
+    var isActive = true
     /// Row ages ("1h") refresh every minute.
     @State private var now = Date()
 
@@ -12,7 +14,7 @@ struct BotsView: View {
             .animation(.easeOut(duration: 0.2), value: stateKey)
             .navigationTitle("Bots")
             .navigationBarTitleDisplayMode(.large)
-            .lateSearchable(text: $model.searchText, prompt: "Search profiles...")
+            .lateSearchable(text: $model.searchText, prompt: "Search profiles...", isActive: isActive, settleKey: stateKey == 0 ? 0 : 1)
             // The session loaded the bots when it started; this retries a failed load and refreshes stale data silently.
             .task { await model.revalidate() }
             .minuteClock($now)
