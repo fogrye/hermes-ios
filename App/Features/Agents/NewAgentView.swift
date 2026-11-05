@@ -1,0 +1,215 @@
+import HermesCore
+import PhotosUI
+import SwiftUI
+
+/// The New Agent sheet (also "Duplicate", started from another agent).
+struct NewAgentView: View {
+    @Bindable var model: NewAgentViewModel
+    /// Called with the created agent; the caller closes the sheet and opens its Bot Chat.
+    let onCreated: (BotProfile, _ notice: String?) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var photoItem: PhotosPickerItem?
+    @State private var isPickingModel = false
+    @State private var showsAdvanced = false
+    @FocusState private var focus: Field?
+
+    private enum Field: Hashable { case title, handle, details, instructions }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                lookSection
+                identitySection
+                advancedSection
+                if let message = model.errorMessage {
+                    Section {
+                        Text(message)
+                            .foregroundStyle(.red)
+                            .accessibilityIdentifier("newAgent.error")
+                    }
+                }
+            }
+            .navigationTitle(model.cloneFrom == nil ? "New Agent" : "Duplicate Agent")
+            .navigationBarTitleDisplayMode(.inline)
+            .scrollDismissesKeyboard(.interactively)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                        .disabled(model.isCreating)
+                        .accessibilityIdentifier("newAgent.cancel")
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    if model.isCreating {
+                        ProgressView()
+                    } else {
+                        Button("Create") { Task { await create() } }
+                            .disabled(!model.canCreate)
+                            .accessibilityIdentifier("newAgent.create")
+                    }
+                }
+            }
+            .interactiveDismissDisabled(model.isCreating)
+            .task(id: photoItem) {
+                guard let item = photoItem else { return }
+                defer { photoItem = nil }
+                guard let data = try? await item.loadTransferable(type: Data.self),
+                      let jpeg = await AvatarImageEncoder.jpeg(from: data)
+                else {
+                    model.errorMessage = "Couldn't read that photo."
+                    return
+                }
+                model.photo = jpeg
+            }
+            .sheet(isPresented: $isPickingModel) {
+                ModelPickerSheet(
+                    mode: .defaultModel, catalog: model.catalog, profile: nil,
+                    current: CurrentModel(provider: model.model?.provider, model: model.model?.model), filter: model.filter,
+                    onPick: { model.model = $0 }
+                )
+            }
+        }
+        .accessibilityIdentifier("newAgent.sheet")
+    }
+
+    private func create() async {
+        focus = nil
+        if let agent = await model.create() { onCreated(agent, model.notice) }
+    }
+
+    // MARK: Sections
+
+    private var lookSection: some View {
+        Section {
+            VStack(spacing: Theme.Spacing.m) {
+                preview
+                swatches
+                HStack(spacing: Theme.Spacing.l) {
+                    PhotosPicker(selection: $photoItem, matching: .images) {
+                        Label(model.photo == nil ? "Choose Photo" : "Change Photo", systemImage: "photo")
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityIdentifier("newAgent.photo")
+                    if model.photo != nil {
+                        Button("Remove", role: .destructive) { model.photo = nil }
+                            .buttonStyle(.borderless)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, Theme.Spacing.xs)
+        }
+    }
+
+    private var preview: some View {
+        AvatarView(
+            name: model.title.nonEmpty ?? model.name.nonEmpty ?? "?", image: model.photo.flatMap(UIImage.init(data:)),
+            color: model.colorHex.flatMap(Color.init(hex:)), size: 72
+        )
+    }
+
+    private var swatches: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: Theme.Spacing.m) {
+                ForEach([nil] + AgentPalette.hexes.map(Optional.some), id: \.self) { hex in swatch(hex: hex) }
+            }
+            .padding(.horizontal, Theme.Spacing.xs)
+        }
+    }
+
+    private func swatch(hex: String?) -> some View {
+        let fill = hex.flatMap(Color.init(hex:)) ?? Color.avatarColor(for: model.title.nonEmpty ?? model.name)
+        let selected = model.colorHex?.lowercased() == hex?.lowercased()
+        return Button {
+            model.colorHex = hex
+        } label: {
+            Circle()
+                .fill(fill)
+                .frame(width: 30, height: 30)
+                .overlay {
+                    if hex == nil { Image(systemName: "wand.and.stars").font(.caption).foregroundStyle(.white) }
+                }
+                .overlay(Circle().strokeBorder(.primary, lineWidth: selected ? 2.5 : 0).padding(-4))
+                .frame(width: 44, height: 44)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(hex == nil ? "Automatic color" : "Color \(hex ?? "")")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("newAgent.color.\(hex ?? "auto")")
+    }
+
+    private var identitySection: some View {
+        Section {
+            TextField("Name (optional)", text: $model.title)
+                .focused($focus, equals: .title)
+                .onChange(of: model.title) { model.titleChanged() }
+                .accessibilityIdentifier("newAgent.title")
+            HStack(spacing: 2) {
+                Text("@").foregroundStyle(.secondary)
+                TextField("handle", text: $model.handle)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .focused($focus, equals: .handle)
+                    .onChange(of: model.handle) { if focus == .handle { model.handleChanged() } }
+                    .accessibilityIdentifier("newAgent.handle")
+            }
+            TextField("What is it for?", text: $model.details, axis: .vertical)
+                .lineLimit(1...4)
+                .focused($focus, equals: .details)
+                .accessibilityIdentifier("newAgent.description")
+        } header: {
+            Text("Agent")
+        } footer: {
+            if let message = model.handleMessage {
+                Text(message).foregroundStyle(.red).accessibilityIdentifier("newAgent.handleProblem")
+            } else {
+                Text("The handle is the agent's name on the host: lowercase letters, digits, - and _.")
+            }
+        }
+    }
+
+    private var advancedSection: some View {
+        Section {
+            DisclosureGroup("Advanced options", isExpanded: $showsAdvanced) {
+                Picker("Start from", selection: $model.cloneFrom) {
+                    Text("Fresh").tag(String?.none)
+                    ForEach(model.sources) { bot in
+                        Text(bot.isDefault ? "\(bot.title) (Default)" : bot.title).tag(String?.some(bot.name))
+                    }
+                }
+                .accessibilityIdentifier("newAgent.startFrom")
+
+                Button { isPickingModel = true } label: {
+                    LabeledContent("Model") {
+                        Text(model.model.map { ModelDisplayName.displayName($0.model) } ?? "Same as Hermes")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .foregroundStyle(.primary)
+                .accessibilityIdentifier("newAgent.model")
+                if model.model != nil {
+                    Button("Use Hermes' model", role: .destructive) { model.model = nil }
+                }
+
+                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                    Text("Instructions").font(.subheadline).foregroundStyle(.secondary)
+                    TextField("How should it behave?", text: $model.instructions, axis: .vertical)
+                        .lineLimit(3...8)
+                        .focused($focus, equals: .instructions)
+                        .accessibilityIdentifier("newAgent.instructions")
+                }
+
+                Toggle("Start without bundled skills", isOn: $model.withoutBundledSkills)
+                    .accessibilityIdentifier("newAgent.noSkills")
+                Toggle("Copy API keys", isOn: $model.copyAPIKeys)
+                    .accessibilityIdentifier("newAgent.copyKeys")
+            }
+            .accessibilityIdentifier("newAgent.advanced")
+        } footer: {
+            if showsAdvanced {
+                Text("Copying API keys gives the agent the same providers as Hermes. Turn it off to set them up separately.")
+            }
+        }
+    }
+}

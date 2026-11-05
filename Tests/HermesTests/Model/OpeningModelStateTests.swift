@@ -31,7 +31,7 @@ struct OpeningModelStateTests {
         let (store, _) = snapshots()
         store.save(
             ModelControls.Remembered(model: "claude-sonnet-4-6", provider: "anthropic", reasoning: "high", fast: true),
-            for: "s1"
+            for: SessionKey(id: "s1", profile: nil)
         )
         let harness = ChatHarness(target: .session(Fixture.summary()), history: Fixture.history(), modelSnapshots: store)
         let controls = harness.model.modelControls
@@ -45,7 +45,10 @@ struct OpeningModelStateTests {
 
     @Test func theLiveSessionConfirmingTheShownValuesChangesNothing() async {
         let (store, _) = snapshots()
-        store.save(ModelControls.Remembered(model: "test-model", provider: "p", reasoning: "low", fast: false), for: "s1")
+        store.save(
+            ModelControls.Remembered(model: "test-model", provider: "p", reasoning: "low", fast: false),
+            for: SessionKey(id: "s1", profile: nil)
+        )
         let harness = ChatHarness(
             target: .session(Fixture.summary()), history: Fixture.history(), modelSnapshots: store,
             configure: { _, gateway in
@@ -70,7 +73,7 @@ struct OpeningModelStateTests {
         #expect(controls.model == "test-model")
         #expect(controls.reasoning == .low)
         #expect(controls.isReasoningKnown)
-        let remembered = store.snapshot(for: "s1")
+        let remembered = store.snapshot(for: SessionKey(id: "s1", profile: nil))
         #expect(remembered == ModelControls.Remembered(model: "test-model", provider: "nous", reasoning: "low", fast: false))
 
         // The next opening starts from that.
@@ -89,18 +92,42 @@ struct OpeningModelStateTests {
         await harness.start()
         #expect(harness.model.modelControls.isReasoningKnown)
         #expect(harness.model.modelControls.reasoning == nil)
-        #expect(store.snapshot(for: "s1")?.reasoning?.isEmpty == true)
+        #expect(store.snapshot(for: SessionKey(id: "s1", profile: nil))?.reasoning?.isEmpty == true)
     }
 
     @Test func snapshotsSurviveARestartPerServerAndStayBounded() {
         let (first, defaults) = snapshots(server: "https://a.example")
         let entry = ModelControls.Remembered(model: "m", provider: "p", reasoning: nil, fast: false)
-        first.save(entry, for: "one")
-        #expect(ModelSnapshotStore(server: "https://a.example", defaults: defaults).snapshot(for: "one") == entry)
-        #expect(ModelSnapshotStore(server: "https://b.example", defaults: defaults).snapshot(for: "one") == nil)
+        first.save(entry, for: SessionKey(id: "one", profile: nil))
+        #expect(ModelSnapshotStore(server: "https://a.example", defaults: defaults).snapshot(for: SessionKey(id: "one", profile: nil)) == entry)
+        #expect(ModelSnapshotStore(server: "https://b.example", defaults: defaults).snapshot(for: SessionKey(id: "one", profile: nil)) == nil)
 
-        for index in 0..<320 { first.save(ModelControls.Remembered(model: "m\(index)", provider: nil, reasoning: nil, fast: false), for: "s\(index)") }
-        #expect(first.snapshot(for: "one") == nil, "the oldest entries make room")
-        #expect(first.snapshot(for: "s319") != nil)
+        for index in 0..<320 {
+            first.save(
+                ModelControls.Remembered(model: "m\(index)", provider: nil, reasoning: nil, fast: false),
+                for: SessionKey(id: "s\(index)", profile: nil)
+            )
+        }
+        #expect(first.snapshot(for: SessionKey(id: "one", profile: nil)) == nil, "the oldest entries make room")
+        #expect(first.snapshot(for: SessionKey(id: "s319", profile: nil)) != nil)
+    }
+
+    @Test func snapshotsAreKeptPerProfileAndEntriesStoredBeforeProfilesStayTheDefaultAgents() throws {
+        let (store, defaults) = snapshots(server: "https://a.example")
+        let theirs = ModelControls.Remembered(model: "scout-model", provider: "p", reasoning: "high", fast: false)
+        let ours = ModelControls.Remembered(model: "m", provider: "p", reasoning: nil, fast: false)
+        store.save(theirs, for: SessionKey(id: "s1", profile: "scout"))
+        store.save(ours, for: SessionKey(id: "s1", profile: "default"))
+        #expect(store.snapshot(for: SessionKey(id: "s1", profile: "scout")) == theirs)
+        #expect(store.snapshot(for: SessionKey(id: "s1", profile: nil)) == ours)
+
+        // An entry written by the build before profiles were merged (bare session id) is the default agent's.
+        struct Legacy: Codable { var order: [String]; var entries: [String: ModelControls.Remembered] }
+        defaults.set(
+            try JSONEncoder().encode(Legacy(order: ["old"], entries: ["old": ours])), forKey: "hermes.model-snapshots.https://legacy.example"
+        )
+        let migrated = ModelSnapshotStore(server: "https://legacy.example", defaults: defaults)
+        #expect(migrated.snapshot(for: SessionKey(id: "old", profile: nil)) == ours)
+        #expect(migrated.snapshot(for: SessionKey(id: "old", profile: "scout")) == nil)
     }
 }

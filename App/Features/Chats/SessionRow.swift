@@ -1,19 +1,30 @@
 import HermesCore
 import SwiftUI
+import UIKit
+
+/// The small avatar a chat of a non-default agent carries.
+nonisolated struct AgentBadge: Equatable {
+    var name: String
+    var image: UIImage?
+    var color: Color?
+}
 
 /// One row of the chat list: status gutter, title + preview, age.
 struct SessionRow: View, Equatable {
     var session: SessionSummary
     var now: Date
+    /// Set for chats of an agent other than the default one.
+    var agent: AgentBadge?
     var formatter = RelativeTimeFormatter()
 
-    /// Equal when what is drawn is equal: the session and its age text (`now` itself changes every tick).
+    /// Equal when what is drawn is equal: the session, its agent badge and its age text (`now` itself changes every tick).
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.session == rhs.session && lhs.age == rhs.age
+        lhs.session == rhs.session && lhs.agent == rhs.agent && lhs.age == rhs.age
     }
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .body) private var dotSize = 8
+    @ScaledMetric(relativeTo: .body) private var badgeSize = 18
     @ScaledMetric(relativeTo: .body) private var gutterWidth = 14
     @ScaledMetric(relativeTo: .body) private var gutterHeight = 22
 
@@ -48,14 +59,9 @@ struct SessionRow: View, Equatable {
                 .font(.body.weight(session.unread ? .semibold : .regular))
                 .foregroundStyle(session.title == nil ? .secondary : .primary)
                 .lineLimit(lineLimit)
-            if let profile = profileName {
-                Text(profile)
-                    .font(.caption2.weight(.medium))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, Theme.Spacing.s - 1)
-                    .padding(.vertical, 1)
-                    .background(.quaternary, in: .capsule)
-                    .lineLimit(1)
+            if let agent {
+                AvatarView(name: agent.name, image: agent.image, color: agent.color, size: badgeSize)
+                    .accessibilityIdentifier("chat.row.agent")
             }
         }
     }
@@ -93,11 +99,6 @@ struct SessionRow: View, Equatable {
         .frame(width: gutterWidth, height: gutterHeight)
     }
 
-    private var profileName: String? {
-        guard !session.isDefaultProfile, let profile = session.profile, !profile.isEmpty else { return nil }
-        return profile
-    }
-
     private var previewText: String {
         let text = (session.preview ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         return text.isEmpty ? " " : text
@@ -113,6 +114,7 @@ struct SessionRow: View, Equatable {
         if session.unread { parts.append("Unread") }
         if session.pinned { parts.append("Pinned") }
         if let preview = session.preview, !preview.isEmpty { parts.append(preview) }
+        if let agent { parts.append("Agent \(agent.name)") }
         if let age { parts.append(age) }
         return parts.joined(separator: ", ")
     }
@@ -128,7 +130,8 @@ struct SessionRow: View, Equatable {
         SessionRow(
             session: SessionSummary(id: "2", title: nil, preview: "", profile: "research", isDefaultProfile: false,
                                     lastActive: Date().addingTimeInterval(-90_000)),
-            now: .now
+            now: .now,
+            agent: AgentBadge(name: "Research", image: nil, color: .teal)
         )
     }
 }

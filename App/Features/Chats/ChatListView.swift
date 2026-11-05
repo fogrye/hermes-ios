@@ -4,6 +4,10 @@ import SwiftUI
 /// Root of the Chats tab: pinned + date-grouped sessions with search, swipe actions and context menus.
 struct ChatListView: View {
     @Bindable var model: ChatListViewModel
+    /// Names, colors and pictures of the agents (badges and the "New Chat with…" menu).
+    let bots: BotsViewModel
+    /// Pushes a chat screen on this tab's stack.
+    var open: (ChatTarget) -> Void
     /// Whether this tab is the selected one (the search field is shown again when it is selected).
     var isActive = true
     @State private var renaming: SessionSummary?
@@ -16,15 +20,8 @@ struct ChatListView: View {
             .animation(.easeOut(duration: 0.2), value: stateKey)
             .navigationTitle("Chats")
             .lateSearchable(text: $model.searchText, prompt: "Search sessions", isActive: isActive, settleKey: stateKey == 0 ? 0 : 1)
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    NavigationLink(value: ChatTarget.newChat(profile: nil)) {
-                        Image(systemName: "square.and.pencil")
-                    }
-                    .accessibilityLabel("New session")
-                    .accessibilityIdentifier("chats.new")
-                }
-            }
+            .overlay(alignment: .bottomTrailing) { newChatButton }
+            .contentMargins(.bottom, 72, for: .scrollContent)
             .task { await model.revalidate() }
             .minuteClock($now)
             .toast($model.toast)
@@ -45,6 +42,32 @@ struct ChatListView: View {
             } message: { session in
                 Text("This will permanently delete “\(session.displayTitle)”. This cannot be undone.")
             }
+    }
+
+    /// A floating glass button above the tab bar, within thumb reach. A tap starts a chat with Hermes; a long press
+    /// offers every agent. The overlay lives in the safe area, so it moves with the minimizing tab bar.
+    private var newChatButton: some View {
+        Menu {
+            Section("New Chat with…") {
+                ForEach(newChatAgents) { bot in
+                    Button(bot.title) { open(.newChat(profile: bot.name)) }
+                        .accessibilityIdentifier("chats.newWith.\(bot.name)")
+                }
+            }
+        } label: {
+            Image(systemName: "square.and.pencil")
+                .font(.title2.weight(.semibold))
+                .frame(width: 56, height: 56)
+                .contentShape(.circle)
+        } primaryAction: {
+            open(.newChat(profile: nil))
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .circle)
+        .padding(.trailing, Theme.Spacing.l)
+        .padding(.bottom, Theme.Spacing.s)
+        .accessibilityLabel("New session")
+        .accessibilityIdentifier("chats.new")
     }
 
     // MARK: States
@@ -150,7 +173,24 @@ struct ChatListView: View {
     }
 
     private func row(for session: SessionSummary, now: Date) -> some View {
-        SessionListRow(session: session, now: now, model: model, renaming: $renaming, deleting: $deleting).equatable()
+        SessionListRow(session: session, now: now, agent: badge(for: session), model: model, renaming: $renaming, deleting: $deleting)
+            .equatable()
+    }
+
+    /// Hermes first, then the other agents as the Bots tab orders them.
+    private var newChatAgents: [BotProfile] {
+        let defaultAgent = bots.bots.first(where: \.isDefault) ?? BotProfile(name: "default", isDefault: true)
+        return [defaultAgent] + BotsViewModel.sorted(bots.bots.filter { !$0.isDefault })
+    }
+
+    /// The agent badge of a chat that belongs to an agent other than the default one.
+    private func badge(for session: SessionSummary) -> AgentBadge? {
+        guard let name = ProfileScope.normalized(session.profile) else { return nil }
+        let bot = bots.bot(named: name)
+        return AgentBadge(
+            name: bot?.title ?? name, image: bots.avatarImage(named: name),
+            color: bot?.meta?.color.flatMap(Color.init(hex:))
+        )
     }
 }
 
@@ -160,17 +200,18 @@ struct ChatListView: View {
 private struct SessionListRow: View, Equatable {
     let session: SessionSummary
     let now: Date
+    let agent: AgentBadge?
     let model: ChatListViewModel
     @Binding var renaming: SessionSummary?
     @Binding var deleting: SessionSummary?
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        SessionRow(session: lhs.session, now: lhs.now) == SessionRow(session: rhs.session, now: rhs.now)
+        SessionRow(session: lhs.session, now: lhs.now, agent: lhs.agent) == SessionRow(session: rhs.session, now: rhs.now, agent: rhs.agent)
     }
 
     var body: some View {
         NavigationLink(value: ChatTarget.session(session)) {
-            SessionRow(session: session, now: now)
+            SessionRow(session: session, now: now, agent: agent)
         }
         .accessibilityIdentifier("chat.row.\(session.id)")
         .onAppear { Task { await model.rowAppeared(session) } }

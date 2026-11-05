@@ -9,23 +9,35 @@ enum AppTab: Hashable {
 struct MainTabView: View {
     let session: AppSession
     @State private var selection: AppTab = .chats
+    @State private var chatsPath = NavigationPath()
+    @State private var botsPath = NavigationPath()
+    @State private var newAgentSeed: NewAgentSeed?
 
     var body: some View {
         TabView(selection: $selection) {
             Tab("Chats", systemImage: "bubble.left.and.bubble.right", value: AppTab.chats) {
-                NavigationStack {
-                    ChatListView(model: session.chatList, isActive: selection == .chats)
-                        .reconnectingBanner(session.isReconnecting)
+                NavigationStack(path: $chatsPath) {
+                    ChatListView(
+                        model: session.chatList, bots: session.bots, open: { chatsPath.append($0) },
+                        isActive: selection == .chats
+                    )
+                        .connectionStatusTitle(session.status)
                         .chatDestinations(session: session)
                 }
             }
             .accessibilityIdentifier("tab.chats")
 
             Tab("Bots", systemImage: "person.2", value: AppTab.bots) {
-                NavigationStack {
-                    BotsView(model: session.bots, isActive: selection == .bots)
-                        .reconnectingBanner(session.isReconnecting)
-                        .chatDestinations(session: session)
+                NavigationStack(path: $botsPath) {
+                    BotsView(
+                        model: session.bots, isActive: selection == .bots,
+                        openAgent: { botsPath.append(AgentRoute(name: $0)) },
+                        setPinned: { bot, pinned in Task { await session.agentPage(named: bot.name).setPinned(pinned) } },
+                        setHidden: { bot, hidden in Task { await session.agentPage(named: bot.name).setHidden(hidden) } }
+                    )
+                    .connectionStatusTitle(session.status)
+                    .chatDestinations(session: session)
+                    .agentDestinations(session: session)
                 }
             }
             .accessibilityIdentifier("tab.bots")
@@ -33,13 +45,24 @@ struct MainTabView: View {
             Tab("Settings", systemImage: "gearshape", value: AppTab.settings) {
                 NavigationStack {
                     SettingsView(model: session.settings, bots: session.bots, connectionState: session.connectionState)
-                        .reconnectingBanner(session.isReconnecting)
+                        .connectionStatusTitle(session.status)
                         .agentDestinations(session: session)
                 }
             }
             .accessibilityIdentifier("tab.settings")
         }
         .tabBarMinimizeBehavior(.onScrollDown)
+        .environment(\.connectionStatus, session.status)
+        .environment(\.newAgent, NewAgentAction { cloneFrom in newAgentSeed = NewAgentSeed(cloneFrom: cloneFrom) })
+        .sheet(item: $newAgentSeed) { seed in
+            NewAgentView(model: session.makeNewAgentModel(cloneFrom: seed.cloneFrom)) { agent, notice in
+                newAgentSeed = nil
+                selection = .bots
+                botsPath = NavigationPath()
+                botsPath.append(ChatTarget.bot(agent))
+                if let notice { session.bots.toast = .error(notice) }
+            }
+        }
     }
 }
 
@@ -78,28 +101,5 @@ extension View {
         navigationDestination(for: ChatTarget.self) { target in
             ChatScreen(target: target, session: session)
         }
-    }
-
-    /// A slim "Reconnecting to Hermes…" capsule below the navigation bar while the socket is retrying. It floats over
-    /// the content (an overlay, not an inset), so showing and hiding it never moves the layout underneath.
-    func reconnectingBanner(_ isReconnecting: Bool) -> some View {
-        overlay(alignment: .top) {
-            if isReconnecting {
-                HStack(spacing: Theme.Spacing.s) {
-                    ProgressView().controlSize(.small)
-                    Text("Reconnecting to Hermes…")
-                        .font(.footnote.weight(.medium))
-                }
-                .padding(.horizontal, Theme.Spacing.l)
-                .padding(.vertical, Theme.Spacing.s)
-                .glassEffect(.regular, in: .capsule)
-                .padding(.top, Theme.Spacing.xs)
-                .frame(maxWidth: .infinity)
-                .transition(.move(edge: .top).combined(with: .opacity))
-                .allowsHitTesting(false)
-                .accessibilityIdentifier("connection.banner")
-            }
-        }
-        .animation(.snappy, value: isReconnecting)
     }
 }

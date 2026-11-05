@@ -285,6 +285,33 @@ struct DashboardClientReadTests {
         #expect(page == SessionPage(sessions: [], total: 0))
     }
 
+    @Test func listingEveryProfileUsesTheMergedEndpointAndNormalizesTheDefaultProfile() async throws {
+        let transport = FakeHTTPTransport { _ in
+            .json("""
+            {"sessions":[{"id":"d1","profile":"default","is_default_profile":true},
+                         {"id":"s1","profile":"scout","is_default_profile":false}],
+             "total":2,"profile_totals":{"default":1,"scout":1}}
+            """)
+        }
+        let page = try await makeClient(transport: transport).listSessions(profile: ProfileScope.all, limit: 900, offset: 0)
+        let request = try #require(transport.requests.first)
+        #expect(request.path == "/api/profiles/sessions")
+        #expect(request.query == ["limit": "500", "offset": "0", "order": "recent", "archived": "exclude", "profile": "all"])
+        #expect(page.sessions.map(\.profile) == [nil, "scout"])
+        #expect(page.total == 2)
+    }
+
+    @Test func listingEveryProfileFallsBackToTheOwnSessionsOnAHostWithoutTheEndpoint() async throws {
+        let transport = FakeHTTPTransport { request in
+            if request.path == "/api/profiles/sessions" { return .json(404, #"{"detail":"Not Found"}"#) }
+            return .json(#"{"sessions":[{"id":"a"}],"total":1}"#)
+        }
+        let page = try await makeClient(transport: transport).listSessions(profile: ProfileScope.all, limit: 40, offset: 0)
+        #expect(transport.requests.map(\.path) == ["/api/profiles/sessions", "/api/sessions"])
+        #expect(transport.requests[1].query["profile"] == nil)
+        #expect(page.sessions.map(\.id) == ["a"])
+    }
+
     @Test func searchEncodesTheQuery() async throws {
         let transport = FakeHTTPTransport { _ in .json(#"{"results":[{"id":"r1"}]}"#) }
         let results = try await makeClient(transport: transport).searchSessions(query: "c++ & more", profile: nil, limit: 20)

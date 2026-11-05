@@ -67,6 +67,8 @@ final class ChatListViewModel {
     @ObservationIgnored private var nextOffset = 0
     @ObservationIgnored private var searchTask: Task<Void, Never>?
     @ObservationIgnored private var eventsTask: Task<Void, Never>?
+    /// The names of the agents whose sessions the list merges, besides the default one: searched one by one.
+    @ObservationIgnored var agentProfiles: () -> [String] = { [] }
     @ObservationIgnored private var connectionTask: Task<Void, Never>?
     @ObservationIgnored private var overlays: [Overlay] = []
     @ObservationIgnored private var coalescer: RefreshCoalescer?
@@ -249,7 +251,7 @@ final class ChatListViewModel {
         let ticket = fetchesStarted
         let limit = max(configuration.pageSize, nextOffset)
         do {
-            let page = try await dashboard.listSessions(profile: nil, limit: limit, offset: 0)
+            let page = try await dashboard.listSessions(profile: ProfileScope.all, limit: limit, offset: 0)
             // A newer fetch already landed: this answer is older data.
             guard ticket > fetchesApplied else { return }
             fetchesApplied = ticket
@@ -287,7 +289,7 @@ final class ChatListViewModel {
         defer { isLoadingMore = false }
         let offset = nextOffset
         do {
-            let page = try await dashboard.listSessions(profile: nil, limit: configuration.pageSize, offset: offset)
+            let page = try await dashboard.listSessions(profile: ProfileScope.all, limit: configuration.pageSize, offset: offset)
             var updated = loadedRows
             for row in visibleRows(from: page.sessions) {
                 if let index = updated.firstIndex(where: { $0.id == row.id }) {
@@ -342,7 +344,7 @@ final class ChatListViewModel {
             guard let self else { return }
             do {
                 try await sleep(configuration.searchDebounce)
-                let rows = try await dashboard.searchSessions(query: query, profile: nil, limit: configuration.searchLimit)
+                let rows = try await searchEveryProfile(query)
                 guard !Task.isCancelled, trimmedQuery == query else { return }
                 serverSearch = (query, visibleRows(from: rows))
             } catch {
@@ -350,6 +352,38 @@ final class ChatListViewModel {
             }
             if !Task.isCancelled, trimmedQuery == query { isSearchingServer = false }
         }
+    }
+
+    /// Searches the default profile and every other agent (the server's search is per profile) and interleaves the
+    /// answers by rank, so each profile's own relevance order survives. A profile that fails to answer is skipped; the
+    /// search fails only when none answers.
+    private func searchEveryProfile(_ query: String) async throws -> [SessionSummary] {
+        let scopes: [String?] = [nil] + agentProfiles().compactMap(ProfileScope.normalized).map { Optional($0) }
+        let limit = configuration.searchLimit
+        let dashboard = dashboard
+        let answers = await withTaskGroup(of: (Int, Result<[SessionSummary], any Error>).self) { group in
+            for (index, scope) in scopes.enumerated() {
+                group.addTask {
+                    do {
+                        return (index, .success(try await dashboard.searchSessions(query: query, profile: scope, limit: limit)))
+                    } catch {
+                        return (index, .failure(error))
+                    }
+                }
+            }
+            var collected: [(Int, Result<[SessionSummary], any Error>)] = []
+            for await answer in group { collected.append(answer) }
+            return collected.sorted { $0.0 < $1.0 }.map(\.1)
+        }
+        let lists = answers.compactMap { try? $0.get() }
+        if lists.isEmpty, case let .failure(error)? = answers.first(where: { if case .failure = $0 { true } else { false } }) {
+            throw error
+        }
+        var merged: [SessionSummary] = []
+        for rank in 0..<(lists.map(\.count).max() ?? 0) {
+            for list in lists where rank < list.count { merged.append(list[rank]) }
+        }
+        return Array(merged.prefix(limit))
     }
 
     // MARK: Mutations (optimistic; all but pins roll back with a toast on failure)

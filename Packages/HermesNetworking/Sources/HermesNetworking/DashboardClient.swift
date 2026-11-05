@@ -59,13 +59,25 @@ public actor DashboardClient: DashboardServicing {
             var sessions: [SessionSummary]
             var total: Int?
         }
-        let envelope: Envelope = try await getJSON("/api/sessions", query: [
-            URLQueryItem(name: "limit", value: String(limit)),
+        let everyProfile = profile == ProfileScope.all
+        let query = [
+            URLQueryItem(name: "limit", value: String(everyProfile ? min(limit, 500) : limit)),
             URLQueryItem(name: "offset", value: String(offset)),
             URLQueryItem(name: "order", value: "recent"),
             URLQueryItem(name: "archived", value: "exclude"),
             profileItem(profile),
-        ])
+        ]
+        let envelope: Envelope
+        if everyProfile {
+            // One merged list across every profile; a host without the endpoint only has its own sessions.
+            do {
+                envelope = try await getJSON("/api/profiles/sessions", query: query)
+            } catch DashboardError.notFound {
+                envelope = try await getJSON("/api/sessions", query: Array(query.dropLast()))
+            }
+        } else {
+            envelope = try await getJSON("/api/sessions", query: query)
+        }
         // The server back-fills pinned rows beyond `limit`; they are kept on purpose.
         Self.log.info("""
             sessions page offset=\(offset) profile=\(profile ?? "-", privacy: .public) rows=\(envelope.sessions.count) \

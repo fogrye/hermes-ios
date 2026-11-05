@@ -158,3 +158,51 @@ struct AgentModelsTests {
         #expect(BotMetaDocument.merged(existing: nil, changes: ["title": .string("A")]) == .object(["title": .string("A")]))
     }
 }
+
+@Suite("Session keys")
+struct SessionKeyTests {
+    @Test func theDefaultProfileIsEmptyWhateverItIsCalled() {
+        let keys = [nil, "", "default", " default "].map { SessionKey(id: "s1", profile: $0) }
+        #expect(Set(keys).count == 1)
+        #expect(keys[0].profile.isEmpty)
+        #expect(keys[0].storageKey == "s1")
+    }
+
+    @Test func otherProfilesAreKeptApartEvenWithTheSameSessionID() {
+        let scout = SessionKey(id: "s1", profile: "scout")
+        #expect(scout != SessionKey(id: "s1", profile: nil))
+        #expect(scout.storageKey == "scout/s1")
+    }
+
+    @Test func keysStoredBeforeProfilesWereMergedDecodeToTheDefaultProfile() throws {
+        let old = try JSONDecoder().decode(SessionKey.self, from: Data(#"{"id":"s1","profile":"default"}"#.utf8))
+        let bare = try JSONDecoder().decode(SessionKey.self, from: Data(#"{"id":"s1"}"#.utf8))
+        #expect(old == SessionKey(id: "s1", profile: nil))
+        #expect(bare == old)
+    }
+
+    @Test func summariesReportTheDefaultProfileAsNil() throws {
+        let rows = try JSONDecoder().decode(
+            [SessionSummary].self,
+            from: Data(#"[{"id":"a","profile":"default"},{"id":"b","profile":"scout"},{"id":"c"}]"#.utf8)
+        )
+        #expect(rows.map(\.profile) == [nil, "scout", nil])
+        #expect(SessionKey(id: "x", profile: rows[0].profile) == SessionKey(id: "x", profile: rows[2].profile))
+    }
+}
+
+@Suite("Agent handle suggestions")
+struct AgentHandleSuggestionTests {
+    @Test func titlesBecomeHandles() {
+        #expect(AgentHandle.suggestedHandle(from: "Research Helper") == "research-helper")
+        #expect(AgentHandle.suggestedHandle(from: "  Zoë's  Notes!! ") == "zoe-s-notes")
+        #expect(AgentHandle.suggestedHandle(from: "日本語").isEmpty)
+        #expect(AgentHandle.suggestedHandle(from: "snake_case 2") == "snake_case-2")
+        #expect(AgentHandle.suggestedHandle(from: String(repeating: "a", count: 100)).count == AgentHandle.maxLength)
+        #expect(AgentHandle.problem(with: AgentHandle.suggestedHandle(from: "Research Helper")) == nil)
+    }
+
+    @Test func duplicatesGetACopyTitle() {
+        #expect(AgentHandle.duplicateTitle(of: "Scout") == "Scout Copy")
+    }
+}

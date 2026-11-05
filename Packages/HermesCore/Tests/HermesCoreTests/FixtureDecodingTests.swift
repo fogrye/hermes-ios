@@ -54,7 +54,7 @@ struct FixtureDecodingTests {
         #expect(pinned.messageCount == 10)
         #expect(pinned.model == "nous/welcome")
         #expect(pinned.source == "gui")
-        #expect(pinned.profile == "default")
+        #expect(pinned.profile == nil, "the server's \"default\" profile is the unscoped profile")
         #expect(pinned.isDefaultProfile)
         #expect(pinned.startedAt == Fixture.date(1793834083.536841))
         #expect(pinned.lastActive == Fixture.date(1793834158.357971))

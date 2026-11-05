@@ -15,20 +15,9 @@ import os
 @MainActor
 @Observable
 final class LocalPinStore {
-    /// A pin target: the stored session id within its profile (`""` = the server's default profile).
-    nonisolated struct Key: Codable, Hashable, Sendable {
-        var id: String
-        var profile: String
-
-        init(id: String, profile: String?) {
-            self.id = id
-            self.profile = profile ?? ""
-        }
-
-        init(_ session: SessionSummary) {
-            self.init(id: session.id, profile: session.profile)
-        }
-    }
+    /// A pin target: the stored session id within its profile (`""` = the server's default profile). Keys written
+    /// before profiles were merged decode with `"default"` normalized to `""`.
+    typealias Key = SessionKey
 
     nonisolated private struct Stored: Codable {
         var pinned: [Key]

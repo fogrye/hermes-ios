@@ -17,12 +17,12 @@ enum ChatTarget: Hashable, Identifiable {
         }
     }
 
-    /// Profile scope for every request about this chat (`nil` = server default).
+    /// Profile scope for every request about this chat (`nil` = the default agent, the server's unscoped profile).
     var profile: String? {
         switch self {
-        case let .session(summary): summary.profile
-        case let .newChat(profile): profile
-        case let .bot(bot): bot.name
+        case let .session(summary): ProfileScope.normalized(summary.profile)
+        case let .newChat(profile): ProfileScope.normalized(profile)
+        case let .bot(bot): ProfileScope.normalized(bot.name)
         }
     }
 }

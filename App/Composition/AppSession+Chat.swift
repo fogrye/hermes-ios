@@ -16,8 +16,8 @@ extension AppSession {
             makeRecorder: { media.makeRecorder() },
             makeTranscriber: { media.makeTranscriber(preferences.dictationEngine, dashboard, profile) },
             drafts: drafts,
-            history: target.storedID.flatMap { transcripts.history(for: $0) },
-            fallbackModel: settings.modelName,
+            history: target.storedID.flatMap { transcripts.history(for: SessionKey(id: $0, profile: profile)) },
+            fallbackModel: profile == nil ? settings.modelName : bots.bot(named: profile ?? "")?.model,
             models: models,
             modelFilter: modelFilter,
             modelSnapshots: modelSnapshots
@@ -27,10 +27,10 @@ extension AppSession {
             chatList?.requestRefresh()
         }
         model.onHistoryLoaded = { [weak transcripts] storedID, rows in
-            transcripts?.store(rows, for: storedID)
+            transcripts?.store(rows, for: SessionKey(id: storedID, profile: profile))
         }
         model.onHistoryStale = { [weak prefetcher] storedID in
-            prefetcher?.refresh(storedID: storedID, profile: profile)
+            prefetcher?.refresh(SessionKey(id: storedID, profile: profile))
         }
         return model
     }

@@ -4,10 +4,11 @@ A native iPhone client for a self-hosted [Hermes Agent](https://github.com/NousR
 
 MVP scope:
 - **Sign-in:** username and password, browser sign-in for OIDC/OAuth providers (RFC 8252 loopback redirect), a deployment session token, or no sign-in for a loopback dashboard with the auth gate off. Gateways behind an auth proxy (Authelia, Cloudflare Access, …) get a proxy sign-in step first (see [Gateways behind a sign-in proxy](#gateways-behind-a-sign-in-proxy)).
-- **Chats:** your sessions with a Pinned section and date groups, search, pin, rename, archive, mark read or unread, delete.
-- **Chat:** streaming replies with Markdown (code with highlighting, tables, lists, task lists), reasoning, tool calls with arguments and results, approval and clarify cards, stop, retry, image and file attachments, voice notes transcribed into the composer. Links (in replies, lists, quotes, tables and your own messages) open on tap; long-pressing one shows its site and address with Open / Copy Link / Share Link, while long-pressing any other text keeps the message menu (Copy / Select Text / Share).
-- **Bots:** your Hermes profiles; tapping one opens its "Bot Chat".
-- **Settings:** account, gateway and model information, reasoning and tool-activity display, dictation engine, sign out.
+- **Chats:** the sessions of every agent in one list with a Pinned section and date groups, search (each agent is searched and the answers merged), pin, rename, archive, mark read or unread, delete. Chats of an agent other than Hermes carry a small avatar badge. A tap on the compose button starts a chat with Hermes; a long press offers "New Chat with…" every agent. Pins, cached transcripts and remembered model choices are kept per server, agent and session.
+- **Chat:** streaming replies with Markdown (code with highlighting, tables, lists, task lists), reasoning, tool calls with arguments and results, approval and clarify cards, stop, retry, image and file attachments, voice notes transcribed into the composer. Links (in replies, lists, quotes, tables and your own messages) open on tap; long-pressing one shows its site and address with Open / Copy Link / Share Link, while long-pressing any other text keeps the message menu (Copy / Select Text / Share). The model picker and reasoning level of a chat belong to the chat's agent.
+- **Bots:** your agents (Hermes profiles); tapping one opens its "Bot Chat". Long-press a bot for Agent Settings, Pin or Hide; "+" creates an agent.
+- **Agents:** Settings → Agents lists Hermes (the default agent) and the specialised ones. Each agent has a page with its default model and reasoning level, instructions (SOUL.md), skills, toolsets, look in Bots (color, photo, pinned, hidden), Duplicate and Delete (not for Hermes). "New Agent" takes a handle (lowercase letters, digits, `-` and `_`; `hermes`, `default`, `test`, `tmp`, `root` and `sudo` are reserved), a name, a description, a color or photo, and under Advanced: start from another agent, model, instructions, no bundled skills, copy API keys. Creating one opens its Bot Chat.
+- **Settings:** account, gateway and version information, agents, reasoning and tool-activity display, dictation engine, which models the pickers list, sign out.
 
 Live voice mode, push notifications, Watch, widgets and the Conduit plugin features are out of scope for now (see `../spec/`).
 
@@ -103,3 +104,9 @@ hermes dashboard --host 127.0.0.1 --port 9119 --no-open --skip-build
 ```
 
 The public URL engages the auth gate on a loopback bind; without it a loopback dashboard needs no sign-in. The dashboard allows 10 password sign-ins per minute per IP, and each live run uses one or two.
+
+`AgentFlowUITests` creates, edits and deletes agents, so it only runs when `HERMES_UITEST_MUTATE=1` (`TEST_RUNNER_HERMES_UITEST_MUTATE=1`) is set. Point it at a throwaway dashboard that has its own data root, never at one whose agents matter:
+
+```sh
+HERMES_HOME=/tmp/hermes-test-home hermes dashboard --host 127.0.0.1 --port 9129 --no-open --skip-build --isolated   # plus the auth variables above
+```

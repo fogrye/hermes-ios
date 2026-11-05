@@ -188,7 +188,7 @@ public struct SessionSummary: Hashable, Sendable, Decodable, Identifiable {
         messageCount = (try? c.decodeIfPresent(Int.self, forKey: .messageCount)) ?? 0
         model = try? c.decodeIfPresent(String.self, forKey: .model)
         source = try? c.decodeIfPresent(String.self, forKey: .source)
-        profile = try? c.decodeIfPresent(String.self, forKey: .profile)
+        profile = ProfileScope.normalized(try? c.decodeIfPresent(String.self, forKey: .profile))
         isDefaultProfile = (try? c.decodeIfPresent(Bool.self, forKey: .isDefaultProfile)) ?? true
         startedAt = c.unixDate(.startedAt)
         lastActive = c.unixDate(.lastActive) ?? c.unixDate(.lastActivityAt) ?? startedAt

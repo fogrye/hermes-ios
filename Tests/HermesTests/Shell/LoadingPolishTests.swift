@@ -60,14 +60,14 @@ struct LoadingPolishTests {
         session.begin()
         let warmed = await eventually {
             session.chatList.loadState == .loaded && session.bots.loadState == .loaded && session.settings.hasLoaded
-                && (0..<5).allSatisfy { session.transcripts.contains("s\($0)") }
+                && (0..<5).allSatisfy { session.transcripts.contains(SessionKey(id: "s\($0)", profile: nil)) }
         }
         #expect(warmed)
         #expect(session.chatList.sessions.count == 7)
         #expect(session.bots.bots.map(\.name) == ["helper"])
         #expect(session.settings.hermesVersion == "0.22.7")
-        #expect(!session.transcripts.contains("s5"), "only the newest five unpinned chats are prefetched")
-        #expect(!session.transcripts.contains("s6"))
+        #expect(!session.transcripts.contains(SessionKey(id: "s5", profile: nil)), "only the newest five unpinned chats are prefetched")
+        #expect(!session.transcripts.contains(SessionKey(id: "s6", profile: nil)))
         await session.end()
     }
 
@@ -107,12 +107,23 @@ struct LoadingPolishTests {
     @Test("the cache keeps the most recently used chats and drops the least recently used")
     func cacheIsLeastRecentlyUsed() {
         let cache = TranscriptCache(capacity: 3)
-        for id in ["a", "b", "c"] { cache.store(Fixture.history(), for: id) }
-        _ = cache.history(for: "a")  // a is now the newest
-        cache.store(Fixture.history(), for: "d")
-        #expect(cache.contains("a") && cache.contains("c") && cache.contains("d"))
-        #expect(!cache.contains("b"))
+        func key(_ id: String, _ profile: String? = nil) -> SessionKey { SessionKey(id: id, profile: profile) }
+        for id in ["a", "b", "c"] { cache.store(Fixture.history(), for: key(id)) }
+        _ = cache.history(for: key("a"))  // a is now the newest
+        cache.store(Fixture.history(), for: key("d"))
+        #expect(cache.contains(key("a")) && cache.contains(key("c")) && cache.contains(key("d")))
+        #expect(!cache.contains(key("b")))
         #expect(cache.count == 3)
+    }
+
+    @Test("chats with the same id in different profiles are cached apart; \"default\" is the unscoped profile")
+    func cacheIsPerProfile() {
+        let cache = TranscriptCache()
+        cache.store(Fixture.history(), for: SessionKey(id: "s", profile: "scout"))
+        #expect(!cache.contains(SessionKey(id: "s", profile: nil)))
+        #expect(cache.contains(SessionKey(id: "s", profile: "scout")))
+        cache.store(Fixture.history(), for: SessionKey(id: "d", profile: "default"))
+        #expect(cache.contains(SessionKey(id: "d", profile: nil)))
     }
 
     // MARK: Opening a chat
@@ -233,13 +244,18 @@ struct LoadingPolishTests {
         let cold = session.makeChatViewModel(for: target)
         #expect(cold.phase == .loading)
 
-        session.transcripts.store(Fixture.history(), for: "cached")
+        let key = SessionKey(id: "cached", profile: nil)
+        session.transcripts.store(Fixture.history(), for: key)
         let warm = session.makeChatViewModel(for: target)
         #expect(warm.phase == .ready)
         #expect(warm.transcript.userTexts == ["List two fruits"])
 
         warm.onHistoryLoaded?("cached", Fixture.history() + Fixture.history())
-        #expect(session.transcripts.history(for: "cached")?.count == 4)
+        #expect(session.transcripts.history(for: key)?.count == 4)
+
+        // The same stored id in another agent's profile is another chat.
+        let other = session.makeChatViewModel(for: .session(Fixture.summary(id: "cached", profile: "scout")))
+        #expect(other.phase == .loading)
     }
 
     // MARK: Tabs

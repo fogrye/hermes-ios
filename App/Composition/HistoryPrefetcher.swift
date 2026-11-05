@@ -5,11 +5,6 @@ import HermesCore
 /// on sign-out.
 @MainActor
 final class HistoryPrefetcher {
-    struct Job: Equatable {
-        var storedID: String
-        var profile: String?
-    }
-
     /// Pinned chats prefetched at most (pins are back-filled by the server and can be many).
     nonisolated static let pinnedLimit = 10
     /// Newest unpinned chats prefetched.
@@ -18,8 +13,8 @@ final class HistoryPrefetcher {
     private let dashboard: any DashboardServicing
     private let cache: TranscriptCache
     private let maxConcurrent: Int
-    private var queue: [Job] = []
-    private var inflight: Set<String> = []
+    private var queue: [SessionKey] = []
+    private var inflight: Set<SessionKey> = []
     private var workers: [Int: Task<Void, Never>] = [:]
     private var nextWorkerID = 0
 
@@ -39,15 +34,15 @@ final class HistoryPrefetcher {
 
     /// Queues every session that is neither cached nor already queued or loading.
     func prefetch(_ sessions: [SessionSummary]) {
-        for session in sessions where !cache.contains(session.id) {
-            enqueue(Job(storedID: session.id, profile: session.profile), atFront: false)
+        for session in sessions where !cache.contains(SessionKey(session)) {
+            enqueue(SessionKey(session), atFront: false)
         }
         pump()
     }
 
     /// Fetches the transcript again even when it is cached (a chat that changed while it was open).
-    func refresh(storedID: String, profile: String?) {
-        enqueue(Job(storedID: storedID, profile: profile), atFront: true)
+    func refresh(_ key: SessionKey) {
+        enqueue(key, atFront: true)
         pump()
     }
 
@@ -59,9 +54,9 @@ final class HistoryPrefetcher {
         inflight.removeAll()
     }
 
-    private func enqueue(_ job: Job, atFront: Bool) {
-        guard !inflight.contains(job.storedID), !queue.contains(where: { $0.storedID == job.storedID }) else { return }
-        if atFront { queue.insert(job, at: 0) } else { queue.append(job) }
+    private func enqueue(_ key: SessionKey, atFront: Bool) {
+        guard !inflight.contains(key), !queue.contains(key) else { return }
+        if atFront { queue.insert(key, at: 0) } else { queue.append(key) }
     }
 
     private func pump() {
@@ -75,13 +70,13 @@ final class HistoryPrefetcher {
     /// One worker: takes jobs until the queue is empty.
     private func drain(workerID: Int) async {
         while !Task.isCancelled, !queue.isEmpty {
-            let job = queue.removeFirst()
-            inflight.insert(job.storedID)
-            let rows = try? await dashboard.messages(sessionID: job.storedID, profile: job.profile)
+            let key = queue.removeFirst()
+            inflight.insert(key)
+            let rows = try? await dashboard.messages(sessionID: key.id, profile: ProfileScope.normalized(key.profile))
             // Cancelled (sign-out): the answer belongs to a session that is gone.
             guard !Task.isCancelled else { return }
-            inflight.remove(job.storedID)
-            if let rows { cache.store(rows, for: job.storedID) }
+            inflight.remove(key)
+            if let rows { cache.store(rows, for: key) }
         }
         if !Task.isCancelled { workers[workerID] = nil }
     }

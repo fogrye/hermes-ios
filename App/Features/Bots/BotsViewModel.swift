@@ -21,6 +21,7 @@ final class BotsViewModel {
     /// Decoded thumbnails of `avatars`, ready for the rows.
     private(set) var avatarImages: [String: UIImage] = [:]
     var searchText = ""
+    var toast: ToastMessage?
 
     @ObservationIgnored private let gateway: any GatewayServicing
     @ObservationIgnored private var coalescer: RefreshCoalescer?

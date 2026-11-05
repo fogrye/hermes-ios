@@ -55,7 +55,8 @@ final class AppSession {
         chatList = ChatListViewModel(
             dashboard: dashboard, gateway: gateway, sleep: sleep, pins: LocalPinStore(server: account.server.description)
         )
-        bots = BotsViewModel(gateway: gateway, sleep: sleep)
+        let bots = BotsViewModel(gateway: gateway, sleep: sleep)
+        self.bots = bots
         let models = ModelCatalog(dashboard: dashboard)
         self.models = models
         let modelFilter = ModelFilterStore(server: account.server.description)
@@ -69,6 +70,9 @@ final class AppSession {
         self.transcripts = transcripts
         prefetcher = HistoryPrefetcher(dashboard: dashboard, cache: transcripts)
     }
+
+    /// The connection as the navigation bars show it (after a short grace delay).
+    let status = ConnectionStatus()
 
     /// True while the socket is down and retrying.
     var isReconnecting: Bool {
@@ -85,8 +89,10 @@ final class AppSession {
             for await state in states {
                 guard let self else { return }
                 connectionState = state
+                status.update(state)
             }
         }
+        chatList.agentProfiles = { [bots] in bots.bots.filter { !$0.isDefault }.map(\.name) }
         chatList.start()
         bots.start()
         let gateway = gateway
@@ -123,6 +129,11 @@ final class AppSession {
         await startTask?.value
         startTask = nil
         await gateway.stop()
+    }
+
+    /// The New Agent sheet's model; `cloneFrom` starts it as a copy of that agent ("Duplicate").
+    func makeNewAgentModel(cloneFrom: String?) -> NewAgentViewModel {
+        NewAgentViewModel(gateway: gateway, bots: bots, catalog: models, filter: modelFilter, cloneFrom: cloneFrom)
     }
 
     /// The page of agent `name` (created on first use).

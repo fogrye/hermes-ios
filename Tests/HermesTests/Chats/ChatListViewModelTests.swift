@@ -207,6 +207,32 @@ struct ChatListViewModelTests {
         #expect(h.sleeper.requestedDurations.last == .milliseconds(300))
     }
 
+    @Test func theListMergesEveryProfileAndSearchAsksEachAgentSeparately() async {
+        let h = makeHarness(sessions: [makeSession("a", title: "Alpha")])
+        h.model.agentProfiles = { ["scout", "writer"] }
+        await h.model.loadIfNeeded()
+        #expect(h.dashboard.state.withLock { $0.listProfiles } == [ProfileScope.all])
+
+        let scout = SessionSummary(id: "s1", title: "Scout xylo", profile: "scout", isDefaultProfile: false, lastActive: testNow)
+        let scout2 = SessionSummary(id: "s2", title: "Scout xylo 2", profile: "scout", isDefaultProfile: false, lastActive: testNow)
+        let mine = makeSession("d1", title: "Mine xylo")
+        h.dashboard.update {
+            $0.searchByProfile = [
+                "": .success([mine]), "scout": .success([scout, scout2]), "writer": .failure(DashboardError.unreachable("down")),
+            ]
+        }
+        h.model.searchText = "xylo"
+        #expect(await eventually { h.sleeper.pendingCount == 1 })
+        h.sleeper.releaseAll()
+        #expect(await eventually { h.model.visibleSessions.contains { $0.id == "s2" } })
+
+        let searched = h.dashboard.state.withLock { $0.searchProfiles }
+        #expect(Set(searched.map { $0 ?? "" }) == ["", "scout", "writer"])
+        // Interleaved by rank: each profile's own best match first; the agent that failed to answer is skipped.
+        #expect(h.model.visibleSessions.map(\.id) == ["d1", "s1", "s2"])
+        #expect(h.model.toast == nil)
+    }
+
     @Test func searchMatchesPreviewTextCaseInsensitively() async {
         let h = makeHarness(sessions: [
             makeSession("a", title: "One", preview: "Discussing KUBERNETES"),

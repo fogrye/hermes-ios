@@ -373,6 +373,23 @@ public enum AgentHandle {
         return nil
     }
 
+    /// A handle suggested by a title: lowercase letters and digits, runs of anything else become one hyphen.
+    public static func suggestedHandle(from title: String) -> String {
+        let folded = title.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).lowercased()
+        var result = ""
+        for scalar in folded.unicodeScalars {
+            if isAlphanumeric(scalar) || scalar == "_" {
+                result.unicodeScalars.append(scalar)
+            } else if !result.hasSuffix("-") {
+                result.append("-")
+            }
+        }
+        return String(result.trimmingCharacters(in: CharacterSet(charactersIn: "-_")).prefix(maxLength))
+    }
+
+    /// "Scout" → "Scout Copy".
+    public static func duplicateTitle(of title: String) -> String { "\(title) Copy" }
+
     /// The first free "<base>-2", "-3", … (the base is cut, never the suffix, to stay within the length limit).
     public static func duplicateName(of base: String, existing: [String]) -> String? {
         for number in 2..<100 {

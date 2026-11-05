@@ -40,6 +40,11 @@ final class FakeDashboard: DashboardServicing {
         /// `limit` of every `listSessions` call, in order.
         var sessionLimits: [Int] = []
         var searchResult: Result<[SessionSummary], any Error> = .success([])
+        /// Per-profile override of `searchResult` (`""` = the default profile).
+        var searchByProfile: [String: Result<[SessionSummary], any Error>] = [:]
+        /// `profile` of every `listSessions` / `searchSessions` call, in order.
+        var listProfiles: [String?] = []
+        var searchProfiles: [String?] = []
         var messagesResult: Result<[RawMessage], any Error> = .success([])
         /// While set, `messages` suspends (after recording the call) until the gate opens.
         var messagesGate: AsyncGate?
@@ -119,12 +124,13 @@ final class FakeDashboard: DashboardServicing {
     }
 
     func listSessions(profile: String?, limit: Int, offset: Int) async throws -> SessionPage {
-        state.withLock { $0.sessionLimits.append(limit) }
+        state.withLock { $0.sessionLimits.append(limit); $0.listProfiles.append(profile) }
         return try record("listSessions(offset:\(offset))") { $0.sessionsByOffset[offset] ?? $0.sessionsResult }
     }
 
     func searchSessions(query: String, profile: String?, limit: Int) async throws -> [SessionSummary] {
-        try record("search(\(query))") { $0.searchResult }
+        state.withLock { $0.searchProfiles.append(profile) }
+        return try record("search(\(query))") { $0.searchByProfile[profile ?? ""] ?? $0.searchResult }
     }
 
     func messages(sessionID: String, profile: String?) async throws -> [RawMessage] {

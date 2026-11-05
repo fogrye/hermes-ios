@@ -12,6 +12,7 @@ struct SettingsView: View {
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .headline) private var avatarSize = 44
+    @Environment(\.newAgent) private var newAgent
 
     var body: some View {
         @Bindable var preferences = model.preferences
@@ -100,6 +101,10 @@ struct SettingsView: View {
                     .accessibilityIdentifier("agent.row.\(bot.name)")
                 }
             }
+            Button { newAgent() } label: {
+                Label("New Agent", systemImage: "plus.circle.fill")
+            }
+            .accessibilityIdentifier("agents.new")
         } header: {
             Text("Agents")
         } footer: {

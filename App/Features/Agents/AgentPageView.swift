@@ -17,6 +17,7 @@ struct AgentPageView: View {
     @Bindable var model: AgentPageViewModel
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.newAgent) private var newAgent
     @FocusState private var focus: Field?
     @State private var titleDraft = ""
     @State private var descriptionDraft = ""
@@ -30,6 +31,7 @@ struct AgentPageView: View {
             modelSection
             behaviorSection
             lookSection
+            duplicateSection
             if !model.isDefault { deleteSection }
         }
         .navigationTitle(model.title)
@@ -279,6 +281,17 @@ struct AgentPageView: View {
     }
 
     // MARK: Delete
+
+    private var duplicateSection: some View {
+        Section {
+            Button { newAgent(cloneFrom: model.name) } label: {
+                Label("Duplicate Agent", systemImage: "plus.square.on.square")
+            }
+            .accessibilityIdentifier("agent.duplicate")
+        } footer: {
+            Text("Starts a new agent with a copy of this one's settings, skills, instructions and memory.")
+        }
+    }
 
     private var deleteSection: some View {
         Section {

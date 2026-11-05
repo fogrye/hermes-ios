@@ -88,6 +88,7 @@ public protocol DashboardServicing: Sendable {
     /// `GET /api/model/options`: the providers and models the host offers, with their capabilities.
     func modelOptions(profile: String?) async throws -> ModelOptions
     /// `order=recent`, `archived=exclude`; pinned rows the server back-fills beyond `limit` are kept.
+    /// `profile: ProfileScope.all` merges every profile's sessions (rows carry their `profile`; the default profile's is `nil`).
     func listSessions(profile: String?, limit: Int, offset: Int) async throws -> SessionPage
     func searchSessions(query: String, profile: String?, limit: Int) async throws -> [SessionSummary]
     /// Full stored transcript, oldest first.

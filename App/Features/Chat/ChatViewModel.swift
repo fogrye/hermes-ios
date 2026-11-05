@@ -177,10 +177,12 @@ final class ChatViewModel {
         modelControls.adopt(model: model, provider: nil, reasoningEffort: nil, fast: nil)
         modelControls.resolveRuntime = { [weak self] in try await self?.runtimeIDForModelChange() }
         // An existing chat opens showing what it showed last time (else its list row's model), not a default that flips.
-        if let stored, let remembered = modelSnapshots?.snapshot(for: stored) { modelControls.seed(remembered) }
+        if let stored, let remembered = modelSnapshots?.snapshot(for: SessionKey(id: stored, profile: target.profile)) {
+            modelControls.seed(remembered)
+        }
         modelControls.onChange = { [weak self, weak modelSnapshots] remembered in
-            guard let stored = self?.storedSessionID else { return }
-            modelSnapshots?.save(remembered, for: stored)
+            guard let self, let stored = storedSessionID else { return }
+            modelSnapshots?.save(remembered, for: SessionKey(id: stored, profile: target.profile))
         }
         composer.modelControls = modelControls
         if let key = target.draftKey, let draft = drafts.draft(for: key) { composer.draft = draft }

@@ -6,6 +6,11 @@ struct BotsView: View {
     @Bindable var model: BotsViewModel
     /// Whether this tab is the selected one (the search field is shown again when it is selected).
     var isActive = true
+    /// Opens the agent's settings page.
+    var openAgent: (String) -> Void = { _ in }
+    var setPinned: (BotProfile, Bool) -> Void = { _, _ in }
+    var setHidden: (BotProfile, Bool) -> Void = { _, _ in }
+    @Environment(\.newAgent) private var newAgent
     /// Row ages ("1h") refresh every minute.
     @State private var now = Date()
 
@@ -18,6 +23,14 @@ struct BotsView: View {
             // The session loaded the bots when it started; this retries a failed load and refreshes stale data silently.
             .task { await model.revalidate() }
             .minuteClock($now)
+            .toast($model.toast)
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Button { newAgent() } label: { Image(systemName: "plus") }
+                        .accessibilityLabel("New Agent")
+                        .accessibilityIdentifier("bots.new")
+                }
+            }
     }
 
     /// Which screen the tab shows; a change crossfades (skeleton → rows), the first appearance never animates.
@@ -69,6 +82,14 @@ struct BotsView: View {
                     BotRow(bot: bot, avatar: model.avatar(for: bot), now: now)
                 }
                 .accessibilityIdentifier("bot.row.\(bot.name)")
+                .contextMenu {
+                    Button { openAgent(bot.name) } label: { Label("Agent Settings", systemImage: "slider.horizontal.3") }
+                    Button { setPinned(bot, !(bot.meta?.pinned ?? false)) } label: {
+                        (bot.meta?.pinned ?? false)
+                            ? Label("Unpin", systemImage: "pin.slash") : Label("Pin", systemImage: "pin")
+                    }
+                    Button { setHidden(bot, true) } label: { Label("Hide from Bots", systemImage: "eye.slash") }
+                }
             }
             .refreshable { await model.refresh() }
             .animation(.snappy, value: bots.map(\.name))
