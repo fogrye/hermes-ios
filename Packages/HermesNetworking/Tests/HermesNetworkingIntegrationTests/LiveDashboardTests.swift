@@ -6,6 +6,7 @@ import Testing
 @testable import HermesNetworking
 
 /// One password sign-in per test run, shared by every test (the dashboard rate-limits `/auth/password-login`).
+/// Read-only by design: nothing here writes to the dashboard (the pin write is covered by `DashboardClientTests`).
 private enum LiveSession {
     struct Context: Sendable {
         var configuration: LiveDashboardConfiguration
@@ -38,7 +39,7 @@ private final class Counter: Sendable {
 @Suite(
     "Live dashboard",
     .serialized,
-    .enabled(if: LiveDashboardConfiguration.current != nil, "set HERMES_LIVE_URL (+ HERMES_LIVE_USERNAME / HERMES_LIVE_PASSWORD) to run")
+    .enabled(if: LiveDashboardConfiguration.current != nil, "run through `scripts/test.sh live` (HERMES_LIVE=1 + URL, username, password)")
 )
 struct LiveDashboardTests {
     @Test func discoveryDescribesTheGatedDashboard() async throws {
@@ -110,28 +111,6 @@ struct LiveDashboardTests {
         let nonsense = "zq" + UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
         let none = try await context.client.searchSessions(query: nonsense, profile: nil, limit: 20)
         #expect(none.isEmpty)
-    }
-
-    @Test func pinThenUnpinRoundTripRestoresState() async throws {
-        let context = try await LiveSession.shared.value
-        let client = context.client
-        let page = try await client.listSessions(profile: nil, limit: 100, offset: 0)
-        let target = try #require(page.sessions.first { !$0.archived && !$0.hidden })
-        let original = target.pinned
-
-        func pinned() async throws -> Bool? {
-            try await client.listSessions(profile: nil, limit: 100, offset: 0).sessions.first { $0.id == target.id }?.pinned
-        }
-
-        try await client.setPinned(!original, sessionID: target.id, profile: target.profile)
-        do {
-            #expect(try await pinned() == !original)
-        } catch {
-            try? await client.setPinned(original, sessionID: target.id, profile: target.profile)
-            throw error
-        }
-        try await client.setPinned(original, sessionID: target.id, profile: target.profile)
-        #expect(try await pinned() == original)
     }
 
     @Test func gatewayTicketIsMinted() async throws {

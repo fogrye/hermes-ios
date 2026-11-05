@@ -77,22 +77,37 @@ Many self-hosted setups put an auth proxy (Authelia, Cloudflare Access, oauth2-p
 
 ```sh
 scripts/lint.sh              # SwiftLint (strict) over app, tests and packages; --fix applies autocorrections
-scripts/test.sh packages     # all package suites on macOS (no simulator)
-scripts/test.sh app          # view-model tests on the simulator
-scripts/test.sh              # both
+scripts/test.sh packages     # all package suites on macOS (no simulator, never touches a dashboard)
+scripts/test.sh app          # view-model tests (HermesTests) on the simulator
+scripts/test.sh              # lint + packages + app
 ```
 
-`SIMULATOR` picks the simulator (default `iPhone 18 Pro`); use an iOS 26 runtime simulator, e.g. `SIMULATOR="iPhone 17 Pro"`, to check the deployment floor.
+`SIMULATOR` picks the simulator (default `iPhone 18 Pro`); use an iOS 26 runtime simulator, e.g. `SIMULATOR="iPhone 17 Pro"`, to check the deployment floor. Plain ⌘U in Xcode runs `HermesTests` only; the `HermesUITests` scheme runs the live UI flows.
 
-Unit tests use Swift Testing with fakes, injected clocks and sleepers instead of real waits. Package tests decode real frames and payloads captured from a live dashboard (`Packages/*/Tests/*/Fixtures`). The XCUITest flows run against a live dashboard and wait on real UI.
+Unit tests use Swift Testing with fakes, injected clocks and sleepers instead of real waits; app tests get their own `UserDefaults` suite and never read the simulator's real preferences. Package tests decode real frames and payloads captured from a live dashboard (`Packages/*/Tests/*/Fixtures`). The XCUITest flows run against a live dashboard and wait on real UI; every flow launches with all app state reset, signs in to its dashboard and refuses to continue unless Settings lists that dashboard.
 
-Live tests run against a real dashboard and are skipped unless configured:
+### Live tests
+
+Live tests talk to a real dashboard and are off unless asked for. Two kinds of dashboard, never mixed:
+
+| Variable | Meaning | Used by |
+| --- | --- | --- |
+| `HERMES_LIVE_URL`, `HERMES_LIVE_USERNAME`, `HERMES_LIVE_PASSWORD` | A dashboard whose data may be read, never written | `scripts/test.sh live` (read-only package tests), `scripts/test.sh ui` (read-only classes: `LoginAndNavigationUITests`, `AgentPageUITests`) |
+| `HERMES_UITEST_MUTATE_URL` | A **throwaway** dashboard (own data root, same username and password) | the classes that create, edit or delete data or run model turns: `AgentFlowUITests`, `CronFlowUITests`, `ChatFlowUITests`, `ApprovalFlowUITests`, and the package gateway turn in `scripts/test.sh live`; without it they skip |
+| `HERMES_UITEST_MANUAL_APPROVALS=1` | The throwaway dashboard runs `approvals.mode: manual` (Allow once really runs `chmod -R 777 /tmp/hermes-approve-probe-dir` there) | `ApprovalFlowUITests` |
+| `HERMES_UITEST_SCREENS` | Host directory for step screenshots (default `/tmp/hermes-ios/screens`) | UI flows |
+| `HERMES_LIVE_NEGATIVE=1` | Also run the wrong-password test (counts against the sign-in rate limit) | `scripts/test.sh live` |
+
+`HERMES_LIVE=1` (and `HERMES_LIVE_TURN=1`) switch the package live suites on; only `scripts/test.sh live` sets them, so exporting the variables above never makes `packages` or `all` hit a server. The scripts forward what the test runner needs (`TEST_RUNNER_…`), so call them rather than `xcodebuild` directly.
 
 ```sh
 export HERMES_LIVE_URL=http://127.0.0.1:9119 HERMES_LIVE_USERNAME=… HERMES_LIVE_PASSWORD=…
-scripts/test.sh live         # HermesNetworking + HermesChat integration tests
-scripts/test.sh ui           # XCUITest flows: sign in, browse tabs, send a message
+export HERMES_UITEST_MUTATE_URL=http://127.0.0.1:9129    # optional: the throwaway dashboard
+scripts/test.sh live         # HermesNetworking integration tests (read-only); with the mutate URL also one gateway turn
+scripts/test.sh ui           # XCUITest flows
 ```
+
+Seed data the read-only flows expect on `HERMES_LIVE_URL`: at least one stored session, one of them pinned on the server (the "List two fruits" session). The package gateway turn and the UI flows delete what they create; a failed UI run removes its agents and cron jobs, but the chats it started stay on the throwaway dashboard.
 
 A local dashboard with password sign-in for testing:
 
@@ -104,9 +119,7 @@ HERMES_DASHBOARD_BASIC_AUTH_SECRET=<32+ random bytes, hex> \
 hermes dashboard --host 127.0.0.1 --port 9119 --no-open --skip-build
 ```
 
-The public URL engages the auth gate on a loopback bind; without it a loopback dashboard needs no sign-in. The dashboard allows 10 password sign-ins per minute per IP, and each live run uses one or two.
-
-`AgentFlowUITests` creates, edits and deletes agents, so it only runs when `HERMES_UITEST_MUTATE=1` (`TEST_RUNNER_HERMES_UITEST_MUTATE=1`) is set. Point it at a throwaway dashboard that has its own data root, never at one whose agents matter:
+The public URL engages the auth gate on a loopback bind; without it a loopback dashboard needs no sign-in. The dashboard allows 10 password sign-ins per minute per IP; each UI test signs in once. The throwaway dashboard needs its own data root and a configured model for the chat flows:
 
 ```sh
 HERMES_HOME=/tmp/hermes-test-home hermes dashboard --host 127.0.0.1 --port 9129 --no-open --skip-build --isolated   # plus the auth variables above

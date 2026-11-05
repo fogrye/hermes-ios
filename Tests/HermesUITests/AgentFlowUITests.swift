@@ -1,33 +1,17 @@
 import XCTest
 
-/// The whole agent lifecycle against an ISOLATED dashboard (it creates, edits and deletes agents): New Agent sheet →
-/// Bot Chat → Bots long-press → agent page (model, reasoning, skill, tool, instructions, look, rename) → Duplicate →
-/// New Chat with… → badge in the merged list → delete.
+/// The whole agent lifecycle against the throwaway mutation dashboard (it creates, edits and deletes agents): New Agent
+/// sheet → Bot Chat → Bots long-press → agent page (model, reasoning, skill, tool, instructions, look, rename) →
+/// Duplicate → New Chat with… → badge in the merged list → delete.
 ///
-/// Never run this against a dashboard whose data matters: it only runs when `HERMES_UITEST_MUTATE=1` is set
-/// (`TEST_RUNNER_HERMES_UITEST_MUTATE=1` with xcodebuild). Screenshots of each step go to `HERMES_UITEST_SCREENS`
+/// Only runs with `HERMES_UITEST_MUTATE_URL` set. Screenshots of each step go to `HERMES_UITEST_SCREENS`
 /// (default `/tmp/hermes-ios/screens`) as `agents-ui-NN-<step>.png`.
 @MainActor
-final class AgentFlowUITests: XCTestCase {
-    private var app = XCUIApplication()
-    private var shots = 0
-    private let screens = ProcessInfo.processInfo.environment["HERMES_UITEST_SCREENS"] ?? "/tmp/hermes-ios/screens"
+class AgentFlowUITests: LiveUITestCase {
+    override class var mutates: Bool { true }
+    override class var screenPrefix: String { "agents-ui" }
 
-    override func setUpWithError() throws {
-        continueAfterFailure = false
-        try UITestSupport.requireLiveDashboard()
-        guard ProcessInfo.processInfo.environment["HERMES_UITEST_MUTATE"] == "1" else {
-            throw XCTSkip("Creates and deletes agents: set HERMES_UITEST_MUTATE=1 and point it at an isolated dashboard.")
-        }
-    }
-
-    private func shot(_ name: String) {
-        shots += 1
-        let png = XCUIScreen.main.screenshot().pngRepresentation
-        try? FileManager.default.createDirectory(atPath: screens, withIntermediateDirectories: true)
-        let path = String(format: "%@/agents-ui-%02d-%@.png", screens, shots, name)
-        try? png.write(to: URL(fileURLWithPath: path))
-    }
+    private static let handles = ["scout-2", "scout"]
 
     /// Scrolls the frontmost list until `element` is on screen.
     private func reveal(_ element: XCUIElement, maxSwipes: Int = 8) {
@@ -55,11 +39,6 @@ final class AgentFlowUITests: XCTestCase {
         let current = (field.value as? String) ?? ""
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: max(current.count, 24) + 2))
         field.typeText(text)
-    }
-
-    private func goBack() {
-        let back = app.navigationBars.buttons.element(boundBy: 0)
-        if back.exists { back.tap() }
     }
 
     /// Selects a tab; a scrolled list minimizes the tab bar, so scroll back up first when the tab is not there.
@@ -91,12 +70,32 @@ final class AgentFlowUITests: XCTestCase {
         }
     }
 
-    // swiftlint:disable:next function_body_length
     func testAgentLifecycle() throws {
-        app = UITestSupport.launchOnTestServer()
+        try launchOnTestServer()
+        // Leftovers of an earlier run go first; a failing run removes what it created.
+        deleteAgents(Self.handles, required: false)
+        addTeardownBlock { @MainActor in
+            if (self.testRun?.totalFailureCount ?? 0) > 0 { self.deleteAgents(Self.handles, required: false) }
+        }
 
-        // MARK: Create "scout" from Settings
-        deleteAgents(["scout-2", "scout"], required: false)  // leftovers of an earlier run
+        createScout()
+        openAgentSettingsFromBots()
+        chooseModelAndReasoning()
+        toggleSkillAndToolset()
+        editInstructions()
+        changeLook()
+        openPhotoPicker()
+        renameAgent()
+        duplicateAgent()
+        startChatWithScout()
+        deleteAgents(Self.handles, required: true)
+        shot("deleted")
+    }
+
+    // MARK: Steps
+
+    /// Create "scout" from Settings; it lands in its Bot Chat.
+    private func createScout() {
         openTab("settings")
         tapElement("agents.new")
         XCTAssertTrue(app.element("newAgent.sheet").waitForExistence(timeout: 10))
@@ -104,8 +103,7 @@ final class AgentFlowUITests: XCTestCase {
         let title = app.element("newAgent.title")
         title.tap()
         title.typeText("Scout")
-        let handle = app.element("newAgent.handle")
-        XCTAssertEqual(handle.value as? String, "scout", "the handle follows the title")
+        XCTAssertEqual(app.element("newAgent.handle").value as? String, "scout", "the handle follows the title")
         app.element("newAgent.description").tap()
         app.element("newAgent.description").typeText("Finds things")
         tapElement("newAgent.color.#0090FF")
@@ -123,23 +121,24 @@ final class AgentFlowUITests: XCTestCase {
         shot("new-agent-filled")
 
         // A reserved handle is refused before anything is sent.
-        let reserved = app.element("newAgent.handle")
-        reveal(reserved)
-        replaceText(in: reserved, with: "root")
+        let handle = app.element("newAgent.handle")
+        reveal(handle)
+        replaceText(in: handle, with: "root")
         XCTAssertTrue(app.element("newAgent.handleProblem").waitForExistence(timeout: 3), "reserved handle message missing")
         XCTAssertFalse(app.buttons["newAgent.create"].isEnabled)
         shot("new-agent-reserved")
-        replaceText(in: reserved, with: "scout")
+        replaceText(in: handle, with: "scout")
         let create = app.buttons["newAgent.create"]
         XCTAssertTrue(create.isEnabled)
         create.tap()
 
-        // MARK: Lands in its Bot Chat
         XCTAssertTrue(app.element("composer.text").waitForExistence(timeout: 40), "the Bot Chat did not open after create")
         shot("bot-chat")
         goBack()
+    }
 
-        // MARK: Bots long-press → Agent Settings
+    /// Bots long-press → Agent Settings.
+    private func openAgentSettingsFromBots() {
         openTab("bots")
         let row = app.element("bot.row.scout")
         XCTAssertTrue(row.waitForExistence(timeout: 15), "the new agent is missing from Bots")
@@ -152,29 +151,39 @@ final class AgentFlowUITests: XCTestCase {
         settings.tap()
         XCTAssertTrue(app.element("agent.page").waitForExistence(timeout: 10))
         shot("agent-page")
+    }
 
-        // MARK: Model
+    private func chooseModelAndReasoning() {
+        let modelRowOnPage = app.element("agent.model")
         tapElement("agent.model")
         XCTAssertTrue(app.element("model.picker").waitForExistence(timeout: 10))
         let modelRow = app.elements(withIdentifierPrefix: "model.row.").element(boundBy: 0)
         XCTAssertTrue(modelRow.waitForExistence(timeout: 10), "no model rows in the picker")
         shot("model-picker")
         modelRow.tap()
+        // Switching a model that changes the agent's settings asks first.
         let confirm = app.element("agent.model.confirm")
         if confirm.waitForExistence(timeout: 3) { confirm.tap() }
-        if app.element("model.picker").exists, app.buttons["model.done"].exists { app.buttons["model.done"].tap() }
+        let done = app.buttons["model.done"]
+        if done.exists { done.tap() }
         XCTAssertTrue(app.element("agent.page").waitForExistence(timeout: 10))
+        XCTAssertTrue(modelRowOnPage.waitForExistence(timeout: 10), "the Model row is back")
 
-        // MARK: Reasoning
+        // The picked model decides whether the page offers a reasoning level.
         let reasoning = app.element("agent.reasoning")
-        if reasoning.exists {
-            reasoning.tap()
-            let high = app.buttons["High"]
-            if high.waitForExistence(timeout: 3) { high.tap() }
-            shot("reasoning")
-        }
+        XCTAssertTrue(reasoning.waitForExistence(timeout: 10), "the picked model offers a reasoning level")
+        reasoning.tap()
+        let high = app.buttons["High"]
+        XCTAssertTrue(high.waitForExistence(timeout: 5), "the reasoning menu lists High")
+        high.tap()
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) { (self.app.element("agent.reasoning").value as? String) == "High" },
+            "Reasoning did not switch to High"
+        )
+        shot("reasoning")
+    }
 
-        // MARK: Skill and toolset
+    private func toggleSkillAndToolset() {
         tapElement("agent.skills")
         let skill = app.elements(withIdentifierPrefix: "skill.").element(boundBy: 0)
         XCTAssertTrue(skill.waitForExistence(timeout: 15), "no skills listed")
@@ -195,8 +204,9 @@ final class AgentFlowUITests: XCTestCase {
             UITestSupport.waitUntil(timeout: 10) { (toolset.value as? String) != toolBefore }, "the toolset switch did not flip"
         )
         goBack()
+    }
 
-        // MARK: Instructions
+    private func editInstructions() {
         tapElement("agent.instructions")
         let editor = app.element("instructions.editor")
         XCTAssertTrue(editor.waitForExistence(timeout: 10))
@@ -205,8 +215,10 @@ final class AgentFlowUITests: XCTestCase {
         shot("instructions")
         tapElement("instructions.save")
         XCTAssertTrue(app.element("agent.page").waitForExistence(timeout: 10), "saving the instructions did not close the editor")
+    }
 
-        // MARK: Look: colour, pinned, hidden
+    /// Colour, pinned, hidden.
+    private func changeLook() {
         tapElement("agent.color.E5484D")
         let pinned = app.element("agent.pinned")
         reveal(pinned)
@@ -219,31 +231,33 @@ final class AgentFlowUITests: XCTestCase {
         shot("look")
         flip(hidden)
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { (hidden.value as? String) == "0" }, "Hidden did not switch off")
+    }
 
-        // MARK: Photo (system picker; best effort, the picker is out of process)
+    /// The system picker runs out of process; picking from it is not automated, closing it must leave the page usable.
+    private func openPhotoPicker() {
         let photo = app.element("agent.photo")
         reveal(photo)
         photo.tap()
-        sleep(2)
+        let close = app.buttons["Close"]
+        let cancel = app.buttons["Cancel"]
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { close.exists || cancel.exists }, "the photo picker did not open")
         shot("photo-picker")
-        // The system picker runs out of process; picking from it is not automated, closing it must leave the page usable.
-        for label in ["Close", "Cancel"] where app.buttons[label].exists {
-            app.buttons[label].tap()
-            break
-        }
+        (close.exists ? close : cancel).tap()
         XCTAssertTrue(app.element("agent.page").waitForExistence(timeout: 10), "the agent page did not come back")
         shot("after-photo")
+    }
 
-        // MARK: Rename
+    private func renameAgent() {
         let name = app.element("agent.title")
         for _ in 0..<8 where !name.isHittable { app.swipeDown() }
         replaceText(in: name, with: "Scout Prime")
         app.element("agent.description").tap()
-        sleep(2)
-        shot("renamed")
         XCTAssertTrue(app.navigationBars["Scout Prime"].waitForExistence(timeout: 10), "the rename did not reach the title")
+        shot("renamed")
+    }
 
-        // MARK: Duplicate
+    /// Duplicate picks the next free handle and lands in the copy's Bot Chat.
+    private func duplicateAgent() {
         tapElement("agent.duplicate")
         XCTAssertTrue(app.element("newAgent.sheet").waitForExistence(timeout: 10))
         XCTAssertEqual(app.element("newAgent.handle").value as? String, "scout-2", "duplicate picks the next free handle")
@@ -251,8 +265,10 @@ final class AgentFlowUITests: XCTestCase {
         app.buttons["newAgent.create"].tap()
         XCTAssertTrue(app.element("composer.text").waitForExistence(timeout: 40), "the duplicate's Bot Chat did not open")
         goBack()
+    }
 
-        // MARK: New Chat with… → merged list with a badge
+    /// New Chat with… → merged list with a badge; search finds the chat.
+    private func startChatWithScout() {
         openTab("chats")
         let compose = app.element("chats.new")
         XCTAssertTrue(compose.waitForExistence(timeout: 15))
@@ -266,25 +282,22 @@ final class AgentFlowUITests: XCTestCase {
         composer.tap()
         composer.typeText("Hello from the scout chat")
         app.buttons["composer.send"].tap()
-        sleep(4)
+        XCTAssertTrue(app.element("chat.message.user").waitForExistence(timeout: 20), "the sent message did not appear")
         shot("scout-chat")
         goBack()
-        let badge = app.element("chat.row.agent")
-        XCTAssertTrue(badge.waitForExistence(timeout: 30), "a chat of a non-default agent shows no avatar badge")
+        XCTAssertTrue(
+            app.element("chat.row.agent").waitForExistence(timeout: 30), "a chat of a non-default agent shows no avatar badge"
+        )
         shot("chats-badge")
 
-        // Search finds it by its agent's chat.
         let search = app.searchFields.firstMatch
-        if search.waitForExistence(timeout: 5) {
-            search.tap()
-            search.typeText("scout chat")
-            XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'scout chat'")).firstMatch
-                .waitForExistence(timeout: 15), "search did not find the agent's chat")
-            shot("search")
-        }
-
-        // MARK: Delete both
-        deleteAgents(["scout-2", "scout"], required: true)
-        shot("deleted")
+        XCTAssertTrue(search.waitForExistence(timeout: 5), "the chat list has no search field")
+        search.tap()
+        search.typeText("scout chat")
+        XCTAssertTrue(
+            app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'scout chat'")).firstMatch.waitForExistence(timeout: 15),
+            "search did not find the agent's chat"
+        )
+        shot("search")
     }
 }

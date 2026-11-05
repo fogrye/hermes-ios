@@ -17,8 +17,10 @@ struct ConnectionStatusTests {
         #expect(await eventually { sleeper.pendingCount == 1 })
         #expect(sleeper.requestedDurations.last == .milliseconds(900))
         status.update(.connected)
+        // Connecting cancels the grace timer: its sleeper is gone before anything could release it.
+        #expect(await eventually { sleeper.pendingCount == 0 })
         sleeper.releaseAll()
-        await Task.yield()
+        await drainMainActor()
         #expect(status.display == nil)
     }
 

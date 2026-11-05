@@ -1,31 +1,18 @@
 import XCTest
 
-/// Scheduled tab against a live dashboard: create (preset and custom, with a bad schedule), edit, pause / resume, run now
-/// with its history and transcript, delete.
+/// Scheduled tab against the throwaway mutation dashboard: create (preset and custom, with a bad schedule), edit,
+/// pause / resume, run now with its history and transcript, delete.
 ///
-/// It creates, runs and deletes jobs, so it only runs when `HERMES_UITEST_MUTATE=1` (`TEST_RUNNER_HERMES_UITEST_MUTATE=1`
-/// with xcodebuild) is set. Point it at an isolated dashboard, never at one whose jobs matter. Screenshots of each step go
+/// It creates, runs and deletes jobs, so it only runs with `HERMES_UITEST_MUTATE_URL` set. Screenshots of each step go
 /// to `HERMES_UITEST_SCREENS` (default `/tmp/hermes-ios/screens`) as `cron-ui-NN-<step>.png`.
 @MainActor
-final class CronFlowUITests: XCTestCase {
-    private var app = XCUIApplication()
-    private var shots = 0
-    private let screens = ProcessInfo.processInfo.environment["HERMES_UITEST_SCREENS"] ?? "/tmp/hermes-ios/screens"
+class CronFlowUITests: LiveUITestCase {
+    override class var mutates: Bool { true }
+    override class var screenPrefix: String { "cron-ui" }
 
-    override func setUpWithError() throws {
-        continueAfterFailure = false
-        try UITestSupport.requireLiveDashboard()
-        guard ProcessInfo.processInfo.environment["HERMES_UITEST_MUTATE"] == "1" else {
-            throw XCTSkip("Creates, runs and deletes cron jobs: set HERMES_UITEST_MUTATE=1 and point it at an isolated dashboard.")
-        }
-    }
-
-    private func shot(_ name: String) {
-        shots += 1
-        let png = XCUIScreen.main.screenshot().pngRepresentation
-        try? FileManager.default.createDirectory(atPath: screens, withIntermediateDirectories: true)
-        try? png.write(to: URL(fileURLWithPath: String(format: "%@/cron-ui-%02d-%@.png", screens, shots, name)))
-    }
+    private static let namePrefix = "UITest "
+    private var jobName = ""
+    private var renamed = ""
 
     private func tap(_ id: String, wait: TimeInterval = 10, file: StaticString = #filePath, line: UInt = #line) {
         let element = app.element(id)
@@ -48,11 +35,6 @@ final class CronFlowUITests: XCTestCase {
         item.tap()
     }
 
-    private func goBack() {
-        let back = app.navigationBars.buttons.element(boundBy: 0)
-        if back.exists { back.tap() }
-    }
-
     /// Waits until the element's label (a row of label and value reads as one element) contains `text`.
     private func expect(_ id: String, contains text: String, file: StaticString = #filePath, line: UInt = #line) {
         let element = app.element(id)
@@ -65,12 +47,29 @@ final class CronFlowUITests: XCTestCase {
             .firstMatch
     }
 
-    // swiftlint:disable:next function_body_length
-    func testCreateEditPauseRunAndDeleteAJob() {
-        app = UITestSupport.launchOnTestServer()
+    /// Deletes every job a run of this class created (they all start with `namePrefix`); a job that is not listed is fine.
+    private func deleteLeftoverJobs() {
+        app.selectTab("scheduled")
+        while row(named: Self.namePrefix).waitForExistence(timeout: 5) {
+            row(named: Self.namePrefix).tap()
+            guard app.element("cron.detail.delete").waitForExistence(timeout: 10) else { return }
+            tap("cron.detail.delete")
+            let confirm = app.buttons.matching(identifier: "cron.delete.confirm").firstMatch
+            guard confirm.waitForExistence(timeout: 5) else { return }
+            confirm.tap()
+            _ = app.element("cron.detail").waitForNonExistence(timeout: 10)
+        }
+    }
+
+    func testCreateEditPauseRunAndDeleteAJob() throws {
+        try launchOnTestServer()
         let stamp = String(Int(Date().timeIntervalSince1970) % 100_000)
-        let name = "UITest job \(stamp)"
-        let renamed = "UITest renamed \(stamp)"
+        jobName = "\(Self.namePrefix)job \(stamp)"
+        renamed = "\(Self.namePrefix)renamed \(stamp)"
+        // A failing run removes what it created.
+        addTeardownBlock { @MainActor in
+            if (self.testRun?.totalFailureCount ?? 0) > 0 { self.deleteLeftoverJobs() }
+        }
 
         app.selectTab("scheduled")
         XCTAssertTrue(
@@ -79,20 +78,33 @@ final class CronFlowUITests: XCTestCase {
         )
         shot("scheduled-start")
 
-        // Create from a preset: Weekdays at the default time.
+        createFromPreset()
+        rejectBadInput()
+        openAndEdit()
+        pauseAndResume()
+        runNowAndOpenTranscript()
+        deleteWithConfirmation()
+    }
+
+    // MARK: Steps
+
+    /// Create from a preset: Weekdays at the default time.
+    private func createFromPreset() {
         tap("cron.new")
         XCTAssertTrue(app.element("cron.editor").waitForExistence(timeout: 10))
         shot("editor-new")
-        type(name, into: "cron.editor.name")
+        type(jobName, into: "cron.editor.name")
         type("Reply with the single word OK.", into: "cron.editor.prompt")
         choose("Weekdays", in: "cron.editor.frequency")
         shot("editor-filled")
         tap("cron.editor.save")
-        XCTAssertTrue(row(named: name).waitForExistence(timeout: 15), "the new job is not in the list")
+        XCTAssertTrue(row(named: jobName).waitForExistence(timeout: 15), "the new job is not in the list")
         XCTAssertTrue(app.staticTexts["Weekdays at 9:00"].waitForExistence(timeout: 5), "preset schedule not humanised")
         shot("created")
+    }
 
-        // A schedule the server refuses stays under the field and keeps the sheet open.
+    /// A schedule the server refuses stays under the field and keeps the sheet open; an empty prompt is refused locally.
+    private func rejectBadInput() {
         tap("cron.new")
         type("Another job", into: "cron.editor.name")
         type("x", into: "cron.editor.prompt")
@@ -104,38 +116,41 @@ final class CronFlowUITests: XCTestCase {
         shot("editor-bad-schedule")
         tap("cron.editor.cancel")
 
-        // Validation: an empty prompt.
         tap("cron.new")
         tap("cron.editor.save")
         XCTAssertTrue(app.element("cron.editor.promptProblem").waitForExistence(timeout: 5), "prompt problem missing")
         tap("cron.editor.cancel")
+    }
 
-        // Open the job.
-        row(named: name).tap()
+    /// Open the job, rename it and switch to hourly.
+    private func openAndEdit() {
+        row(named: jobName).tap()
         XCTAssertTrue(app.element("cron.detail").waitForExistence(timeout: 10))
         shot("detail")
 
-        // Edit: rename and switch to hourly.
         tap("cron.detail.edit")
         let nameField = app.element("cron.editor.name")
         XCTAssertTrue(nameField.waitForExistence(timeout: 10))
         nameField.tap()
-        nameField.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: name.count + 2))
+        nameField.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: jobName.count + 2))
         nameField.typeText(renamed)
         choose("Hourly", in: "cron.editor.frequency")
         tap("cron.editor.save")
         XCTAssertTrue(app.navigationBars[renamed].waitForExistence(timeout: 10), "rename did not reach the detail title")
         expect("cron.detail.schedule", contains: "Hourly")
         shot("edited")
+    }
 
-        // Pause and resume.
+    private func pauseAndResume() {
         tap("cron.detail.pause")
         expect("cron.detail.state", contains: "Paused")
         shot("paused")
         tap("cron.detail.pause")
         expect("cron.detail.state", contains: "Scheduled")
+    }
 
-        // Run now: it shows running with a cancel, then a run in the history that opens as a transcript.
+    /// Run now: it shows running with a cancel, then a run in the history that opens as a transcript.
+    private func runNowAndOpenTranscript() {
         tap("cron.detail.runNow")
         XCTAssertTrue(app.element("cron.detail.running").waitForExistence(timeout: 10), "running state missing")
         XCTAssertTrue(app.element("cron.detail.cancel").exists)
@@ -151,8 +166,9 @@ final class CronFlowUITests: XCTestCase {
         shot("run-transcript")
         goBack()
         XCTAssertTrue(app.element("cron.detail").waitForExistence(timeout: 10))
+    }
 
-        // Delete with confirmation.
+    private func deleteWithConfirmation() {
         tap("cron.detail.delete")
         shot("delete-confirm")
         let confirm = app.buttons.matching(identifier: "cron.delete.confirm").firstMatch

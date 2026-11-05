@@ -95,10 +95,9 @@ struct ChatModelSelectionTests {
         #expect(await eventually { harness.gateway.calls.contains("resume(s1)") })
 
         let pick = Task { await harness.model.modelControls.pick(sonnet) }
-        await Task.yield()
-        #expect(harness.gateway.calls.filter { $0.hasPrefix("resume") }.count == 1, "the attach's resume is shared")
         gate.open()
         await pick.value
+        #expect(harness.gateway.calls.filter { $0.hasPrefix("resume") }.count == 1, "the attach's resume is shared")
         #expect(harness.gateway.calls.contains("setModel(rt-s1,anthropic,claude-sonnet-4-6,false)"))
         harness.stop()
     }

@@ -130,7 +130,7 @@ schemes:
       targets:
         Hermes: all
         HermesTests: [test]
-        HermesUITests: [test]
+
     run:
       config: Debug
       executable: Hermes
@@ -141,4 +141,15 @@ schemes:
         "-AppleLanguages (en)": true
       targets:
         - name: HermesTests
+  HermesUITests:
+    build:
+      targets:
+        Hermes: all
+        HermesUITests: [test]
+    test:
+      config: Debug
+      commandLineArguments:
+        "-AppleLocale en_US": true
+        "-AppleLanguages (en)": true
+      targets:
         - name: HermesUITests

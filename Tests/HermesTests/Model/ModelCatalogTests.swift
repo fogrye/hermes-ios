@@ -33,7 +33,9 @@ struct ModelCatalogTests {
         let first = Task { await catalog.load(profile: nil) }
         #expect(await eventually { catalog.isLoading(nil) })
         let second = Task { await catalog.load(profile: nil) }
-        await Task.yield()
+        await drainMainActor()  // the second ask has joined the load in flight (or started its own: then two waiters)
+        #expect(await eventually { gate.waiterCount >= 1 })
+        #expect(gate.waiterCount == 1, "one request is parked at the gate")
         gate.open()
         await first.value
         await second.value

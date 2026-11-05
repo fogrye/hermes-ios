@@ -1,25 +1,37 @@
 import XCTest
 
-/// Shared launch/sign-in helpers for UI tests that run against a live dashboard.
+/// Launch/sign-in helpers for UI tests that run against a live dashboard.
 ///
-/// The dashboard and test account come from the test runner's environment (`scripts/test.sh ui` sets them; with
-/// xcodebuild pass `TEST_RUNNER_HERMES_UITEST_SERVER` / `_USERNAME` / `_PASSWORD`). Without them the tests skip.
+/// Configuration comes from the test runner's environment (`scripts/test.sh ui` sets it; with xcodebuild pass the
+/// `TEST_RUNNER_` prefixed names). Without it the tests skip.
 ///
-/// The dashboard allows 10 password sign-ins per minute for everyone, so tests reuse the Keychain session:
-/// `launchSignedIn()` signs in only when the login screen shows, and signs out of a session that no longer works
-/// (for example one stored for a dashboard that has since gone away).
+/// - `HERMES_UITEST_SERVER`, `_USERNAME`, `_PASSWORD`: the dashboard for read-only classes.
+/// - `HERMES_UITEST_MUTATE_URL` (same account): the throwaway dashboard for classes that create, edit or delete data
+///   or run model turns. Without it those classes skip, so nothing ever mutates the read-only dashboard.
+///
+/// Every test launches through `launchOnTestServer`: it resets all app state (account and preferences), signs in to
+/// the dashboard under test and refuses to go on unless Settings shows that dashboard as the gateway.
 @MainActor
 enum UITestSupport {
     nonisolated private static let environment = ProcessInfo.processInfo.environment
-    nonisolated static let server = environment["HERMES_UITEST_SERVER"] ?? ""
+    nonisolated static let readServer = environment["HERMES_UITEST_SERVER"] ?? ""
+    nonisolated static let mutateServer = environment["HERMES_UITEST_MUTATE_URL"] ?? ""
     nonisolated static let username = environment["HERMES_UITEST_USERNAME"] ?? ""
     nonisolated static let password = environment["HERMES_UITEST_PASSWORD"] ?? ""
+    nonisolated static let manualApprovals = environment["HERMES_UITEST_MANUAL_APPROVALS"] == "1"
+    nonisolated static let screens = environment["HERMES_UITEST_SCREENS"] ?? "/tmp/hermes-ios/screens"
 
-    /// Skips the calling test when no live dashboard is configured. Callable from XCTest's nonisolated `setUp`.
-    nonisolated static func requireLiveDashboard() throws {
+    /// The dashboard a class works against; skips the calling test when it is not configured.
+    nonisolated static func requireServer(mutating: Bool) throws -> String {
+        let server = mutating ? mutateServer : readServer
         guard !server.isEmpty, !username.isEmpty, !password.isEmpty else {
-            throw XCTSkip("Set HERMES_UITEST_SERVER, HERMES_UITEST_USERNAME and HERMES_UITEST_PASSWORD to run live UI tests.")
+            throw XCTSkip(
+                mutating
+                    ? "Set HERMES_UITEST_MUTATE_URL (a throwaway dashboard), HERMES_UITEST_USERNAME and HERMES_UITEST_PASSWORD."
+                    : "Set HERMES_UITEST_SERVER, HERMES_UITEST_USERNAME and HERMES_UITEST_PASSWORD to run live UI tests."
+            )
         }
+        return server
     }
 
     /// Polls `condition` on the run loop (no sleeping) until it holds or `timeout` passes.
@@ -33,49 +45,29 @@ enum UITestSupport {
         return true
     }
 
-    /// Launches the app pointed at the test dashboard. `resetState` forgets the stored account first.
-    static func launch(resetState: Bool) -> XCUIApplication {
+    /// Launches the app on a clean slate (no account, default preferences) with the login URL pre-filled.
+    static func launchAtLogin(server: String) -> XCUIApplication {
         let app = XCUIApplication()
-        if resetState { app.launchArguments += ["-HermesResetState", "YES"] }
+        app.launchArguments += ["-HermesResetState", "YES"]
         app.launchEnvironment["HERMES_UITEST_SERVER"] = server
         app.launch()
         return app
     }
 
-    /// For tests that create, edit or delete data. A stored session of another dashboard (the user's real one) would be
-    /// reused by `launchSignedIn`, so this always starts clean, signs in to the test server and refuses to go on unless
-    /// Settings shows that server as the gateway.
-    static func launchOnTestServer(file: StaticString = #filePath, line: UInt = #line) -> XCUIApplication {
-        let app = launch(resetState: true)
+    /// The only way tests get a signed-in app. Fails (and skips the rest of the test) unless Settings lists `server` as
+    /// the gateway, so a stray session can never be mutated.
+    static func launchOnTestServer(server: String, file: StaticString = #filePath, line: UInt = #line) throws -> XCUIApplication {
+        let app = launchAtLogin(server: server)
         XCTAssertTrue(app.textFields["login.url"].waitForExistence(timeout: 20), "login screen missing", file: file, line: line)
         signIn(app, file: file, line: line)
         XCTAssertTrue(app.tab("chats").waitForExistence(timeout: 30), "main UI did not appear", file: file, line: line)
         app.selectTab("settings", file: file, line: line)
         let gateway = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", server)).firstMatch
-        if !gateway.waitForExistence(timeout: 10) {
-            XCTFail("the app is not signed in to \(server): refusing to mutate", file: file, line: line)
-            fatalError("wrong dashboard")
+        guard gateway.waitForExistence(timeout: 10) else {
+            XCTFail("the app is not signed in to \(server): refusing to continue", file: file, line: line)
+            throw XCTSkip("wrong dashboard")
         }
         app.selectTab("chats", file: file, line: line)
-        return app
-    }
-
-    /// Launches without resetting; signs in through the login screen when there is no stored session.
-    static func launchSignedIn(file: StaticString = #filePath, line: UInt = #line) -> XCUIApplication {
-        var app = launch(resetState: false)
-        let login = app.textFields["login.url"]
-        let tabs = app.tab("chats")
-        waitUntil(timeout: 20) { login.exists || tabs.exists }
-        if tabs.exists {
-            // A stored session can be dead (its dashboard gone, credentials revoked): the chat list then never loads.
-            // Start clean instead of failing for a reason that has nothing to do with the test.
-            if !app.element("chats.list").waitForExistence(timeout: 15) {
-                app.terminate()
-                app = launch(resetState: true)
-            }
-        }
-        if app.textFields["login.url"].waitForExistence(timeout: 20) { signIn(app, file: file, line: line) }
-        XCTAssertTrue(app.tab("chats").waitForExistence(timeout: 30), "main UI did not appear", file: file, line: line)
         return app
     }
 

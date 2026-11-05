@@ -115,3 +115,9 @@ custom_rules:
     regex: "nonisolated\\(unsafe\\)"
     message: "Use a Mutex or an actor instead."
     severity: error
+  no_disable_without_reason:
+    name: "swiftlint:disable needs a reason"
+    regex: "swiftlint:disable(?::\\w+)?\\s+\\w+(?:,\\s*\\w+)*(?![,\\w])(?!\\s+-\\s\\S)"
+    match_kinds: [comment]
+    message: "Say why after the rule name: // swiftlint:disable:next rule_name - reason."
+    severity: error

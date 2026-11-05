@@ -1,34 +1,12 @@
 import XCTest
 
-/// Login, tab navigation, opening a chat and signing out against the live test dashboard.
+/// Login, tab navigation, opening a chat and signing out against the read-only test dashboard.
+///
+/// Seed data it expects: at least one stored session, one of them pinned on the server (the README's "List two fruits").
 @MainActor
-final class LoginAndNavigationUITests: XCTestCase {
-    private var app: XCUIApplication?
-
-    override func setUpWithError() throws {
-        continueAfterFailure = false
-        try UITestSupport.requireLiveDashboard()
-    }
-
-    /// On failure, keep what the screen looked like and what the accessibility tree held: "element not found"
-    /// alone cannot tell a login screen from an error state from a slow load.
-    override func tearDown() async throws {
-        if let app, (testRun?.totalFailureCount ?? 0) > 0 {
-            let screenshot = XCTAttachment(screenshot: app.screenshot())
-            screenshot.name = "screen-at-failure"
-            screenshot.lifetime = .keepAlways
-            add(screenshot)
-            let tree = XCTAttachment(string: app.debugDescription)
-            tree.name = "hierarchy-at-failure"
-            tree.lifetime = .keepAlways
-            add(tree)
-        }
-        app = nil
-    }
-
-    func testSearchFiltersTheChatList() {
-        let app = UITestSupport.launchSignedIn()
-        self.app = app
+final class LoginAndNavigationUITests: LiveUITestCase {
+    func testSearchFiltersTheChatList() throws {
+        try launchOnTestServer()
         XCTAssertTrue(
             app.element("chats.list").waitForExistence(timeout: 20),
             "chat list missing (login screen, error state or slow load?)"
@@ -53,9 +31,8 @@ final class LoginAndNavigationUITests: XCTestCase {
     }
 
     /// The Chats and Bots tabs keep their search field (under a large title) on first show and when re-selected.
-    func testSearchFieldsSurviveTabSwitches() {
-        let app = UITestSupport.launchSignedIn()
-        self.app = app
+    func testSearchFieldsSurviveTabSwitches() throws {
+        try launchOnTestServer()
         XCTAssertTrue(app.element("chats.list").waitForExistence(timeout: 20), "chat list missing")
         func hasField(_ name: String) -> Bool {
             app.searchFields[name].waitForExistence(timeout: 5) || app.textFields[name].waitForExistence(timeout: 2)
@@ -74,13 +51,12 @@ final class LoginAndNavigationUITests: XCTestCase {
     }
 
     func testSignInBrowseTabsOpenAChatAndSignOut() {
-        let app = UITestSupport.launch(resetState: true)
-        self.app = app
+        app = UITestSupport.launchAtLogin(server: server)
 
         // Login: URL pre-filled from HERMES_UITEST_SERVER, password method discovered.
         let url = app.textFields["login.url"]
         XCTAssertTrue(url.waitForExistence(timeout: 10))
-        XCTAssertEqual(url.value as? String, UITestSupport.server)
+        XCTAssertEqual(url.value as? String, server)
         UITestSupport.signIn(app)
 
         // Chats: sessions incl. a Pinned section.
@@ -100,7 +76,7 @@ final class LoginAndNavigationUITests: XCTestCase {
         app.selectTab("settings")
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Account"].waitForExistence(timeout: 5))
-        let gateway = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", UITestSupport.server)).firstMatch
+        let gateway = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", server)).firstMatch
         XCTAssertTrue(gateway.waitForExistence(timeout: 5), "gateway URL should be listed")
 
         // Back to Chats, open the first chat.
@@ -109,7 +85,7 @@ final class LoginAndNavigationUITests: XCTestCase {
         XCTAssertTrue(firstRow.waitForExistence(timeout: 10))
         firstRow.tap()
         XCTAssertTrue(app.element("composer.text").waitForExistence(timeout: 20), "chat screen did not open")
-        app.navigationBars.buttons.firstMatch.tap()
+        goBack()
         XCTAssertTrue(app.element("chats.list").waitForExistence(timeout: 10))
 
         // Sign out (with confirmation) returns to the login screen.

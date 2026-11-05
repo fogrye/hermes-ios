@@ -1,15 +1,19 @@
 #!/bin/sh
 # Runs the test suites.
 #
-#   scripts/test.sh packages   # every SwiftPM package (macOS, fast, no simulator)
+#   scripts/test.sh packages   # every SwiftPM package (macOS, fast, no simulator, never touches a dashboard)
 #   scripts/test.sh app        # HermesTests (view models) on the simulator
 #   scripts/test.sh ui         # HermesUITests against a live dashboard (needs HERMES_LIVE_* below)
-#   scripts/test.sh live       # package integration tests against a live dashboard
-#   scripts/test.sh            # packages + app
+#   scripts/test.sh live       # package integration tests against a live dashboard (read-only, needs HERMES_LIVE_*)
+#   scripts/test.sh            # lint + packages + app
 #
 # Simulator: SIMULATOR (default "iPhone 18 Pro").
-# Live dashboard: HERMES_LIVE_URL, HERMES_LIVE_USERNAME, HERMES_LIVE_PASSWORD.
-# The dashboard allows 10 password sign-ins per minute per IP; each live run uses one or two.
+# Live dashboard (read-only tests): HERMES_LIVE_URL, HERMES_LIVE_USERNAME, HERMES_LIVE_PASSWORD.
+# Mutating UI tests (create/delete agents, cron jobs, chats, run model turns): HERMES_UITEST_MUTATE_URL, the URL of a
+# THROWAWAY dashboard that accepts the same username and password; without it those classes skip.
+# Optional for `ui`: HERMES_UITEST_MANUAL_APPROVALS=1 (that dashboard runs approvals.mode: manual),
+# HERMES_UITEST_SCREENS (host directory for step screenshots).
+# The dashboard allows 10 password sign-ins per minute per IP; each UI test signs in once.
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -20,37 +24,56 @@ packages="HermesCore HermesNetworking HermesChat HermesMarkdown HermesMedia"
 run_packages() {
     for package in $packages; do
         echo "==> $package"
-        (cd "$root/Packages/$package" && swift test --scratch-path "$root/.build/spm/$package" "$@")
+        (cd "$root/Packages/$package" && env -u HERMES_LIVE swift test --scratch-path "$root/.build/spm/$package" "$@")
     done
 }
 
 run_xcode_tests() {
+    scheme=$1
+    shift
     (cd "$root" && xcodegen generate --quiet)
     xcodebuild test \
-        -project "$root/Hermes.xcodeproj" -scheme Hermes \
+        -project "$root/Hermes.xcodeproj" -scheme "$scheme" \
         -destination "platform=iOS Simulator,name=$simulator" \
         -derivedDataPath "$derived" \
         "$@"
 }
 
+require_live() {
+    : "${HERMES_LIVE_URL:?set HERMES_LIVE_URL}"
+    : "${HERMES_LIVE_USERNAME:?set HERMES_LIVE_USERNAME}"
+    : "${HERMES_LIVE_PASSWORD:?set HERMES_LIVE_PASSWORD}"
+}
+
 case "${1:-all}" in
 packages) run_packages ;;
-app) run_xcode_tests -only-testing:HermesTests ;;
+app) run_xcode_tests Hermes -only-testing:HermesTests ;;
 ui)
-    : "${HERMES_LIVE_URL:?set HERMES_LIVE_URL}"
+    require_live
+    # The test runner only sees TEST_RUNNER_-prefixed variables.
     TEST_RUNNER_HERMES_UITEST_SERVER="$HERMES_LIVE_URL" \
-    TEST_RUNNER_HERMES_UITEST_USERNAME="${HERMES_LIVE_USERNAME:?}" \
-    TEST_RUNNER_HERMES_UITEST_PASSWORD="${HERMES_LIVE_PASSWORD:?}" \
-        run_xcode_tests -only-testing:HermesUITests
+    TEST_RUNNER_HERMES_UITEST_USERNAME="$HERMES_LIVE_USERNAME" \
+    TEST_RUNNER_HERMES_UITEST_PASSWORD="$HERMES_LIVE_PASSWORD" \
+    TEST_RUNNER_HERMES_UITEST_MUTATE_URL="${HERMES_UITEST_MUTATE_URL:-}" \
+    TEST_RUNNER_HERMES_UITEST_MANUAL_APPROVALS="${HERMES_UITEST_MANUAL_APPROVALS:-}" \
+    TEST_RUNNER_HERMES_UITEST_SCREENS="${HERMES_UITEST_SCREENS:-/tmp/hermes-ios/screens}" \
+        run_xcode_tests HermesUITests
     ;;
 live)
-    : "${HERMES_LIVE_URL:?set HERMES_LIVE_URL}"
+    require_live
+    export HERMES_LIVE=1
+    # Read-only suite against HERMES_LIVE_URL.
     (cd "$root/Packages/HermesNetworking" && swift test --scratch-path "$root/.build/spm/HermesNetworking" --filter HermesNetworkingIntegrationTests)
-    (cd "$root/Packages/HermesChat" && swift test --scratch-path "$root/.build/spm/HermesChat" --filter LiveGatewayIntegrationTests)
+    # The gateway turn creates (and deletes) a session and spends a model turn: only on the throwaway dashboard.
+    if [ -n "${HERMES_UITEST_MUTATE_URL:-}" ]; then
+        (cd "$root/Packages/HermesNetworking" && HERMES_LIVE_TURN=1 HERMES_LIVE_URL="$HERMES_UITEST_MUTATE_URL" \
+            swift test --scratch-path "$root/.build/spm/HermesNetworking" --filter LiveGatewayTests)
+    fi
     ;;
 all)
+    "$root/scripts/lint.sh"
     run_packages
-    run_xcode_tests -only-testing:HermesTests
+    run_xcode_tests Hermes -only-testing:HermesTests
     ;;
 *)
     echo "usage: $0 [packages|app|ui|live|all]" >&2

@@ -1,38 +1,14 @@
 import XCTest
 
-/// Settings → Agents → the default agent's page, against the live test dashboard.
+/// Settings → Agents → the default agent's page, against the read-only test dashboard.
 @MainActor
-final class AgentPageUITests: XCTestCase {
-    private var app: XCUIApplication?
-
-    override func setUpWithError() throws {
-        continueAfterFailure = false
-        try UITestSupport.requireLiveDashboard()
-    }
-
-    override func tearDown() async throws {
-        if let app, (testRun?.totalFailureCount ?? 0) > 0 {
-            let screenshot = XCTAttachment(screenshot: app.screenshot())
-            screenshot.name = "screen-at-failure"
-            screenshot.lifetime = .keepAlways
-            add(screenshot)
-            let tree = XCTAttachment(string: app.debugDescription)
-            tree.name = "hierarchy-at-failure"
-            tree.lifetime = .keepAlways
-            add(tree)
-        }
-        app = nil
-    }
-
-    func testOpeningHermesAgentPageFromSettings() {
-        let app = UITestSupport.launchSignedIn()
-        self.app = app
+final class AgentPageUITests: LiveUITestCase {
+    func testOpeningHermesAgentPageFromSettings() throws {
+        try launchOnTestServer()
         XCTAssertTrue(app.element("chats.list").waitForExistence(timeout: 20), "chat list missing (login screen or slow load?)")
 
         app.selectTab("settings")
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
-        // The old top-level "Default model" row is gone: the model lives on the agent's page.
-        XCTAssertFalse(app.element("settings.defaultModel").exists)
 
         let row = app.element("agent.row.default")
         XCTAssertTrue(row.waitForExistence(timeout: 15), "Hermes (Default) missing from Settings → Agents")
