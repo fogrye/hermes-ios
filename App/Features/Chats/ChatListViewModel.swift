@@ -34,6 +34,8 @@ final class ChatListViewModel {
     var sessions: [SessionSummary] { loadedRows.map(pins.applying(to:)) }
     /// The same rows as the server sent them (`pinned` is the server flag).
     private var loadedRows: [SessionSummary] = []
+    /// Whether any session is loaded (no per-row work, unlike `sessions`).
+    var hasRows: Bool { !loadedRows.isEmpty }
     var loadState: LoadState { live.state }
     private(set) var isLoadingMore = false
     private(set) var canLoadMore = false

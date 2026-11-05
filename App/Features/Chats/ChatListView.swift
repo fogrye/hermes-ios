@@ -73,8 +73,8 @@ struct ChatListView: View {
 
     /// Which screen the list shows; a change crossfades (skeleton → rows), the first appearance never animates.
     private var stateKey: Int {
-        if model.sessions.isEmpty, model.loadState == .idle || model.loadState == .loading { return 0 }
-        if case .failed = model.loadState, model.sessions.isEmpty { return 1 }
+        if !model.hasRows, model.loadState == .idle || model.loadState == .loading { return 0 }
+        if case .failed = model.loadState, !model.hasRows { return 1 }
         return model.isEmpty ? 2 : 3
     }
 

@@ -31,11 +31,11 @@ App icon: SVG sources live in `Design/`; `scripts/render-icon.sh` renders the th
 
 ## Architecture
 
-MVVM on top of five local SwiftPM packages. Views are thin; `@Observable` view models own state and talk to services only through protocols in `HermesCore`, so every view model is tested with fakes.
+MVVM on top of five local SwiftPM packages. `@Observable` view models own state and talk to services only through protocols in `HermesCore`, so every view model is tested with fakes. Views are thin, except the chat transcript screen, which carries the scroll and anchoring logic.
 
 ```mermaid
 flowchart TB
-  App["App target<br/>Login · Chats · Chat · Composer · Bots · Settings<br/>AppModel → AppSession (per signed-in account)"]
+  App["App target<br/>Login · Chats · Chat · Composer · Bots · Scheduled · Agents · Model · Settings<br/>AppModel → AppSession (per signed-in account)"]
   Net["HermesNetworking<br/>AuthService · DashboardClient · KeychainAccountStore · LoopbackRedirectListener"]
   Chat["HermesChat<br/>HermesGateway: GatewayClient (/api/ws JSON-RPC)<br/>HermesChat: ChatTranscript reducer · ToolPresentation"]
   Md["HermesMarkdown<br/>parser · code tokenizer · MarkdownView"]
@@ -50,10 +50,12 @@ flowchart TB
 | `HermesCore` | Domain models, JSON decoding of dashboard payloads, `ServerAddress` URL policy, and the service protocols (`AuthServicing`, `DashboardServicing`, `GatewayServicing`, `VoiceRecording`, `SpeechTranscribing`, …). No I/O. |
 | `HermesNetworking` | Sign-in flows (password broker, browser loopback, session token), the authenticated REST client with single-flight token refresh and fenced session mutations, Keychain storage. |
 | `HermesChat` | `HermesGateway`: the `/api/ws` JSON-RPC client (framing, typed events, server requests, heartbeat, reconnect with backoff). `HermesChat`: the pure transcript reducer that turns history rows and live events into transcript items, user-content parsing and tool presentation. |
-| `HermesMarkdown` | A GFM-subset block parser, a lossless code tokenizer and the SwiftUI renderer. |
+| `HermesMarkdown` | Two targets: `HermesMarkdown` (a GFM-subset block parser and a lossless code tokenizer, no UI) and `HermesMarkdownUI` (the SwiftUI renderer). |
 | `HermesMedia` | Voice-note recording, on-device (Speech framework) and server (`/api/audio/transcribe`) transcription with fallback, photo/file/camera attachment loading and downscaling, the browser sign-in sheet, haptics. |
 
 Conventions: Swift 6 language mode with complete strict concurrency; the app target defaults to main-actor isolation; services are actors or `Sendable` types; Apple frameworks only.
+
+Live lists (Chats, Bots, Scheduled, chats waiting for an answer) share one `LiveRefresh`: first load, pull to refresh, silent revalidation when the screen appears, a coalesced refetch on the relevant gateway push and after every reconnect, and ticketed answers so an older response never overwrites a newer one. A stored session is identified by its profile and id (`SessionKey`; ids are only unique within one agent's store), so the merged list, optimistic edits, pins, cached transcripts and remembered model choices all key on both. On returning to the foreground the app checks the socket at once (`GatewayServicing.reconnectNow()`) and the slow `session.active_list` poll runs only while the app is active.
 
 How the app talks to Hermes (all verified against a live 0.22.7 dashboard):
 - REST with `Authorization: Bearer` from `/auth/native/token`. Password sign-in uses the native broker flow, so no browser is involved.
