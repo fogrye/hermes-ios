@@ -66,8 +66,10 @@ struct GatewayClientRobustnessTests {
         let sent = try await request(socket, method: "session.resume")
         socket.push("""
         {"jsonrpc":"2.0","id":\(sent.id),"result":{"session_id":"rt","running":true,"open_requests":[\
-        {"id":"srq-aaaaaaaaaaaa","method":"approval","params":{"session_id":"rt","request_id":"q1","command":"rm -rf x","description":"d","choices":["once","deny"]}},\
-        {"id":"srq-bbbbbbbbbbbb","method":"clarify","params":{"session_id":"rt","questions":[{"qid":"a","question":"Which?","choices":["x"],"multi_select":false}]}},\
+        {"id":"srq-aaaaaaaaaaaa","method":"approval",\
+        "params":{"session_id":"rt","request_id":"q1","command":"rm -rf x","description":"d","choices":["once","deny"]}},\
+        {"id":"srq-bbbbbbbbbbbb","method":"clarify",\
+        "params":{"session_id":"rt","questions":[{"qid":"a","question":"Which?","choices":["x"],"multi_select":false}]}},\
         {"id":"srq-cccccccccccc","method":"terminal.read","params":{"session_id":"rt"}}]}}
         """)
         let live = try await task.value

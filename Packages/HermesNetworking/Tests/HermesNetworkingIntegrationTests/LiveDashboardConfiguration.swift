@@ -6,10 +6,10 @@ struct LiveDashboardConfiguration {
     let username: String
     let password: String
 
-    static var current: LiveDashboardConfiguration? {
+    static var current: Self? {
         let env = ProcessInfo.processInfo.environment
         guard let url = env["HERMES_LIVE_URL"], !url.isEmpty else { return nil }
-        return LiveDashboardConfiguration(
+        return Self(
             baseURL: url,
             username: env["HERMES_LIVE_USERNAME"] ?? "",
             password: env["HERMES_LIVE_PASSWORD"] ?? ""

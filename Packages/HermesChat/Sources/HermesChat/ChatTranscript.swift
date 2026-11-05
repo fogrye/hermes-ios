@@ -67,7 +67,9 @@ public struct ChatTranscript: Sendable, Equatable {
         let local = items.filter { item in
             guard case let .user(message) = item, message.delivery != .sent else { return false }
             guard !message.text.isEmpty, let sentAt = message.timestamp else { return true }
-            let match = historyUsers.firstIndex { $0.text == message.text && ($0.timestamp ?? .distantFuture) >= sentAt.addingTimeInterval(-skew) }
+            let match = historyUsers.firstIndex {
+                $0.text == message.text && ($0.timestamp ?? .distantFuture) >= sentAt.addingTimeInterval(-skew)
+            }
             guard let match else { return true }
             historyUsers.remove(at: match)
             return false
@@ -198,21 +200,25 @@ public struct ChatTranscript: Sendable, Equatable {
             resolveRequest(id: requestID)
 
         case let .approvalCancelled(requestIDs):
-            if requestIDs.isEmpty {
-                pendingRequests.removeAll { if case .approval = $0 { true } else { false } }
-            } else {
-                // `approval.cancelled` lists the approval queue's ids; `srq-…` ids are accepted too.
-                pendingRequests.removeAll { request in
-                    if requestIDs.contains(request.id) { return true }
-                    if case let .approval(approval) = request, let queueID = approval.approvalRequestID {
-                        return requestIDs.contains(queueID)
-                    }
-                    return false
-                }
-            }
+            cancelApprovals(requestIDs)
 
         case .gatewayReady, .sessionTitle, .sessionsChanged, .unknown:
             break
+        }
+    }
+
+    private mutating func cancelApprovals(_ requestIDs: [String]) {
+        if requestIDs.isEmpty {
+            pendingRequests.removeAll { if case .approval = $0 { true } else { false } }
+            return
+        }
+        // `approval.cancelled` lists the approval queue's ids; `srq-…` ids are accepted too.
+        pendingRequests.removeAll { request in
+            if requestIDs.contains(request.id) { return true }
+            if case let .approval(approval) = request, let queueID = approval.approvalRequestID {
+                return requestIDs.contains(queueID)
+            }
+            return false
         }
     }
 
@@ -308,7 +314,9 @@ public struct ChatTranscript: Sendable, Equatable {
         guard let turn else { return [] }
         return items[min(turn.startIndex, items.count)...]
     }
+}
 
+extension ChatTranscript {
     // MARK: - Reasoning
 
     private mutating func appendReasoning(_ text: String, at now: Date) {

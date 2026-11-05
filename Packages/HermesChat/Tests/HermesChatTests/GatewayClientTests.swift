@@ -232,7 +232,9 @@ struct GatewayClientTests {
         #expect(try await found == Data([1, 2, 3]))
 
         async let missing = h.client.botAvatar(profile: "other")
-        try await eventually("second asset request") { socket.sentObjects.filter { $0["method"]?.stringValue == "profiles.get_asset" }.count == 2 }
+        try await eventually("second asset request") {
+            socket.sentObjects.filter { $0["method"]?.stringValue == "profiles.get_asset" }.count == 2
+        }
         sent = (try #require(socket.sentObjects.last { $0["method"]?.stringValue == "profiles.get_asset" }?["id"]?.intValue), .null)
         reply(socket, id: sent.id, result: #"{"found":false}"#)
         #expect(try await missing == nil)
@@ -301,7 +303,10 @@ struct GatewayClientTests {
         let h = Harness()
         var requests = h.client.serverRequests().makeAsyncIterator()
         let socket = try await h.connect()
-        socket.push(#"{"jsonrpc":"2.0","id":"srq-aaaaaaaaaaaa","method":"approval","params":{"session_id":"rt","request_id":"r1","command":"rm -rf x","description":"delete","choices":["once","deny"]}}"#)
+        socket.push(
+            #"{"jsonrpc":"2.0","id":"srq-aaaaaaaaaaaa","method":"approval","params":{"session_id":"rt","#
+                + #""request_id":"r1","command":"rm -rf x","description":"delete","choices":["once","deny"]}}"#
+        )
         guard case let .approval(request)? = await requests.next() else { return fail("approval expected") }
         #expect(request.id == "srq-aaaaaaaaaaaa")
         #expect(request.command == "rm -rf x")
@@ -318,7 +323,10 @@ struct GatewayClientTests {
         let h = Harness()
         var requests = h.client.serverRequests().makeAsyncIterator()
         let socket = try await h.connect()
-        socket.push(#"{"jsonrpc":"2.0","id":"srq-bbbbbbbbbbbb","method":"clarify","params":{"session_id":"rt","questions":[{"qid":"q1","question":"Which?","choices":["a","b"],"multi_select":false}]}}"#)
+        socket.push(
+            #"{"jsonrpc":"2.0","id":"srq-bbbbbbbbbbbb","method":"clarify","params":{"session_id":"rt","#
+                + #""questions":[{"qid":"q1","question":"Which?","choices":["a","b"],"multi_select":false}]}}"#
+        )
         guard case let .clarify(request)? = await requests.next() else { return fail("clarify expected") }
         #expect(request.questions == [ClarifyQuestion(id: "q1", question: "Which?", choices: ["a", "b"], multiSelect: false)])
 
@@ -388,7 +396,10 @@ struct GatewayClientTests {
         await h.client.start()
         try await eventually("connected") { h.sockets.sockets.count == 1 }
         try await eventually("all delays recorded") { h.sleeper.recorded.count == 7 }
-        #expect(h.sleeper.recorded == [.seconds(1.5), .seconds(2.5), .seconds(4.5), .seconds(8.5), .seconds(16.5), .seconds(30), .seconds(30)])
+        let expectedDelays: [Duration] = [
+            .seconds(1.5), .seconds(2.5), .seconds(4.5), .seconds(8.5), .seconds(16.5), .seconds(30), .seconds(30),
+        ]
+        #expect(h.sleeper.recorded == expectedDelays)
 
         // Drop after a good handshake: the schedule starts over at 1 s.
         h.sockets.sockets[0].close()

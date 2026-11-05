@@ -128,7 +128,7 @@ struct ChatViewModelTests {
         ])
         let message = harness.model.transcript.lastUser
         #expect(message?.attachments.map(\.kind) == [.image, .file])
-        #expect(message?.attachments.first?.localPreview == Data([9]))
+        #expect(message?.attachments.first?.localPreview == Data([1, 2, 3]), "the image itself, not the 160 px thumbnail")
         #expect(harness.model.composer.attachments.isEmpty)
     }
 
@@ -207,8 +207,10 @@ struct ChatViewModelTests {
 
         harness.model.composer.draft = "   \n "
         harness.model.send()
+        // Nothing was handed to the delivery pipeline at all, so there is nothing to wait for.
         #expect(harness.model.transcript.items.isEmpty)
-        for _ in 0..<100 { await Task.yield() }
+        #expect(harness.model.sendCount == 0)
+        #expect(harness.model.deliveryChain == nil)
         #expect(!harness.gateway.calls.contains { $0.hasPrefix("create") || $0.hasPrefix("submit") })
     }
 
@@ -255,7 +257,10 @@ struct ChatViewModelTests {
         harness.emit(.reasoningDelta(text: "Let me "), runtimeID: rt)
         harness.emit(.reasoningDelta(text: "think."), runtimeID: rt)
         harness.emit(.toolStart(ToolStart(toolID: "c1", name: "terminal", context: "echo hi", args: nil)), runtimeID: rt)
-        harness.emit(.toolComplete(ToolCompletion(toolID: "c1", name: "terminal", duration: 0.1, result: .object(["exit_code": .number(0)]))), runtimeID: rt)
+        harness.emit(
+            .toolComplete(ToolCompletion(toolID: "c1", name: "terminal", duration: 0.1, result: .object(["exit_code": .number(0)]))),
+            runtimeID: rt
+        )
         harness.emit(.messageDelta(text: "He", segment: 0, turnID: "t"), runtimeID: rt)
         harness.emit(.messageDelta(text: "llo", segment: 0, turnID: "t"), runtimeID: rt)
         harness.emit(.messageComplete(MessageCompletion(text: "Hello", status: .complete)), runtimeID: rt)
@@ -278,9 +283,12 @@ struct ChatViewModelTests {
         #expect(block.text == "Let me think." && !block.isStreaming)
     }
 
-    @Test("deltas are applied in batches and never lost")
+    @Test("deltas wait for the coalescing interval, then are applied together and never lost")
     func deltasCoalesce() async {
-        let harness = ChatHarness(target: .session(Fixture.summary()), history: Fixture.history())
+        let gate = AsyncGate()
+        let harness = ChatHarness(
+            target: .session(Fixture.summary()), history: Fixture.history(), sleep: { _ in await gate.wait() }
+        )
         await harness.start()
         defer { harness.stop() }
         let rt = "rt-s1"
@@ -289,9 +297,19 @@ struct ChatViewModelTests {
         let pieces = (0..<200).map { "w\($0) " }
         for piece in pieces { harness.emit(.messageDelta(text: piece, segment: 0, turnID: "t"), runtimeID: rt) }
 
+        // Every event reached the view model, but none of the deltas is applied while the interval has not elapsed.
+        #expect(await eventually { harness.model.eventCount == 201 })
+        #expect(harness.model.transcript.assistantTexts == ["Apple and pear."])
+        #expect(await eventually { gate.waiterCount == 1 }, "one flush is scheduled for the whole burst")
+
+        gate.open()
         let expected = pieces.joined().trimmingCharacters(in: .whitespaces)
         #expect(await eventually { harness.model.transcript.assistantTexts.last?.trimmingCharacters(in: .whitespaces) == expected })
-        #expect(harness.model.transcript.items.last.map { if case let .assistant(message) = $0 { message.isStreaming } else { false } } == true)
+        guard case let .assistant(message)? = harness.model.transcript.items.last else {
+            Issue.record("expected the streaming assistant bubble last")
+            return
+        }
+        #expect(message.isStreaming)
     }
 
     @Test("session.title updates the live title and session.info the model")
@@ -336,9 +354,8 @@ struct ChatViewModelTests {
         #expect(harness.gateway.calls.filter { $0 == "resume(s1)" }.count == 1)
         #expect(harness.model.isReconnecting == false)
 
-        harness.dashboard.update {
-            $0.messagesResult = .success(Fixture.history() + [RawMessage(rowID: 3, role: .assistant, content: "While you were away", timestamp: Date(timeIntervalSince1970: 3))])
-        }
+        let lateRow = RawMessage(rowID: 3, role: .assistant, content: "While you were away", timestamp: Date(timeIntervalSince1970: 3))
+        harness.dashboard.update { $0.messagesResult = .success(Fixture.history() + [lateRow]) }
         harness.gateway.setConnectionState(.reconnecting(attempt: 1, retryIn: 1))
         #expect(await eventually { harness.model.isReconnecting && harness.model.composer.placeholder == "Reconnecting to Hermes…" })
         harness.gateway.setConnectionState(.connected)
@@ -451,9 +468,13 @@ struct ChatViewModelTests {
         harness.emit(.messageStart(turnID: "t"), runtimeID: rt)
         harness.emit(.reasoningDelta(text: "hmm"), runtimeID: rt)
         harness.emit(.toolStart(ToolStart(toolID: "ok", name: "terminal", context: "ls")), runtimeID: rt)
-        harness.emit(.toolComplete(ToolCompletion(toolID: "ok", name: "terminal", result: .object(["exit_code": .number(0)]))), runtimeID: rt)
+        harness.emit(
+            .toolComplete(ToolCompletion(toolID: "ok", name: "terminal", result: .object(["exit_code": .number(0)]))), runtimeID: rt
+        )
         harness.emit(.toolStart(ToolStart(toolID: "bad", name: "terminal", context: "false")), runtimeID: rt)
-        harness.emit(.toolComplete(ToolCompletion(toolID: "bad", name: "terminal", result: .object(["exit_code": .number(1)]))), runtimeID: rt)
+        harness.emit(
+            .toolComplete(ToolCompletion(toolID: "bad", name: "terminal", result: .object(["exit_code": .number(1)]))), runtimeID: rt
+        )
         harness.emit(.messageComplete(MessageCompletion(text: "done", status: .complete)), runtimeID: rt)
         #expect(await eventually { !harness.model.isRunning && harness.model.transcript.assistantTexts.last == "done" })
 

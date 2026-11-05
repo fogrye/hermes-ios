@@ -7,7 +7,10 @@ struct ReasoningRow: View, Equatable {
     let isExpanded: Bool
     let onToggle: () -> Void
 
-    nonisolated static func == (lhs: ReasoningRow, rhs: ReasoningRow) -> Bool {
+    /// Height of the live preview (about six lines of the small reasoning type).
+    private static let previewHeight: CGFloat = 112
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.block == rhs.block && lhs.isExpanded == rhs.isExpanded
     }
 
@@ -45,11 +48,15 @@ struct ReasoningRow: View, Equatable {
                     }
                 }
                 .padding(.leading, Theme.Spacing.l + Theme.Spacing.xs)
-                .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
+                .disclosureTransition()
             }
         }
-        .animation(.smooth(duration: 0.25), value: showsPreview)
         .animation(.smooth(duration: 0.25), value: showsBody)
+        .contextMenu {
+            if !block.text.isEmpty {
+                Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = block.text }
+            }
+        }
     }
 
     @ViewBuilder
@@ -68,16 +75,19 @@ struct ReasoningRow: View, Equatable {
         }
     }
 
-    /// About six lines, pinned to the newest text.
+    /// About six lines pinned to the newest text. The text lays out at its full height and the frame clips it from the
+    /// top, so there is no nested scroll view whose height would have to settle while the row streams.
     private var preview: some View {
-        ScrollView {
-            MarkdownText(text: block.text, style: .reasoning, isStreaming: block.isStreaming).equatable()
-        }
-        .defaultScrollAnchor(.bottom)
-        .scrollDisabled(true)
-        .frame(maxHeight: 112)
-        .mask {
-            LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.25)], startPoint: .top, endPoint: .bottom)
-        }
+        MarkdownText(text: block.text, style: .reasoning, isStreaming: true)
+            .equatable()
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxHeight: Self.previewHeight, alignment: .bottom)
+            .clipped()
+            .mask {
+                LinearGradient(
+                    stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.25)],
+                    startPoint: .top, endPoint: .bottom
+                )
+            }
     }
 }

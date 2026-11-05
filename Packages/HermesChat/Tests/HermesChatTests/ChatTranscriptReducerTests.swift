@@ -8,10 +8,16 @@ struct ChatTranscriptReducerTests {
     private let base = Date(timeIntervalSince1970: 3_000_000)
 
     /// Applies kinds in order with strictly increasing `seq` (starting at `seq`) and 1 s apart timestamps.
-    private func run(_ kinds: [GatewayEvent.Kind], from transcript: ChatTranscript = ChatTranscript(), seq: Int = 1, at start: TimeInterval = 0) -> ChatTranscript {
+    private func run(
+        _ kinds: [GatewayEvent.Kind],
+        from transcript: ChatTranscript = ChatTranscript(),
+        seq: Int = 1,
+        at start: TimeInterval = 0
+    ) -> ChatTranscript {
         var transcript = transcript
         for (offset, kind) in kinds.enumerated() {
-            transcript.apply(GatewayEvent(sessionID: "s", seq: seq + offset, kind: kind), at: base.addingTimeInterval(start + Double(offset)))
+            let at = base.addingTimeInterval(start + Double(offset))
+            transcript.apply(GatewayEvent(sessionID: "s", seq: seq + offset, kind: kind), at: at)
         }
         return transcript
     }
@@ -20,7 +26,12 @@ struct ChatTranscriptReducerTests {
         .messageDelta(text: text, segment: segment, turnID: "t")
     }
 
-    private func complete(_ text: String, status: MessageCompletion.Status = .complete, reasoning: String? = nil, error: String? = nil) -> GatewayEvent.Kind {
+    private func complete(
+        _ text: String,
+        status: MessageCompletion.Status = .complete,
+        reasoning: String? = nil,
+        error: String? = nil
+    ) -> GatewayEvent.Kind {
         .messageComplete(MessageCompletion(text: text, status: status, reasoning: reasoning, errorMessage: error))
     }
 

@@ -8,6 +8,9 @@ struct SessionRow: View {
     var formatter = RelativeTimeFormatter()
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .body) private var dotSize = 8
+    @ScaledMetric(relativeTo: .body) private var gutterWidth = 14
+    @ScaledMetric(relativeTo: .body) private var gutterHeight = 22
 
     var body: some View {
         HStack(alignment: .top, spacing: Theme.Spacing.s) {
@@ -72,17 +75,17 @@ struct SessionRow: View {
     private var gutter: some View {
         ZStack {
             if session.isActive {
-                StatusDot(pulsing: true, size: 8)
+                StatusDot(pulsing: true, size: dotSize)
             } else if session.unread {
-                StatusDot(size: 8)
+                StatusDot(size: dotSize)
             } else if session.pinned {
                 Image(systemName: "pin.fill")
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .rotationEffect(.degrees(35))
             }
         }
-        .frame(width: 14, height: 22)
+        .frame(width: gutterWidth, height: gutterHeight)
     }
 
     private var profileName: String? {

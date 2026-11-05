@@ -39,7 +39,10 @@ struct ChatTranscriptRobustnessTests {
     func danglingToolSettles() {
         var transcript = ChatTranscript(history: [
             RawMessage(rowID: 1, role: .user, content: "go"),
-            RawMessage(rowID: 2, role: .assistant, content: "", toolCalls: [RawToolCall(id: "c", name: "terminal", arguments: #"{"command":"sleep 99"}"#)]),
+            RawMessage(
+                rowID: 2, role: .assistant, content: "",
+                toolCalls: [RawToolCall(id: "c", name: "terminal", arguments: #"{"command":"sleep 99"}"#)]
+            ),
         ])
         guard case let .tool(before) = transcript.items[1] else { return fail("tool expected") }
         #expect(before.status == .running)
@@ -260,7 +263,7 @@ struct ChatTranscriptRobustnessTests {
     @Test("streaming text is appended in place: 5k deltas into a long transcript stay linear")
     func appendPerformanceShape() {
         var transcript = ChatTranscript(history: (0..<2000).map {
-            RawMessage(rowID: $0, role: $0 % 2 == 0 ? .user : .assistant, content: "message \($0)")
+            RawMessage(rowID: $0, role: $0.isMultiple(of: 2) ? .user : .assistant, content: "message \($0)")
         })
         apply(&transcript, [event(.messageStart(turnID: "t1"))])
         var expected = ""

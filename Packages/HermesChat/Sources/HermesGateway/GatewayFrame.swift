@@ -47,7 +47,7 @@ public enum GatewayFrame: Hashable, Sendable {
     // MARK: Decoding
 
     /// Decodes one JSON object. Throws `GatewayError.decoding` for malformed or unrecognizable lines.
-    public static func decode(line: String) throws -> GatewayFrame {
+    public static func decode(line: String) throws -> Self {
         guard let root = JSONValue.parse(line), case let .object(object) = root else {
             throw GatewayError.decoding("not a JSON object")
         }
@@ -79,10 +79,11 @@ public enum GatewayFrame: Hashable, Sendable {
     }
 
     /// One WebSocket message may hold several newline-separated JSON objects. Undecodable lines are skipped.
-    public static func frames(in message: String) -> [GatewayFrame] {
+    public static func frames(in message: String) -> [Self] {
         // Split on byte 0x0A only: JSON text may contain raw U+0085 / U+2028 / U+2029, which `isNewline` would split.
         message.utf8.split(separator: UInt8(ascii: "\n")).compactMap { bytes in
-            let line = String(decoding: Array(bytes), as: UTF8.self).trimmingCharacters(in: .whitespaces)
+            guard let decoded = String(bytes: bytes, encoding: .utf8) else { return nil }
+            let line = decoded.trimmingCharacters(in: .whitespaces)
             guard !line.isEmpty else { return nil }
             return try? decode(line: line)
         }
@@ -114,7 +115,8 @@ public enum GatewayFrame: Hashable, Sendable {
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         // Encoding a JSONValue tree cannot fail.
         let data = (try? encoder.encode(JSONValue.object(object))) ?? Data("{}".utf8)
-        return String(decoding: data, as: UTF8.self) + "\n"
+        guard let text = String(bytes: data, encoding: .utf8) else { return "{}\n" }
+        return text + "\n"
     }
 }
 
@@ -166,6 +168,35 @@ enum GatewayEventDecoder {
             return .reasoningAvailable(text: payload["text"]?.stringValue ?? "")
         case "thinking.delta":
             return .thinkingStatus(text: payload["text"]?.stringValue ?? "")
+        case "status.update":
+            return .statusUpdate(kind: payload["kind"]?.stringValue, text: payload["text"]?.stringValue)
+        case "session.title":
+            return .sessionTitle(
+                storedSessionID: payload["session_id"]?.stringValue ?? payload["stored_session_id"]?.stringValue,
+                title: payload["title"]?.stringValue ?? ""
+            )
+        case "session.info":
+            return .sessionInfo(
+                model: payload["model"]?.stringValue,
+                provider: payload["provider"]?.stringValue,
+                running: payload["running"]?.boolValue
+            )
+        case "sessions.changed":
+            return .sessionsChanged
+        case "error":
+            return .error(message: payload["message"]?.stringValue ?? "Unknown error")
+        case "request.cancel":
+            return .requestCancelled(requestID: payload["id"]?.stringValue ?? "")
+        case "approval.cancelled":
+            let ids = payload["request_ids"]?.arrayValue?.compactMap(\.stringValue) ?? []
+            return .approvalCancelled(requestIDs: ids)
+        default:
+            return toolKind(type: type, payload: payload) ?? .unknown(type: type)
+        }
+    }
+
+    private static func toolKind(type: String, payload: JSONValue) -> GatewayEvent.Kind? {
+        switch type {
         case "tool.generating":
             return .toolGenerating(name: payload["name"]?.stringValue ?? "")
         case "tool.start":
@@ -192,30 +223,8 @@ enum GatewayEventDecoder {
                 result: payload["result"],
                 summary: payload["summary"]?.stringValue
             ))
-        case "status.update":
-            return .statusUpdate(kind: payload["kind"]?.stringValue, text: payload["text"]?.stringValue)
-        case "session.title":
-            return .sessionTitle(
-                storedSessionID: payload["session_id"]?.stringValue ?? payload["stored_session_id"]?.stringValue,
-                title: payload["title"]?.stringValue ?? ""
-            )
-        case "session.info":
-            return .sessionInfo(
-                model: payload["model"]?.stringValue,
-                provider: payload["provider"]?.stringValue,
-                running: payload["running"]?.boolValue
-            )
-        case "sessions.changed":
-            return .sessionsChanged
-        case "error":
-            return .error(message: payload["message"]?.stringValue ?? "Unknown error")
-        case "request.cancel":
-            return .requestCancelled(requestID: payload["id"]?.stringValue ?? "")
-        case "approval.cancelled":
-            let ids = payload["request_ids"]?.arrayValue?.compactMap(\.stringValue) ?? []
-            return .approvalCancelled(requestIDs: ids)
         default:
-            return .unknown(type: type)
+            return nil
         }
     }
 }

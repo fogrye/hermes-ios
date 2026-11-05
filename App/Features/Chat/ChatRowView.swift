@@ -2,70 +2,97 @@ import HermesChat
 import HermesCore
 import SwiftUI
 
-/// Chooses the view of one transcript row. Equatable on the row value so streaming deltas only re-render the rows that changed.
+/// The intents the transcript rows can trigger (the rows never see the view model, so they re-render only on their own data).
+struct ChatRowActions {
+    var toggle: (String) -> Void
+    var openImage: (MessageAttachment) -> Void
+    var retryMessage: (String) -> Void
+    var retryTurn: () -> Void
+    var answerApproval: (ApprovalRequest, ApprovalChoice) -> Void
+    var answerClarify: (ClarifyRequest, [String: String]?) -> Void
+    let images: MediaImageLoader
+}
+
+/// Chooses the view of one transcript row. Equatable on the row's own inputs, so streaming deltas and disclosure toggles
+/// only re-render the rows that changed.
 struct ChatRowView: View, Equatable {
     let row: ChatRow
-    let model: ChatViewModel
+    /// The expanded ids among the ones this row owns.
+    let expansion: Set<String>
+    let isAnswering: Bool
     /// The newest error notice offers Retry.
     let offersRetry: Bool
-    let onOpenImage: (MessageAttachment) -> Void
+    /// The row appeared after the chat was loaded: it fades in.
+    let animatesIn: Bool
+    let actions: ChatRowActions
 
-    nonisolated static func == (lhs: ChatRowView, rhs: ChatRowView) -> Bool {
-        lhs.row == rhs.row && lhs.offersRetry == rhs.offersRetry
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.row == rhs.row && lhs.expansion == rhs.expansion && lhs.isAnswering == rhs.isAnswering
+            && lhs.offersRetry == rhs.offersRetry && lhs.animatesIn == rhs.animatesIn
     }
 
     var body: some View {
+        rowView.fadesIn(active: animatesIn)
+    }
+
+    @ViewBuilder
+    private var rowView: some View {
         switch row {
         case let .user(message):
             UserMessageRow(
-                message: message, images: model.images, onOpenImage: onOpenImage,
-                onRetry: { model.retry(messageID: message.id) }
+                message: message, images: actions.images, onOpenImage: actions.openImage,
+                onRetry: { actions.retryMessage(message.id) }
             )
             .equatable()
         case let .assistant(message):
             AssistantMessageRow(message: message).equatable()
         case let .reasoning(block):
-            ReasoningRow(
-                block: block, isExpanded: model.isExpanded(block.id),
-                onToggle: { withAnimation(.smooth(duration: 0.25)) { model.toggleExpanded(block.id) } }
-            )
-            .equatable()
+            ReasoningRow(block: block, isExpanded: expansion.contains(block.id), onToggle: { actions.toggle(block.id) })
+                .equatable()
         case let .tools(id, tools):
             if tools.count > 2 {
-                ToolGroupRow(
-                    rowID: id, tools: tools, isExpanded: model.isExpanded(id),
-                    onToggle: { withAnimation(.smooth(duration: 0.25)) { model.toggleExpanded(id) } },
-                    isToolExpanded: { model.isExpanded($0) },
-                    onToggleTool: { toolID in withAnimation(.smooth(duration: 0.25)) { model.toggleExpanded(toolID) } }
-                )
-                .equatable()
+                ToolGroupRow(rowID: id, tools: tools, expanded: expansion, onToggle: actions.toggle).equatable()
             } else {
                 VStack(alignment: .leading, spacing: Theme.Spacing.m) {
                     ForEach(tools) { tool in
-                        ToolRow(
-                            tool: tool, isExpanded: model.isExpanded(tool.id),
-                            onToggle: { withAnimation(.smooth(duration: 0.25)) { model.toggleExpanded(tool.id) } }
-                        )
-                        .equatable()
+                        ToolRow(tool: tool, isExpanded: expansion.contains(tool.id), onToggle: { actions.toggle(tool.id) })
+                            .equatable()
                     }
                 }
             }
         case let .notice(notice):
-            NoticeRow(notice: notice, canRetry: offersRetry, onRetry: { model.retryLastTurn() }).equatable()
+            NoticeRow(notice: notice, canRetry: offersRetry, onRetry: actions.retryTurn).equatable()
         case let .request(.approval(request)):
-            ApprovalCard(
-                request: request, isAnswering: model.answeringRequestIDs.contains(request.id),
-                onAnswer: { model.answer(request, choice: $0) }
-            )
-            .equatable()
+            ApprovalCard(request: request, isAnswering: isAnswering, onAnswer: { actions.answerApproval(request, $0) }).equatable()
         case let .request(.clarify(request)):
-            ClarifyCard(
-                request: request, isAnswering: model.answeringRequestIDs.contains(request.id),
-                onAnswer: { model.answer(request, answers: $0) }
-            )
-            .equatable()
+            ClarifyCard(request: request, isAnswering: isAnswering, onAnswer: { actions.answerClarify(request, $0) }).equatable()
         case let .answered(note):
             AnsweredNote(note: note)
         }
+    }
+}
+
+/// A row that appears after the chat loaded fades (and rises a few points) into place by animating itself, so the
+/// scrolling stack around it never runs an animation.
+private struct FadesIn: ViewModifier {
+    let isActive: Bool
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var shown = false
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(!isActive || shown ? 1 : 0)
+            .offset(y: !isActive || shown || reduceMotion ? 0 : 8)
+            .onAppear {
+                guard isActive, !shown else { return }
+                withAnimation(.smooth(duration: 0.25)) { shown = true }
+            }
+    }
+}
+
+extension View {
+    func fadesIn(active: Bool = true) -> some View {
+        modifier(FadesIn(isActive: active))
     }
 }

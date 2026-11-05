@@ -23,7 +23,8 @@ final class LoginViewModel {
     }
 
     nonisolated enum Message {
-        static let unreachable = "Hermes can't reach that address. Check the URL and that the other computer is running Hermes — sign-in options appear once it answers."
+        static let unreachable = "Hermes can't reach that address. Check the URL and that the other computer is running Hermes — "
+            + "sign-in options appear once it answers."
         static let insecure = "Use https:// for remote gateways."
         static let enterURL = "Enter your gateway URL."
         static let invalidURL = "That doesn't look like a valid gateway URL."
@@ -110,6 +111,26 @@ final class LoginViewModel {
         return discovery.requiresSignIn && discovery.passwordProviders.isEmpty && discovery.browserProviders.isEmpty
     }
 
+    /// One "continue in the browser" button. Interactive (OIDC) providers always get one; a username/password provider
+    /// also gets one because the gateway's own `/login` page can complete it (Desktop's "Sign in" does the same), which
+    /// is the only route for accounts that need the web form (SSO redirect, 2FA behind a reverse proxy, password managers).
+    struct BrowserOption: Identifiable, Equatable {
+        var provider: AuthProviderInfo
+        var title: String
+        var id: String { provider.name }
+    }
+
+    var browserOptions: [BrowserOption] {
+        guard let discovery, discovery.requiresSignIn else { return [] }
+        var options = discovery.browserProviders.map {
+            BrowserOption(provider: $0, title: "Sign in with \($0.displayName)")
+        }
+        if let password = discovery.passwordProviders.first {
+            options.append(BrowserOption(provider: password, title: "Sign in with browser"))
+        }
+        return options
+    }
+
     // MARK: Lifecycle
 
     /// Called when the screen appears: a pre-filled URL starts detection immediately.
@@ -127,7 +148,7 @@ final class LoginViewModel {
     }
 
     /// Typing "h" or "http://127.0.0.1:9" parses, but only hosts that can be real are worth probing on a timer.
-    private nonisolated static func looksComplete(_ address: ServerAddress) -> Bool {
+    nonisolated private static func looksComplete(_ address: ServerAddress) -> Bool {
         guard let host = address.baseURL.host else { return false }
         return host.contains(".") || host.contains(":") || host == "localhost"
     }

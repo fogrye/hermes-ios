@@ -65,10 +65,13 @@ struct ParserListTests {
 
         // Content column of `1. ` is 3.
         let three = parse("1. a\n   - b\n2. c")
-        #expect(three == [ordered(from: 1,
-            [para("a"), bullet([para("b")])],
-            [para("c")]
-        )])
+        #expect(three == [
+            ordered(
+                from: 1,
+                [para("a"), bullet([para("b")])],
+                [para("c")]
+            ),
+        ])
 
         let deep = parse("- a\n  - b\n    - c")
         #expect(deep == [bullet([para("a"), bullet([para("b"), bullet([para("c")])])])])

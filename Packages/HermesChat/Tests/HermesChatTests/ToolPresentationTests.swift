@@ -8,8 +8,12 @@ import AppKit
 
 @Suite("ToolPresentation")
 struct ToolPresentationTests {
-    private func activity(_ name: String, args: [String: JSONValue] = [:], context: String? = nil,
-                          status: ToolActivity.Status = .succeeded) -> ToolActivity {
+    private func activity(
+        _ name: String,
+        args: [String: JSONValue] = [:],
+        context: String? = nil,
+        status: ToolActivity.Status = .succeeded
+    ) -> ToolActivity {
         ToolActivity(id: "tool-\(name)", name: name, context: context, arguments: .object(args), status: status)
     }
 
@@ -23,7 +27,10 @@ struct ToolPresentationTests {
 
     @Test("category, symbol and detail per tool", arguments: [
         ("terminal", ["command": "ls -la /tmp"], ToolCategory.run, "terminal", "ls -la /tmp", "Ran ls -la /tmp"),
-        ("read_file", ["path": "/Users/x/proj/main.swift"], .explore, "doc.text.magnifyingglass", "/Users/x/proj/main.swift", "Explored main.swift"),
+        (
+            "read_file", ["path": "/Users/x/proj/main.swift"], .explore, "doc.text.magnifyingglass",
+            "/Users/x/proj/main.swift", "Explored main.swift"
+        ),
         ("search_files", ["query": "TODO"], .explore, "doc.text.magnifyingglass", "TODO", "Explored TODO"),
         ("patch", ["path": "/a/b/c.ts"], .edit, "pencil", "/a/b/c.ts", "Edited c.ts"),
         ("write_file", ["path": "/a/notes.md"], .edit, "pencil", "/a/notes.md", "Edited notes.md"),
@@ -140,7 +147,7 @@ struct ToolPresentationTests {
 
     @Test("empty run summarizes to an empty string")
     func empty() {
-        #expect(ToolPresentation.summarize([]) == "")
+        #expect(ToolPresentation.summarize([]).isEmpty)
     }
 
     @Test("category routing")

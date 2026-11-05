@@ -33,9 +33,12 @@ nonisolated enum ChatRow: Identifiable, Hashable {
         }
     }
 
-    /// Folds a transcript into rows. `answered` notes are placed right after the item they followed.
-    static func build(items: [TranscriptItem], answered: [AnsweredRequest], requests: [ServerRequest]) -> [ChatRow] {
-        var rows: [ChatRow] = []
+    /// Folds a transcript into rows. `answered` notes are placed right after the item they followed. `aliases` maps a
+    /// reasoning/assistant item's current id to the id its row was first shown with, so a re-keyed item keeps its view.
+    static func build(
+        items: [TranscriptItem], answered: [AnsweredRequest], requests: [ServerRequest], aliases: [String: String] = [:]
+    ) -> [Self] {
+        var rows: [Self] = []
         rows.reserveCapacity(items.count + answered.count + requests.count)
         var tools: [ToolActivity] = []
         var notes: [AnsweredRequest] = []
@@ -49,7 +52,7 @@ nonisolated enum ChatRow: Identifiable, Hashable {
                 rows.append(.tools(id: "tools-\(first.id)", tools))
                 tools = []
             }
-            rows.append(contentsOf: notes.map(ChatRow.answered))
+            rows.append(contentsOf: notes.map(Self.answered))
             notes = []
         }
 
@@ -64,8 +67,12 @@ nonisolated enum ChatRow: Identifiable, Hashable {
             flushTools()
             switch item {
             case let .user(message): rows.append(.user(message))
-            case let .reasoning(block): rows.append(.reasoning(block))
-            case let .assistant(message): rows.append(.assistant(message))
+            case var .reasoning(block):
+                block.id = aliases[block.id] ?? block.id
+                rows.append(.reasoning(block))
+            case var .assistant(message):
+                message.id = aliases[message.id] ?? message.id
+                rows.append(.assistant(message))
             case let .notice(notice): rows.append(.notice(notice))
             case .tool: break
             }
@@ -73,7 +80,7 @@ nonisolated enum ChatRow: Identifiable, Hashable {
             flushTools()
         }
         flushTools()
-        rows.append(contentsOf: requests.map(ChatRow.request))
+        rows.append(contentsOf: requests.map(Self.request))
         return rows
     }
 }

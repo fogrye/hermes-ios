@@ -62,7 +62,7 @@ struct FixtureDecodingTests {
         let older = page.sessions[1]
         #expect(older.id.hasPrefix("local-59045068"))
         #expect(older.title == "Getting started")
-        #expect(older.preview == "")
+        #expect(older.preview?.isEmpty == true)
         #expect(!older.pinned)
         #expect(!older.isActive)
         #expect(older.source == "local")
@@ -104,7 +104,7 @@ struct FixtureDecodingTests {
 
         // Assistant row announcing a tool call: empty content, reasoning, arguments kept as the raw JSON text.
         let toolCaller = rows[3]
-        #expect(toolCaller.content == "")
+        #expect(toolCaller.content.isEmpty)
         #expect(toolCaller.finishReason == "tool_calls")
         #expect(toolCaller.reasoning?.hasPrefix("**Figuring out tool usage**") == true)
         #expect(toolCaller.toolCalls == [
@@ -142,7 +142,7 @@ struct FixtureDecodingTests {
                         {"function": {"name": "no-id"}}]}
         """
         let row = try JSONDecoder().decode(RawMessage.self, from: Data(json.utf8))
-        #expect(row.content == "")
+        #expect(row.content.isEmpty)
         #expect(row.reasoning == nil)
         #expect(row.toolCalls.count == 1)  // a call without an id cannot be matched to a result and is dropped
         #expect(JSONValue.parse(row.toolCalls[0].arguments) == .object(["a": .array([.bool(true)]), "b": .number(1)]))

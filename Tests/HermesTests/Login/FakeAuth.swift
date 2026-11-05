@@ -24,7 +24,9 @@ final class FakeAuth: AuthServicing {
         let providers = providers ?? [AuthProviderInfo(name: "basic", displayName: "Username & Password", supportsPassword: true)]
         return AuthDiscovery(
             server: server,
-            status: ServerStatus(version: "0.22.7", authRequired: authRequired, authProviders: providers.map(\.name), authFlows: [], gatewayRunning: true),
+            status: ServerStatus(
+                version: "0.22.7", authRequired: authRequired, authProviders: providers.map(\.name), authFlows: [], gatewayRunning: true
+            ),
             providers: providers
         )
     }

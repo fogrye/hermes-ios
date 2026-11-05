@@ -315,20 +315,22 @@ final class ChatListViewModel {
         let previous = session.pinned
         await perform(
             on: session, failure: pinned ? "Pin failed" : "Unpin failed",
-            edit: { $0.pinned = pinned }, inverse: { $0.pinned = previous }
-        ) { [dashboard] in
-            try await dashboard.setPinned(pinned, sessionID: session.id, profile: session.profile)
-        }
+            edit: { $0.pinned = pinned }, inverse: { $0.pinned = previous },
+            request: { [dashboard] in
+                try await dashboard.setPinned(pinned, sessionID: session.id, profile: session.profile)
+            }
+        )
     }
 
     func setUnread(_ unread: Bool, for session: SessionSummary) async {
         let previous = session.unread
         await perform(
             on: session, failure: "Could not update unread state",
-            edit: { $0.unread = unread }, inverse: { $0.unread = previous }
-        ) { [dashboard] in
-            try await dashboard.setUnread(unread, sessionID: session.id, profile: session.profile)
-        }
+            edit: { $0.unread = unread }, inverse: { $0.unread = previous },
+            request: { [dashboard] in
+                try await dashboard.setUnread(unread, sessionID: session.id, profile: session.profile)
+            }
+        )
     }
 
     func archive(_ session: SessionSummary) async {
@@ -349,10 +351,11 @@ final class ChatListViewModel {
         let previous = session.title
         await perform(
             on: session, failure: "Rename failed",
-            edit: { $0.title = trimmed.isEmpty ? nil : trimmed }, inverse: { $0.title = previous }
-        ) { [dashboard] in
-            try await dashboard.rename(sessionID: session.id, title: trimmed.isEmpty ? nil : trimmed, profile: session.profile)
-        }
+            edit: { $0.title = trimmed.isEmpty ? nil : trimmed }, inverse: { $0.title = previous },
+            request: { [dashboard] in
+                try await dashboard.rename(sessionID: session.id, title: trimmed.isEmpty ? nil : trimmed, profile: session.profile)
+            }
+        )
     }
 
     /// Applies the change to every place the row lives (loaded pages and the search result), sends the request, and
@@ -414,7 +417,7 @@ final class ChatListViewModel {
         }
     }
 
-    private nonisolated static func isSessionExpiry(_ error: any Error) -> Bool {
+    nonisolated private static func isSessionExpiry(_ error: any Error) -> Bool {
         (error as? AuthError) == .sessionExpired
     }
 }

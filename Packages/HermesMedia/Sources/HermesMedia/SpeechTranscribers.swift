@@ -43,20 +43,33 @@ public struct ServerSpeechTranscriber: SpeechTranscribing {
 
 // MARK: - Fallback
 
-/// Tries `primary`; only when it reports `.transcriptionUnavailable` does `fallback` run.
+/// Tries `primary`; only when it reports `.transcriptionUnavailable` does `fallback` run (and `onFallback` is told).
 public struct FallbackSpeechTranscriber: SpeechTranscribing {
     private let primary: any SpeechTranscribing
     private let fallback: any SpeechTranscribing
+    private let onFallback: (@Sendable () -> Void)?
 
-    public init(primary: any SpeechTranscribing, fallback: any SpeechTranscribing) {
+    public init(
+        primary: any SpeechTranscribing,
+        fallback: any SpeechTranscribing,
+        onFallback: (@Sendable () -> Void)? = nil
+    ) {
         self.primary = primary
         self.fallback = fallback
+        self.onFallback = onFallback
+    }
+
+    /// The same transcriber, additionally calling `onFallback` each time the fallback engine takes over
+    /// (the chat tells the user once that the other engine was used).
+    public func notifying(onFallback: @escaping @Sendable () -> Void) -> Self {
+        Self(primary: primary, fallback: fallback, onFallback: onFallback)
     }
 
     public func transcribe(_ audio: RecordedAudio) async throws -> String {
         do {
             return try await primary.transcribe(audio)
         } catch DictationError.transcriptionUnavailable {
+            onFallback?()
             return try await fallback.transcribe(audio)
         }
     }
@@ -240,7 +253,7 @@ public struct OnDeviceSpeechTranscriber: SpeechTranscribing {
 private final class RecognitionRun: Sendable {
     /// `SFSpeechRecognitionTask` isn't annotated `Sendable`. The only member ever used through this box is `cancel()`,
     /// which Speech expects callers to invoke from arbitrary contexts (the result handler itself runs off the main thread).
-    private struct TaskBox: @unchecked Sendable {
+    private struct TaskBox: @unchecked Sendable { // guarded by Speech: only `cancel()` is used, which is thread-safe
         let task: SFSpeechRecognitionTask
     }
 

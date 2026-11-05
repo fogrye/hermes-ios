@@ -11,7 +11,8 @@ import Testing
 struct LoopbackRedirectListenerTests {
     private func get(_ url: URL) async throws -> (String, HTTPURLResponse) {
         let (data, response) = try await URLSession(configuration: .ephemeral).data(from: url)
-        return (String(decoding: data, as: UTF8.self), try #require(response as? HTTPURLResponse))
+        let text = try #require(String(bytes: data, encoding: .utf8))
+        return (text, try #require(response as? HTTPURLResponse))
     }
 
     @Test func roundTripDeliversCodeAndStateAndRepliesWithHTML() async throws {
@@ -162,21 +163,23 @@ struct LoopbackRedirectListenerTests {
     }
 
     @Test func requestLineParsing() {
-        #expect(LoopbackRedirectListener.requestTarget(in: Data("GET /callback?code=1 HTTP/1.1\r\nHost: x\r\n\r\n".utf8)) == "/callback?code=1")
+        let complete = Data("GET /callback?code=1 HTTP/1.1\r\nHost: x\r\n\r\n".utf8)
+        #expect(LoopbackRedirectListener.requestTarget(in: complete) == "/callback?code=1")
         #expect(LoopbackRedirectListener.requestTarget(in: Data("GET /callback?cod".utf8)) == nil)  // line not complete yet
-        #expect(LoopbackRedirectListener.requestTarget(in: Data("POST /callback HTTP/1.1\r\n".utf8)) == "")
+        #expect(LoopbackRedirectListener.requestTarget(in: Data("POST /callback HTTP/1.1\r\n".utf8))?.isEmpty == true)
     }
 }
 
 /// Serves a 302 from `/start` so the transport's redirect policy can be observed without a network.
 private final class RedirectStub: URLProtocol {
-    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "redirect.test" }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override static func canInit(with request: URLRequest) -> Bool { request.url?.host == "redirect.test" }
+    override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
         guard let url = request.url, let client else { return }
         if url.path == "/start" {
-            let redirect = HTTPURLResponse(url: url, statusCode: 302, httpVersion: nil, headerFields: ["Location": "/final", "Set-Cookie": "pkce=1; Path=/"])!
+            let headers = ["Location": "/final", "Set-Cookie": "pkce=1; Path=/"]
+            let redirect = HTTPURLResponse(url: url, statusCode: 302, httpVersion: nil, headerFields: headers)!
             client.urlProtocol(self, wasRedirectedTo: URLRequest(url: URL(string: "http://redirect.test/final")!), redirectResponse: redirect)
             // Like a real server, also deliver the 3xx itself: this is what the caller sees when it does not follow.
             client.urlProtocol(self, didReceive: redirect, cacheStoragePolicy: .notAllowed)
@@ -210,7 +213,7 @@ struct URLSessionHTTPTransportTests {
     @Test func redirectsAreFollowedWhenRequested() async throws {
         let (data, response) = try await transport().send(URLRequest(url: URL(string: "http://redirect.test/start")!), followRedirects: true)
         #expect(response.statusCode == 200)
-        #expect(String(decoding: data, as: UTF8.self) == "final")
+        #expect(String(bytes: data, encoding: .utf8) == "final")
     }
 
     @Test func realServerRoundTripWithoutAmbientCookies() async throws {
@@ -221,7 +224,7 @@ struct URLSessionHTTPTransportTests {
         async let received = listener.waitForCallback()
         let (data, response) = try await URLSessionHTTPTransport().send(URLRequest(url: url), followRedirects: false)
         #expect(response.statusCode == 200)
-        #expect(String(decoding: data, as: UTF8.self).contains("return to Hermes"))
+        #expect(String(bytes: data, encoding: .utf8)?.contains("return to Hermes") == true)
         #expect(try await received.query == "code=1&state=2")
     }
 }
@@ -230,7 +233,13 @@ struct URLSessionHTTPTransportTests {
 struct AccountStoreTests {
     private let account = Account(
         server: ServerAddress(baseURL: URL(string: "https://hermes.example.com")!),
-        credential: .bearer(TokenSet(accessToken: "a", refreshToken: "r", expiresAt: Date(timeIntervalSince1970: 1_800_000_000), provider: "basic", userID: "u")),
+        credential: .bearer(TokenSet(
+            accessToken: "a",
+            refreshToken: "r",
+            expiresAt: Date(timeIntervalSince1970: 1_800_000_000),
+            provider: "basic",
+            userID: "u"
+        )),
         displayName: "Tester"
     )
 

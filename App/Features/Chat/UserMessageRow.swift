@@ -8,7 +8,7 @@ struct UserMessageRow: View, Equatable {
     let onOpenImage: (MessageAttachment) -> Void
     let onRetry: () -> Void
 
-    nonisolated static func == (lhs: UserMessageRow, rhs: UserMessageRow) -> Bool {
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.message == rhs.message
     }
 
@@ -20,10 +20,11 @@ struct UserMessageRow: View, Equatable {
             Spacer(minLength: 56)
             VStack(alignment: .trailing, spacing: Theme.Spacing.xs + 2) {
                 if !imageAttachments.isEmpty {
+                    let side: CGFloat = imageAttachments.count == 1 ? 220 : 130
                     FlowLayout(spacing: Theme.Spacing.xs + 2, alignment: .trailing) {
                         ForEach(imageAttachments) { attachment in
                             Button { onOpenImage(attachment) } label: {
-                                AttachmentThumbnail(attachment: attachment, images: images, size: imageAttachments.count == 1 ? 180 : 112)
+                                AttachmentThumbnail(attachment: attachment, images: images, maxSide: side)
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("Image attachment \(attachment.name)")
@@ -80,34 +81,44 @@ struct UserMessageRow: View, Equatable {
     }
 }
 
-/// An attachment image: the local preview first, otherwise loaded from the host through the dashboard.
+/// An attachment image, aspect-fit inside `maxSide` × `maxSide` points: the local preview first, otherwise loaded
+/// from the host through the dashboard.
 struct AttachmentThumbnail: View {
     let attachment: MessageAttachment
     let images: MediaImageLoader
-    let size: CGFloat
+    let maxSide: CGFloat
 
+    @Environment(\.displayScale) private var displayScale
     @State private var image: UIImage?
     @State private var failed = false
 
     var body: some View {
         ZStack {
-            Rectangle().fill(.quaternary)
             if let image {
+                let size = Self.fittedSize(pixels: image.size, scale: image.scale, displayScale: displayScale, maxSide: maxSide)
                 Image(uiImage: image)
                     .resizable()
-                    .scaledToFill()
+                    .frame(width: size.width, height: size.height)
                     .transition(.opacity)
-            } else if failed {
-                Image(systemName: "photo").font(.title2).foregroundStyle(.secondary)
             } else {
-                ProgressView()
+                Rectangle().fill(.quaternary)
+                    .frame(width: placeholderSide, height: placeholderSide)
+                    .overlay {
+                        if failed {
+                            Image(systemName: "photo").font(.title2).foregroundStyle(.secondary)
+                        } else {
+                            ProgressView()
+                        }
+                    }
             }
         }
-        .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.medium, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: Theme.Radius.medium, style: .continuous).strokeBorder(.quaternary, lineWidth: 0.5)
+        }
         .animation(.smooth(duration: 0.2), value: image == nil)
         .task(id: attachment.path) {
-            let pixels = size * 3
+            let pixels = (maxSide * displayScale).rounded(.up)
             if let cached = images.cachedImage(for: attachment, maxPixel: pixels) {
                 image = cached
                 return
@@ -115,6 +126,19 @@ struct AttachmentThumbnail: View {
             image = await images.image(for: attachment, maxPixel: pixels)
             failed = image == nil
         }
+    }
+
+    private var placeholderSide: CGFloat { min(maxSide, 130) }
+
+    /// The size an image of `pixels` (× `scale`) takes on screen: aspect-fit in `maxSide`, never larger than its own
+    /// point size, never zero-sized for a decodable image.
+    nonisolated static func fittedSize(pixels: CGSize, scale: CGFloat, displayScale: CGFloat, maxSide: CGFloat) -> CGSize {
+        let divisor = max(displayScale, 1)
+        let width = pixels.width * scale / divisor
+        let height = pixels.height * scale / divisor
+        guard width > 0, height > 0 else { return CGSize(width: maxSide, height: maxSide) }
+        let factor = min(1, maxSide / max(width, height))
+        return CGSize(width: max(1, width * factor), height: max(1, height * factor))
     }
 }
 

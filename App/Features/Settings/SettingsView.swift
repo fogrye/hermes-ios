@@ -6,6 +6,9 @@ struct SettingsView: View {
     @Bindable var model: SettingsViewModel
     var connectionState: GatewayConnectionState
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .headline) private var avatarSize = 44
+
     var body: some View {
         @Bindable var preferences = model.preferences
         Form {
@@ -16,7 +19,7 @@ struct SettingsView: View {
                 }
                 LabeledContent("Gateway") {
                     Text(model.serverURL)
-                        .multilineTextAlignment(.trailing)
+                        .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
                         .textSelection(.enabled)
                 }
                 if let version = model.hermesVersion {
@@ -73,7 +76,7 @@ struct SettingsView: View {
 
     private var accountHeader: some View {
         HStack(spacing: Theme.Spacing.m) {
-            AvatarView(name: model.accountName, image: nil, color: nil, size: 44)
+            AvatarView(name: model.accountName, image: nil, color: nil, size: avatarSize)
             VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                 Text(model.accountName).font(.headline)
                 if let detail = model.accountDetail, detail != model.accountName {

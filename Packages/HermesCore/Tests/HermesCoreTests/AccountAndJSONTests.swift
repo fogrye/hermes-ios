@@ -67,7 +67,7 @@ struct JSONValueTests {
     @Test func integersEncodeWithoutFraction() throws {
         // The server validates fences as integers; `3.0` would be rejected.
         let data = try JSONEncoder().encode(JSONValue.object(["rev": .number(3)]))
-        #expect(String(decoding: data, as: UTF8.self) == #"{"rev":3}"#)
+        #expect(String(bytes: data, encoding: .utf8) == #"{"rev":3}"#)
     }
 
     @Test func parseRejectsNonJSON() {

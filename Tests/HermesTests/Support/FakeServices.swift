@@ -2,6 +2,34 @@ import Foundation
 import HermesCore
 import Synchronization
 
+/// A gate a test opens explicitly: `wait()` suspends until `open()` (and returns at once afterwards).
+final class AsyncGate: Sendable {
+    private let state = Mutex((isOpen: false, waiters: [CheckedContinuation<Void, Never>]()))
+
+    /// How many callers are suspended at the gate right now.
+    var waiterCount: Int { state.withLock { $0.waiters.count } }
+
+    func wait() async {
+        await withCheckedContinuation { continuation in
+            let passThrough = state.withLock { state -> Bool in
+                if state.isOpen { return true }
+                state.waiters.append(continuation)
+                return false
+            }
+            if passThrough { continuation.resume() }
+        }
+    }
+
+    func open() {
+        let waiters = state.withLock { state -> [CheckedContinuation<Void, Never>] in
+            state.isOpen = true
+            defer { state.waiters = [] }
+            return state.waiters
+        }
+        waiters.forEach { $0.resume() }
+    }
+}
+
 /// Scriptable `DashboardServicing` for view-model tests. Every call is recorded in `calls`.
 final class FakeDashboard: DashboardServicing {
     struct State {
@@ -13,6 +41,8 @@ final class FakeDashboard: DashboardServicing {
         var sessionLimits: [Int] = []
         var searchResult: Result<[SessionSummary], any Error> = .success([])
         var messagesResult: Result<[RawMessage], any Error> = .success([])
+        /// While set, `messages` suspends (after recording the call) until the gate opens.
+        var messagesGate: AsyncGate?
         var mutationError: (any Error)?
         var transcribeResult: Result<String, any Error> = .success("")
         var mediaResult: Result<Data, any Error> = .success(Data())
@@ -63,7 +93,12 @@ final class FakeDashboard: DashboardServicing {
     }
 
     func messages(sessionID: String, profile: String?) async throws -> [RawMessage] {
-        try record("messages(\(sessionID))") { $0.messagesResult }
+        let (gate, outcome) = state.withLock { state -> (AsyncGate?, Result<[RawMessage], any Error>) in
+            state.calls.append("messages(\(sessionID))")
+            return (state.messagesGate, state.messagesResult)
+        }
+        await gate?.wait()
+        return try outcome.get()
     }
 
     func setPinned(_ pinned: Bool, sessionID: String, profile: String?) async throws {
@@ -108,6 +143,8 @@ final class FakeGateway: GatewayServicing {
         var nextRuntimeID = 1
         var resumeRunning = false
         var resumeOpenRequests: [ServerRequest] = []
+        /// While set, `resumeSession` suspends (after recording the call) until the gate opens.
+        var resumeGate: AsyncGate?
         var resumeError: (any Error)?
         var submitResult: Result<SubmitReceipt, any Error> = .success(SubmitReceipt(status: .streaming, userRowID: 1))
         var bots: [BotProfile] = []
@@ -191,14 +228,17 @@ final class FakeGateway: GatewayServicing {
     }
 
     func resumeSession(storedID: String, profile: String?) async throws -> LiveSession {
-        try state.withLock { state in
+        let (gate, outcome) = state.withLock { state -> (AsyncGate?, Result<LiveSession, any Error>) in
             state.calls.append("resume(\(storedID))")
-            if let error = state.resumeError { throw error }
-            return LiveSession(
+            if let error = state.resumeError { return (state.resumeGate, .failure(error)) }
+            let live = LiveSession(
                 runtimeID: "rt-\(storedID)", storedID: storedID, running: state.resumeRunning, model: "test-model",
                 openRequests: state.resumeOpenRequests
             )
+            return (state.resumeGate, .success(live))
         }
+        await gate?.wait()
+        return try outcome.get()
     }
 
     func submit(runtimeID: String, text: String) async throws -> SubmitReceipt {

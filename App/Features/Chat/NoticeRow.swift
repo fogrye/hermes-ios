@@ -8,7 +8,7 @@ struct NoticeRow: View, Equatable {
     let canRetry: Bool
     let onRetry: () -> Void
 
-    nonisolated static func == (lhs: NoticeRow, rhs: NoticeRow) -> Bool {
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.notice == rhs.notice && lhs.canRetry == rhs.canRetry
     }
 

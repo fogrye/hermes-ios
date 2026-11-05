@@ -65,7 +65,7 @@ struct BotRow: View {
             if let model = bot.model, !model.isEmpty {
                 Text(model)
                     .font(.caption)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
                     .lineLimit(isLargeText ? 2 : 1)
             }
         }

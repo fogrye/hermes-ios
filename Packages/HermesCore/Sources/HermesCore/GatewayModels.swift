@@ -89,7 +89,14 @@ public struct ToolCompletion: Hashable, Sendable {
     public var result: JSONValue?
     public var summary: String?
 
-    public init(toolID: String, name: String, args: JSONValue? = nil, duration: TimeInterval? = nil, result: JSONValue? = nil, summary: String? = nil) {
+    public init(
+        toolID: String,
+        name: String,
+        args: JSONValue? = nil,
+        duration: TimeInterval? = nil,
+        result: JSONValue? = nil,
+        summary: String? = nil
+    ) {
         self.toolID = toolID
         self.name = name
         self.args = args
@@ -116,8 +123,15 @@ public struct ApprovalRequest: Hashable, Sendable {
     /// The approval queue's own id (`params.request_id`); `approval.cancelled` events list these, not the `srq-…` id.
     public var approvalRequestID: String?
 
-    public init(id: String, sessionID: String?, command: String, description: String, choices: [ApprovalChoice], toolName: String?,
-                approvalRequestID: String? = nil) {
+    public init(
+        id: String,
+        sessionID: String?,
+        command: String,
+        description: String,
+        choices: [ApprovalChoice],
+        toolName: String?,
+        approvalRequestID: String? = nil
+    ) {
         self.id = id
         self.sessionID = sessionID
         self.command = command

@@ -19,8 +19,11 @@ private func bearer(_ access: String = "OLD", refresh: String? = "RT", expiresIn
 }
 
 private func makeClient(
-    _ credential: Credential = bearer(), server: ServerAddress = testServer, store: (any AccountStoring)? = nil,
-    expired: Counter = Counter(), transport: FakeHTTPTransport
+    _ credential: Credential = bearer(),
+    server: ServerAddress = testServer,
+    store: (any AccountStoring)? = nil,
+    expired: Counter = Counter(),
+    transport: FakeHTTPTransport
 ) -> DashboardClient {
     DashboardClient(
         account: Account(server: server, credential: credential, displayName: "Tester"), store: store, transport: transport,
@@ -254,7 +257,6 @@ struct DashboardClientAuthTests {
     }
 }
 
-
 @Suite("DashboardClient – reads")
 struct DashboardClientReadTests {
     @Test func listSessionsQueryAndBackfilledPinnedRows() async throws {
@@ -295,7 +297,11 @@ struct DashboardClientReadTests {
 
     @Test func messagesRequestAndDecoding() async throws {
         let transport = FakeHTTPTransport { _ in
-            .json(#"{"session_id":"s","messages":[{"id":1,"role":"user","content":"hi"},{"id":2,"role":"assistant","content":"yo"}],"pagination":{"limit":500,"offset":0,"order":"oldest","returned":2}}"#)
+            .json(
+                #"{"session_id":"s","messages":[{"id":1,"role":"user","content":"hi"},"#
+                    + #"{"id":2,"role":"assistant","content":"yo"}],"#
+                    + #""pagination":{"limit":500,"offset":0,"order":"oldest","returned":2}}"#
+            )
         }
         let rows = try await makeClient(transport: transport).messages(sessionID: "s", profile: "default")
         #expect(rows.map(\.content) == ["hi", "yo"])
@@ -307,7 +313,11 @@ struct DashboardClientReadTests {
     @Test func messagesFollowServerPagination() async throws {
         let transport = FakeHTTPTransport { request in
             switch request.query["offset"] {
-            case nil: .json(#"{"messages":[{"id":1,"role":"user","content":"a"},{"id":2,"role":"assistant","content":"b"}],"pagination":{"limit":2}}"#)
+            case nil:
+                .json(
+                    #"{"messages":[{"id":1,"role":"user","content":"a"},{"id":2,"role":"assistant","content":"b"}],"#
+                        + #""pagination":{"limit":2}}"#
+                )
             case "2": .json(#"{"messages":[{"id":3,"role":"user","content":"c"}],"pagination":{"limit":2}}"#)
             default: .json(#"{"messages":[]}"#)
             }
@@ -392,7 +402,8 @@ struct DashboardClientMutationTests {
         #expect(body["expected_generation"] == .number(2))
         #expect(UUID(uuidString: try #require(body["request_id"]?.stringValue)) != nil)
         // Integers stay integers on the wire.
-        let raw = String(decoding: try #require(patch.request.httpBody), as: UTF8.self)
+        let patchBody = try #require(patch.request.httpBody)
+        let raw = try #require(String(bytes: patchBody, encoding: .utf8))
         #expect(raw.contains(#""expected_revision":4"#) && !raw.contains("4.0"))
     }
 

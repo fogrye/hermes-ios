@@ -45,7 +45,9 @@ public final class URLSessionWebSocketTransport: WebSocketTransport {
         do {
             switch try await task.receive() {
             case let .string(text): return text
-            case let .data(data): return String(decoding: data, as: UTF8.self)
+            case let .data(data):
+                // swiftlint:disable:next optional_data_string_conversion - lossy decode is intended; a bad byte must not fail the frame
+                return String(decoding: data, as: UTF8.self)
             @unknown default: throw GatewayError.decoding("unknown WebSocket message")
             }
         } catch let error as GatewayError {

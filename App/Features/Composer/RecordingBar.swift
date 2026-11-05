@@ -19,11 +19,7 @@ struct RecordingBar: View {
             .accessibilityLabel("Cancel recording")
             .accessibilityIdentifier("composer.record.cancel")
 
-            Circle()
-                .fill(.red)
-                .frame(width: 8, height: 8)
-                .phaseAnimator([0.35, 1]) { view, opacity in view.opacity(opacity) } animation: { _ in .easeInOut(duration: 0.6) }
-                .accessibilityHidden(true)
+            PulsingDot(color: .red)
 
             LevelMeter(level: model.level)
                 .frame(height: 30)
@@ -38,7 +34,7 @@ struct RecordingBar: View {
             Button(action: model.finishDictation) {
                 Image(systemName: "checkmark")
                     .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Color.black.opacity(0.85))
                     .frame(width: 36, height: 36)
                     .background(Color.accentColor, in: Circle())
                     .frame(width: 44, height: 44)
@@ -101,11 +97,13 @@ struct LevelMeter: View {
 
     var body: some View {
         GeometryReader { proxy in
+            // Only as many bars as fit (bar + gap = 6 pt), newest on the right; never wider than the space offered.
+            let shown = Array(samples.suffix(max(1, Int(proxy.size.width / 6))))
             HStack(alignment: .center, spacing: 3) {
-                ForEach(samples.indices, id: \.self) { index in
+                ForEach(shown.indices, id: \.self) { index in
                     Capsule()
-                        .fill(Color.accentColor.opacity(0.35 + 0.65 * Double(index) / Double(max(1, samples.count - 1))))
-                        .frame(width: 3, height: max(3, CGFloat(samples[index]) * proxy.size.height))
+                        .fill(Color.accentColor.opacity(0.35 + 0.65 * Double(index) / Double(max(1, shown.count - 1))))
+                        .frame(width: 3, height: max(3, CGFloat(shown[index]) * proxy.size.height))
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
@@ -113,7 +111,7 @@ struct LevelMeter: View {
         .onChange(of: level) { _, newLevel in
             var next = samples
             next.removeFirst()
-            next.append(min(1, max(0, newLevel)))
+            next.append(newLevel.isFinite ? min(1, max(0, newLevel)) : 0)
             if reduceMotion {
                 samples = next
             } else {

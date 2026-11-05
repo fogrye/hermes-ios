@@ -156,7 +156,7 @@ private struct PickedFile: Transferable {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             let copy = directory.appendingPathComponent(received.file.lastPathComponent)
             try FileManager.default.copyItem(at: received.file, to: copy)
-            return PickedFile(url: copy)
+            return Self(url: copy)
         }
     }
 }

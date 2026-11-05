@@ -83,7 +83,6 @@ struct LoginView: View {
                 .padding(.horizontal, Theme.Spacing.xs)
             TextField("https://gateway.example.com/hermes", text: $model.urlText)
                 .keyboardType(.URL)
-                .textContentType(.URL)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .submitLabel(.go)
@@ -102,7 +101,7 @@ struct LoginView: View {
                 focus = nil
                 Task { await model.continueTapped() }
             } label: {
-                Text("Continue").frame(maxWidth: .infinity)
+                Text("Continue").frame(maxWidth: .infinity).onAccentLabel()
             }
             .buttonStyle(.glassProminent)
             .controlSize(.large)
@@ -138,9 +137,9 @@ struct LoginView: View {
             if discovery.requiresSignIn, !discovery.passwordProviders.isEmpty {
                 passwordSection(discovery.passwordProviders[0])
             }
-            if discovery.requiresSignIn, !discovery.browserProviders.isEmpty {
+            if !model.browserOptions.isEmpty {
                 if !discovery.passwordProviders.isEmpty { orDivider }
-                browserSection(discovery.browserProviders)
+                browserSection(model.browserOptions)
             }
             tokenSection
         }
@@ -154,7 +153,7 @@ struct LoginView: View {
             Button {
                 Task { await model.connect() }
             } label: {
-                busyLabel("Connect", busy: model.activity == .connect)
+                busyLabel("Connect", busy: model.activity == .connect).onAccentLabel()
             }
             .buttonStyle(.glassProminent)
             .controlSize(.large)
@@ -185,7 +184,7 @@ struct LoginView: View {
                 focus = nil
                 Task { await model.signInWithPassword() }
             } label: {
-                busyLabel("Sign in", busy: model.activity == .password)
+                busyLabel("Sign in", busy: model.activity == .password).onAccentLabel()
             }
             .buttonStyle(.glassProminent)
             .controlSize(.large)
@@ -204,22 +203,19 @@ struct LoginView: View {
         .accessibilityHidden(true)
     }
 
-    private func browserSection(_ providers: [AuthProviderInfo]) -> some View {
+    private func browserSection(_ options: [LoginViewModel.BrowserOption]) -> some View {
         VStack(spacing: Theme.Spacing.m) {
-            ForEach(providers) { provider in
+            ForEach(options) { option in
                 Button {
                     focus = nil
-                    Task { await model.signInWithBrowser(provider: provider) }
+                    Task { await model.signInWithBrowser(provider: option.provider) }
                 } label: {
-                    busyLabel(
-                        "Sign in with \(provider.displayName)",
-                        busy: model.activity == .browser(provider: provider.name)
-                    )
+                    busyLabel(option.title, busy: model.activity == .browser(provider: option.provider.name))
                 }
                 .buttonStyle(.glass)
                 .controlSize(.large)
                 .disabled(model.isBusy)
-                .accessibilityIdentifier("login.browser.\(provider.name)")
+                .accessibilityIdentifier("login.browser.\(option.provider.name)")
             }
         }
     }

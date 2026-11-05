@@ -64,7 +64,8 @@ struct ReviewFixesTests {
         var running = loaded
         running.status = .running
         #expect(ToolPresentation.describe(running).title == "Loading skill deploy")
-        #expect(ToolPresentation.summarize([loaded, activity("terminal", args: ["command": .string("ls")])]) == "Loaded skill deploy, ran 1 command")
+        let summary = ToolPresentation.summarize([loaded, activity("terminal", args: ["command": .string("ls")])])
+        #expect(summary == "Loaded skill deploy, ran 1 command")
         #expect(ToolPresentation.presentVerb(forToolNamed: "skill_view") == "Loading")
         #if canImport(AppKit)
         #expect(NSImageSymbolExists("book"))

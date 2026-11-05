@@ -13,6 +13,8 @@ final class AppSession {
     let gateway: any GatewayServicing
     let preferences: Preferences
     let media: MediaFactory
+    /// Half-typed messages of this account's chats, kept while the app runs.
+    let drafts = ChatDraftStore()
     let chatList: ChatListViewModel
     let bots: BotsViewModel
     let settings: SettingsViewModel

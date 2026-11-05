@@ -20,8 +20,9 @@ struct CodeLexer {
 
     // MARK: Emission
 
+    /// Token boundaries are ASCII bytes (see the type comment), so every slice is valid UTF-8.
     private func text(_ s: Int, _ e: Int) -> String {
-        String(decoding: b[s..<e], as: UTF8.self)
+        String(validating: b[s..<e], as: UTF8.self) ?? ""
     }
 
     private mutating func emit(_ kind: CodeToken.Kind, _ s: Int, _ e: Int) {
@@ -121,27 +122,35 @@ struct CodeLexer {
                 scanNumber()
                 continue
             }
-            if spec.atAttributes, c == 0x40, i + 1 < n, isIdentStart(b[i + 1]) {
-                let s = i
-                i += 1
-                while i < n, isIdentChar(b[i]) || b[i] == 0x2E { i += 1 }
-                while i > s + 1, b[i - 1] == 0x2E { i -= 1 }
-                emit(.keyword, s, i)
-                continue
-            }
-            if spec.hashDirectives, c == 0x23, i + 1 < n, Self.isLetter(b[i + 1]) {
-                let s = i
-                i += 1
-                while i < n, isIdentChar(b[i]) { i += 1 }
-                emit(.keyword, s, i)
-                continue
-            }
+            if scanAtAttribute(c) { continue }
+            if scanHashDirective(c) { continue }
             if isIdentStart(c) {
                 scanWord()
                 continue
             }
             i += 1
         }
+    }
+
+    /// `@Attribute` / `@a.b.c` in languages with at-attributes; returns whether one was consumed.
+    private mutating func scanAtAttribute(_ c: UInt8) -> Bool {
+        guard spec.atAttributes, c == 0x40, i + 1 < n, isIdentStart(b[i + 1]) else { return false }
+        let s = i
+        i += 1
+        while i < n, isIdentChar(b[i]) || b[i] == 0x2E { i += 1 }
+        while i > s + 1, b[i - 1] == 0x2E { i -= 1 }
+        emit(.keyword, s, i)
+        return true
+    }
+
+    /// `#directive` in languages with hash directives; returns whether one was consumed.
+    private mutating func scanHashDirective(_ c: UInt8) -> Bool {
+        guard spec.hashDirectives, c == 0x23, i + 1 < n, Self.isLetter(b[i + 1]) else { return false }
+        let s = i
+        i += 1
+        while i < n, isIdentChar(b[i]) { i += 1 }
+        emit(.keyword, s, i)
+        return true
     }
 
     // MARK: Strings
@@ -176,7 +185,7 @@ struct CodeLexer {
                     i += 1
                     continue
                 }
-                if (spec.family == .sql || spec.family == .yaml), i + 1 < n, b[i + 1] == q {
+                if spec.family == .sql || spec.family == .yaml, i + 1 < n, b[i + 1] == q {
                     i += 2
                     continue
                 }
@@ -292,7 +301,7 @@ struct CodeLexer {
                 i += 1
             } else if ch == 0x2E, i + 1 < n, Self.isDigit(b[i + 1]) {
                 i += 1
-            } else if (ch == 0x2B || ch == 0x2D), !hex, i > s, b[i - 1] == 0x65 || b[i - 1] == 0x45,
+            } else if ch == 0x2B || ch == 0x2D, !hex, i > s, b[i - 1] == 0x65 || b[i - 1] == 0x45,
                       i + 1 < n, Self.isDigit(b[i + 1]) {
                 i += 1
             } else {
@@ -344,20 +353,7 @@ struct CodeLexer {
             }
             if lineStart {
                 lineStart = false
-                while i < n, b[i] == 0x20 || b[i] == 0x09 { i += 1 }
-                guard i < n, b[i] != 0x0A else { continue }
-                if i == 0 || b[i - 1] == 0x0A, matches(Array("---".utf8), at: i) || matches(Array("...".utf8), at: i),
-                   i + 3 == n || Self.isWhitespace(b[i + 3]) {
-                    emit(.keyword, i, i + 3)
-                    i += 3
-                    continue
-                }
-                // Sequence markers, possibly repeated: `- - key: value`.
-                while i + 1 < n, b[i] == 0x2D, b[i + 1] == 0x20 {
-                    i += 2
-                    while i < n, b[i] == 0x20 { i += 1 }
-                }
-                _ = tryYAMLKey()
+                scanYAMLLineStart()
                 continue
             }
             if c == 0x23, commentBoundary(at: i) {
@@ -394,6 +390,24 @@ struct CodeLexer {
             }
             i += 1
         }
+    }
+
+    /// Start of a YAML line: indentation, document markers (`---`/`...`), sequence markers and a mapping key.
+    private mutating func scanYAMLLineStart() {
+        while i < n, b[i] == 0x20 || b[i] == 0x09 { i += 1 }
+        guard i < n, b[i] != 0x0A else { return }
+        if i == 0 || b[i - 1] == 0x0A, matches(Array("---".utf8), at: i) || matches(Array("...".utf8), at: i),
+           i + 3 == n || Self.isWhitespace(b[i + 3]) {
+            emit(.keyword, i, i + 3)
+            i += 3
+            return
+        }
+        // Sequence markers, possibly repeated: `- - key: value`.
+        while i + 1 < n, b[i] == 0x2D, b[i + 1] == 0x20 {
+            i += 2
+            while i < n, b[i] == 0x20 { i += 1 }
+        }
+        _ = tryYAMLKey()
     }
 
     /// At the start of a mapping entry: `key:` (plain or quoted) → `.type` token. Returns whether

@@ -183,7 +183,10 @@ struct LiveDashboardTests {
         #expect(try store.load()?.credential == .bearer(refreshed))
     }
 
-    @Test(.enabled(if: ProcessInfo.processInfo.environment["HERMES_LIVE_NEGATIVE"] == "1", "set HERMES_LIVE_NEGATIVE=1 (counts against the login rate limit)"))
+    @Test(.enabled(
+        if: ProcessInfo.processInfo.environment["HERMES_LIVE_NEGATIVE"] == "1",
+        "set HERMES_LIVE_NEGATIVE=1 (counts against the login rate limit)"
+    ))
     func wrongPasswordMapsToInvalidCredentials() async throws {
         let context = try await LiveSession.shared.value
         await #expect(throws: AuthError.invalidCredentials) {

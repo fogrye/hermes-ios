@@ -1,7 +1,7 @@
 import HermesChat
 import SwiftUI
 
-/// Full-screen image with pinch / double-tap zoom and pan.
+/// Full-screen image with pinch / double-tap zoom, pan, and swipe-down to dismiss while not zoomed.
 struct ImageViewer: View {
     let attachment: MessageAttachment
     let images: MediaImageLoader
@@ -14,19 +14,31 @@ struct ImageViewer: View {
     @State private var offset: CGSize = .zero
     @State private var settledOffset: CGSize = .zero
 
+    /// Long edge (pixels) the viewer decodes; enough to zoom into a phone photo.
+    private static let maxPixel: CGFloat = 2400
+    private static let maxZoom: CGFloat = 5
+    private static let dismissDistance: CGFloat = 120
+
+    /// Fades the black backdrop while the image is dragged down to dismiss.
+    private var backdropOpacity: Double {
+        scale > 1 ? 1 : max(0.3, 1 - Double(abs(offset.height)) / 400)
+    }
+
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            Color.black.opacity(backdropOpacity).ignoresSafeArea()
             if let image {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFit()
                     .scaleEffect(scale)
                     .offset(offset)
-                    .gesture(zoom.simultaneously(with: pan))
+                    .gesture(zoom)
+                    .simultaneousGesture(pan)
                     .onTapGesture(count: 2) { toggleZoom() }
                     .transition(.opacity)
                     .accessibilityLabel(attachment.name)
+                    .accessibilityIdentifier("imageviewer.image")
             } else if failed {
                 ContentUnavailableView("Couldn't load image", systemImage: "photo")
                     .foregroundStyle(.white)
@@ -46,29 +58,40 @@ struct ImageViewer: View {
             .accessibilityLabel("Close")
             .accessibilityIdentifier("imageviewer.close")
         }
+        .presentationBackground(.clear)
         .animation(.smooth(duration: 0.2), value: image == nil)
         .task {
-            image = await images.image(for: attachment, maxPixel: 2400)
+            image = await images.image(for: attachment, maxPixel: Self.maxPixel)
             failed = image == nil
         }
     }
 
     private var zoom: some Gesture {
         MagnifyGesture()
-            .onChanged { scale = max(1, settledScale * $0.magnification) }
+            .onChanged { scale = min(Self.maxZoom, max(1, settledScale * $0.magnification)) }
             .onEnded { _ in
                 settledScale = scale
-                if scale <= 1.01 { reset() }
+                if scale <= 1.01 { withAnimation(.smooth) { reset() } }
             }
     }
 
     private var pan: some Gesture {
         DragGesture()
             .onChanged { value in
-                guard scale > 1 else { return }
-                offset = CGSize(width: settledOffset.width + value.translation.width, height: settledOffset.height + value.translation.height)
+                offset = CGSize(
+                    width: scale > 1 ? settledOffset.width + value.translation.width : 0,
+                    height: settledOffset.height + value.translation.height
+                )
             }
-            .onEnded { _ in settledOffset = offset }
+            .onEnded { value in
+                if scale <= 1.01, abs(value.translation.height) > Self.dismissDistance {
+                    dismiss()
+                } else if scale <= 1.01 {
+                    withAnimation(.smooth) { reset() }
+                } else {
+                    settledOffset = offset
+                }
+            }
     }
 
     private func toggleZoom() {
@@ -87,35 +110,5 @@ struct ImageViewer: View {
         settledScale = 1
         offset = .zero
         settledOffset = .zero
-    }
-}
-
-/// Floating "jump to latest" button with a pulsing dot while the turn is still streaming.
-struct ScrollToBottomButton: View {
-    let isStreaming: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: "arrow.down")
-                .font(.body.weight(.semibold))
-                .frame(width: 44, height: 44)
-                .glassEffect(.regular.interactive(), in: .circle)
-                .overlay(alignment: .topTrailing) {
-                    if isStreaming {
-                        Circle()
-                            .fill(Color.accentColor)
-                            .frame(width: 10, height: 10)
-                            .phaseAnimator([false, true]) { view, phase in
-                                view.scaleEffect(phase ? 1.25 : 0.9)
-                            } animation: { _ in .easeInOut(duration: 0.7) }
-                            .offset(x: -2, y: 2)
-                            .transition(.scale.combined(with: .opacity))
-                    }
-                }
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(isStreaming ? "Scroll to latest, Hermes is replying" : "Scroll to latest")
-        .accessibilityIdentifier("chat.scrollToBottom")
     }
 }

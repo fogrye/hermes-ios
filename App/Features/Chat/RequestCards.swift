@@ -7,7 +7,7 @@ struct ApprovalCard: View, Equatable {
     let isAnswering: Bool
     let onAnswer: (ApprovalChoice) -> Void
 
-    nonisolated static func == (lhs: ApprovalCard, rhs: ApprovalCard) -> Bool {
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.request == rhs.request && lhs.isAnswering == rhs.isAnswering
     }
 
@@ -25,14 +25,12 @@ struct ApprovalCard: View, Equatable {
                 Text(request.description).font(.subheadline)
             }
             if !request.command.isEmpty {
-                ScrollView(.horizontal) {
-                    Text(request.command)
-                        .font(.system(size: 13, design: .monospaced))
-                        .textSelection(.enabled)
-                        .padding(Theme.Spacing.m - 2)
-                }
-                .scrollIndicators(.hidden)
-                .background(.black.opacity(0.08), in: RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
+                Text(request.command)
+                    .font(.system(.footnote, design: .monospaced))
+                    .textSelection(.enabled)
+                    .padding(Theme.Spacing.m - 2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
             }
             VStack(spacing: Theme.Spacing.s) {
                 ForEach(choices, id: \.self) { choice in
@@ -72,7 +70,7 @@ struct ClarifyCard: View, Equatable {
     let isAnswering: Bool
     let onAnswer: ([String: String]?) -> Void
 
-    nonisolated static func == (lhs: ClarifyCard, rhs: ClarifyCard) -> Bool {
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.request == rhs.request && lhs.isAnswering == rhs.isAnswering
     }
 
@@ -112,7 +110,7 @@ struct ClarifyCard: View, Equatable {
         }
         .padding(Theme.Spacing.l)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous))
+        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chat.clarify")
     }
@@ -127,16 +125,28 @@ struct ClarifyCard: View, Equatable {
             toggle(choice, in: question)
         } label: {
             HStack {
-                Image(systemName: isSelected ? (question.multiSelect ? "checkmark.square.fill" : "largecircle.fill.circle") : (question.multiSelect ? "square" : "circle"))
+                Image(systemName: Self.symbol(selected: isSelected, multi: question.multiSelect))
                     .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
                 Text(choice).foregroundStyle(.primary)
                 Spacer(minLength: 0)
             }
             .padding(Theme.Spacing.m - 2)
-            .background(.quaternary.opacity(isSelected ? 0.9 : 0.5), in: RoundedRectangle(cornerRadius: Theme.Radius.small + 2, style: .continuous))
+            .background(
+                .quaternary.opacity(isSelected ? 0.9 : 0.5),
+                in: RoundedRectangle(cornerRadius: Theme.Radius.small + 2, style: .continuous)
+            )
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    nonisolated static func symbol(selected: Bool, multi: Bool) -> String {
+        switch (selected, multi) {
+        case (true, true): "checkmark.square.fill"
+        case (true, false): "largecircle.fill.circle"
+        case (false, true): "square"
+        case (false, false): "circle"
+        }
     }
 
     private func toggle(_ choice: String, in question: ClarifyQuestion) {

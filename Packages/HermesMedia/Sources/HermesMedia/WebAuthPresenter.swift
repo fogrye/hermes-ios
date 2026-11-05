@@ -16,7 +16,7 @@ public final class WebAuthPresenter: BrowserAuthPresenting {
         self.anchorProvider = anchorProvider
     }
 
-    public nonisolated func authenticate<T: Sendable>(
+    nonisolated public func authenticate<T: Sendable>(
         at url: URL, until: @escaping @Sendable () async throws -> T
     ) async throws -> T {
         typealias Outcome = AuthRaceOutcome<T>

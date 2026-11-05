@@ -51,7 +51,10 @@ struct LoginViewModelTests {
         await model.continueTapped()
 
         #expect(model.stage == .address)
-        #expect(model.errorMessage == "Hermes can't reach that address. Check the URL and that the other computer is running Hermes — sign-in options appear once it answers.")
+        #expect(
+            model.errorMessage == "Hermes can't reach that address. Check the URL and that the other computer is running Hermes — "
+                + "sign-in options appear once it answers."
+        )
     }
 
     @Test func unparseableTextStillEnablesContinueAndExplainsOnTap() async {
@@ -263,6 +266,42 @@ struct LoginViewModelTests {
         await model.signInWithBrowser(provider: providers[0])
         #expect(model.errorMessage == "The sign-in window closed before authentication completed.")
         #expect(signedIn.all.isEmpty)
+    }
+
+    @Test func aPasswordOnlyGatewayStillOffersTheBrowserRoute() async throws {
+        let (model, auth, _, signedIn) = makeModel()
+        model.urlText = "127.0.0.1:9119"
+        await model.continueTapped()
+
+        let option = try #require(model.browserOptions.first)
+        #expect(model.browserOptions.count == 1)
+        #expect(option.title == "Sign in with browser")
+        #expect(option.provider.name == "basic")
+
+        await model.signInWithBrowser(provider: option.provider)
+        #expect(auth.calls.last == "browser(basic)")
+        #expect(signedIn.all == [FakeAuth.account])
+    }
+
+    @Test func interactiveProvidersComeFirstAndPasswordProviderGetsTheGenericBrowserButton() async {
+        let providers = [
+            AuthProviderInfo(name: "basic", displayName: "Username & Password", supportsPassword: true),
+            AuthProviderInfo(name: "nous", displayName: "Nous Research", supportsPassword: false),
+        ]
+        let auth = FakeAuth(discovery: FakeAuth.discovery(providers: providers))
+        let (model, _, _, _) = makeModel(auth: auth)
+        model.urlText = "127.0.0.1:9119"
+        await model.continueTapped()
+
+        #expect(model.browserOptions.map(\.title) == ["Sign in with Nous Research", "Sign in with browser"])
+    }
+
+    @Test func aGatewayWithoutAuthOffersNoBrowserRoute() async {
+        let auth = FakeAuth(discovery: FakeAuth.discovery(authRequired: false))
+        let (model, _, _, _) = makeModel(auth: auth)
+        model.urlText = "127.0.0.1:9119"
+        await model.continueTapped()
+        #expect(model.browserOptions.isEmpty)
     }
 
     @Test func tokenSignInTrimsWhitespace() async {

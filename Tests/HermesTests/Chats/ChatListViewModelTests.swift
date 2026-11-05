@@ -491,7 +491,9 @@ struct ChatListViewModelTests {
         #expect(await eventually { hold.gate.isWaiting })
 
         g.base.update {
-            $0.sessionsResult = .success(SessionPage(sessions: [makeSession("a"), makeSession("b", hoursAgo: 2), makeSession("c", hoursAgo: 3)], total: 3))
+            $0.sessionsResult = .success(SessionPage(
+                sessions: [makeSession("a"), makeSession("b", hoursAgo: 2), makeSession("c", hoursAgo: 3)], total: 3
+            ))
         }
         await g.model.refresh()
         #expect(g.model.sessions.map(\.id) == ["a", "b", "c"])
@@ -522,7 +524,10 @@ struct ChatListViewModelTests {
         #expect(g.model.sessions[0].unread, "the concurrent unread change survives the rollback")
         #expect(g.model.toast?.text == "Pin failed")
     }
+}
 
+// Search-only rows, pagination and time rollover; a separate extension keeps the suite under the type-length limit.
+extension ChatListViewModelTests {
     // MARK: Rows that only exist in the server search result
 
     private func searchHarness() async -> (Harness, SessionSummary) {
@@ -591,7 +596,7 @@ struct ChatListViewModelTests {
 
         await h.model.refresh()   // the tail of `sessions` is still all pins
         for pin in pins { await h.model.rowAppeared(pin) }
-        #expect(h.listCalls.filter { $0 == "listSessions(offset:3)" }.isEmpty)
+        #expect(!h.listCalls.contains("listSessions(offset:3)"))
 
         await h.model.rowAppeared(recents[2])
         #expect(h.listCalls.contains("listSessions(offset:3)"), "the last row on screen loads the next page")

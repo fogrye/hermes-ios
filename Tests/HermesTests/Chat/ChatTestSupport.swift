@@ -19,7 +19,9 @@ final class ChatHarness {
         target: ChatTarget,
         history: [RawMessage] = [],
         transcriber: SpeechTranscribing = FakeTranscriber(result: .success("")),
-        configure: (FakeDashboard, FakeGateway) -> Void = { _, _ in }
+        drafts: ChatDraftStore = ChatDraftStore(),
+        configure: (FakeDashboard, FakeGateway) -> Void = { _, _ in },
+        sleep: @escaping Sleep = { _ in }
     ) {
         let suite = "hermes.tests.\(UUID().uuidString)"
         preferences = Preferences(defaults: UserDefaults(suiteName: suite)!)
@@ -29,14 +31,22 @@ final class ChatHarness {
         model = ChatViewModel(
             target: target, dashboard: dashboard, gateway: gateway, preferences: preferences,
             makeRecorder: { recorder }, makeTranscriber: { transcriber },
-            haptics: .none, sleep: { _ in }
+            drafts: drafts, haptics: .none, sleep: sleep
         )
     }
 
-    /// Starts `run()` and waits until the gateway sees the subscription and the open attempt has settled.
-    func start(expecting phase: ChatViewModel.Phase = .ready) async {
+    /// Starts `run()` without waiting for anything (for tests that gate the open on purpose).
+    func begin() {
         runTask = Task { [model] in await model.run() }
-        let reached = await eventually { gateway.hasEventSubscribers && model.phase == phase }
+    }
+
+    /// Starts `run()` and waits until the gateway sees the subscription, the socket state was processed and the
+    /// open attempt has settled.
+    func start(expecting phase: ChatViewModel.Phase = .ready) async {
+        begin()
+        let reached = await eventually {
+            gateway.hasEventSubscribers && model.connection == .connected && model.phase == phase
+        }
         #expect(reached, "chat never reached phase \(phase)")
     }
 
@@ -57,7 +67,9 @@ final class ChatHarness {
 }
 
 enum Fixture {
-    static func summary(id: String = "s1", title: String? = "List two fruits", pinned: Bool = false, profile: String? = nil) -> SessionSummary {
+    static func summary(
+        id: String = "s1", title: String? = "List two fruits", pinned: Bool = false, profile: String? = nil
+    ) -> SessionSummary {
         SessionSummary(id: id, title: title, pinned: pinned, model: "anthropic/claude-opus-4.6", profile: profile)
     }
 

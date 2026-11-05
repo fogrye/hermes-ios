@@ -2,28 +2,36 @@ import HermesChat
 import HermesCore
 import SwiftUI
 
-/// A conversation: streaming transcript anchored at the bottom, composer in the bottom safe-area inset.
+/// A conversation: streaming transcript pinned to the bottom, composer in the bottom safe-area inset.
 struct ChatView: View {
     let model: ChatViewModel
 
     @Environment(\.dismiss) private var dismiss
     @State private var scrollPosition = ScrollPosition(edge: .bottom)
-    @State private var isAtBottom = true
+    /// True while the transcript follows its end (new content scrolls into view). Only the user's own scrolling
+    /// turns it off; layout changes (streaming growth, the composer resizing, the keyboard) never do.
+    @State private var isFollowing = true
+    @State private var scrollPhase = ScrollPhase.idle
     @State private var viewing: MessageAttachment?
     @State private var toast: ToastMessage?
     @State private var isRenaming = false
     @State private var renameText = ""
     @State private var isConfirmingDelete = false
 
+    /// How far (pt) the user may sit above the end and still count as "at the bottom".
+    private static let bottomTolerance: CGFloat = 32
+    private static let statusID = "status-line"
+
     init(model: ChatViewModel) {
         self.model = model
     }
 
     var body: some View {
-        content
+        let rows = model.rows
+        content(rows)
             .overlay(alignment: .bottomTrailing) {
-                if !isAtBottom, !model.rows.isEmpty {
-                    ScrollToBottomButton(isStreaming: model.isRunning) { scrollToBottom() }
+                if !isFollowing, !rows.isEmpty {
+                    ScrollToBottomButton(isStreaming: model.isRunning, action: jumpToBottom)
                         .padding(.trailing, Theme.Spacing.l)
                         .padding(.bottom, Theme.Spacing.s)
                         .transition(.scale(scale: 0.6).combined(with: .opacity))
@@ -43,7 +51,10 @@ struct ChatView: View {
                 toast = .error(message)
                 model.errorMessage = nil
             }
-            .onChange(of: model.sendCount) { scrollToBottom() }
+            .onChange(of: model.sendCount) {
+                isFollowing = true
+                scrollToEnd()
+            }
             .fullScreenCover(item: $viewing) { attachment in
                 ImageViewer(attachment: attachment, images: model.images)
             }
@@ -66,9 +77,9 @@ struct ChatView: View {
     // MARK: Transcript
 
     @ViewBuilder
-    private var content: some View {
+    private func content(_ rows: [ChatRow]) -> some View {
         switch model.phase {
-        case .failed(let message) where model.rows.isEmpty:
+        case .failed(let message) where rows.isEmpty:
             ContentUnavailableView {
                 Label("Couldn't open chat", systemImage: "exclamationmark.triangle")
             } description: {
@@ -78,46 +89,73 @@ struct ChatView: View {
                     .buttonStyle(.borderedProminent)
                     .accessibilityIdentifier("chat.reload")
             }
-        case .loading where model.rows.isEmpty:
+        case .loading where rows.isEmpty:
             TranscriptSkeleton()
         default:
-            transcript
+            transcript(rows)
         }
     }
 
-    private var transcript: some View {
-        let rows = model.rows
+    private func transcript(_ rows: [ChatRow]) -> some View {
         let retryID = retryNoticeID(in: rows)
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: Theme.Spacing.l) {
                 ForEach(rows) { row in
-                    ChatRowView(row: row, model: model, offersRetry: row.id == retryID, onOpenImage: { viewing = $0 })
-                        .equatable()
-                        .transition(.opacity.combined(with: .offset(y: 8)))
+                    ChatRowView(
+                        row: row, expansion: model.expansion(of: row),
+                        isAnswering: Self.isAnswering(row, in: model.answeringRequestIDs),
+                        offersRetry: row.id == retryID, animatesIn: model.freshRowIDs.contains(row.id),
+                        actions: actions
+                    )
+                    .equatable()
                 }
                 if model.showsStatusLine {
                     StatusLine(text: model.statusLabel, startedAt: model.transcript.turnStartedAt)
-                        .transition(.opacity)
+                        .fadesIn()
+                        .id(Self.statusID)
                 }
             }
             .padding(.horizontal, Theme.Spacing.l)
             .padding(.top, Theme.Spacing.s)
-            .padding(.bottom, Theme.Spacing.l)
-            .animation(.smooth(duration: 0.25), value: rows.count)
-            .animation(.smooth(duration: 0.2), value: model.showsStatusLine)
         }
-        .defaultScrollAnchor(.bottom)
+        .contentMargins(.bottom, Theme.Spacing.l, for: .scrollContent)
+        // Start at the end, and keep short transcripts at the bottom. Size changes are handled explicitly below.
+        .defaultScrollAnchor(.bottom, for: .initialOffset)
+        .defaultScrollAnchor(.bottom, for: .alignment)
         .scrollPosition($scrollPosition)
         .scrollDismissesKeyboard(.interactively)
-        .onScrollGeometryChange(for: Bool.self) { geometry in
-            geometry.visibleRect.maxY >= geometry.contentSize.height - 48
-        } action: { _, atBottom in
-            withAnimation(.snappy(duration: 0.2)) { isAtBottom = atBottom }
+        .onScrollPhaseChange { _, newPhase in scrollPhase = newPhase }
+        // The user's own scrolling decides whether the end is followed.
+        .onScrollGeometryChange(for: CGFloat.self) { Self.distanceFromBottom($0) } action: { _, distance in
+            switch scrollPhase {
+            case .interacting, .decelerating, .animating:
+                let following = distance <= Self.bottomTolerance
+                if following != isFollowing { withAnimation(.snappy(duration: 0.2)) { isFollowing = following } }
+            case .idle, .tracking:
+                break
+            }
+        }
+        // While following, any change of the scrollable extent re-pins to the end without animation: a taller or
+        // shorter row, a composer that grew or shrank (the bottom inset), the keyboard (the container height).
+        .onScrollGeometryChange(for: ScrollExtent.self) { ScrollExtent($0) } action: { _, _ in
+            if isFollowing { scrollToEnd() }
         }
         .overlay {
             if rows.isEmpty, model.phase == .ready { EmptyChat(isBot: isBot) }
         }
         .accessibilityIdentifier("chat.transcript")
+    }
+
+    private var actions: ChatRowActions {
+        ChatRowActions(
+            toggle: { id in withAnimation(.smooth(duration: 0.25)) { model.toggleExpanded(id) } },
+            openImage: { viewing = $0 },
+            retryMessage: { model.retry(messageID: $0) },
+            retryTurn: { model.retryLastTurn() },
+            answerApproval: { model.answer($0, choice: $1) },
+            answerClarify: { model.answer($0, answers: $1) },
+            images: model.images
+        )
     }
 
     private var isBot: Bool {
@@ -130,8 +168,35 @@ struct ChatView: View {
         return rows.last?.id
     }
 
-    private func scrollToBottom() {
-        withAnimation(.smooth) { scrollPosition.scrollTo(edge: .bottom) }
+    private static func isAnswering(_ row: ChatRow, in ids: Set<String>) -> Bool {
+        guard !ids.isEmpty, case let .request(request) = row else { return false }
+        return ids.contains(request.id)
+    }
+
+    private func jumpToBottom() {
+        isFollowing = true
+        withAnimation(.smooth) { scrollToEnd() }
+    }
+
+    /// The last thing in the transcript: pinning aligns its bottom with the visible bottom. (`scrollTo(edge: .bottom)` alone
+    /// leaves the view short once content grew below a position that already is "at the bottom edge", so the end is
+    /// targeted by identity.)
+    private var endTargetID: String? {
+        model.showsStatusLine ? Self.statusID : model.rows.last?.id
+    }
+
+    private func scrollToEnd() {
+        if let id = endTargetID {
+            scrollPosition.scrollTo(id: id, anchor: .bottom)
+        } else {
+            scrollPosition.scrollTo(edge: .bottom)
+        }
+    }
+
+    /// Points between the visible bottom edge and the end of the content (0 at the end, negative when overscrolled).
+    /// The visible bottom is the container's, minus the bottom inset the composer occupies.
+    nonisolated static func distanceFromBottom(_ geometry: ScrollGeometry) -> CGFloat {
+        geometry.contentSize.height + geometry.contentInsets.bottom - geometry.visibleRect.maxY
     }
 
     // MARK: Toolbar
@@ -180,40 +245,15 @@ struct ChatView: View {
     }
 }
 
-/// Empty conversation placeholder.
-private struct EmptyChat: View {
-    let isBot: Bool
+/// What changes the scrollable extent: content height, bottom inset (composer) and container height (keyboard).
+private struct ScrollExtent: Equatable {
+    var contentHeight: CGFloat
+    var bottomInset: CGFloat
+    var containerHeight: CGFloat
 
-    var body: some View {
-        Image(systemName: isBot ? "person.crop.circle.badge.questionmark" : "sparkles")
-            .font(.system(size: 44, weight: .light))
-            .foregroundStyle(.tertiary)
-            .symbolEffect(.pulse, options: .repeat(2))
-            .accessibilityHidden(true)
-            .allowsHitTesting(false)
-    }
-}
-
-/// Redacted placeholder rows while the stored transcript loads.
-private struct TranscriptSkeleton: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.l) {
-            HStack {
-                Spacer(minLength: 80)
-                RoundedRectangle(cornerRadius: Theme.Radius.bubble).fill(.quaternary).frame(height: 44)
-            }
-            VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-                ForEach([1.0, 0.92, 0.6], id: \.self) { fraction in
-                    RoundedRectangle(cornerRadius: 6).fill(.quaternary)
-                        .frame(height: 14)
-                        .containerRelativeFrame(.horizontal) { width, _ in (width - 32) * fraction }
-                }
-            }
-            Spacer()
-        }
-        .padding(Theme.Spacing.l)
-        .shimmering()
-        .accessibilityLabel("Opening chat")
-        .accessibilityIdentifier("chat.loading")
+    init(_ geometry: ScrollGeometry) {
+        contentHeight = geometry.contentSize.height
+        bottomInset = geometry.contentInsets.bottom
+        containerHeight = geometry.containerSize.height
     }
 }

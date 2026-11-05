@@ -1,5 +1,27 @@
 import HermesChat
+import HermesCore
 import SwiftUI
+
+/// The formatted ARGUMENTS / RESULT of an expanded tool row, formatted once per value (a running tool re-renders
+/// on every progress event, and pretty-printing a large result is not free).
+private final class ToolPayloadMemo {
+    private var arguments: (value: JSONValue?, text: String?)?
+    private var result: (value: JSONValue?, text: String?)?
+
+    func argumentsText(_ value: JSONValue?) -> String? {
+        if let arguments, arguments.value == value { return arguments.text }
+        let text = ChatFormat.payload(value)
+        arguments = (value, text)
+        return text
+    }
+
+    func resultText(_ value: JSONValue?) -> String? {
+        if let result, result.value == value { return result.text }
+        let text = ChatFormat.payload(value)
+        result = (value, text)
+        return text
+    }
+}
 
 /// One tool call: glyph + "Ran echo hi" + duration; tap expands ARGUMENTS and RESULT.
 struct ToolRow: View, Equatable {
@@ -7,19 +29,22 @@ struct ToolRow: View, Equatable {
     let isExpanded: Bool
     let onToggle: () -> Void
 
-    nonisolated static func == (lhs: ToolRow, rhs: ToolRow) -> Bool {
+    @State private var memo = ToolPayloadMemo()
+    @ScaledMetric(relativeTo: .subheadline) private var glyphWidth: CGFloat = 18
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.tool == rhs.tool && lhs.isExpanded == rhs.isExpanded
     }
 
     var body: some View {
         let description = ToolPresentation.describe(tool)
-        let arguments = isExpanded ? ChatFormat.payload(tool.arguments) : nil
-        let result = isExpanded ? ChatFormat.payload(tool.result) : nil
+        let arguments = isExpanded ? memo.argumentsText(tool.arguments) : nil
+        let result = isExpanded ? memo.resultText(tool.result) : nil
         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
             Button(action: onToggle) {
                 HStack(spacing: Theme.Spacing.s) {
                     glyph(description)
-                        .frame(width: 18)
+                        .frame(width: glyphWidth)
                     Text(description.title)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -36,6 +61,12 @@ struct ToolRow: View, Equatable {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .contextMenu {
+                Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = description.title }
+                if let text = ChatFormat.payload(tool.result) {
+                    Button("Copy result", systemImage: "doc.on.clipboard") { UIPasteboard.general.string = text }
+                }
+            }
             .accessibilityLabel(description.title)
             .accessibilityHint(isExpanded ? "Hides details" : "Shows arguments and result")
             .accessibilityIdentifier("chat.tool")
@@ -51,8 +82,8 @@ struct ToolRow: View, Equatable {
                         Text("No details").font(.caption).foregroundStyle(.tertiary)
                     }
                 }
-                .padding(.leading, 18 + Theme.Spacing.s)
-                .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
+                .padding(.leading, glyphWidth + Theme.Spacing.s)
+                .disclosureTransition()
             }
         }
         .animation(.smooth(duration: 0.25), value: isExpanded)
@@ -88,27 +119,34 @@ struct ToolRow: View, Equatable {
     }
 }
 
-/// Monospaced, scrollable block (max ≈240 pt) under an uppercase caption.
+/// Monospaced block under an uppercase caption. Short text sits at its natural height; long text scrolls (max ≈240 pt).
+/// `ViewThatFits` picks between the two, so no scroll view with a measured-after-the-fact height sits in the transcript.
 struct PayloadSection: View {
     let title: String
     let text: String
+
+    private static let maxHeight: CGFloat = 240
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             Text(title)
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(.tertiary)
-            ScrollView([.vertical, .horizontal]) {
-                Text(text)
-                    .font(.system(size: 12, design: .monospaced))
-                    .textSelection(.enabled)
-                    .padding(Theme.Spacing.s + 2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            ViewThatFits(in: .vertical) {
+                payloadText
+                ScrollView { payloadText }
             }
-            .frame(maxHeight: 240)
-            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxHeight: Self.maxHeight)
             .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
         }
+    }
+
+    private var payloadText: some View {
+        Text(text)
+            .font(.system(.caption, design: .monospaced))
+            .textSelection(.enabled)
+            .padding(Theme.Spacing.s + 2)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -116,21 +154,23 @@ struct PayloadSection: View {
 struct ToolGroupRow: View, Equatable {
     let rowID: String
     let tools: [ToolActivity]
-    let isExpanded: Bool
-    let onToggle: () -> Void
-    let isToolExpanded: (String) -> Bool
-    let onToggleTool: (String) -> Void
+    /// The expanded ids among the group's own id and its tools' ids.
+    let expanded: Set<String>
+    let onToggle: (String) -> Void
 
-    nonisolated static func == (lhs: ToolGroupRow, rhs: ToolGroupRow) -> Bool {
-        lhs.rowID == rhs.rowID && lhs.tools == rhs.tools && lhs.isExpanded == rhs.isExpanded
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.rowID == rhs.rowID && lhs.tools == rhs.tools && lhs.expanded == rhs.expanded
     }
 
+    @ScaledMetric(relativeTo: .subheadline) private var glyphWidth: CGFloat = 18
+
+    private var isExpanded: Bool { expanded.contains(rowID) }
     private var isRunning: Bool { tools.contains { $0.status == .running } }
-    private var failedCount: Int { tools.filter { $0.status == .failed }.count }
+    private var failedCount: Int { tools.count { $0.status == .failed } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-            Button(action: onToggle) {
+            Button { onToggle(rowID) } label: {
                 HStack(spacing: Theme.Spacing.s) {
                     Group {
                         if isRunning {
@@ -141,7 +181,7 @@ struct ToolGroupRow: View, Equatable {
                             Image(systemName: "wrench.and.screwdriver").foregroundStyle(.secondary)
                         }
                     }
-                    .frame(width: 18)
+                    .frame(width: glyphWidth)
                     Text(ToolPresentation.summarize(tools))
                         .lineLimit(2)
                         .foregroundStyle(.secondary)
@@ -164,12 +204,12 @@ struct ToolGroupRow: View, Equatable {
             if isExpanded {
                 VStack(alignment: .leading, spacing: Theme.Spacing.m) {
                     ForEach(tools) { tool in
-                        ToolRow(tool: tool, isExpanded: isToolExpanded(tool.id), onToggle: { onToggleTool(tool.id) })
+                        ToolRow(tool: tool, isExpanded: expanded.contains(tool.id), onToggle: { onToggle(tool.id) })
                             .equatable()
                     }
                 }
-                .padding(.leading, 18 + Theme.Spacing.s)
-                .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
+                .padding(.leading, glyphWidth + Theme.Spacing.s)
+                .disclosureTransition()
             }
         }
         .animation(.smooth(duration: 0.25), value: isExpanded)

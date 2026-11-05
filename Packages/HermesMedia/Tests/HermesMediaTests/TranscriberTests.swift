@@ -46,6 +46,7 @@ private final class CallCounter: Sendable {
     private let value = Mutex(0)
     func increment() { value.withLock { $0 += 1 } }
     var count: Int { value.withLock { $0 } }
+    var wasCalled: Bool { value.withLock { $0 > 0 } }
 }
 
 private func tempAudio(_ bytes: Data = Data("audio-bytes".utf8)) throws -> RecordedAudio {
@@ -119,7 +120,7 @@ struct FallbackSpeechTranscriberTests {
             primary: ScriptedTranscriber(outcome: .success("primary")),
             fallback: SpyTranscriber(calls: calls, outcome: .success("fallback")))
         #expect(try await transcriber.transcribe(audio) == "primary")
-        #expect(calls.count == 0)
+        #expect(!calls.wasCalled)
     }
 
     @Test func unavailablePrimaryFallsBack() async throws {
@@ -143,7 +144,7 @@ struct FallbackSpeechTranscriberTests {
             primary: ScriptedTranscriber(outcome: .failure(error)),
             fallback: SpyTranscriber(calls: calls, outcome: .success("fallback")))
         await #expect(throws: error) { try await transcriber.transcribe(audio) }
-        #expect(calls.count == 0)
+        #expect(!calls.wasCalled)
     }
 
     @Test func fallbackErrorIsPropagated() async {
@@ -151,5 +152,22 @@ struct FallbackSpeechTranscriberTests {
             primary: ScriptedTranscriber(outcome: .failure(.transcriptionUnavailable("a"))),
             fallback: ScriptedTranscriber(outcome: .failure(.transcriptionUnavailable("b"))))
         await #expect(throws: DictationError.transcriptionUnavailable("b")) { try await transcriber.transcribe(audio) }
+    }
+
+    @Test func fallbackNotifiesOnlyWhenItTakesOver() async throws {
+        let notified = CallCounter()
+        let working = FallbackSpeechTranscriber(
+            primary: ScriptedTranscriber(outcome: .success("primary")),
+            fallback: ScriptedTranscriber(outcome: .success("fallback")))
+            .notifying { notified.increment() }
+        #expect(try await working.transcribe(audio) == "primary")
+        #expect(!notified.wasCalled)
+
+        let unavailable = FallbackSpeechTranscriber(
+            primary: ScriptedTranscriber(outcome: .failure(.transcriptionUnavailable("no stt"))),
+            fallback: ScriptedTranscriber(outcome: .success("fallback")))
+            .notifying { notified.increment() }
+        #expect(try await unavailable.transcribe(audio) == "fallback")
+        #expect(notified.count == 1)
     }
 }

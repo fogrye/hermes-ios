@@ -11,6 +11,9 @@ nonisolated struct OutgoingMessage: Equatable {
 }
 
 /// State and intents of one chat screen: opens the session, streams the transcript, sends messages.
+///
+/// The type is split over several files (`+Events`, `+Sending`, `+Requests`, `+Session`); the stored state they share
+/// is declared here without `private` for that reason.
 @Observable
 final class ChatViewModel {
     enum Phase: Equatable {
@@ -22,6 +25,7 @@ final class ChatViewModel {
     /// Sent when a message has attachments but no text (matches Hermes Desktop).
     nonisolated static let imageOnlyPrompt = "What do you see in this image?"
     nonisolated static let botChatTitle = "Bot Chat"
+    nonisolated static let heldEventLimit = 5_000
 
     // MARK: Observable state
 
@@ -29,18 +33,18 @@ final class ChatViewModel {
     let composer: ComposerViewModel
     let images: MediaImageLoader
 
-    private(set) var phase: Phase = .loading
-    private(set) var transcript = ChatTranscript()
-    private(set) var title: String
+    private(set) var phase: Phase
+    var transcript = ChatTranscript()
+    var title: String
     /// Model name from `session.info` / the session result.
-    private(set) var model: String?
-    private(set) var isPinned: Bool
+    var model: String?
+    var isPinned: Bool
     private(set) var connection: GatewayConnectionState = .connecting
-    private(set) var storedSessionID: String?
+    var storedSessionID: String?
     private(set) var expandedIDs: Set<String> = []
-    private(set) var answeringRequestIDs: Set<String> = []
+    var answeringRequestIDs: Set<String> = []
     /// Bumped on every user send (the view scrolls to the bottom).
-    private(set) var sendCount = 0
+    var sendCount = 0
     /// One-shot error text for a toast (set by failed actions).
     var errorMessage: String?
 
@@ -48,33 +52,44 @@ final class ChatViewModel {
     var onSessionCreated: ((String) -> Void)?
 
     private(set) var allRows: [ChatRow] = []
+    /// Rows that appeared after the chat was loaded (they fade in; rows of the loaded history just appear).
+    private(set) var freshRowIDs: Set<String> = []
 
-    // MARK: Dependencies
+    // MARK: Dependencies and internal state (shared with the extensions)
 
-    @ObservationIgnored private let dashboard: any DashboardServicing
-    @ObservationIgnored private let gateway: any GatewayServicing
-    @ObservationIgnored private let preferences: Preferences
-    @ObservationIgnored private let now: () -> Date
-    @ObservationIgnored private let sleep: Sleep
-    @ObservationIgnored private let coalescingInterval: Duration
+    @ObservationIgnored let dashboard: any DashboardServicing
+    @ObservationIgnored let gateway: any GatewayServicing
+    @ObservationIgnored let preferences: Preferences
+    @ObservationIgnored let drafts: ChatDraftStore
+    @ObservationIgnored let now: () -> Date
+    @ObservationIgnored let sleep: Sleep
+    @ObservationIgnored let coalescingInterval: Duration
 
-    // MARK: Internal state
-
-    @ObservationIgnored private var runtime: LiveSession?
-    @ObservationIgnored private var sessionTask: Task<LiveSession, any Error>?
-    @ObservationIgnored private var deliveryChain: Task<Void, Never>?
-    @ObservationIgnored private var pendingEvents: [GatewayEvent] = []
-    @ObservationIgnored private var flushTask: Task<Void, Never>?
-    @ObservationIgnored private var outgoing: [String: OutgoingMessage] = [:]
-    @ObservationIgnored private var answered: [AnsweredRequest] = []
-    @ObservationIgnored private var eventCount = 0
-    @ObservationIgnored private var needsAttach = true
-    /// > 0 while a resume/create/history load is in flight: events wait in `heldEvents` until the runtime id is adopted.
-    @ObservationIgnored private var holdDepth = 0
-    @ObservationIgnored private var heldEvents: [GatewayEvent] = []
-    nonisolated private static let heldEventLimit = 5_000
-    @ObservationIgnored private var hasLoadedHistory = false
-    @ObservationIgnored private var untitled: String
+    @ObservationIgnored var runtime: LiveSession?
+    /// The one in-flight `session.resume` (reconnect attach and a send racing it share it).
+    @ObservationIgnored var resumeTask: Task<LiveSession, any Error>?
+    /// The one in-flight `session.create` (overlapping first sends create a single session).
+    @ObservationIgnored var creationTask: Task<LiveSession, any Error>?
+    @ObservationIgnored var deliveryChain: Task<Void, Never>?
+    @ObservationIgnored var pendingEvents: [GatewayEvent] = []
+    @ObservationIgnored var flushTask: Task<Void, Never>?
+    @ObservationIgnored var outgoing: [String: OutgoingMessage] = [:]
+    @ObservationIgnored var answered: [AnsweredRequest] = []
+    @ObservationIgnored var eventCount = 0
+    @ObservationIgnored var needsAttach = true
+    /// > 0 while a resume/create/history load is in flight: events and requests wait until the runtime id is adopted.
+    @ObservationIgnored var holdDepth = 0
+    @ObservationIgnored var heldEvents: [GatewayEvent] = []
+    @ObservationIgnored var heldRequests: [ServerRequest] = []
+    /// Messages whose submit succeeded while the history was being fetched: the fetch may predate them on the server.
+    @ObservationIgnored var sentDuringAttach: [UserMessage] = []
+    @ObservationIgnored var hasLoadedHistory = false
+    @ObservationIgnored var untitled: String
+    /// Display ids that keep a row's identity when the reducer re-keys a live item to its persisted id.
+    @ObservationIgnored var rowAliases: [String: String] = [:]
+    @ObservationIgnored var identitySnapshot = RowIdentity()
+    @ObservationIgnored var knownRowIDs: Set<String> = []
+    @ObservationIgnored var tracksFreshness = false
 
     init(
         target: ChatTarget,
@@ -83,6 +98,7 @@ final class ChatViewModel {
         preferences: Preferences,
         makeRecorder: @escaping () -> any VoiceRecording,
         makeTranscriber: @escaping () -> any SpeechTranscribing,
+        drafts: ChatDraftStore = ChatDraftStore(),
         haptics: ComposerHaptics = .live,
         sleep: @escaping Sleep = Sleeper.real,
         coalescingInterval: Duration = .milliseconds(33),
@@ -92,30 +108,38 @@ final class ChatViewModel {
         self.dashboard = dashboard
         self.gateway = gateway
         self.preferences = preferences
+        self.drafts = drafts
         self.sleep = sleep
         self.coalescingInterval = coalescingInterval
         self.now = now
         composer = ComposerViewModel(makeRecorder: makeRecorder, makeTranscriber: makeTranscriber, haptics: haptics)
         images = MediaImageLoader(dashboard: dashboard)
 
+        let stored: String?
         switch target {
         case let .session(summary):
             untitled = "Untitled session"
             title = summary.title ?? untitled
             isPinned = summary.pinned
             model = summary.model
-            storedSessionID = summary.id
+            stored = summary.id
         case .newChat:
             untitled = "New chat"
             title = untitled
             isPinned = false
+            stored = nil
         case let .bot(bot):
             untitled = bot.title
             title = bot.title
             isPinned = false
             model = bot.model
-            storedSessionID = bot.canonicalSession?.id
+            stored = bot.canonicalSession?.id
         }
+        storedSessionID = stored
+        // Only a chat with stored history has anything to load; an empty chat is ready at once.
+        phase = stored == nil ? .ready : .loading
+        tracksFreshness = stored == nil
+        if let key = target.draftKey, let draft = drafts.draft(for: key) { composer.draft = draft }
     }
 
     // MARK: Derived state
@@ -177,6 +201,19 @@ final class ChatViewModel {
 
     func isExpanded(_ id: String) -> Bool { expandedIDs.contains(id) }
 
+    /// The expanded ids among the ones a row owns (its own id and, for tool groups, its tools'), so a row only
+    /// re-renders when its own disclosure state changes.
+    func expansion(of row: ChatRow) -> Set<String> {
+        switch row {
+        case let .tools(id, tools):
+            expandedIDs.intersection([id] + tools.map(\.id))
+        case let .reasoning(block):
+            expandedIDs.contains(block.id) ? [block.id] : []
+        default:
+            []
+        }
+    }
+
     func toggleExpanded(_ id: String) {
         if !expandedIDs.insert(id).inserted { expandedIDs.remove(id) }
     }
@@ -184,7 +221,7 @@ final class ChatViewModel {
     // MARK: Lifecycle
 
     /// Runs for as long as the chat screen is visible: subscribes to the gateway and keeps the transcript live.
-    /// Cancel the surrounding task (SwiftUI `.task`) to stop.
+    /// Cancel the surrounding task (SwiftUI `.task`) to stop; the draft is kept for the next time this chat opens.
     func run() async {
         let events = gateway.events()
         let requests = gateway.serverRequests()
@@ -195,6 +232,7 @@ final class ChatViewModel {
         async let stateLoop: Void = consume(states)
         _ = await (eventLoop, requestLoop, stateLoop)
         flush()
+        saveDraft()
     }
 
     /// Retries opening after a failure.
@@ -202,16 +240,17 @@ final class ChatViewModel {
         await attach()
     }
 
+    func saveDraft() {
+        guard let key = target.draftKey ?? storedSessionID.map(ChatTarget.draftKey(forStoredID:)) else { return }
+        drafts.save(composer.draft, for: key)
+    }
+
     private func consume(_ events: AsyncStream<GatewayEvent>) async {
         for await event in events { receive(event) }
     }
 
     private func consume(_ requests: AsyncStream<ServerRequest>) async {
-        for await request in requests {
-            guard let runtime, request.sessionID == nil || request.sessionID == runtime.runtimeID else { continue }
-            transcript.receive(request)
-            transcriptDidChange()
-        }
+        for await request in requests { receive(request) }
     }
 
     private func consume(_ states: AsyncStream<GatewayConnectionState>) async {
@@ -228,6 +267,7 @@ final class ChatViewModel {
             case let .failed(reason):
                 needsAttach = true
                 errorMessage = reason
+                if !hasLoadedHistory, storedSessionID != nil { phase = .failed(reason) }
             case .connecting:
                 break
             }
@@ -242,22 +282,22 @@ final class ChatViewModel {
             return
         }
         beginHolding()
-        defer { endHolding() }
+        defer {
+            endHolding()
+            sentDuringAttach = []
+        }
         if !hasLoadedHistory { phase = .loading }
         do {
-            let live = try await gateway.resumeSession(storedID: stored, profile: target.profile)
-            adopt(live)
+            let live = try await resume(stored)
             let rows = try await dashboard.messages(sessionID: live.storedID, profile: target.profile)
-            if hasLoadedHistory {
-                transcript.replaceHistory(rows)
-            } else {
-                transcript = ChatTranscript(history: rows)
-                hasLoadedHistory = true
-            }
-            transcript.setRunning(live.running, at: now())
-            syncOpenRequests(live)
+            // `replaceHistory` keeps local messages that are still unsent and the pending request cards.
+            transcript.replaceHistory(rows)
+            let sentMeanwhile = reinstateMessagesSentDuringAttach()
+            transcript.setRunning(live.running || sentMeanwhile, at: now())
             phase = .ready
             transcriptDidChange()
+            hasLoadedHistory = true
+            tracksFreshness = true
         } catch is CancellationError {
             return
         } catch {
@@ -270,13 +310,54 @@ final class ChatViewModel {
         }
     }
 
-    private func adopt(_ live: LiveSession) {
+    /// A message submitted while the history was in flight may be missing from it (the fetch can predate the server's
+    /// write) and `replaceHistory` drops sent messages as "already in the history": put the missing ones back.
+    /// Returns whether any message was submitted meanwhile (its turn is then running even if the resume said idle).
+    private func reinstateMessagesSentDuringAttach() -> Bool {
+        let sent = sentDuringAttach
+        sentDuringAttach = []
+        var historyTexts = transcript.items.compactMap { item -> String? in
+            if case let .user(message) = item, !message.id.hasPrefix("local-") { return message.text }
+            return nil
+        }
+        for message in sent {
+            if let index = historyTexts.firstIndex(of: message.text) {
+                historyTexts.remove(at: index)
+            } else {
+                transcript.appendLocalUserMessage(
+                    id: message.id, text: message.text, attachments: message.attachments, at: message.timestamp ?? now()
+                )
+                transcript.updateDelivery(of: message.id, to: .sent)
+            }
+        }
+        return !sent.isEmpty
+    }
+
+    /// `session.resume` for the stored session; concurrent callers share one request. The runtime id is adopted (and
+    /// the server's open requests applied) inside the shared task, so every caller sees them once it returns.
+    func resume(_ stored: String) async throws -> LiveSession {
+        if let resumeTask { return try await resumeTask.value }
+        let profile = target.profile
+        let task = Task { () throws -> LiveSession in
+            let live = try await self.gateway.resumeSession(storedID: stored, profile: profile)
+            self.adopt(live)
+            self.syncOpenRequests(live)
+            return live
+        }
+        resumeTask = task
+        defer { resumeTask = nil }
+        return try await task.value
+    }
+
+    func adopt(_ live: LiveSession) {
         runtime = live
         storedSessionID = live.storedID
         if let liveModel = live.model, !liveModel.isEmpty { model = liveModel }
     }
 
     /// The server's open approval/clarify requests are the truth after a resume: drop cards it no longer waits for.
+    /// Runs right after the runtime id is adopted, before any further await, so requests that arrive later (they are
+    /// held until the attach finishes) are never mistaken for stale ones.
     private func syncOpenRequests(_ live: LiveSession) {
         let open = live.openRequests
         for pending in transcript.pendingRequests where !open.contains(where: { $0.id == pending.id }) {
@@ -286,363 +367,57 @@ final class ChatViewModel {
         transcriptDidChange()
     }
 
-    // MARK: Events
+    // MARK: Rows
 
-    private func receive(_ event: GatewayEvent) {
-        switch event.kind {
-        case let .requestCancelled(requestID):
-            resolve(requestID: requestID)
-            return
-        case let .approvalCancelled(requestIDs):
-            if event.sessionID == nil || event.sessionID == runtime?.runtimeID { resolveApprovals(queueIDs: requestIDs) }
-            return
-        default:
-            break
+    func transcriptDidChange() {
+        updateRowIdentity()
+        let built = ChatRow.build(
+            items: transcript.items, answered: answered, requests: transcript.pendingRequests, aliases: rowAliases
+        )
+        for row in built where knownRowIDs.insert(row.id).inserted && tracksFreshness {
+            freshRowIDs.insert(row.id)
         }
-        if holdDepth > 0 {
-            // A resume/create is in flight: the runtime id may not be adopted yet. Replayed by `endHolding()`.
-            if heldEvents.count < Self.heldEventLimit { heldEvents.append(event) }
-            return
-        }
-        accept(event)
-    }
-
-    /// Starts buffering gateway events (their runtime id may not be known yet, or history is being replaced).
-    private func beginHolding() {
-        holdDepth += 1
-    }
-
-    /// Stops buffering; once nothing else holds, events of the adopted runtime session are applied in order.
-    private func endHolding() {
-        holdDepth -= 1
-        guard holdDepth == 0 else { return }
-        let held = heldEvents
-        heldEvents = []
-        for event in held { accept(event) }
-    }
-
-    private func accept(_ event: GatewayEvent) {
-        guard let runtime, event.sessionID == runtime.runtimeID else { return }
-        eventCount += 1
-        pendingEvents.append(event)
-        switch event.kind {
-        case .messageDelta, .reasoningDelta, .thinkingStatus, .toolProgress:
-            scheduleFlush()
-        default:
-            flush()
-        }
-    }
-
-    private func scheduleFlush() {
-        guard flushTask == nil else { return }
-        flushTask = Task { [weak self, sleep, coalescingInterval] in
-            try? await sleep(coalescingInterval)
-            self?.flush()
-        }
-    }
-
-    /// Applies buffered events in one synchronous pass so SwiftUI renders once per batch.
-    private func flush() {
-        flushTask?.cancel()
-        flushTask = nil
-        guard !pendingEvents.isEmpty else { return }
-        let batch = pendingEvents
-        pendingEvents.removeAll(keepingCapacity: true)
-        let date = now()
-        for event in batch {
-            switch event.kind {
-            case let .sessionTitle(_, newTitle):
-                let trimmed = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !trimmed.isEmpty { title = trimmed }
-            case let .sessionInfo(newModel, _, _):
-                if let newModel, !newModel.isEmpty { model = newModel }
-            default:
-                break
-            }
-            transcript.apply(event, at: date)
-        }
-        transcriptDidChange()
-    }
-
-    private func resolve(requestID: String) {
-        guard transcript.pendingRequests.contains(where: { $0.id == requestID }) else { return }
-        transcript.resolveRequest(id: requestID)
-        transcriptDidChange()
-    }
-
-    /// `approval.cancelled` lists the approval queue's own ids; an empty list withdraws every pending approval.
-    private func resolveApprovals(queueIDs: [String]) {
-        let doomed = transcript.pendingRequests.compactMap { request -> String? in
-            guard case let .approval(approval) = request else { return nil }
-            if queueIDs.isEmpty || queueIDs.contains(approval.id) || approval.approvalRequestID.map(queueIDs.contains) == true {
-                return approval.id
-            }
-            return nil
-        }
-        guard !doomed.isEmpty else { return }
-        doomed.forEach { transcript.resolveRequest(id: $0) }
-        transcriptDidChange()
-    }
-
-    private func transcriptDidChange() {
-        allRows = ChatRow.build(items: transcript.items, answered: answered, requests: transcript.pendingRequests)
+        allRows = built
         composer.isTurnRunning = transcript.isRunning
         composer.hasConversation = transcript.items.contains { if case .user = $0 { true } else { false } }
     }
 
-    // MARK: Sending
-
-    /// Sends the composer's draft and attachments. The message appears at once; delivery continues in the background.
-    func send() {
-        guard let content = composer.takeContent() else { return }
-        composer.haptics.send()
-        let message = OutgoingMessage(localID: "local-\(UUID().uuidString)", text: content.text, attachments: content.attachments)
-        outgoing[message.localID] = message
-        transcript.appendLocalUserMessage(
-            id: message.localID, text: message.text, attachments: message.attachments.map(Self.preview(of:)), at: now()
-        )
-        sendCount += 1
-        transcriptDidChange()
-        enqueueDelivery(message)
-    }
-
-    /// Resends a message whose delivery failed.
-    func retry(messageID: String) {
-        guard let message = outgoing[messageID], transcript.items.contains(where: {
-            if case let .user(user) = $0, user.id == messageID, case .failed = user.delivery { return true }
-            return false
-        }) else { return }
-        composer.discardRestored(text: message.text, attachments: message.attachments)
-        transcript.updateDelivery(of: messageID, to: .sending)
-        transcriptDidChange()
-        enqueueDelivery(message)
-    }
-
-    /// Resends the last user message after a failed turn (text only; attachments were already sent).
-    func retryLastTurn() {
-        let lastUserText = transcript.items.reversed().lazy.compactMap { item -> String? in
-            if case let .user(message) = item { return message.text }
-            return nil
-        }.first
-        guard let text = lastUserText, !text.isEmpty else { return }
-        let message = OutgoingMessage(localID: "local-\(UUID().uuidString)", text: text, attachments: [])
-        outgoing[message.localID] = message
-        transcript.appendLocalUserMessage(id: message.localID, text: text, attachments: [], at: now())
-        sendCount += 1
-        transcriptDidChange()
-        enqueueDelivery(message)
-    }
-
-    private func enqueueDelivery(_ message: OutgoingMessage) {
-        let previous = deliveryChain
-        deliveryChain = Task { [weak self] in
-            await previous?.value
-            await self?.deliver(message)
-        }
-    }
-
-    private func deliver(_ message: OutgoingMessage) async {
-        var stagedImages: [String] = []
-        var runtimeID: String?
-        do {
-            let live = try await ensureSession()
-            runtimeID = live.runtimeID
-            var refs: [String] = []
-            for attachment in message.attachments {
-                switch attachment.kind {
-                case .image:
-                    let image = try await gateway.attachImage(runtimeID: live.runtimeID, data: attachment.data, filename: attachment.filename)
-                    stagedImages.append(image.path)
-                case .file:
-                    let file = try await gateway.attachFile(
-                        runtimeID: live.runtimeID, data: attachment.data, mimeType: attachment.mimeType, filename: attachment.filename
-                    )
-                    refs.append(file.refText)
-                }
-            }
-            var text = ([message.text] + refs).filter { !$0.isEmpty }.joined(separator: "\n\n")
-            if text.isEmpty, !stagedImages.isEmpty { text = Self.imageOnlyPrompt }
-            let eventsBefore = eventCount
-            let receipt = try await gateway.submit(runtimeID: live.runtimeID, text: text)
-            outgoing[message.localID] = nil
-            transcript.updateDelivery(of: message.localID, to: receipt.status == .queued ? .queued : .sent)
-            if receipt.status != .queued, eventCount == eventsBefore, !transcript.isRunning {
-                transcript.setRunning(true, at: now())
-            }
-            transcriptDidChange()
-        } catch {
-            if let runtimeID {
-                for path in stagedImages { try? await gateway.detachImage(runtimeID: runtimeID, path: path) }
-            }
-            transcript.updateDelivery(of: message.localID, to: .failed(ChatErrorText.describe(error)))
-            composer.restore(text: message.text, attachments: message.attachments)
-            transcriptDidChange()
-        }
-    }
-
-    /// The live session; creates (new chat, first bot message) or resumes it exactly once even when sends overlap.
-    private func ensureSession() async throws -> LiveSession {
-        if let runtime { return runtime }
-        if let sessionTask { return try await sessionTask.value }
-        let task = Task { try await self.openSession() }
-        sessionTask = task
-        defer { sessionTask = nil }
-        return try await task.value
-    }
-
-    private func openSession() async throws -> LiveSession {
-        beginHolding()
-        defer { endHolding() }
-        if let stored = storedSessionID {
-            let live = try await gateway.resumeSession(storedID: stored, profile: target.profile)
-            adopt(live)
-            syncOpenRequests(live)
-            return live
-        }
-        let live: LiveSession
-        switch target {
-        case let .bot(bot):
-            live = try await gateway.createSession(profile: bot.name, title: Self.botChatTitle, hidden: true)
-        case let .newChat(profile):
-            live = try await gateway.createSession(profile: profile, title: nil, hidden: false)
-        case let .session(summary):
-            live = try await gateway.resumeSession(storedID: summary.id, profile: summary.profile)
-        }
-        adopt(live)
-        onSessionCreated?(live.storedID)
-        return live
-    }
-
-    nonisolated private static func preview(of attachment: PendingAttachment) -> MessageAttachment {
-        MessageAttachment(
-            kind: attachment.kind == .image ? .image : .file,
-            path: "local:\(attachment.id.uuidString)",
-            name: attachment.filename,
-            localPreview: attachment.kind == .image ? (attachment.thumbnail ?? attachment.data) : nil
-        )
-    }
-
-    /// Interrupts the running turn.
-    func stop() {
-        guard let runtime else { return }
-        Task { [weak self, gateway] in
-            do {
-                try await gateway.interrupt(runtimeID: runtime.runtimeID)
-            } catch {
-                self?.errorMessage = ChatErrorText.describe(error)
-            }
-        }
-    }
-
-    // MARK: Server requests
-
-    func answer(_ request: ApprovalRequest, choice: ApprovalChoice) {
-        guard answeringRequestIDs.insert(request.id).inserted else { return }
-        Task { [weak self, gateway] in
-            do {
-                try await gateway.answer(request, choice: choice)
-                self?.finishAnswering(request.id, symbol: choice == .deny ? "xmark.circle" : "checkmark.circle", text: Self.summary(of: choice))
-            } catch {
-                self?.failAnswering(request.id, error)
-            }
-        }
-    }
-
-    func answer(_ request: ClarifyRequest, answers: [String: String]?) {
-        guard answeringRequestIDs.insert(request.id).inserted else { return }
-        Task { [weak self, gateway] in
-            do {
-                try await gateway.answer(request, answers: answers)
-                self?.finishAnswering(
-                    request.id, symbol: answers == nil ? "forward.circle" : "checkmark.circle", text: answers == nil ? "Skipped" : "Answered"
-                )
-            } catch {
-                self?.failAnswering(request.id, error)
-            }
-        }
-    }
-
-    private func finishAnswering(_ id: String, symbol: String, text: String) {
-        answeringRequestIDs.remove(id)
-        answered.append(AnsweredRequest(id: id, afterItemID: transcript.items.last?.id, symbol: symbol, text: text))
-        transcript.resolveRequest(id: id)
-        transcriptDidChange()
-    }
-
-    private func failAnswering(_ id: String, _ error: any Error) {
-        answeringRequestIDs.remove(id)
-        errorMessage = ChatErrorText.describe(error)
-    }
-
-    nonisolated static func summary(of choice: ApprovalChoice) -> String {
-        switch choice {
-        case .once: "Allowed once"
-        case .session: "Allowed for this session"
-        case .always: "Always allowed"
-        case .deny: "Denied"
-        }
-    }
-
-    // MARK: Session management
-
-    func rename(to newTitle: String) async {
-        guard let stored = storedSessionID else { return }
-        let trimmed = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        do {
-            try await dashboard.rename(sessionID: stored, title: trimmed.isEmpty ? nil : trimmed, profile: target.profile)
-            title = trimmed.isEmpty ? untitled : trimmed
-        } catch {
-            errorMessage = "Rename failed. \(ChatErrorText.describe(error))"
-        }
-    }
-
-    func togglePinned() async {
-        guard let stored = storedSessionID else { return }
-        let pinned = !isPinned
-        do {
-            try await dashboard.setPinned(pinned, sessionID: stored, profile: target.profile)
-            isPinned = pinned
-        } catch {
-            errorMessage = "\(pinned ? "Pin" : "Unpin") failed. \(ChatErrorText.describe(error))"
-        }
-    }
-
-    /// Deletes the session; `true` when it is gone and the screen should close.
-    func delete() async -> Bool {
-        guard let stored = storedSessionID else { return false }
-        do {
-            try await dashboard.deleteSession(sessionID: stored, profile: target.profile)
-            return true
-        } catch {
-            errorMessage = "Delete failed. \(ChatErrorText.describe(error))"
-            return false
-        }
+    /// The reducer re-keys a finished turn's live reasoning/assistant items to their persisted ids; the row keeps the
+    /// id it was first shown with so SwiftUI keeps the view (no teardown, no lost expansion state).
+    private func updateRowIdentity() {
+        let current = RowIdentity(items: transcript.items)
+        rowAliases.merge(RowIdentity.aliasUpdates(old: identitySnapshot.reasoning, new: current.reasoning, existing: rowAliases)) { $1 }
+        rowAliases.merge(RowIdentity.aliasUpdates(old: identitySnapshot.assistant, new: current.assistant, existing: rowAliases)) { $1 }
+        identitySnapshot = current
     }
 }
 
-/// User-facing text for transport errors.
-enum ChatErrorText {
-    nonisolated static func describe(_ error: any Error) -> String {
-        switch error {
-        case let error as GatewayError:
-            switch error {
-            case .notConnected, .closed: return "Not connected to Hermes."
-            case .timeout: return "Hermes didn't respond in time."
-            case let .rpc(_, message): return message
-            case .decoding: return "Hermes sent an unexpected response."
+/// The ids of the transcript items whose identity the reducer may change (reasoning blocks and assistant bubbles).
+nonisolated struct RowIdentity: Equatable {
+    var reasoning: [String] = []
+    var assistant: [String] = []
+
+    init() {}
+
+    init(items: [TranscriptItem]) {
+        for item in items {
+            switch item {
+            case let .reasoning(block): reasoning.append(block.id)
+            case let .assistant(message): assistant.append(message.id)
+            default: break
             }
-        case let error as DashboardError:
-            switch error {
-            case let .http(_, detail): return detail ?? "The request failed."
-            case .unreachable: return "Hermes can't be reached."
-            case .notFound: return "That session no longer exists."
-            case .decoding: return "Hermes sent an unexpected response."
-            case let .conflict(message), let .transcriptionUnavailable(message): return message
-            }
-        case let error as AuthError where error == .sessionExpired:
-            return "Your session expired. Sign in again."
-        default:
-            return "Something went wrong."
         }
+    }
+
+    /// `new id → first-seen id` for items that were re-keyed in place: same position, a live id that vanished.
+    static func aliasUpdates(old: [String], new: [String], existing: [String: String]) -> [String: String] {
+        guard old.count == new.count else { return [:] }
+        let current = Set(new)
+        var updates: [String: String] = [:]
+        for (oldID, newID) in zip(old, new) where oldID != newID && !current.contains(oldID) {
+            guard oldID.hasPrefix("live-") || existing[oldID] != nil else { continue }
+            updates[newID] = existing[oldID] ?? oldID
+        }
+        return updates
     }
 }

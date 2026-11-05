@@ -1,95 +1,178 @@
 import Foundation
 import HermesChat
 import HermesCore
-import Synchronization
 import Testing
 @testable import Hermes
 
-/// Forwards to a `FakeGateway`, but `resumeSession` waits until the test opens the gate.
-private final class GatedResumeGateway: GatewayServicing {
-    let inner = FakeGateway()
-    private let gate = Mutex((isOpen: false, waiters: [CheckedContinuation<Void, Never>]()))
-
-    func openGate() {
-        let waiters = gate.withLock { state -> [CheckedContinuation<Void, Never>] in
-            state.isOpen = true
-            defer { state.waiters = [] }
-            return state.waiters
-        }
-        waiters.forEach { $0.resume() }
-    }
-
-    func resumeSession(storedID: String, profile: String?) async throws -> LiveSession {
-        await withCheckedContinuation { continuation in
-            let resumeNow = gate.withLock { state -> Bool in
-                if state.isOpen { return true }
-                state.waiters.append(continuation)
-                return false
-            }
-            if resumeNow { continuation.resume() }
-        }
-        return try await inner.resumeSession(storedID: storedID, profile: profile)
-    }
-
-    func start() async { await inner.start() }
-    func stop() async { await inner.stop() }
-    func connectionStates() -> AsyncStream<GatewayConnectionState> { inner.connectionStates() }
-    func events() -> AsyncStream<GatewayEvent> { inner.events() }
-    func serverRequests() -> AsyncStream<ServerRequest> { inner.serverRequests() }
-    func createSession(profile: String?, title: String?, hidden: Bool) async throws -> LiveSession {
-        try await inner.createSession(profile: profile, title: title, hidden: hidden)
-    }
-    func submit(runtimeID: String, text: String) async throws -> SubmitReceipt { try await inner.submit(runtimeID: runtimeID, text: text) }
-    func interrupt(runtimeID: String) async throws { try await inner.interrupt(runtimeID: runtimeID) }
-    func attachImage(runtimeID: String, data: Data, filename: String) async throws -> AttachedImage {
-        try await inner.attachImage(runtimeID: runtimeID, data: data, filename: filename)
-    }
-    func detachImage(runtimeID: String, path: String) async throws { try await inner.detachImage(runtimeID: runtimeID, path: path) }
-    func attachFile(runtimeID: String, data: Data, mimeType: String, filename: String) async throws -> AttachedFile {
-        try await inner.attachFile(runtimeID: runtimeID, data: data, mimeType: mimeType, filename: filename)
-    }
-    func answer(_ request: ApprovalRequest, choice: ApprovalChoice) async throws { try await inner.answer(request, choice: choice) }
-    func answer(_ request: ClarifyRequest, answers: [String: String]?) async throws { try await inner.answer(request, answers: answers) }
-    func listBots() async throws -> [BotProfile] { try await inner.listBots() }
-    func botAvatar(profile: String) async throws -> Data? { try await inner.botAvatar(profile: profile) }
-}
-
-private extension GatedResumeGateway {
-    /// True once `resumeSession` is suspended at the gate (the chat is mid-attach).
-    var isWaitingForResume: Bool { gate.withLock { !$0.waiters.isEmpty } }
-}
-
+/// Everything that happens while the chat is still attaching (session.resume + history fetch in flight).
 @MainActor
 @Suite("ChatViewModel attach")
 struct ChatAttachTests {
+    /// A harness whose `session.resume` waits for the returned gate.
+    private func gatedResume(
+        target: ChatTarget = .session(Fixture.summary()),
+        history: [RawMessage] = Fixture.history(),
+        openRequests: [ServerRequest] = []
+    ) -> (harness: ChatHarness, resume: AsyncGate) {
+        let gate = AsyncGate()
+        let harness = ChatHarness(target: target, history: history) { _, gateway in
+            gateway.update {
+                $0.resumeGate = gate
+                $0.resumeOpenRequests = openRequests
+            }
+        }
+        return (harness, gate)
+    }
+
     @Test("events that arrive before the resume response is adopted are replayed, not dropped")
     func eventsDuringResumeAreReplayed() async {
-        let gateway = GatedResumeGateway()
-        let dashboard = FakeDashboard()
-        dashboard.update { $0.messagesResult = .success(Fixture.history()) }
-        let preferences = Preferences(defaults: UserDefaults(suiteName: "hermes.tests.\(UUID().uuidString)")!)
-        let recorder = FakeVoiceRecorder()
-        let model = ChatViewModel(
-            target: .session(Fixture.summary()), dashboard: dashboard, gateway: gateway, preferences: preferences,
-            makeRecorder: { recorder }, makeTranscriber: { FakeTranscriber(result: .success("")) },
-            haptics: .none, sleep: { _ in }
-        )
-        let run = Task { await model.run() }
-        defer { run.cancel() }
-        #expect(await eventually { gateway.inner.hasEventSubscribers && gateway.isWaitingForResume })
+        let (harness, resume) = gatedResume()
+        harness.begin()
+        defer { harness.stop() }
+        #expect(await eventually { resume.waiterCount == 1 })
 
         // The server already streams for runtime "rt-s1" while session.resume is still in flight.
-        gateway.inner.emit(GatewayEvent(sessionID: "rt-s1", seq: 1, kind: .messageStart(turnID: "t")))
-        gateway.inner.emit(GatewayEvent(sessionID: "rt-s1", seq: 2, kind: .messageDelta(text: "early words", segment: 0, turnID: "t")))
-        gateway.inner.emit(GatewayEvent(sessionID: "rt-other", seq: 3, kind: .messageDelta(text: "not mine", segment: 0, turnID: "t")))
-        for _ in 0..<100 { await Task.yield() }
-        #expect(model.transcript.items.isEmpty, "nothing applies before the transcript is loaded")
+        harness.emit(.messageStart(turnID: "t"), runtimeID: "rt-s1")
+        harness.emit(.messageDelta(text: "early words", segment: 0, turnID: "t"), runtimeID: "rt-s1")
+        harness.emit(.messageDelta(text: "not mine", segment: 0, turnID: "t"), runtimeID: "rt-other")
+        // All three were consumed and are waiting (the foreign one is only filtered once the runtime id is known).
+        #expect(await eventually { harness.model.heldEvents.count == 3 })
+        #expect(harness.model.transcript.items.isEmpty, "nothing applies before the transcript is loaded")
 
-        gateway.openGate()
-        #expect(await eventually { model.transcript.assistantTexts.contains("early words") })
-        #expect(model.isRunning)
-        #expect(model.transcript.userTexts == ["List two fruits"], "history is still there")
-        #expect(!model.transcript.assistantTexts.contains("not mine"))
+        resume.open()
+        #expect(await eventually { harness.model.transcript.assistantTexts.contains("early words") })
+        #expect(harness.model.isRunning)
+        #expect(harness.model.transcript.userTexts == ["List two fruits"], "history is still there")
+        #expect(!harness.model.transcript.assistantTexts.contains("not mine"))
+        #expect(harness.model.heldEvents.isEmpty)
+    }
+
+    @Test("a turn that finished while the history was loading is not replayed on top of the history that already holds it")
+    func finishedTurnIsNotDuplicated() async {
+        let (harness, resume) = gatedResume()
+        harness.begin()
+        defer { harness.stop() }
+        #expect(await eventually { resume.waiterCount == 1 })
+
+        // History row 2 is "Apple and pear."; the same turn's events were buffered while it was fetched.
+        harness.emit(.messageStart(turnID: "t"), runtimeID: "rt-s1")
+        harness.emit(.messageDelta(text: "Apple and pear.", segment: 0, turnID: "t"), runtimeID: "rt-s1")
+        harness.emit(
+            .messageComplete(MessageCompletion(text: "Apple and pear.", status: .complete, finalAssistantRowID: 2)), runtimeID: "rt-s1"
+        )
+        harness.emit(.sessionTitle(storedSessionID: "s1", title: "Fruit"), runtimeID: "rt-s1")
+        #expect(await eventually { harness.model.heldEvents.count == 4 })
+
+        resume.open()
+        #expect(await eventually { harness.model.phase == .ready && harness.model.heldEvents.isEmpty })
+        #expect(await eventually { harness.model.title == "Fruit" }, "events that are not turn content still apply")
+        #expect(harness.model.transcript.assistantTexts == ["Apple and pear."])
+        #expect(!harness.model.isRunning)
+    }
+
+    @Test("a message sent while the history is still loading stays on screen, is delivered, and the session resumes once")
+    func sendDuringInitialLoad() async {
+        let (harness, resume) = gatedResume()
+        harness.begin()
+        defer { harness.stop() }
+        #expect(await eventually { resume.waiterCount == 1 })
+
+        harness.model.composer.draft = "hello while loading"
+        harness.model.send()
+        #expect(harness.model.transcript.userTexts == ["hello while loading"], "the bubble shows at once")
+
+        resume.open()
+        #expect(await harness.waitForCall("submit("))
+        #expect(await eventually { harness.model.phase == .ready && harness.model.lastUserDelivery == .sent })
+
+        #expect(harness.gateway.calls.filter { $0.hasPrefix("resume(") }.count == 1, "attach and send share one resume")
+        #expect(harness.model.transcript.userTexts == ["List two fruits", "hello while loading"])
+        #expect(harness.gateway.calls.last == "submit(rt-s1,hello while loading)")
+        #expect(harness.model.composer.draft.isEmpty)
+    }
+
+    @Test("a message submitted while the history loads survives a history fetch that predates it")
+    func sendDuringHistoryFetch() async {
+        let messages = AsyncGate()
+        let harness = ChatHarness(target: .session(Fixture.summary()), history: Fixture.history()) { dashboard, _ in
+            dashboard.update { $0.messagesGate = messages }
+        }
+        harness.begin()
+        defer { harness.stop() }
+        #expect(await eventually { messages.waiterCount == 1 })
+
+        // The session is attached (the runtime exists), the history fetch is in flight and does not contain the message.
+        harness.model.composer.draft = "sent in the gap"
+        harness.model.send()
+        #expect(await harness.waitForCall("submit("))
+        #expect(await eventually { harness.model.lastUserDelivery == .sent })
+
+        messages.open()
+        #expect(await eventually { harness.model.phase == .ready })
+        #expect(harness.model.transcript.userTexts == ["List two fruits", "sent in the gap"])
+        #expect(harness.model.lastUserDelivery == .sent)
+        #expect(harness.model.isRunning, "the submitted turn is running even though the resume reported idle")
+    }
+
+    @Test("a failed send while loading keeps the message, shows it as not delivered and restores the draft")
+    func failedSendDuringLoad() async {
+        let (harness, resume) = gatedResume()
+        harness.gateway.update { $0.submitResult = .failure(GatewayError.notConnected) }
+        harness.begin()
+        defer { harness.stop() }
+        #expect(await eventually { resume.waiterCount == 1 })
+
+        harness.model.composer.draft = "will fail"
+        harness.model.send()
+        resume.open()
+
+        #expect(await eventually { harness.model.lastUserDelivery == .failed("Not connected to Hermes.") })
+        #expect(await eventually { harness.model.phase == .ready })
+        #expect(harness.model.lastUserDelivery == .failed("Not connected to Hermes."))
+        #expect(harness.model.composer.draft == "will fail")
+    }
+
+    @Test("approval and clarify requests that arrive before or during the attach are kept")
+    func requestsDuringAttachSurvive() async {
+        let open = ServerRequest.approval(Fixture.approval(id: "srq-open", session: "rt-s1"))
+        let (harness, resume) = gatedResume(openRequests: [open])
+        let history = AsyncGate()
+        harness.dashboard.update { $0.messagesGate = history }
+        harness.begin()
+        defer { harness.stop() }
+        #expect(await eventually { resume.waiterCount == 1 })
+
+        // Before the runtime id is known…
+        harness.gateway.request(.approval(Fixture.approval(id: "srq-early", session: "rt-s1")))
+        #expect(await eventually { harness.model.heldRequests.count == 1 })
+        resume.open()
+
+        // …and while the history is being fetched (after the resume snapshot was applied).
+        #expect(await eventually { history.waiterCount == 1 })
+        harness.gateway.request(.approval(Fixture.approval(id: "srq-late", session: "rt-s1")))
+        harness.gateway.request(.approval(Fixture.approval(id: "srq-other-session", session: "rt-other")))
+        #expect(await eventually { harness.model.heldRequests.count == 3 })
+        history.open()
+
+        #expect(await eventually { harness.model.phase == .ready && harness.model.heldRequests.isEmpty })
+        #expect(harness.model.transcript.pendingRequests.map(\.id) == ["srq-open", "srq-early", "srq-late"])
+    }
+
+    @Test("a request withdrawn while it is still held never shows")
+    func withdrawnHeldRequestIsDropped() async {
+        let (harness, resume) = gatedResume()
+        harness.begin()
+        defer { harness.stop() }
+        #expect(await eventually { resume.waiterCount == 1 })
+
+        harness.gateway.request(.approval(Fixture.approval(id: "srq-gone", session: "rt-s1")))
+        #expect(await eventually { harness.model.heldRequests.count == 1 })
+        harness.emit(.requestCancelled(requestID: "srq-gone"), runtimeID: "rt-s1")
+        #expect(await eventually { harness.model.heldRequests.isEmpty })
+
+        resume.open()
+        #expect(await eventually { harness.model.phase == .ready })
+        #expect(harness.model.transcript.pendingRequests.isEmpty)
     }
 
     @Test("a resumed idle session never shows a spinner for a dangling tool call")
@@ -152,4 +235,27 @@ struct ChatAttachTests {
         harness.emit(.approvalCancelled(requestIDs: []), runtimeID: "rt-s1")
         #expect(await eventually { harness.model.transcript.pendingRequests.isEmpty })
     }
+
+    @Test("held events of a turn that is already persisted are dropped; later ones and non-turn events stay")
+    func droppingPersistedTurns() {
+        func event(_ kind: GatewayEvent.Kind) -> GatewayEvent { GatewayEvent(sessionID: "rt", kind: kind) }
+        let done = MessageCompletion(text: "a", status: .complete, finalAssistantRowID: 2)
+        let events = [
+            event(.messageStart(turnID: "t1")),
+            event(.messageDelta(text: "a", segment: 0, turnID: "t1")),
+            event(.sessionTitle(storedSessionID: nil, title: "T")),
+            event(.messageComplete(done)),
+            event(.messageStart(turnID: "t2")),
+            event(.messageDelta(text: "b", segment: 0, turnID: "t2")),
+        ]
+        let kept = ChatViewModel.droppingPersistedTurns(events, persistedIDs: ["row-2"])
+        #expect(kept == [events[2], events[4], events[5]])
+        #expect(ChatViewModel.droppingPersistedTurns(events, persistedIDs: ["row-9"]) == events, "an unknown row id drops nothing")
+        #expect(ChatViewModel.droppingPersistedTurns(events, persistedIDs: []) == events)
+    }
+}
+
+extension ChatViewModel {
+    /// Delivery state of the newest user message.
+    var lastUserDelivery: UserMessage.Delivery? { transcript.lastUser?.delivery }
 }

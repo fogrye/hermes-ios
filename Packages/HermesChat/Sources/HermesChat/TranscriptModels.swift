@@ -121,8 +121,16 @@ public struct ToolActivity: Identifiable, Hashable, Sendable {
     public var startedAt: Date?
     public var duration: TimeInterval?
 
-    public init(id: String, name: String, context: String? = nil, arguments: JSONValue? = nil, result: JSONValue? = nil,
-                status: Status, startedAt: Date? = nil, duration: TimeInterval? = nil) {
+    public init(
+        id: String,
+        name: String,
+        context: String? = nil,
+        arguments: JSONValue? = nil,
+        result: JSONValue? = nil,
+        status: Status,
+        startedAt: Date? = nil,
+        duration: TimeInterval? = nil
+    ) {
         self.id = id
         self.name = name
         self.context = context

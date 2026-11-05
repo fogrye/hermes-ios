@@ -9,9 +9,9 @@ struct LaunchOptions: Equatable {
     /// The app process is only hosting unit tests: compose nothing, touch no Keychain or network.
     var isHostingUnitTests = false
 
-    static var current: LaunchOptions {
+    static var current: Self {
         let environment = ProcessInfo.processInfo.environment
-        return LaunchOptions(
+        return Self(
             resetState: UserDefaults.standard.bool(forKey: "HermesResetState"),
             prefilledServer: environment["HERMES_UITEST_SERVER"].flatMap { $0.isEmpty ? nil : $0 },
             isHostingUnitTests: environment["XCTestConfigurationFilePath"] != nil

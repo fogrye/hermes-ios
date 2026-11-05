@@ -178,7 +178,8 @@ public final class LoopbackRedirectListener: Sendable {
         let body: String
         if let callbackURL {
             callbackSink.yield(callbackURL)
-            let failed = URLComponents(url: callbackURL, resolvingAgainstBaseURL: false)?.queryItems?.contains { $0.name == "error" } == true
+            let queryItems = URLComponents(url: callbackURL, resolvingAgainstBaseURL: false)?.queryItems
+            let failed = queryItems?.contains { $0.name == "error" } == true
             status = failed ? "400 Bad Request" : "200 OK"
             body = failed ? Self.failurePage : Self.successPage
             state.withLock { $0.listener }?.cancel()
@@ -189,9 +190,12 @@ public final class LoopbackRedirectListener: Sendable {
 
         let head = "HTTP/1.1 \(status)\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: \(body.utf8.count)\r\n"
             + "Cache-Control: no-store\r\nConnection: close\r\n\r\n"
-        connection.send(content: Data((head + body).utf8), contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in
-            connection.cancel()
-        })
+        connection.send(
+            content: Data((head + body).utf8),
+            contentContext: .finalMessage,
+            isComplete: true,
+            completion: .contentProcessed { _ in connection.cancel() }
+        )
     }
 
     private static func page(_ message: String) -> String {

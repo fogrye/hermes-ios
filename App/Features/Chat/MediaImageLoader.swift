@@ -3,20 +3,25 @@ import HermesCore
 import UIKit
 
 /// Loads and caches attachment images for the transcript: the local preview first, otherwise `GET /api/media`.
+/// Decoded images live in a cost-limited `NSCache`, so opening a few full-size photos never grows without bound.
 @MainActor
 final class MediaImageLoader {
+    /// Decoded bytes the cache may hold before it starts evicting (about two full-screen photos plus thumbnails).
+    nonisolated static let cacheByteLimit = 48 * 1024 * 1024
+
     private let dashboard: any DashboardServicing
-    private var cache: [String: UIImage] = [:]
+    private let cache = NSCache<NSString, UIImage>()
     private var inflight: [String: Task<UIImage?, Never>] = [:]
 
     init(dashboard: any DashboardServicing) {
         self.dashboard = dashboard
+        cache.totalCostLimit = Self.cacheByteLimit
     }
 
     /// A downsampled image fit for `maxPixel` on its long edge; `nil` when the bytes cannot be loaded or decoded.
     func image(for attachment: MessageAttachment, maxPixel: CGFloat) async -> UIImage? {
-        let key = "\(attachment.path)|\(Int(maxPixel))"
-        if let cached = cache[key] { return cached }
+        let key = Self.key(for: attachment, maxPixel: maxPixel)
+        if let cached = cache.object(forKey: key as NSString) { return cached }
         if let task = inflight[key] { return await task.value }
         let dashboard = dashboard
         let task = Task { () -> UIImage? in
@@ -33,13 +38,22 @@ final class MediaImageLoader {
         inflight[key] = task
         let image = await task.value
         inflight[key] = nil
-        if let image { cache[key] = image }
+        if let image { cache.setObject(image, forKey: key as NSString, cost: Self.cost(of: image)) }
         return image
     }
 
-    /// The cached thumbnail, if any (lets rows render without a placeholder flash when scrolled back).
+    /// The cached image, if any (lets rows render without a placeholder flash when scrolled back).
     func cachedImage(for attachment: MessageAttachment, maxPixel: CGFloat) -> UIImage? {
-        cache["\(attachment.path)|\(Int(maxPixel))"]
+        cache.object(forKey: Self.key(for: attachment, maxPixel: maxPixel) as NSString)
+    }
+
+    nonisolated private static func key(for attachment: MessageAttachment, maxPixel: CGFloat) -> String {
+        "\(attachment.path)|\(Int(maxPixel))"
+    }
+
+    /// Decoded size in bytes (RGBA).
+    nonisolated static func cost(of image: UIImage) -> Int {
+        Int(image.size.width * image.scale * image.size.height * image.scale) * 4
     }
 
     nonisolated private static func decode(_ data: Data, maxPixel: CGFloat) async -> UIImage? {

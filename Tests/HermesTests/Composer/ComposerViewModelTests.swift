@@ -1,38 +1,28 @@
 import Foundation
 import HermesCore
+import HermesMedia
 import Synchronization
 import Testing
 @testable import Hermes
 
-/// Counts transcription calls and can hold them open until released.
+/// Counts transcription calls; call `n` waits at `results[n].gate` and then returns `results[n].text`.
 private final class GatedTranscriber: SpeechTranscribing {
-    private let state = Mutex((calls: 0, continuations: [CheckedContinuation<Void, Never>](), open: false))
-    let text: String
+    private let results: [(gate: AsyncGate, text: String)]
+    private let count = Mutex(0)
 
-    init(text: String) { self.text = text }
-
-    var calls: Int { state.withLock { $0.calls } }
-
-    func release() {
-        let waiting = state.withLock { state -> [CheckedContinuation<Void, Never>] in
-            state.open = true
-            defer { state.continuations = [] }
-            return state.continuations
-        }
-        waiting.forEach { $0.resume() }
+    init(results: [(AsyncGate, String)]) {
+        self.results = results.map { (gate: $0.0, text: $0.1) }
     }
 
+    var calls: Int { count.withLock { $0 } }
+
     func transcribe(_ audio: RecordedAudio) async throws -> String {
-        state.withLock { $0.calls += 1 }
-        await withCheckedContinuation { continuation in
-            let resumeNow = state.withLock { state -> Bool in
-                if state.open { return true }
-                state.continuations.append(continuation)
-                return false
-            }
-            if resumeNow { continuation.resume() }
+        let index = count.withLock { value -> Int in
+            defer { value += 1 }
+            return value
         }
-        return text
+        await results[index].gate.wait()
+        return results[index].text
     }
 }
 
@@ -264,20 +254,74 @@ struct ComposerViewModelTests {
 
     @Test("cancelling during transcription drops the late result")
     func cancelTranscription() async {
-        let transcriber = GatedTranscriber(text: "late words")
+        let late = AsyncGate()
+        let fresh = AsyncGate()
+        let transcriber = GatedTranscriber(results: [(late, "late words"), (fresh, "fresh words")])
         let composer = make(transcriber: transcriber)
         composer.startDictation()
         #expect(await eventually { recorder.isRecording })
         composer.finishDictation()
         #expect(await eventually { transcriber.calls == 1 })
-
         composer.cancelDictation()
-        transcriber.release()
-        for _ in 0..<200 { await Task.yield() }
-
         #expect(composer.dictationState == .idle)
-        #expect(composer.draft.isEmpty, "a cancelled transcription must not insert text")
-        #expect(composer.insertionCount == 0)
+
+        // A second dictation runs while the cancelled one is still pending. The gates open in order, and the main actor
+        // resumes the two transcriptions in that order: once the fresh words landed, the late ones were already dropped.
+        composer.startDictation()
+        #expect(await eventually { recorder.isRecording })
+        composer.finishDictation()
+        #expect(await eventually { transcriber.calls == 2 })
+        late.open()
+        fresh.open()
+
+        #expect(await eventually { composer.draft == "fresh words" })
+        #expect(composer.insertionCount == 1, "a cancelled transcription must not insert text")
+    }
+
+    @Test("the other engine taking over is explained once, after the text landed")
+    func fallbackIsExplainedOnce() async {
+        let fallback = FallbackSpeechTranscriber(
+            primary: FakeTranscriber(result: .failure(.transcriptionUnavailable("no stt"))),
+            fallback: FakeTranscriber(result: .success("from the other engine"))
+        )
+        let composer = make(transcriber: fallback)
+        composer.startDictation()
+        #expect(await eventually { recorder.isRecording })
+        composer.finishDictation()
+        #expect(await eventually { composer.draft == "from the other engine" && composer.dictationState == .idle })
+        #expect(composer.notice?.isInfo == true)
+        #expect(composer.notice?.message.contains("other one") == true)
+
+        composer.notice = nil
+        composer.startDictation()
+        #expect(await eventually { recorder.isRecording })
+        composer.finishDictation()
+        #expect(await eventually { composer.insertionCount == 2 && composer.dictationState == .idle })
+        #expect(composer.notice == nil, "the heads-up is shown once per chat")
+    }
+
+    @Test("a working primary engine says nothing")
+    func noFallbackNoNotice() async {
+        let composer = make(transcriber: FallbackSpeechTranscriber(
+            primary: FakeTranscriber(result: .success("primary words")), fallback: FakeTranscriber(result: .success("unused"))
+        ))
+        composer.startDictation()
+        #expect(await eventually { recorder.isRecording })
+        composer.finishDictation()
+        #expect(await eventually { composer.draft == "primary words" && composer.dictationState == .idle })
+        #expect(composer.notice == nil)
+    }
+
+    @Test("attachments are decoded off the main actor")
+    func attachmentsLoadOffMain() async {
+        let composer = make()
+        let ranOnMain = Mutex<Bool?>(nil)
+        composer.attach {
+            ranOnMain.withLock { $0 = Thread.isMainThread }
+            return Fixture.image()
+        }
+        #expect(await eventually { composer.attachments.count == 1 })
+        #expect(ranOnMain.withLock { $0 } == false)
     }
 
     @Test("the recorder stopping on its own (time limit) moves on to transcription")

@@ -123,7 +123,9 @@ struct MarkdownRenderTests {
 
     @Test("MarkdownView equality is by text and style")
     func equality() {
-        #expect(MarkdownView("a") == MarkdownView("a"))
+        let first = MarkdownView("a")
+        let second = MarkdownView("a")
+        #expect(first == second)
         #expect(MarkdownView("a") != MarkdownView("b"))
         #expect(MarkdownView("a") != MarkdownView("a", style: .reasoning))
     }
@@ -303,7 +305,9 @@ struct MarkdownSupportTests {
 
     @Test("code blocks compare by content")
     func codeBlockEquality() {
-        #expect(CodeBlockView(code: "a", language: "swift") == CodeBlockView(code: "a", language: "swift"))
+        let first = CodeBlockView(code: "a", language: "swift")
+        let second = CodeBlockView(code: "a", language: "swift")
+        #expect(first == second)
         #expect(CodeBlockView(code: "a", language: "swift") != CodeBlockView(code: "b", language: "swift"))
         #expect(CodeBlockView(code: "a", language: "swift") != CodeBlockView(code: "a", language: nil))
     }

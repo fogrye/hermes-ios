@@ -48,8 +48,15 @@ struct HistoryProjectionTests {
         #expect(vision.result?["success"]?.boolValue == true)
     }
 
-    private func row(_ id: Int, _ role: RawMessage.Role, _ content: String = "", calls: [RawToolCall] = [], callID: String? = nil,
-                     reasoning: String? = nil, display: String? = nil) -> RawMessage {
+    private func row(
+        _ id: Int,
+        _ role: RawMessage.Role,
+        _ content: String = "",
+        calls: [RawToolCall] = [],
+        callID: String? = nil,
+        reasoning: String? = nil,
+        display: String? = nil
+    ) -> RawMessage {
         RawMessage(rowID: id, role: role, content: content, toolCalls: calls, toolCallID: callID, toolName: nil,
                    timestamp: Date(timeIntervalSince1970: Double(id)), reasoning: reasoning, displayKind: display)
     }

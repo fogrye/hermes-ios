@@ -235,7 +235,8 @@ struct CodeTokenizerClassificationTests {
     @Test("each C-family language has its own keyword set")
     func cFamilyKeywordSets() {
         func keywords(_ source: String, _ language: String) -> [String] { texts(.keyword, in: tokens(source, language)) }
-        #expect(keywords("template typename namespace nullptr virtual", "cpp") == ["template", "typename", "namespace", "nullptr", "virtual"])
+        #expect(keywords("template typename namespace nullptr virtual", "cpp")
+            == ["template", "typename", "namespace", "nullptr", "virtual"])
         #expect(keywords("template namespace", "java").isEmpty)
         #expect(keywords("public class Foo extends Bar implements Baz { @Override void run() {} }", "java")
             == ["public", "class", "extends", "implements", "@Override"])
@@ -244,7 +245,8 @@ struct CodeTokenizerClassificationTests {
         #expect(keywords("namespace A { public async Task<int> F() { var x = await G(); lock (x) {} } }", "csharp")
             == ["namespace", "public", "async", "var", "await", "lock"])
         #expect(keywords("lock value", "java").isEmpty)
-        #expect(keywords("@interface Foo : NSObject @end\nself.x = nil; BOOL b = YES;", "objc") == ["@interface", "@end", "self", "nil", "YES"])
+        #expect(keywords("@interface Foo : NSObject @end\nself.x = nil; BOOL b = YES;", "objc")
+            == ["@interface", "@end", "self", "nil", "YES"])
         #expect(texts(.type, in: tokens("public class Foo { String s; }", "java")) == ["Foo", "String"])
         #expect(texts(.keyword, in: tokens("#region R\nint x;", "csharp")) == ["#region"])
         #expect(texts(.string, in: tokens("val s = \"\"\"raw \"quoted\" text\"\"\"", "kotlin")) == ["\"\"\"raw \"quoted\" text\"\"\""])

@@ -8,22 +8,22 @@ final class FakeHTTPTransport: HTTPTransport {
     struct Reply {
         var status: Int
         var headers: [String: String] = [:]
-        var body: Data = Data()
+        var body = Data()
 
-        static func json(_ text: String, headers: [String: String] = [:]) -> Reply {
+        static func json(_ text: String, headers: [String: String] = [:]) -> Self {
             json(200, text, headers: headers)
         }
 
-        static func json(_ status: Int, _ text: String, headers: [String: String] = [:]) -> Reply {
-            Reply(status: status, headers: headers.merging(["Content-Type": "application/json"]) { $1 }, body: Data(text.utf8))
+        static func json(_ status: Int, _ text: String, headers: [String: String] = [:]) -> Self {
+            Self(status: status, headers: headers.merging(["Content-Type": "application/json"]) { $1 }, body: Data(text.utf8))
         }
 
-        static func html(_ text: String) -> Reply {
-            Reply(status: 200, headers: ["Content-Type": "text/html"], body: Data(text.utf8))
+        static func html(_ text: String) -> Self {
+            Self(status: 200, headers: ["Content-Type": "text/html"], body: Data(text.utf8))
         }
 
-        static func empty(_ status: Int, headers: [String: String] = [:]) -> Reply {
-            Reply(status: status, headers: headers)
+        static func empty(_ status: Int, headers: [String: String] = [:]) -> Self {
+            Self(status: status, headers: headers)
         }
     }
 

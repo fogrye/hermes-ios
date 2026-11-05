@@ -63,9 +63,9 @@ struct LiveGatewayIntegrationTests {
                 try await Task.sleep(for: .seconds(120))
                 throw GatewayError.timeout(method: "live turn")
             }
-            let first = try await group.next() ?? nil
+            let first = try await group.next()
             group.cancelAll()
-            return first
+            return first.flatMap { $0 }
         }
         transcript = try #require(final)
 
@@ -99,8 +99,12 @@ private final class PasswordBroker: NSObject, URLSessionTaskDelegate, Sendable {
     }
 
     private final class NoRedirect: NSObject, URLSessionTaskDelegate, Sendable {
-        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                        newRequest request: URLRequest) async -> URLRequest? { nil }
+        func urlSession(
+            _ session: URLSession,
+            task: URLSessionTask,
+            willPerformHTTPRedirection response: HTTPURLResponse,
+            newRequest request: URLRequest
+        ) async -> URLRequest? { nil }
     }
 
     private func b64url(_ data: Data) -> String {
@@ -137,7 +141,8 @@ private final class PasswordBroker: NSObject, URLSessionTaskDelegate, Sendable {
             "provider": "basic", "username": username, "password": password, "next": "",
         ])
         let (loginData, loginResponse) = try await session.data(for: login)
-        try #require((loginResponse as? HTTPURLResponse)?.statusCode == 200, "login failed: \(String(decoding: loginData, as: UTF8.self))")
+        let loginBody = String(data: loginData, encoding: .utf8) ?? "<non-UTF-8 body>"
+        try #require((loginResponse as? HTTPURLResponse)?.statusCode == 200, "login failed: \(loginBody)")
         let next = try #require((try JSONSerialization.jsonObject(with: loginData) as? [String: Any])?["next"] as? String)
         let callback = try #require(URLComponents(string: next))
         let code = try #require(callback.queryItems?.first { $0.name == "code" }?.value)

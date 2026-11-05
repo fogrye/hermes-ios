@@ -22,7 +22,9 @@ struct BotsViewModelTests {
             name: name, displayName: display, description: description, model: model, isDefault: isDefault, hasAvatar: hasAvatar,
             lastSession: lastActiveHoursAgo.map { BotSessionRef(id: "s-\(name)", lastActive: testNow.addingTimeInterval(-$0 * 3_600)) },
             isWorking: working,
-            meta: (pinned || hidden || image != nil) ? BotMeta(image: image, imageKind: image == nil ? nil : "photo", pinned: pinned, hidden: hidden) : nil
+            meta: (pinned || hidden || image != nil)
+                ? BotMeta(image: image, imageKind: image == nil ? nil : "photo", pinned: pinned, hidden: hidden)
+                : nil
         )
     }
 

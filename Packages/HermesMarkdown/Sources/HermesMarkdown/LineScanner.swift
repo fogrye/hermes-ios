@@ -30,7 +30,8 @@ enum Bytes {
     @inline(__always) static func isSpace(_ b: UInt8) -> Bool { b == space || b == tab }
     @inline(__always) static func isDigit(_ b: UInt8) -> Bool { b >= 0x30 && b <= 0x39 }
 
-    static func string(_ line: Line) -> String { String(decoding: line, as: UTF8.self) }
+    /// Lines are slices of a `String`'s UTF-8 cut at ASCII bytes, so they are always valid UTF-8.
+    static func string(_ line: Line) -> String { String(validating: line, as: UTF8.self) ?? "" }
 
     static func isBlank(_ line: Line) -> Bool {
         for b in line where !isSpace(b) { return false }

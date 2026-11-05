@@ -44,8 +44,15 @@ public struct BotMeta: Hashable, Sendable, Decodable {
     public var pinned: Bool
     public var hidden: Bool
 
-    public init(color: String? = nil, image: String? = nil, imageKind: String? = nil, title: String? = nil,
-                description: String? = nil, pinned: Bool = false, hidden: Bool = false) {
+    public init(
+        color: String? = nil,
+        image: String? = nil,
+        imageKind: String? = nil,
+        title: String? = nil,
+        description: String? = nil,
+        pinned: Bool = false,
+        hidden: Bool = false
+    ) {
         self.color = color
         self.image = image
         self.imageKind = imageKind
@@ -104,9 +111,17 @@ public struct BotProfile: Hashable, Sendable, Decodable, Identifiable {
     }
 
     public init(
-        name: String, displayName: String? = nil, description: String? = nil, model: String? = nil, provider: String? = nil,
-        isDefault: Bool = false, hasAvatar: Bool = false, lastSession: BotSessionRef? = nil,
-        canonicalSession: BotSessionRef? = nil, isWorking: Bool = false, meta: BotMeta? = nil
+        name: String,
+        displayName: String? = nil,
+        description: String? = nil,
+        model: String? = nil,
+        provider: String? = nil,
+        isDefault: Bool = false,
+        hasAvatar: Bool = false,
+        lastSession: BotSessionRef? = nil,
+        canonicalSession: BotSessionRef? = nil,
+        isWorking: Bool = false,
+        meta: BotMeta? = nil
     ) {
         self.name = name
         self.displayName = displayName

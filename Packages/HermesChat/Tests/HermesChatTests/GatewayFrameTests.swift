@@ -125,11 +125,13 @@ struct GatewayFrameTests {
     @Test("request.cancel and approval.cancelled decode")
     func cancellations() throws {
         let cancel = try GatewayFrame.decode(
-            line: #"{"jsonrpc":"2.0","method":"event","params":{"type":"request.cancel","session_id":"s","payload":{"id":"srq-1","method":"approval","reason":"timeout"}}}"#
+            line: #"{"jsonrpc":"2.0","method":"event","params":{"type":"request.cancel","session_id":"s","#
+                + #""payload":{"id":"srq-1","method":"approval","reason":"timeout"}}}"#
         )
         #expect(cancel == .event(GatewayEvent(sessionID: "s", kind: .requestCancelled(requestID: "srq-1"))))
         let approval = try GatewayFrame.decode(
-            line: #"{"jsonrpc":"2.0","method":"event","params":{"type":"approval.cancelled","session_id":"","payload":{"session_id":"s","request_ids":["srq-1","srq-2"],"reason":"interrupt"}}}"#
+            line: #"{"jsonrpc":"2.0","method":"event","params":{"type":"approval.cancelled","session_id":"","#
+                + #""payload":{"session_id":"s","request_ids":["srq-1","srq-2"],"reason":"interrupt"}}}"#
         )
         #expect(approval == .event(GatewayEvent(sessionID: "s", kind: .approvalCancelled(requestIDs: ["srq-1", "srq-2"]))))
     }
@@ -137,7 +139,8 @@ struct GatewayFrameTests {
     @Test("message.complete: error status and error text")
     func completeError() throws {
         let frame = try GatewayFrame.decode(
-            line: #"{"jsonrpc":"2.0","method":"event","params":{"type":"message.complete","session_id":"s","payload":{"text":"","status":"error","error":"quota exceeded"}}}"#
+            line: #"{"jsonrpc":"2.0","method":"event","params":{"type":"message.complete","session_id":"s","#
+                + #""payload":{"text":"","status":"error","error":"quota exceeded"}}}"#
         )
         #expect(frame == .event(GatewayEvent(sessionID: "s", kind: .messageComplete(
             MessageCompletion(text: "", status: .error, reasoning: nil, errorMessage: "quota exceeded", finalAssistantRowID: nil)
@@ -147,7 +150,8 @@ struct GatewayFrameTests {
     @Test("tool.progress derives percent from progress/total")
     func toolProgress() throws {
         let frame = try GatewayFrame.decode(
-            line: #"{"jsonrpc":"2.0","method":"event","params":{"type":"tool.progress","session_id":"s","payload":{"tool_id":"t","progress":1,"total":4,"message":"step"}}}"#
+            line: #"{"jsonrpc":"2.0","method":"event","params":{"type":"tool.progress","session_id":"s","#
+                + #""payload":{"tool_id":"t","progress":1,"total":4,"message":"step"}}}"#
         )
         #expect(frame == .event(GatewayEvent(sessionID: "s", kind: .toolProgress(toolID: "t", message: "step", percent: 25))))
     }

@@ -13,7 +13,8 @@ extension AppSession {
             gateway: gateway,
             preferences: preferences,
             makeRecorder: { media.makeRecorder() },
-            makeTranscriber: { media.makeTranscriber(preferences.dictationEngine, dashboard, profile) }
+            makeTranscriber: { media.makeTranscriber(preferences.dictationEngine, dashboard, profile) },
+            drafts: drafts
         )
         model.onSessionCreated = { [weak chatList] _ in
             chatList?.requestRefresh()

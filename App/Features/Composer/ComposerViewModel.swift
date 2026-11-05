@@ -1,6 +1,8 @@
 import Foundation
 import HermesCore
+import HermesMedia
 import Observation
+import Synchronization
 
 /// Haptic feedback hooks, injected so the view model stays testable and free of UIKit.
 struct ComposerHaptics {
@@ -11,7 +13,7 @@ struct ComposerHaptics {
     var warning: () -> Void = {}
     var selection: () -> Void = {}
 
-    static let none = ComposerHaptics()
+    static let none = Self()
 }
 
 /// What the user sees when dictation fails.
@@ -20,14 +22,17 @@ struct DictationNotice: Equatable, Identifiable {
     var message: String
     /// Show an "Open Settings" action (microphone permission denied).
     var offersSettings: Bool = false
+    /// A heads-up rather than a problem (calmer icon).
+    var isInfo: Bool = false
 
-    static func == (lhs: DictationNotice, rhs: DictationNotice) -> Bool {
+    static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.id == rhs.id
     }
 
-    init(message: String, offersSettings: Bool = false) {
+    init(message: String, offersSettings: Bool = false, isInfo: Bool = false) {
         self.message = message
         self.offersSettings = offersSettings
+        self.isInfo = isInfo
     }
 
     init(_ error: DictationError) {
@@ -103,6 +108,8 @@ final class ComposerViewModel {
     @ObservationIgnored private var transcribeTask: Task<Void, Never>?
     /// Bumped on every start/cancel so late async results of an abandoned recording are dropped.
     @ObservationIgnored private var generation = 0
+    /// The "your engine was unavailable" heads-up is shown once per chat.
+    @ObservationIgnored private var hasExplainedFallback = false
 
     init(
         makeRecorder: @escaping () -> any VoiceRecording,
@@ -157,8 +164,8 @@ final class ComposerViewModel {
         haptics.selection()
     }
 
-    /// Loads an attachment off the main flow (photo picker decode, file read…) and appends it when ready.
-    func attach(_ load: @escaping @Sendable () async throws -> PendingAttachment) {
+    /// Loads an attachment off the main actor (photo decode, file read, downscale + JPEG encode) and appends it when ready.
+    func attach(_ load: @escaping @concurrent @Sendable () async throws -> PendingAttachment) {
         loadingAttachmentCount += 1
         attachmentError = nil
         Task { [weak self] in
@@ -260,12 +267,20 @@ final class ComposerViewModel {
             let audio = try await recorder.stop()
             audioURL = audio.url
             guard token == generation else { return }
-            let text = try await makeTranscriber().transcribe(audio).trimmingCharacters(in: .whitespacesAndNewlines)
+            let flag = FallbackFlag()
+            let transcriber = Self.reporting(makeTranscriber(), to: flag)
+            let text = try await transcriber.transcribe(audio).trimmingCharacters(in: .whitespacesAndNewlines)
             guard token == generation else { return }
             guard !text.isEmpty else { throw DictationError.noSpeechDetected }
             insert(text)
             reset()
             haptics.success()
+            if flag.isSet, !hasExplainedFallback {
+                hasExplainedFallback = true
+                notice = DictationNotice(
+                    message: "The speech engine you chose isn't available, so Hermes used the other one.", isInfo: true
+                )
+            }
         } catch is CancellationError {
             return
         } catch {
@@ -313,4 +328,18 @@ final class ComposerViewModel {
         if let error = error as? DictationError { return DictationNotice(error) }
         return DictationNotice(.failed(error.localizedDescription))
     }
+
+    /// `transcriber` wired to tell `flag` when its fallback engine took over (other transcribers pass through).
+    private static func reporting(_ transcriber: any SpeechTranscribing, to flag: FallbackFlag) -> any SpeechTranscribing {
+        guard let fallback = transcriber as? FallbackSpeechTranscriber else { return transcriber }
+        return fallback.notifying { flag.set() }
+    }
+}
+
+/// Set (from any thread) when the fallback speech engine ran.
+nonisolated final class FallbackFlag: Sendable {
+    private let value = Mutex(false)
+
+    func set() { value.withLock { $0 = true } }
+    var isSet: Bool { value.withLock { $0 } }
 }

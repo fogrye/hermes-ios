@@ -9,15 +9,25 @@ import Testing
 @Suite("AuthService")
 struct AuthServiceTests {
     private let meJSON = #"{"user_id":"tester","email":null,"display_name":"Test User","provider":"basic"}"#
-    private let tokenJSON = #"{"access_token":"AT","refresh_token":"RT","token_type":"Bearer","expires_at":1793877246,"provider":"basic","user_id":"tester"}"#
+    private let tokenJSON =
+        #"{"access_token":"AT","refresh_token":"RT","token_type":"Bearer","expires_at":1793877246,"#
+        + #""provider":"basic","user_id":"tester"}"#
 
     // MARK: Discovery
 
     @Test func discoveryCombinesStatusAndProviders() async throws {
         let transport = FakeHTTPTransport { request in
             switch request.path {
-            case "/api/status": .json(#"{"version":"0.22.7","auth_required":true,"auth_providers":["basic"],"auth_flows":["cookie","native_pkce"]}"#)
-            case "/api/auth/providers": .json(#"{"providers":[{"name":"basic","display_name":"Username & Password","supports_password":true},{"name":"nous","display_name":"Nous","supports_password":false}]}"#)
+            case "/api/status":
+                .json(
+                    #"{"version":"0.22.7","auth_required":true,"auth_providers":["basic"],"#
+                        + #""auth_flows":["cookie","native_pkce"]}"#
+                )
+            case "/api/auth/providers":
+                .json(
+                    #"{"providers":[{"name":"basic","display_name":"Username & Password","supports_password":true},"#
+                        + #"{"name":"nous","display_name":"Nous","supports_password":false}]}"#
+                )
             default: .empty(404)
             }
         }
@@ -36,6 +46,19 @@ struct AuthServiceTests {
         let discovery = try await AuthService(transport: transport).discover(testServer)
         #expect(discovery.providers.isEmpty)
         #expect(discovery.requiresSignIn)
+    }
+
+    /// Observed on a real gate-off dashboard: `/api/auth/providers` answers 401 without the SPA session token.
+    @Test func gateOffDashboardIsDiscoveredWithoutAskingForProviders() async throws {
+        let transport = FakeHTTPTransport { request in
+            request.path == "/api/status"
+                ? .json(#"{"version":"0.22.7","auth_required":false}"#)
+                : .json(401, #"{"detail":"Unauthorized"}"#)
+        }
+        let discovery = try await AuthService(transport: transport).discover(testServer)
+        #expect(!discovery.requiresSignIn)
+        #expect(discovery.providers.isEmpty)
+        #expect(transport.requests.map(\.path) == ["/api/status"])
     }
 
     @Test func discoveryReportsStatusFailureAndUnreachableHost() async throws {
@@ -78,7 +101,8 @@ struct AuthServiceTests {
             switch request.path {
             case "/auth/native/authorize":
                 state.withLock { $0 = request.query["state"] ?? "" }
-                return .empty(302, headers: ["Location": "/login", "Set-Cookie": "hermes_session_pkce=pkce-cookie; HttpOnly; Max-Age=600; Path=/; SameSite=lax"])
+                let cookie = "hermes_session_pkce=pkce-cookie; HttpOnly; Max-Age=600; Path=/; SameSite=lax"
+                return .empty(302, headers: ["Location": "/login", "Set-Cookie": cookie])
             case "/auth/password-login":
                 return login(state.withLock { $0 }, request)
             case "/auth/native/token":
@@ -115,7 +139,10 @@ struct AuthServiceTests {
         #expect(login.method == "POST")
         #expect(login.header("Cookie") == "hermes_session_pkce=pkce-cookie")
         #expect(login.header("Content-Type") == "application/json")
-        #expect(login.json == .object(["provider": .string("basic"), "username": .string("tester"), "password": .string("s3cret"), "next": .string("")]))
+        #expect(login.json == .object([
+            "provider": .string("basic"), "username": .string("tester"),
+            "password": .string("s3cret"), "next": .string("")
+        ]))
 
         let exchange = requests[2]
         #expect(exchange.method == "POST")

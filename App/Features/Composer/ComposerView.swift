@@ -22,11 +22,14 @@ struct ComposerView: View {
     var body: some View {
         VStack(spacing: Theme.Spacing.s) {
             if let notice = model.notice {
-                NoticeBar(text: notice.message, offersSettings: notice.offersSettings, onSettings: openSettings) { model.notice = nil }
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                NoticeBar(
+                    text: notice.message, isInfo: notice.isInfo, offersSettings: notice.offersSettings,
+                    onSettings: openSettings, onDismiss: { model.notice = nil }
+                )
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             if let error = model.attachmentError {
-                NoticeBar(text: error, offersSettings: false, onSettings: {}) { model.attachmentError = nil }
+                NoticeBar(text: error, isInfo: false, offersSettings: false, onSettings: {}, onDismiss: { model.attachmentError = nil })
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             VStack(spacing: Theme.Spacing.s) {
@@ -57,7 +60,10 @@ struct ComposerView: View {
         .fullScreenCover(isPresented: $showsCamera) {
             CameraPicker { image in
                 showsCamera = false
-                if let attachment = AttachmentLoader.load(image: image) { model.add(attachment) }
+                model.attach {
+                    guard let attachment = AttachmentLoader.load(image: image) else { throw CameraAttachmentError() }
+                    return attachment
+                }
             }
             .ignoresSafeArea()
         }
@@ -84,6 +90,7 @@ struct ComposerView: View {
                     .lineLimit(1...6)
                     .focused($isFocused)
                     .padding(.vertical, 8)
+                    .accessibilityLabel("Message")
                     .accessibilityIdentifier("composer.text")
                 primaryButton
             }
@@ -129,7 +136,7 @@ struct ComposerView: View {
         } label: {
             Image(systemName: Self.symbol(for: action))
                 .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(action == .dictate ? Color.primary : Color.white)
+                .foregroundStyle(Self.glyphColor(for: action))
                 .contentTransition(.symbolEffect(.replace))
                 .frame(width: 36, height: 36)
                 .background(background(for: action), in: Circle())
@@ -146,9 +153,22 @@ struct ComposerView: View {
 
     private func background(for action: ComposerViewModel.PrimaryAction) -> AnyShapeStyle {
         switch action {
-        case .send: model.isSendEnabled ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Color.accentColor.opacity(0.4))
-        case .stop: AnyShapeStyle(Color.primary.opacity(0.85))
-        case .dictate: AnyShapeStyle(.quaternary)
+        case .send:
+            AnyShapeStyle(Color.accentColor.opacity(model.isSendEnabled ? 1 : 0.4))
+        case .stop:
+            AnyShapeStyle(Color.primary)
+        case .dictate:
+            AnyShapeStyle(.quaternary)
+        }
+    }
+
+    /// Dark glyphs on the amber send button (white on amber is about 2.8:1, under the 3:1 a graphic needs); the stop
+    /// button inverts with the appearance so the glyph never vanishes into its fill.
+    private static func glyphColor(for action: ComposerViewModel.PrimaryAction) -> Color {
+        switch action {
+        case .send: Color.black.opacity(0.85)
+        case .stop: Color(.systemBackground)
+        case .dictate: Color.primary
         }
     }
 
@@ -181,16 +201,23 @@ struct ComposerView: View {
     }
 }
 
-/// Dismissible message above the composer (dictation / attachment problems).
+/// The camera returned an image that could not be turned into an attachment.
+private struct CameraAttachmentError: LocalizedError {
+    var errorDescription: String? { "Couldn't use that photo." }
+}
+
+/// Dismissible message above the composer (dictation / attachment problems and heads-ups).
 private struct NoticeBar: View {
     let text: String
+    let isInfo: Bool
     let offersSettings: Bool
     let onSettings: () -> Void
     let onDismiss: () -> Void
 
     var body: some View {
         HStack(spacing: Theme.Spacing.s) {
-            Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
+            Image(systemName: isInfo ? "info.circle.fill" : "exclamationmark.circle.fill")
+                .foregroundStyle(isInfo ? Color.secondary : Color.orange)
             Text(text).font(.footnote)
             Spacer(minLength: Theme.Spacing.xs)
             if offersSettings {

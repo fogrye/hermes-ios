@@ -1,0 +1,87 @@
+# Hermes for iOS
+
+A native iPhone and iPad client for a self-hosted [Hermes Agent](https://github.com/NousResearch/hermes-agent) dashboard. It signs in to your own Hermes dashboard and uses the same sessions, profiles and tools as Hermes Desktop. There is no Hermes-for-iOS backend and no telemetry.
+
+MVP scope:
+- **Sign-in:** username and password, browser sign-in for OIDC/OAuth providers (RFC 8252 loopback redirect), a deployment session token, or no sign-in for a loopback dashboard with the auth gate off.
+- **Chats:** your sessions with a Pinned section and date groups, search, pin, rename, archive, mark read or unread, delete.
+- **Chat:** streaming replies with Markdown (code with highlighting, tables, lists, task lists), reasoning, tool calls with arguments and results, approval and clarify cards, stop, retry, image and file attachments, voice notes transcribed into the composer.
+- **Bots:** your Hermes profiles; tapping one opens its "Bot Chat".
+- **Settings:** account, gateway and model information, reasoning and tool-activity display, dictation engine, sign out.
+
+Live voice mode, push notifications, Watch, widgets and the Conduit plugin features are out of scope for now (see `../spec/`).
+
+## Requirements
+
+- Xcode 27, iOS 26 SDK, [XcodeGen](https://github.com/yonaskolb/XcodeGen) 2.42+.
+- A Hermes dashboard (tested against Hermes Agent 0.22.7). Remote dashboards need https; plain http is accepted only for loopback, private (RFC 1918), link-local, Tailscale (100.64.0.0/10, `*.ts.net`) and `*.local` hosts.
+
+## Build and run
+
+```sh
+xcodegen generate
+open Hermes.xcodeproj        # scheme "Hermes"
+```
+
+Simulator builds need no signing. Device builds sign with the team in `Config/Signing.xcconfig`. The project file is generated; edit `project.yml`, not `Hermes.xcodeproj`.
+
+## Architecture
+
+MVVM on top of five local SwiftPM packages. Views are thin; `@Observable` view models own state and talk to services only through protocols in `HermesCore`, so every view model is tested with fakes.
+
+```mermaid
+flowchart TB
+  App["App target<br/>Login · Chats · Chat · Composer · Bots · Settings<br/>AppModel → AppSession (per signed-in account)"]
+  Net["HermesNetworking<br/>AuthService · DashboardClient · KeychainAccountStore · LoopbackRedirectListener"]
+  Chat["HermesChat<br/>HermesGateway: GatewayClient (/api/ws JSON-RPC)<br/>HermesChat: ChatTranscript reducer · ToolPresentation"]
+  Md["HermesMarkdown<br/>parser · code tokenizer · MarkdownView"]
+  Media["HermesMedia<br/>VoiceRecorder · speech transcribers · AttachmentLoader · WebAuthPresenter"]
+  Core["HermesCore<br/>models · wire decoding · service protocols"]
+  App --> Net & Chat & Md & Media
+  Net & Chat & Media --> Core
+```
+
+| Package | Responsibility |
+|---|---|
+| `HermesCore` | Domain models, JSON decoding of dashboard payloads, `ServerAddress` URL policy, and the service protocols (`AuthServicing`, `DashboardServicing`, `GatewayServicing`, `VoiceRecording`, `SpeechTranscribing`, …). No I/O. |
+| `HermesNetworking` | Sign-in flows (password broker, browser loopback, session token), the authenticated REST client with single-flight token refresh and fenced session mutations, Keychain storage. |
+| `HermesChat` | `HermesGateway`: the `/api/ws` JSON-RPC client (framing, typed events, server requests, heartbeat, reconnect with backoff). `HermesChat`: the pure transcript reducer that turns history rows and live events into transcript items, user-content parsing and tool presentation. |
+| `HermesMarkdown` | A GFM-subset block parser, a lossless code tokenizer and the SwiftUI renderer. |
+| `HermesMedia` | Voice-note recording, on-device (Speech framework) and server (`/api/audio/transcribe`) transcription with fallback, photo/file/camera attachment loading and downscaling, the browser sign-in sheet, haptics. |
+
+Conventions: Swift 6 language mode with complete strict concurrency; the app target defaults to main-actor isolation; services are actors or `Sendable` types; Apple frameworks only.
+
+How the app talks to Hermes (all verified against a live 0.22.7 dashboard):
+- REST with `Authorization: Bearer` from `/auth/native/token`. Password sign-in uses the native broker flow, so no browser is involved.
+- One WebSocket per account at `/api/ws?ticket=…` (ticket from `/api/auth/ws-ticket`), JSON-RPC with newline-delimited frames. Chats call `session.resume` / `session.create`, `prompt.submit`, `session.interrupt`, `image.attach_bytes`, `file.attach`; bots come from `profiles.list`.
+- Pin, rename, archive and delete are fenced: `mutation-snapshot` first, then `PATCH`/`DELETE` with `request_id` and the expected revision.
+
+## Tests
+
+```sh
+scripts/test.sh packages     # all package suites on macOS (no simulator)
+scripts/test.sh app          # view-model tests on the simulator
+scripts/test.sh              # both
+```
+
+Swift Testing throughout; no sleeps in unit tests (fakes, injected clocks and sleepers). Package tests decode real frames and payloads captured from a live dashboard (`Packages/*/Tests/*/Fixtures`).
+
+Live tests run against a real dashboard and are skipped unless configured:
+
+```sh
+export HERMES_LIVE_URL=http://127.0.0.1:9119 HERMES_LIVE_USERNAME=… HERMES_LIVE_PASSWORD=…
+scripts/test.sh live         # HermesNetworking + HermesChat integration tests
+scripts/test.sh ui           # XCUITest flows: sign in, browse tabs, send a message
+```
+
+A local dashboard with password sign-in for testing:
+
+```sh
+HERMES_DASHBOARD_PUBLIC_URL=http://hermes-test.invalid:9119 \
+HERMES_DASHBOARD_BASIC_AUTH_USERNAME=tester \
+HERMES_DASHBOARD_BASIC_AUTH_PASSWORD=<password> \
+HERMES_DASHBOARD_BASIC_AUTH_SECRET=<32+ random bytes, hex> \
+hermes dashboard --host 127.0.0.1 --port 9119 --no-open --skip-build
+```
+
+The public URL engages the auth gate on a loopback bind; without it a loopback dashboard needs no sign-in. The dashboard allows 10 password sign-ins per minute per IP, and each live run uses one or two.

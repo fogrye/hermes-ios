@@ -25,7 +25,7 @@ public struct MarkdownView: View, Equatable {
         self.isStreaming = isStreaming
     }
 
-    public nonisolated static func == (lhs: MarkdownView, rhs: MarkdownView) -> Bool {
+    nonisolated public static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.markdown == rhs.markdown && lhs.style == rhs.style
     }
 
@@ -91,7 +91,7 @@ enum MarkdownParseCache {
     }
 
     /// `NSCache` is documented as thread-safe, but is not declared `Sendable` on every platform.
-    private final class CacheBox: @unchecked Sendable {
+    private final class CacheBox: @unchecked Sendable { // guarded by NSCache's internal locking (the only stored state)
         let cache: NSCache<NSString, ParsedMarkdown> = {
             let cache = NSCache<NSString, ParsedMarkdown>()
             cache.countLimit = 256
@@ -175,7 +175,7 @@ struct MarkdownListView: View, Equatable {
 
     @ScaledMetric(relativeTo: .body) private var unit: CGFloat = 10
 
-    nonisolated static func == (lhs: MarkdownListView, rhs: MarkdownListView) -> Bool {
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.list == rhs.list && lhs.style == rhs.style && lhs.depth == rhs.depth
     }
 

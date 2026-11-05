@@ -15,7 +15,11 @@ final class LoginAndNavigationUITests: XCTestCase {
         let plainField = app.textFields["Search sessions"]
         XCTAssertTrue(searchField.waitForExistence(timeout: 5) || plainField.waitForExistence(timeout: 2), "search field missing")
         let search = searchField.exists ? searchField : plainField
-        search.tap()
+        // On the iOS 26.5 simulator the first tap can be swallowed while the tab bar settles: tap until the keyboard is up.
+        for _ in 0..<4 where !app.keyboards.firstMatch.exists {
+            search.tap()
+            _ = app.keyboards.firstMatch.waitForExistence(timeout: 2)
+        }
         search.typeText("zzzz-no-such-session-zzzz")
 
         XCTAssertTrue(
@@ -76,7 +80,6 @@ final class LoginAndNavigationUITests: XCTestCase {
         confirm.tap()
         XCTAssertTrue(app.textFields["login.url"].waitForExistence(timeout: 10), "sign-out should return to Login")
     }
-
 
     /// Taps a tab until it is selected. A system sheet that is still animating away (the Save Password prompt)
     /// swallows the first tap, so one tap is not reliable right after signing in.

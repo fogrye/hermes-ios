@@ -47,3 +47,18 @@ extension Color {
         return Color(hue: Double(seed) / 360, saturation: 0.5, brightness: 0.78)
     }
 }
+
+/// Dark label for controls drawn on the amber accent: the default white is only about 2.6:1 on the light-mode amber.
+private struct OnAccentLabel: ViewModifier {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func body(content: Content) -> some View {
+        content.foregroundStyle(Color.black.opacity(isEnabled ? 0.88 : 0.3))
+    }
+}
+
+extension View {
+    func onAccentLabel() -> some View {
+        modifier(OnAccentLabel())
+    }
+}

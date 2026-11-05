@@ -22,7 +22,7 @@ public struct CodeBlockView: View, Equatable {
         self.style = style
     }
 
-    public nonisolated static func == (lhs: CodeBlockView, rhs: CodeBlockView) -> Bool {
+    nonisolated public static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.code == rhs.code && lhs.language == rhs.language && lhs.style == rhs.style
     }
 

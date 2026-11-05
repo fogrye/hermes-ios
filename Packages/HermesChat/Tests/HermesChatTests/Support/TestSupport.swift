@@ -21,7 +21,8 @@ enum Fixture {
     }
 
     static func lines(_ name: String) throws -> [String] {
-        String(decoding: try data(name), as: UTF8.self).split(separator: "\n").map(String.init)
+        guard let text = String(data: try data(name), encoding: .utf8) else { throw FixtureError.notUTF8(name) }
+        return text.split(separator: "\n").map(String.init)
     }
 
     static func frames(_ name: String) throws -> [GatewayFrame] {
@@ -33,7 +34,7 @@ enum Fixture {
         return try JSONDecoder().decode(Envelope.self, from: data(name)).messages
     }
 
-    enum FixtureError: Error { case missing(String) }
+    enum FixtureError: Error { case missing(String), notUTF8(String) }
 }
 
 // MARK: - Polling helper (no sleeps: yields until the condition holds)

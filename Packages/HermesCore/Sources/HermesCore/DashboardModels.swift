@@ -127,9 +127,21 @@ public struct SessionSummary: Hashable, Sendable, Decodable, Identifiable {
     public var lastActive: Date?
 
     public init(
-        id: String, title: String? = nil, preview: String? = nil, pinned: Bool = false, archived: Bool = false,
-        unread: Bool = false, hidden: Bool = false, isActive: Bool = false, messageCount: Int = 0, model: String? = nil,
-        source: String? = nil, profile: String? = nil, isDefaultProfile: Bool = true, startedAt: Date? = nil, lastActive: Date? = nil
+        id: String,
+        title: String? = nil,
+        preview: String? = nil,
+        pinned: Bool = false,
+        archived: Bool = false,
+        unread: Bool = false,
+        hidden: Bool = false,
+        isActive: Bool = false,
+        messageCount: Int = 0,
+        model: String? = nil,
+        source: String? = nil,
+        profile: String? = nil,
+        isDefaultProfile: Bool = true,
+        startedAt: Date? = nil,
+        lastActive: Date? = nil
     ) {
         self.id = id
         self.title = title
@@ -253,8 +265,15 @@ public struct RawMessage: Hashable, Sendable, Decodable {
     public var displayKind: String?
 
     public init(
-        rowID: Int?, role: Role, content: String, toolCalls: [RawToolCall] = [], toolCallID: String? = nil,
-        toolName: String? = nil, timestamp: Date? = nil, reasoning: String? = nil, finishReason: String? = nil,
+        rowID: Int?,
+        role: Role,
+        content: String,
+        toolCalls: [RawToolCall] = [],
+        toolCallID: String? = nil,
+        toolName: String? = nil,
+        timestamp: Date? = nil,
+        reasoning: String? = nil,
+        finishReason: String? = nil,
         displayKind: String? = nil
     ) {
         self.rowID = rowID

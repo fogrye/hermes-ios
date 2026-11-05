@@ -6,8 +6,8 @@ public enum JSONValue: Hashable, Sendable {
     case bool(Bool)
     case number(Double)
     case string(String)
-    case array([JSONValue])
-    case object([String: JSONValue])
+    case array([Self])
+    case object([String: Self])
 }
 
 extension JSONValue: Codable {

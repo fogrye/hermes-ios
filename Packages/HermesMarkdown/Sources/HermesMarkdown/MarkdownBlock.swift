@@ -5,7 +5,7 @@ public indirect enum MarkdownBlock: Hashable, Sendable {
     case heading(level: Int, text: String)
     case paragraph(text: String)
     case codeBlock(language: String?, code: String)
-    case quote([MarkdownBlock])
+    case quote([Self])
     case list(MarkdownList)
     case table(MarkdownTable)
     case thematicBreak

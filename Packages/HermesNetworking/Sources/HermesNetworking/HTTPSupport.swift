@@ -13,7 +13,10 @@ enum HTTPMethod: String {
 extension URLRequest {
     /// A JSON request. `body` is serialized with integers kept as integers (the server fences on `Int`s).
     static func make(
-        _ method: HTTPMethod, _ url: URL, headers: [String: String] = [:], json: [String: Any]? = nil,
+        _ method: HTTPMethod,
+        _ url: URL,
+        headers: [String: String] = [:],
+        json: [String: Any]? = nil,
         timeout: TimeInterval = 30
     ) -> URLRequest {
         var request = URLRequest(url: url)

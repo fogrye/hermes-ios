@@ -25,10 +25,8 @@ enum InlineRenderer {
         }
         for range in unsafeLinks { result[range].link = nil }
 
-        for run in result.runs {
-            if run.inlinePresentationIntent?.contains(.code) == true {
-                codeRanges.append(run.range)
-            }
+        for run in result.runs where run.inlinePresentationIntent?.contains(.code) == true {
+            codeRanges.append(run.range)
         }
         for range in codeRanges {
             result[range].font = codeFont

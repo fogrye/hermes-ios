@@ -15,12 +15,13 @@ struct ShimmerModifier: ViewModifier {
             } else {
                 TimelineView(.animation) { timeline in
                     let elapsed = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: Self.period)
-                    let phase = elapsed / Self.period * 2 - 1
+                    // The highlight's centre travels from just left of the view to just right of it, so something is always lit.
+                    let center = -0.3 + 1.6 * elapsed / Self.period
                     content.mask {
                         LinearGradient(
-                            colors: [.black.opacity(0.35), .black, .black.opacity(0.35)],
-                            startPoint: UnitPoint(x: phase, y: 0.5),
-                            endPoint: UnitPoint(x: phase + 1, y: 0.5)
+                            colors: [.black.opacity(0.5), .black, .black.opacity(0.5)],
+                            startPoint: UnitPoint(x: center - 0.5, y: 0.5),
+                            endPoint: UnitPoint(x: center + 0.5, y: 0.5)
                         )
                     }
                 }

@@ -6,7 +6,7 @@ public enum ToolCategory: String, Hashable, Sendable, CaseIterable {
     case edit, explore, search, read, browse, interact, analyze, run, delegate, other
 
     /// Clause order is fixed so a run always reads the same way.
-    static let summaryOrder: [ToolCategory] = [.edit, .explore, .search, .read, .browse, .interact, .analyze, .run, .delegate, .other]
+    static let summaryOrder: [Self] = [.edit, .explore, .search, .read, .browse, .interact, .analyze, .run, .delegate, .other]
 
     var pastVerb: String {
         switch self {
@@ -223,7 +223,8 @@ public enum ToolPresentation {
         let value: String?
         switch category {
         case .run: value = firstString(args, ["command", "code"]) ?? tool.context
-        case .edit, .explore: value = firstString(args, ["path", "file", "filepath"]) ?? firstString(args, ["query", "pattern"]) ?? tool.context
+        case .edit, .explore:
+            value = firstString(args, ["path", "file", "filepath"]) ?? firstString(args, ["query", "pattern"]) ?? tool.context
         case .search: value = firstString(args, ["query", "search_term"]) ?? tool.context
         case .read, .browse: value = firstURL(args) ?? tool.context
         default: value = tool.context ?? firstString(args, ["question", "goal", "task", "query", "url", "path"])

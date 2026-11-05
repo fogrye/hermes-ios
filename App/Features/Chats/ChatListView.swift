@@ -91,7 +91,7 @@ struct ChatListView: View {
                     Label("No sessions yet.", systemImage: "bubble.left.and.bubble.right")
                 } actions: {
                     NavigationLink(value: ChatTarget.newChat(profile: nil)) {
-                        Text("New session")
+                        Text("New session").onAccentLabel()
                     }
                     .buttonStyle(.glassProminent)
                 }
@@ -116,7 +116,8 @@ struct ChatListView: View {
                     } header: {
                         Text(section.title)
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                            // Explicit colour: list headers are already secondary, and `.secondary` on top dims them twice.
+                            .foregroundStyle(Color(.secondaryLabel))
                             .textCase(nil)
                             .accessibilityIdentifier("chats.section.\(section.key.identifier)")
                     }

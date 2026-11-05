@@ -32,9 +32,12 @@ enum ChatFormat {
     }
 
     /// Caps very long tool payloads before they reach `Text` (the sections scroll, but layout cost grows with length).
+    /// The cheap UTF-8 length (O(1) for native strings) rules out the common small payload before any character walk.
     nonisolated static func clipped(_ text: String, limit: Int = 12_000) -> String {
-        guard text.count > limit else { return text }
-        return String(text.prefix(limit)) + "\n… (\(text.count - limit) more characters)"
+        guard text.utf8.count > limit else { return text }
+        let total = text.count
+        guard total > limit else { return text }
+        return String(text.prefix(limit)) + "\n… (\(total - limit) more characters)"
     }
 
     /// Pretty text of a tool argument/result value, `nil` when there is nothing to show.

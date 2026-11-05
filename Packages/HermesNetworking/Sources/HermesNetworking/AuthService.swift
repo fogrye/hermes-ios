@@ -23,8 +23,12 @@ public struct AuthService: AuthServicing {
         }
         let status = try decodeJSON(ServerStatus.self, from: statusData)
 
-        let (providerData, providerResponse) = try await transport.perform(.make(.get, server.url("/api/auth/providers")))
+        // A dashboard with the auth gate off protects even /api/auth/providers with the SPA session token (401 without it),
+        // and there is nothing to choose anyway: the status document alone says "connect without signing in".
         var providers: [AuthProviderInfo] = []
+        guard status.authRequired else { return AuthDiscovery(server: server, status: status, providers: providers) }
+
+        let (providerData, providerResponse) = try await transport.perform(.make(.get, server.url("/api/auth/providers")))
         switch providerResponse.statusCode {
         case 200..<300:
             struct Envelope: Decodable { var providers: [AuthProviderInfo] }
