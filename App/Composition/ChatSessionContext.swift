@@ -1,0 +1,18 @@
+/// The account-level stores one chat screen reads and writes. `AppSession.makeChatViewModel(for:)` builds it, so the
+/// chat model needs no post-init callbacks and no optional stores.
+struct ChatSessionContext {
+    /// Half-typed messages of this account's chats.
+    let drafts: ChatDraftStore
+    /// Local pins: pinning from the chat goes through the same store as the list.
+    let pins: LocalPinStore
+    /// Open approval/clarify requests (after each `session.resume`, and answers given in the chat).
+    let awaitingInput: AwaitingInput
+    /// Stored transcripts of recently seen chats: the first frame of a re-opened chat, refilled after each fetch.
+    let transcripts: TranscriptCache
+    let catalog: ModelCatalog
+    let modelFilter: ModelFilterStore
+    /// What each chat last showed as model and reasoning level.
+    let modelSnapshots: ModelSnapshotStore
+    /// This chat created its stored session (new chat / first bot message): the chat list refetches.
+    let sessionCreated: () -> Void
+}

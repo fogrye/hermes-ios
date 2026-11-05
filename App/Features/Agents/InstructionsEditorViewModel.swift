@@ -58,7 +58,7 @@ final class InstructionsEditorViewModel {
             }
             return try await store(text)
         } catch {
-            self.error = "Couldn't save the instructions. \(AgentErrorText.describe(error))"
+            self.error = "Couldn't save the instructions. \(ErrorText.describe(error, subject: "agent"))"
             return false
         }
     }
@@ -73,7 +73,7 @@ final class InstructionsEditorViewModel {
         do {
             return try await store(text)
         } catch {
-            self.error = "Couldn't save the instructions. \(AgentErrorText.describe(error))"
+            self.error = "Couldn't save the instructions. \(ErrorText.describe(error, subject: "agent"))"
             return false
         }
     }

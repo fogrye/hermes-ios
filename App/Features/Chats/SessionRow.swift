@@ -9,6 +9,15 @@ nonisolated struct AgentBadge: Equatable {
     var color: Color?
 }
 
+extension BotsViewModel {
+    /// The badge of a chat or job that belongs to an agent other than the default one (`nil` for the default agent).
+    func badge(forProfile profile: String?) -> AgentBadge? {
+        guard let name = ProfileScope.normalized(profile) else { return nil }
+        let bot = bot(named: name)
+        return AgentBadge(name: bot?.title ?? name, image: avatarImage(named: name), color: bot?.meta?.color.flatMap(Color.init(hex:)))
+    }
+}
+
 /// One row of the chat list: status gutter, title + preview, age.
 struct SessionRow: View, Equatable {
     var session: SessionSummary

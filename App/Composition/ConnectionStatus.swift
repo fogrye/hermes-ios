@@ -25,6 +25,8 @@ final class ConnectionStatus {
         var isBusy: Bool { self != .signInRequired }
     }
 
+    /// The latest socket state, unfiltered (Settings shows it as it is).
+    private(set) var state: GatewayConnectionState = .disconnected
     /// The status to show now; `nil` while the connection is fine or inside the grace delay.
     private(set) var display: Display?
 
@@ -39,8 +41,9 @@ final class ConnectionStatus {
     }
 
     /// Feeds the latest socket state.
-    func update(_ state: GatewayConnectionState) {
-        let wanted: Display? = switch state {
+    func update(_ newState: GatewayConnectionState) {
+        state = newState
+        let wanted: Display? = switch newState {
         case .connected: nil
         case .connecting, .reconnecting: .connecting
         case .disconnected: .waitingForNetwork

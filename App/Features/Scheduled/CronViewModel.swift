@@ -9,12 +9,6 @@ import Observation
 @MainActor
 @Observable
 final class CronViewModel {
-    enum LoadState: Equatable {
-        case idle
-        case loading
-        case loaded
-        case failed(String)
-    }
 
     /// The runs of one job as last fetched.
     struct RunHistory: Equatable {
@@ -28,7 +22,7 @@ final class CronViewModel {
     }
 
     private(set) var jobs: [CronJob] = []
-    private(set) var loadState: LoadState = .idle
+    var loadState: LoadState { live.state }
     private(set) var runHistories: [String: RunHistory] = [:]
     /// Jobs whose "Run Now" request is open (the server answers when the run is over).
     private(set) var triggering: Set<String> = []
@@ -39,22 +33,16 @@ final class CronViewModel {
     var toast: ToastMessage?
 
     @ObservationIgnored private let cron: any CronServicing
-    @ObservationIgnored private let gateway: any GatewayServicing
     @ObservationIgnored private let sleep: Sleep
-    @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let configuration: Configuration
-    @ObservationIgnored private var coalescer: RefreshCoalescer?
-    @ObservationIgnored private var eventsTask: Task<Void, Never>?
-    @ObservationIgnored private var fetchesStarted = 0
-    @ObservationIgnored private var fetchesApplied = 0
+    @ObservationIgnored private let live: LiveRefresh
     /// Job id → fetches started when a write's answer was applied; a fetch with a ticket up to that is older than the write.
     @ObservationIgnored private var writtenAt: [String: Int] = [:]
     @ObservationIgnored private var deleted: Set<String> = []
     @ObservationIgnored private var runTickets: [String: Int] = [:]
-    @ObservationIgnored private var runLoads: Set<String> = []
-    @ObservationIgnored private var lastLoadedAt: Date?
-    /// Gateway events consumed so far; lets tests wait for "all delivered".
-    @ObservationIgnored private(set) var eventsHandled = 0
+    /// The history refreshes and run watchers in flight (`stop()` cancels them).
+    @ObservationIgnored private var historyTasks: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private var runWatchers: [String: Task<Void, Never>] = [:]
 
     struct Configuration {
         var refreshCoalescing: Duration = .milliseconds(500)
@@ -76,13 +64,15 @@ final class CronViewModel {
         now: @escaping () -> Date = Date.init
     ) {
         self.cron = cron
-        self.gateway = gateway
         self.configuration = configuration
         self.sleep = sleep
-        self.now = now
-        coalescer = RefreshCoalescer(interval: configuration.refreshCoalescing, sleep: sleep) { [weak self] in
-            await self?.reloadSilently()
-        }
+        live = LiveRefresh(
+            gateway: gateway,
+            configuration: .init(coalescing: configuration.refreshCoalescing, staleAfter: configuration.staleAfter),
+            sleep: sleep, now: now,
+            isTrigger: { if case .cronChanged = $0 { true } else { false } }
+        )
+        live.fetch = { [weak self] _ in await self?.fetch() }
     }
 
     // MARK: Derived
@@ -98,34 +88,18 @@ final class CronViewModel {
 
     // MARK: Lifecycle
 
-    func start() {
-        guard eventsTask == nil else { return }
-        let events = gateway.events()
-        eventsTask = Task { [weak self] in
-            for await event in events {
-                guard let self else { return }
-                if case .cronChanged = event.kind { coalescer?.request() }
-                eventsHandled += 1
-            }
-        }
-    }
+    func start() { live.start() }
 
     func stop() {
-        eventsTask?.cancel()
-        eventsTask = nil
-        coalescer?.cancel()
+        live.stop()
+        for task in Array(historyTasks.values) + Array(runWatchers.values) { task.cancel() }
+        historyTasks = [:]
+        runWatchers = [:]
     }
 
-    func loadIfNeeded() async {
-        guard loadState == .idle else { return }
-        loadState = .loading
-        await fetch(showFailure: true)
-    }
+    func loadIfNeeded() async { await live.loadIfNeeded() }
 
-    func refresh() async {
-        if loadState == .idle { loadState = .loading }
-        await fetch(showFailure: jobs.isEmpty)
-    }
+    func refresh() async { await live.refresh() }
 
     /// While the Scheduled screen is on screen: refresh what is stale at once, then every `pollInterval` (a backstop
     /// for the `cron.changed` push). Ends with the surrounding task.
@@ -133,66 +107,40 @@ final class CronViewModel {
         await revalidate()
         while !Task.isCancelled {
             do { try await sleep(configuration.pollInterval) } catch { return }
-            await fetch(showFailure: false)
+            await fetch()
         }
     }
 
-    func revalidate() async {
-        switch loadState {
-        case .idle:
-            await loadIfNeeded()
-        case .loading:
-            return
-        case .failed:
-            await refresh()
-        case .loaded:
-            guard let lastLoadedAt, now().timeIntervalSince(lastLoadedAt) >= configuration.staleAfter else { return }
-            await fetch(showFailure: false)
-        }
-    }
+    func revalidate() async { await live.revalidate() }
 
-    private func reloadSilently() async {
-        guard loadState == .loaded else { return }
-        await fetch(showFailure: false)
-    }
-
-    private func fetch(showFailure: Bool) async {
-        fetchesStarted += 1
-        let ticket = fetchesStarted
+    private func fetch() async {
+        let ticket = live.beginFetch()
         do {
             let remote = try await cron.cronJobs()
             // A newer fetch already landed: this answer is older data.
-            guard ticket > fetchesApplied else { return }
-            fetchesApplied = ticket
+            guard live.accept(ticket) else { return }
             let local = Dictionary(jobs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             jobs = remote.compactMap { job in
                 if deleted.contains(job.id) { return nil }
                 if let wrote = writtenAt[job.id], wrote >= ticket, let mine = local[job.id] { return mine }
                 return job
             }
-            loadState = .loaded
-            lastLoadedAt = now()
             refreshStaleHistories()
         } catch {
-            if (error as? AuthError) == .sessionExpired { return }
-            if showFailure && jobs.isEmpty {
-                loadState = .failed(CronFailure.from(error).text)
-            } else if loadState == .loading {
-                loadState = .loaded
-            }
+            live.fail(error, message: ErrorText.describe(CronFailure.from(error)), hasData: !jobs.isEmpty)
         }
     }
 
     /// Shows a job the server just answered with, in place (or appends it).
     private func replace(_ job: CronJob) {
-        writtenAt[job.id] = fetchesStarted
+        writtenAt[job.id] = live.fetchesStarted
         deleted.remove(job.id)
         if let index = jobs.firstIndex(where: { $0.id == job.id }) {
             jobs[index] = job
         } else {
             jobs.append(job)
         }
-        if loadState == .idle || loadState == .loading { loadState = .loaded }
+        live.markLoaded()
         refreshStaleHistories()
     }
 
@@ -232,7 +180,8 @@ final class CronViewModel {
     func runNow(_ job: CronJob) async {
         guard !isRunning(job) else { return }
         triggering.insert(job.id)
-        let watcher = Task { [weak self] in
+        runWatchers[job.id]?.cancel()
+        runWatchers[job.id] = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
                 do { try await sleep(configuration.runPollInterval) } catch { return }
@@ -244,13 +193,14 @@ final class CronViewModel {
         } catch {
             let failure = CronFailure.from(error)
             if failure == .alreadyRunning {
-                toast = .info(failure.text)
+                toast = .info(ErrorText.describe(failure))
             } else {
                 report(error)
             }
             await refreshJob(job)
         }
-        watcher.cancel()
+        runWatchers[job.id]?.cancel()
+        runWatchers[job.id] = nil
         triggering.remove(job.id)
         await loadRuns(for: job.id, profile: job.profile)
     }
@@ -285,7 +235,7 @@ final class CronViewModel {
 
     private func report(_ error: any Error) {
         if (error as? AuthError) == .sessionExpired || error is CancellationError { return }
-        toast = .error(CronFailure.from(error).text)
+        toast = .error(ErrorText.describe(CronFailure.from(error)))
     }
 
     // MARK: Editor support
@@ -348,10 +298,10 @@ final class CronViewModel {
     /// A job whose last run, ledger entry or running state changed may have new runs: its loaded history refreshes.
     private func refreshStaleHistories() {
         for (id, history) in runHistories where history.loaded {
-            guard let job = job(id: id), Self.signature(job) != history.signature, runLoads.insert(id).inserted else { continue }
-            Task { [weak self] in
+            guard let job = job(id: id), Self.signature(job) != history.signature, historyTasks[id] == nil else { continue }
+            historyTasks[id] = Task { [weak self] in
                 await self?.loadRuns(for: id, profile: job.profile)
-                self?.runLoads.remove(id)
+                self?.historyTasks[id] = nil
             }
         }
     }

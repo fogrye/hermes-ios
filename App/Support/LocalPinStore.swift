@@ -1,7 +1,6 @@
 import Foundation
 import HermesCore
 import Observation
-import os
 
 /// Pins of one account (server), kept on the device. Hermes Desktop keeps its pins in its own local storage and a
 /// dashboard may refuse the pin request (a session owned by someone else answers 403), so the app cannot rely on the
@@ -24,31 +23,19 @@ final class LocalPinStore {
         var overrides: [Key]
     }
 
-    nonisolated private static let log = Logger(subsystem: "xyz.kuvshynov.hermes", category: "pins")
-
     /// Pinned here, oldest pin first (the newest pin is last, like Desktop's `$pinnedSessionIds`).
     private(set) var pinned: [Key]
     /// Rows to show unpinned although the server may still report them as pinned.
     private(set) var overrides: Set<Key>
 
-    @ObservationIgnored private let defaults: UserDefaults
-    @ObservationIgnored private let storageKey: String
+    @ObservationIgnored private let storage: PerServerDefaults<Stored>
 
     /// `server` is the account's base URL (`ServerAddress.description`): every account keeps its own pins.
-    init(defaults: UserDefaults = .standard, server: String) {
-        let key = "pins.\(server)"
-        let stored = defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(Stored.self, from: $0) }
-        self.defaults = defaults
-        storageKey = key
+    init(server: String, defaults: UserDefaults) {
+        storage = PerServerDefaults(prefix: "pins.", server: server, defaults: defaults)
+        let stored = storage.load()
         pinned = stored?.pinned ?? []
         overrides = Set(stored?.overrides ?? [])
-    }
-
-    /// A store that shares nothing with the app's: used where no account is attached (default parameter of view
-    /// models, previews).
-    static func isolated() -> LocalPinStore {
-        let suite = "xyz.kuvshynov.hermes.pins.\(UUID().uuidString)"
-        return LocalPinStore(defaults: UserDefaults(suiteName: suite) ?? .standard, server: suite)
     }
 
     // MARK: Reading
@@ -111,15 +98,15 @@ final class LocalPinStore {
         do {
             try await dashboard.setPinned(isPinned, sessionID: id, profile: profile)
         } catch {
-            Self.log.debug("Server pin request failed (kept locally): \(String(describing: error), privacy: .public)")
+            AppLog.pins.debug("Server pin request failed (kept locally): \(String(describing: error), privacy: .public)")
         }
     }
 
     /// The session is gone (deleted or archived): nothing about it is kept.
-    func forget(id: String) {
+    func forget(_ key: Key) {
         let before = (pinned.count, overrides.count)
-        pinned.removeAll { $0.id == id }
-        overrides = overrides.filter { $0.id != id }
+        pinned.removeAll { $0 == key }
+        overrides.remove(key)
         if (pinned.count, overrides.count) != before { save() }
     }
 
@@ -134,8 +121,6 @@ final class LocalPinStore {
     }
 
     private func save() {
-        let sortedOverrides = overrides.sorted { ($0.profile, $0.id) < ($1.profile, $1.id) }
-        guard let data = try? JSONEncoder().encode(Stored(pinned: pinned, overrides: sortedOverrides)) else { return }
-        defaults.set(data, forKey: storageKey)
+        storage.save(Stored(pinned: pinned, overrides: overrides.sorted { ($0.profile, $0.id) < ($1.profile, $1.id) }))
     }
 }

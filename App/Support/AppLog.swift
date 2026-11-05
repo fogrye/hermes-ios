@@ -1,0 +1,10 @@
+import os
+
+/// The app's loggers, one per category under one subsystem. Never log secrets: error descriptions, server URLs and
+/// cookie names only.
+nonisolated enum AppLog {
+    static let subsystem = "xyz.kuvshynov.hermes"
+    /// Sign-in, Keychain and session lifecycle.
+    static let auth = Logger(subsystem: subsystem, category: "auth")
+    static let pins = Logger(subsystem: subsystem, category: "pins")
+}

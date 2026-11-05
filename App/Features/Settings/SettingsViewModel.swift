@@ -34,8 +34,8 @@ final class SettingsViewModel {
         account: Account,
         dashboard: any DashboardServicing,
         preferences: Preferences,
-        catalog: ModelCatalog? = nil,
-        filter: ModelFilterStore? = nil,
+        catalog: ModelCatalog,
+        filter: ModelFilterStore,
         now: @escaping () -> Date = Date.init,
         staleAfter: TimeInterval = 30,
         signOut: @escaping () async -> Void
@@ -43,8 +43,8 @@ final class SettingsViewModel {
         self.account = account
         self.dashboard = dashboard
         self.preferences = preferences
-        self.catalog = catalog ?? ModelCatalog(dashboard: dashboard)
-        self.filter = filter ?? .ephemeral()
+        self.catalog = catalog
+        self.filter = filter
         self.now = now
         self.staleAfter = staleAfter
         signOutAction = signOut

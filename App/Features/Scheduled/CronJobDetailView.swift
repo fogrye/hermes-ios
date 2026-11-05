@@ -108,12 +108,12 @@ struct CronJobDetailView: View {
         guard let next = job.nextRunAt else { return "None scheduled" }
         guard let line = job.nextRunLine(now: now) else { return "—" }
         if line.overdue || model.isRunning(job) { return line.text }
-        return "\(CronTiming.until(next, now: now)) · \(CronTiming.clock(next, now: now))"
+        return "\(RelativeTimeFormatter().until(next, now: now)) · \(CronText.clock(next, now: now))"
     }
 
     private func lastRunText(_ job: CronJob) -> String {
         guard let last = job.lastRunAt else { return "No runs yet" }
-        let when = CronTiming.ago(last, now: now)
+        let when = RelativeTimeFormatter().string(for: last, now: now, style: .ago)
         guard let status = job.lastStatus, status != .running else { return when }
         return "\(status.title) · \(when)"
     }
@@ -205,7 +205,7 @@ struct CronJobDetailView: View {
                 ForEach(0..<3, id: \.self) { _ in CronRunSkeletonRow() }
             } else if history.failed {
                 HStack {
-                    Text("Could not load the runs.").foregroundStyle(.secondary)
+                    Text("Couldn't load the runs.").foregroundStyle(.secondary)
                     Spacer()
                     Button("Try again") { Task { await model.loadRuns(for: job) } }
                         .buttonStyle(.borderless)
@@ -315,12 +315,12 @@ struct CronRunRow: View {
 
     private var startText: String {
         guard let started = run.startedAt else { return "Run" }
-        return "\(CronTiming.clock(started, now: now)) · \(CronTiming.ago(started, now: now))"
+        return "\(CronText.clock(started, now: now)) · \(RelativeTimeFormatter().string(for: started, now: now, style: .ago))"
     }
 
     private var detailText: String {
         var parts = [run.status.title]
-        if let duration = run.duration { parts.append(CronTiming.duration(duration)) }
+        if let duration = run.duration { parts.append(CronText.duration(duration)) }
         if !run.hasTranscript { parts.append("script output") }
         return parts.joined(separator: " · ")
     }

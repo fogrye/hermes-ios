@@ -25,6 +25,7 @@ enum LiveComposition {
                 cron: dashboard,
                 preferences: preferences,
                 media: .live,
+                defaults: .standard,
                 signOut: hooks.signOut
             )
         }
@@ -37,7 +38,7 @@ extension MediaFactory {
         makeRecorder: { VoiceRecorder() },
         makeTranscriber: { engine, dashboard, profile in
             let onDevice = OnDeviceSpeechTranscriber()
-            let server = ServerSpeechTranscriber(dashboard: dashboard, profile: profile)
+            let server = ServerSpeechTranscriber { try await dashboard.transcribe(audio: $0, mimeType: $1, profile: profile) }
             switch engine {
             case .onDevice: return FallbackSpeechTranscriber(primary: onDevice, fallback: server)
             case .server: return FallbackSpeechTranscriber(primary: server, fallback: onDevice)

@@ -55,7 +55,7 @@ struct CronView: View {
             skeleton.transition(.opacity)
         case 1:
             ContentUnavailableView {
-                Label("Could not load scheduled jobs", systemImage: "wifi.exclamationmark")
+                Label("Couldn't load scheduled jobs", systemImage: "wifi.exclamationmark")
             } description: {
                 Text("Check your connection and try again.")
             } actions: {
@@ -130,7 +130,7 @@ struct CronView: View {
 
     private func row(for job: CronJob) -> some View {
         NavigationLink(value: CronRoute(jobID: job.id)) {
-            CronRow(job: job, now: now, running: model.isRunning(job), agent: job.agentBadge(in: bots))
+            CronRow(job: job, now: now, running: model.isRunning(job), agent: bots.badge(forProfile: job.profile))
         }
         .accessibilityIdentifier("cron.row.\(job.id)")
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {

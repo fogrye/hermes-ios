@@ -2,19 +2,21 @@ import Foundation
 
 /// Process-level switches read once at launch.
 struct LaunchOptions: Equatable {
-    /// `-HermesResetState YES`: forget the stored account (UI tests start from the login screen).
+    /// `-HermesResetState YES`: forget the stored account and local state (UI tests start from the login screen).
+    /// Debug builds only.
     var resetState = false
-    /// `HERMES_UITEST_SERVER`: pre-fills the gateway URL field.
+    /// `HERMES_UITEST_SERVER`: pre-fills the gateway URL field. Debug builds only.
     var prefilledServer: String?
     /// The app process is only hosting unit tests: compose nothing, touch no Keychain or network.
     var isHostingUnitTests = false
 
     static var current: Self {
         let environment = ProcessInfo.processInfo.environment
-        return Self(
-            resetState: UserDefaults.standard.bool(forKey: "HermesResetState"),
-            prefilledServer: environment["HERMES_UITEST_SERVER"].flatMap { $0.isEmpty ? nil : $0 },
-            isHostingUnitTests: environment["XCTestConfigurationFilePath"] != nil
-        )
+        var options = Self(isHostingUnitTests: environment["XCTestConfigurationFilePath"] != nil)
+        #if DEBUG
+        options.resetState = UserDefaults.standard.bool(forKey: "HermesResetState")
+        options.prefilledServer = environment["HERMES_UITEST_SERVER"].flatMap { $0.isEmpty ? nil : $0 }
+        #endif
+        return options
     }
 }

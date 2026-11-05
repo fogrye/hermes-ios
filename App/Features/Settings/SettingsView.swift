@@ -8,7 +8,7 @@ import SwiftUI
 struct SettingsView: View {
     @Bindable var model: SettingsViewModel
     var bots: BotsViewModel
-    var connectionState: GatewayConnectionState
+    var status: ConnectionStatus
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .headline) private var avatarSize = 44
@@ -191,7 +191,7 @@ struct SettingsView: View {
     }
 
     private var connectionText: String {
-        switch connectionState {
+        switch status.state {
         case .connected: "Connected"
         case .connecting: "Connecting…"
         case .reconnecting: "Reconnecting…"
@@ -201,7 +201,7 @@ struct SettingsView: View {
     }
 
     private var connectionColor: Color {
-        switch connectionState {
+        switch status.state {
         case .connected: .green
         case .connecting, .reconnecting: .orange
         case .disconnected: .secondary

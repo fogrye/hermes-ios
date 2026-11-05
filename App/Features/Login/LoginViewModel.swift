@@ -39,6 +39,7 @@ final class LoginViewModel {
         static let sessionExpired = "Your session expired. Sign in again."
         static let proxyRejected = "The sign-in proxy didn't accept the sign-in. Try again."
         static let proxyExpired = "Your sign-in proxy session expired. Sign in to the proxy again."
+        static let keychainUnreadable = "Hermes couldn't read your saved sign-in (the device may be locked). Sign in again."
     }
 
     // MARK: Fields
@@ -227,7 +228,7 @@ final class LoginViewModel {
         } catch {
             guard generation == discoveryGeneration else { return }
             stage = .address
-            AuthLog.logger.error("discovery failed for \(address.description, privacy: .public): \(String(describing: error), privacy: .public)")
+            AppLog.auth.error("discovery failed for \(address.description, privacy: .public): \(String(describing: error), privacy: .public)")
             if reportFailure { errorMessage = Self.discoveryMessage(for: error) }
         }
     }
@@ -244,7 +245,7 @@ final class LoginViewModel {
         let automatic = await completeProxyStep(proxied)
         activity = nil
         if let automatic {
-            AuthLog.logger.info("continuing with the only browser provider \(automatic.name, privacy: .public)")
+            AppLog.auth.info("continuing with the only browser provider \(automatic.name, privacy: .public)")
             await signInWithBrowser(provider: automatic)
         }
     }
@@ -253,9 +254,9 @@ final class LoginViewModel {
     private func completeProxyStep(_ proxied: AuthDiscovery) async -> AuthProviderInfo? {
         let generation = discoveryGeneration
         do {
-            AuthLog.logger.info("proxy sign-in starting for \(proxied.server.description, privacy: .public)")
+            AppLog.auth.info("proxy sign-in starting for \(proxied.server.description, privacy: .public)")
             let cookies = try await auth.signInThroughProxy(server: proxied.server, presenter: proxyPresenter)
-            AuthLog.logger.info("proxy sign-in returned \(cookies.count) cookies: \(cookies.map(\.name).joined(separator: ","), privacy: .public)")
+            AppLog.auth.info("proxy sign-in returned \(cookies.count) cookies: \(cookies.map(\.name).joined(separator: ","), privacy: .public)")
             let discovery = try await auth.behindProxy(cookies).discover(proxied.server)
             guard generation == discoveryGeneration else { return nil }
             guard !discovery.isBehindSignInProxy else { throw AuthError.proxySignInFailed }
@@ -267,7 +268,7 @@ final class LoginViewModel {
             return nil
         } catch {
             guard generation == discoveryGeneration else { return nil }
-            AuthLog.logger.error("proxy sign-in failed: \(String(describing: error), privacy: .public)")
+            AppLog.auth.error("proxy sign-in failed: \(String(describing: error), privacy: .public)")
             errorMessage = Self.message(for: error)
             return nil
         }
@@ -340,7 +341,7 @@ final class LoginViewModel {
             // The proxy stopped accepting the cookies between sign-in steps.
             if let server { proxySessionLost(server: server) }
         } catch {
-            AuthLog.logger.error("sign-in failed: \(String(describing: error), privacy: .public)")
+            AppLog.auth.error("sign-in failed: \(String(describing: error), privacy: .public)")
             errorMessage = Self.message(for: error)
         }
     }

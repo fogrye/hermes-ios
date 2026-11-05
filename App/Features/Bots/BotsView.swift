@@ -56,7 +56,7 @@ struct BotsView: View {
             .transition(.opacity)
         case 1:
             ContentUnavailableView {
-                Label("Could not load bots", systemImage: "wifi.exclamationmark")
+                Label("Couldn't load bots", systemImage: "wifi.exclamationmark")
             } description: {
                 Text("Check your connection and try again.")
             } actions: {

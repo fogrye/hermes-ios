@@ -3,19 +3,6 @@ import HermesCore
 import Observation
 import UIKit
 
-/// User-facing text for agent (profile) failures.
-enum AgentErrorText {
-    nonisolated static func describe(_ error: any Error) -> String {
-        if let error = error as? DashboardError, error == .notFound { return "That agent no longer exists." }
-        return ChatErrorText.describe(error)
-    }
-}
-
-extension String {
-    /// The `profile` scope REST calls use: the default agent is the server's unscoped profile.
-    nonisolated var profileScope: String? { self == "default" ? nil : self }
-}
-
 /// One agent's page: header (name, title, description, avatar), model and reasoning, instructions, skills, tools, look in
 /// Bots and delete. The same screen for every agent; only the default one cannot be deleted.
 ///
@@ -77,6 +64,7 @@ final class AgentPageViewModel {
     @ObservationIgnored private var pendingSkillChanges = 0
     @ObservationIgnored private var pendingToolsetChanges = 0
     @ObservationIgnored private var writeChain: Task<Void, Never> = Task {}
+    @ObservationIgnored private var reasoningGeneration = 0
 
     init(
         name: String,
@@ -113,7 +101,7 @@ final class AgentPageViewModel {
     var avatar: UIImage? { bots.avatarImage(named: name) }
     var hasPhoto: Bool { avatar != nil }
     /// The scope of REST requests about this agent.
-    private var scope: String? { name.profileScope }
+    var scope: String? { ProfileScope.normalized(name) }
 
     var modelName: String? { modelInfo?.model.flatMap { $0.isEmpty ? nil : $0 } }
     var modelProvider: String? { modelInfo?.provider.flatMap { $0.isEmpty ? nil : $0 } }
@@ -155,7 +143,10 @@ final class AgentPageViewModel {
             await loadTask.value
             return
         }
-        let task = Task { await self.fetch() }
+        let task = Task { [weak self] in
+            guard let self else { return }
+            await fetch()
+        }
         loadTask = task
         await task.value
         loadTask = nil
@@ -199,11 +190,7 @@ final class AgentPageViewModel {
         guard trimmed != (bot?.meta?.title ?? "") else { return }
         await saveLook(
             ["title": trimmed.isEmpty ? .null : .string(trimmed)], failure: "Couldn't rename the agent",
-            edit: { bot in
-                var meta = bot.meta ?? BotMeta()
-                meta.title = trimmed.isEmpty ? nil : trimmed
-                bot.meta = meta
-            }
+            edit: { $0.title = trimmed.isEmpty ? nil : trimmed }
         )
     }
 
@@ -235,37 +222,20 @@ final class AgentPageViewModel {
 
     func setColor(_ hex: String?) async {
         guard hex != colorHex else { return }
-        await saveLook(
-            ["color": hex.map { .string($0) } ?? .null], failure: "Couldn't change the color",
-            edit: { bot in
-                var meta = bot.meta ?? BotMeta()
-                meta.color = hex
-                bot.meta = meta
-            }
-        )
+        await saveLook(["color": hex.map { .string($0) } ?? .null], failure: "Couldn't change the color", edit: { $0.color = hex })
     }
 
     func setPinned(_ pinned: Bool) async {
         guard pinned != isPinned else { return }
         await saveLook(
-            ["pinned": .bool(pinned)], failure: "Couldn't \(pinned ? "pin" : "unpin") the agent",
-            edit: { bot in
-                var meta = bot.meta ?? BotMeta()
-                meta.pinned = pinned
-                bot.meta = meta
-            }
+            ["pinned": .bool(pinned)], failure: "Couldn't \(pinned ? "pin" : "unpin") the agent", edit: { $0.pinned = pinned }
         )
     }
 
     func setHidden(_ hidden: Bool) async {
         guard hidden != isHidden else { return }
         await saveLook(
-            ["hidden": .bool(hidden)], failure: "Couldn't \(hidden ? "hide" : "show") the agent",
-            edit: { bot in
-                var meta = bot.meta ?? BotMeta()
-                meta.hidden = hidden
-                bot.meta = meta
-            }
+            ["hidden": .bool(hidden)], failure: "Couldn't \(hidden ? "hide" : "show") the agent", edit: { $0.hidden = hidden }
         )
     }
 
@@ -281,13 +251,10 @@ final class AgentPageViewModel {
         }
         await bots.setAvatar(data, for: name)
         await saveLook(
-            ["imageKind": .string("photo")], failure: "Couldn't save the photo",
-            edit: { bot in
-                var meta = bot.meta ?? BotMeta()
+            ["imageKind": .string("photo")], failure: "Couldn't save the photo", hasAvatar: true,
+            edit: { meta in
                 meta.imageKind = "photo"
                 meta.image = nil
-                bot.meta = meta
-                bot.hasAvatar = true
             }
         )
     }
@@ -303,21 +270,25 @@ final class AgentPageViewModel {
         }
         await bots.setAvatar(nil, for: name)
         await saveLook(
-            ["imageKind": .string("shape")], failure: "Couldn't save the change",
-            edit: { bot in
-                var meta = bot.meta ?? BotMeta()
+            ["imageKind": .string("shape")], failure: "Couldn't save the change", hasAvatar: false,
+            edit: { meta in
                 meta.imageKind = "shape"
                 meta.image = nil
-                bot.meta = meta
-                bot.hasAvatar = false
             }
         )
     }
 
     /// Shows `edit` at once, writes `changes` into `ui_meta` (read, merge, compare-and-set; see `BotMetaWriter`) and
     /// reloads the row from the server, which also undoes the edit when it did not land.
-    private func saveLook(_ changes: [String: JSONValue], failure: String, edit: (inout BotProfile) -> Void) async {
-        bots.applyLocally(name, edit)
+    private func saveLook(
+        _ changes: [String: JSONValue], failure: String, hasAvatar: Bool? = nil, edit: (inout BotMeta) -> Void
+    ) async {
+        bots.applyLocally(name) { bot in
+            var meta = bot.meta ?? BotMeta()
+            edit(&meta)
+            bot.meta = meta
+            if let hasAvatar { bot.hasAvatar = hasAvatar }
+        }
         await enqueue { [self] in
             do {
                 switch try await BotMetaWriter(gateway: gateway).write(profile: name, changes: changes) {
@@ -393,12 +364,21 @@ final class AgentPageViewModel {
         let previous = reasoning
         guard effort != previous else { return }
         reasoning = effort
+        reasoningGeneration += 1
+        let mine = reasoningGeneration
         do {
             try await gateway.setProfileReasoning(name: name, effort: effort)
         } catch {
-            reasoning = previous
+            // A newer pick has been made meanwhile: it owns the value now.
+            if mine == reasoningGeneration { reasoning = previous }
             toast = .error("Couldn't change the reasoning level. \(Self.reason(error))")
         }
+    }
+
+    /// Ends a load that is still running (the session is going away).
+    func stop() {
+        loadTask?.cancel()
+        loadTask = nil
     }
 
     // MARK: Skills and tools
@@ -479,6 +459,6 @@ final class AgentPageViewModel {
     private struct SaveRefused: Error {}
 
     private static func reason(_ error: any Error) -> String {
-        error is SaveRefused ? "Hermes did not store the change." : AgentErrorText.describe(error)
+        error is SaveRefused ? "Hermes did not store the change." : ErrorText.describe(error, subject: "agent")
     }
 }

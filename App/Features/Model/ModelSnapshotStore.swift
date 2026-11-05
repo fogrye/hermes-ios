@@ -3,10 +3,12 @@ import HermesCore
 
 /// What each chat last showed as model, provider, reasoning level and speed, so reopening it paints the right values in
 /// the first frame instead of a default that flips when `session.resume` answers. Kept per server on the device, per
-/// (profile, session id); the default profile's entries keep the bare session id they were stored under.
+/// (profile, session id); the default profile's entries keep the bare session id they were stored under. Bounded: the
+/// least recently saved chat is dropped first.
 @MainActor
 final class ModelSnapshotStore {
     private struct Stored: Codable {
+        /// Storage keys, least recently saved first.
         var order: [String] = []
         var entries: [String: ModelControls.Remembered] = [:]
     }
@@ -14,13 +16,11 @@ final class ModelSnapshotStore {
     private static let limit = 300
 
     private var stored: Stored
-    private let defaults: UserDefaults
-    private let storageKey: String
+    private let storage: PerServerDefaults<Stored>
 
-    init(server: String, defaults: UserDefaults = .standard) {
-        self.defaults = defaults
-        storageKey = "hermes.model-snapshots.\(server)"
-        stored = defaults.data(forKey: storageKey).flatMap { try? JSONDecoder().decode(Stored.self, from: $0) } ?? Stored()
+    init(server: String, defaults: UserDefaults) {
+        storage = PerServerDefaults(prefix: "hermes.model-snapshots.", server: server, defaults: defaults)
+        stored = storage.load() ?? Stored()
     }
 
     func snapshot(for key: SessionKey) -> ModelControls.Remembered? { stored.entries[key.storageKey] }
@@ -28,13 +28,10 @@ final class ModelSnapshotStore {
     func save(_ remembered: ModelControls.Remembered, for key: SessionKey) {
         let storedID = key.storageKey
         guard stored.entries[storedID] != remembered else { return }
-        if stored.entries.updateValue(remembered, forKey: storedID) == nil {
-            stored.order.append(storedID)
-            if stored.order.count > Self.limit {
-                let evicted = stored.order.removeFirst()
-                stored.entries[evicted] = nil
-            }
-        }
-        if let data = try? JSONEncoder().encode(stored) { defaults.set(data, forKey: storageKey) }
+        stored.entries[storedID] = remembered
+        stored.order.removeAll { $0 == storedID }
+        stored.order.append(storedID)
+        while stored.order.count > Self.limit { stored.entries[stored.order.removeFirst()] = nil }
+        storage.save(stored)
     }
 }

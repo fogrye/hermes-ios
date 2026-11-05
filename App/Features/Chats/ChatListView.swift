@@ -84,7 +84,7 @@ struct ChatListView: View {
             skeleton.transition(.opacity)
         case 1:
             ContentUnavailableView {
-                Label("Could not load sessions", systemImage: "wifi.exclamationmark")
+                Label("Couldn't load sessions", systemImage: "wifi.exclamationmark")
             } description: {
                 Text("Check your connection and try again.")
             } actions: {
@@ -143,11 +143,12 @@ struct ChatListView: View {
     /// The grouped rows; their ages and the date sections follow `now`.
     private var list: some View {
         let sections = model.sections(now: now)
+        let trigger = model.prefetchTrigger(in: sections)
         return List {
             ForEach(sections) { section in
                 Section {
-                    ForEach(section.sessions) { session in
-                        row(for: session, now: now)
+                    ForEach(section.sessions, id: \.key) { session in
+                        row(for: session, now: now, loadsMore: trigger.contains(session.key))
                     }
                 } header: {
                     Text(section.title)
@@ -167,13 +168,14 @@ struct ChatListView: View {
         .listStyle(.plain)
         .refreshable { await model.refresh() }
         // Changes whenever rows are inserted, removed, moved between sections or re-pinned, so those animate.
-        .animation(.snappy, value: sections.flatMap { section in section.sessions.map { "\(section.key):\($0.id)" } })
+        .animation(.snappy, value: sections.flatMap { section in section.sessions.map { "\(section.key):\($0.key.storageKey)" } })
         .accessibilityIdentifier("chats.list")
     }
 
-    private func row(for session: SessionSummary, now: Date) -> some View {
+    private func row(for session: SessionSummary, now: Date, loadsMore: Bool) -> some View {
         SessionListRow(
-            session: session, now: now, agent: badge(for: session), awaitingInput: awaitingInput?.isAwaiting(session.id) ?? false,
+            session: session, now: now, agent: bots.badge(forProfile: session.profile),
+            awaitingInput: awaitingInput?.isAwaiting(session.id) ?? false, loadsMore: loadsMore,
             model: model, renaming: $renaming, deleting: $deleting
         )
         .equatable()
@@ -183,16 +185,6 @@ struct ChatListView: View {
     private var newChatAgents: [BotProfile] {
         let defaultAgent = bots.bots.first(where: \.isDefault) ?? BotProfile(name: "default", isDefault: true)
         return [defaultAgent] + BotsViewModel.sorted(bots.bots.filter { !$0.isDefault })
-    }
-
-    /// The agent badge of a chat that belongs to an agent other than the default one.
-    private func badge(for session: SessionSummary) -> AgentBadge? {
-        guard let name = ProfileScope.normalized(session.profile) else { return nil }
-        let bot = bots.bot(named: name)
-        return AgentBadge(
-            name: bot?.title ?? name, image: bots.avatarImage(named: name),
-            color: bot?.meta?.color.flatMap(Color.init(hex:))
-        )
     }
 }
 
@@ -205,12 +197,15 @@ private struct SessionListRow: View, Equatable {
     let agent: AgentBadge?
     /// The chat waits for an approval / clarify answer.
     let awaitingInput: Bool
+    /// One of the last rows: its appearance loads the next page.
+    let loadsMore: Bool
     let model: ChatListViewModel
     @Binding var renaming: SessionSummary?
     @Binding var deleting: SessionSummary?
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        SessionRow(session: lhs.session, now: lhs.now, agent: lhs.agent, awaitingInput: lhs.awaitingInput)
+        lhs.loadsMore == rhs.loadsMore
+            && SessionRow(session: lhs.session, now: lhs.now, agent: lhs.agent, awaitingInput: lhs.awaitingInput)
             == SessionRow(session: rhs.session, now: rhs.now, agent: rhs.agent, awaitingInput: rhs.awaitingInput)
     }
 
@@ -219,7 +214,7 @@ private struct SessionListRow: View, Equatable {
             SessionRow(session: session, now: now, agent: agent, awaitingInput: awaitingInput)
         }
         .accessibilityIdentifier("chat.row.\(session.id)")
-        .onAppear { Task { await model.rowAppeared(session) } }
+        .onAppear { if loadsMore { Task { await model.nearEndAppeared() } } }
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             Button {
                 Task { await model.togglePin(session) }

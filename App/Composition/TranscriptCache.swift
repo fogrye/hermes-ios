@@ -1,23 +1,29 @@
+import Foundation
 import HermesCore
 
 /// Stored transcripts of recently seen chats, kept in memory for the signed-in session so that re-opening a chat shows
 /// its history in the first frame while the server copy is fetched again in the background (stale-while-revalidate).
-/// Keyed by (profile, session id): ids are only unique within one profile. Bounded: the least recently used chat is
-/// dropped once `capacity` is exceeded.
+/// Keyed by (profile, session id): ids are only unique within one profile. Bounded twice: the least recently used chat
+/// is dropped once `capacity` chats or `rowBudget` rows in total are exceeded (the newest chat always stays).
 @MainActor
 final class TranscriptCache {
+    /// What the chat list last said about a session; a different answer means the cached copy is out of date.
+    private struct Stamp: Equatable {
+        var lastActive: Date?
+        var messageCount: Int
+    }
+
     let capacity: Int
+    let rowBudget: Int
     private var entries: [SessionKey: [RawMessage]] = [:]
     /// Keys, least recently used first.
     private var order: [SessionKey] = []
+    private var stamps: [SessionKey: Stamp] = [:]
 
-    init(capacity: Int = 20) {
+    init(capacity: Int = 20, rowBudget: Int = 4_000) {
         self.capacity = max(1, capacity)
+        self.rowBudget = max(1, rowBudget)
     }
-
-    var count: Int { entries.count }
-
-    var isEmpty: Bool { entries.isEmpty }
 
     func contains(_ key: SessionKey) -> Bool { entries[key] != nil }
 
@@ -31,8 +37,10 @@ final class TranscriptCache {
     func store(_ rows: [RawMessage], for key: SessionKey) {
         entries[key] = rows
         touch(key)
-        while order.count > capacity {
-            entries[order.removeFirst()] = nil
+        var total = entries.values.reduce(0) { $0 + $1.count }
+        while order.count > 1, order.count > capacity || total > rowBudget {
+            let evicted = order.removeFirst()
+            total -= entries.removeValue(forKey: evicted)?.count ?? 0
         }
     }
 
@@ -41,9 +49,28 @@ final class TranscriptCache {
         order.removeAll { $0 == key }
     }
 
+    /// The agent is gone: nothing of its chats is kept.
+    func remove(profile: String) {
+        let doomed = order.filter { $0.profile == (ProfileScope.normalized(profile) ?? "") }
+        doomed.forEach(remove)
+        stamps = stamps.filter { $0.key.profile != (ProfileScope.normalized(profile) ?? "") }
+    }
+
     func removeAll() {
         entries.removeAll()
         order.removeAll()
+        stamps.removeAll()
+    }
+
+    /// The chat list was fetched: a cached chat whose activity changed since the previous list is dropped, so it is
+    /// fetched again instead of opening with an old copy.
+    func sessionsListed(_ sessions: [SessionSummary]) {
+        for session in sessions {
+            let key = session.key
+            let stamp = Stamp(lastActive: session.lastActive, messageCount: session.messageCount)
+            if let known = stamps[key], known != stamp { remove(key) }
+            stamps[key] = stamp
+        }
     }
 
     private func touch(_ key: SessionKey) {

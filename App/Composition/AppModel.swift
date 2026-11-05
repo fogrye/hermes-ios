@@ -71,8 +71,17 @@ final class AppModel {
     /// Returns once validation finished.
     func launch() async {
         guard case .launching = phase else { return }
-        if options.resetState { try? store.clear() }
-        guard let account = try? store.load() else {
+        if options.resetState { Self.wipeLocalState(store) }
+        let stored: Account?
+        do {
+            stored = try store.load()
+        } catch {
+            // Not "signed out": the Keychain could not be read (a locked device, for one). Nothing is cleared.
+            AppLog.auth.error("reading the saved account failed: \(String(describing: error), privacy: .public)")
+            phase = .signedOut(makeLoginModel(initialURL: "", notice: LoginViewModel.Message.keychainUnreadable))
+            return
+        }
+        guard let account = stored else {
             phase = .signedOut(makeLoginModel(initialURL: options.prefilledServer ?? "", notice: nil))
             return
         }
@@ -108,7 +117,11 @@ final class AppModel {
         // Never race the previous session's Keychain clear.
         await teardown?.value
         // A Keychain failure must not block the user from working; they just sign in again next launch.
-        try? store.save(account)
+        do {
+            try store.save(account)
+        } catch {
+            AppLog.auth.error("saving the account failed: \(String(describing: error), privacy: .public)")
+        }
         enter(account)
     }
 
@@ -162,9 +175,24 @@ final class AppModel {
         phase = .signedOut(makeLoginModel(initialURL: session.account.server.description, notice: notice))
         let task = Task { [store] in
             await session.end()
-            try? store.clear()
+            Self.clear(store)
         }
         teardown = task
         await task.value
+    }
+
+    /// A failed clear leaves the account in the Keychain (the next launch would sign in again): logged, never silent.
+    nonisolated private static func clear(_ store: any AccountStoring) {
+        do {
+            try store.clear()
+        } catch {
+            AppLog.auth.error("clearing the saved account failed: \(String(describing: error), privacy: .public)")
+        }
+    }
+
+    /// `-HermesResetState`: the stored account and every local preference go (UI tests start from a clean slate).
+    private static func wipeLocalState(_ store: any AccountStoring) {
+        clear(store)
+        if let domain = Bundle.main.bundleIdentifier { UserDefaults.standard.removePersistentDomain(forName: domain) }
     }
 }

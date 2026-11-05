@@ -133,9 +133,11 @@ final class CronEditorModel {
             }
         } catch {
             if (error as? AuthError) == .sessionExpired { return nil }
-            switch CronFailure.from(error) {
-            case let .schedule(text): scheduleProblem = text
-            case let failure: errorMessage = failure.text
+            let failure = CronFailure.from(error)
+            if case .schedule = failure {
+                scheduleProblem = ErrorText.describe(failure)
+            } else {
+                errorMessage = ErrorText.describe(failure)
             }
             return nil
         }

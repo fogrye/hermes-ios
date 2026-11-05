@@ -8,6 +8,7 @@ enum AppTab: Hashable {
 /// The signed-in shell: Chats / Bots / Scheduled / Settings, each in its own navigation stack.
 struct MainTabView: View {
     let session: AppSession
+    @Environment(\.scenePhase) private var scenePhase
     @State private var selection: AppTab = .chats
     @State private var chatsPath = NavigationPath()
     @State private var botsPath = NavigationPath()
@@ -52,7 +53,7 @@ struct MainTabView: View {
 
             Tab("Settings", systemImage: "gearshape", value: AppTab.settings) {
                 NavigationStack {
-                    SettingsView(model: session.settings, bots: session.bots, connectionState: session.connectionState)
+                    SettingsView(model: session.settings, bots: session.bots, status: session.status)
                         .connectionStatusTitle(session.status)
                         .agentDestinations(session: session)
                 }
@@ -60,6 +61,7 @@ struct MainTabView: View {
             .accessibilityIdentifier("tab.settings")
         }
         .tabBarMinimizeBehavior(.onScrollDown)
+        .onChange(of: scenePhase) { _, phase in session.scenePhaseChanged(isActive: phase == .active) }
         .environment(\.connectionStatus, session.status)
         .environment(\.awaitingInput, session.awaitingInput)
         .environment(\.newAgent, NewAgentAction { cloneFrom in newAgentSeed = NewAgentSeed(cloneFrom: cloneFrom) })

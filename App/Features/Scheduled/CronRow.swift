@@ -7,20 +7,16 @@ struct CronRoute: Hashable {
 }
 
 extension CronJob {
-    /// The agent badge of a job that belongs to an agent other than the default one.
-    func agentBadge(in bots: BotsViewModel) -> AgentBadge? {
-        guard let name = ProfileScope.normalized(profile) else { return nil }
-        let bot = bots.bot(named: name)
-        return AgentBadge(name: bot?.title ?? name, image: bots.avatarImage(named: name), color: bot?.meta?.color.flatMap(Color.init(hex:)))
-    }
-
     /// "Next run in 2h" / "Overdue since 9:00" / "Paused".
     func nextRunLine(now: Date) -> (text: String, overdue: Bool)? {
         if isCompleted { return ("Completed", false) }
         if isPaused { return ("Paused", false) }
-        guard let text = CronTiming.nextRunText(for: self, now: now) else { return nil }
-        if text.hasPrefix("in ") { return ("Next run \(text)", false) }
-        return (text, text.hasPrefix("Overdue"))
+        switch CronTiming.nextRun(for: self, now: now) {
+        case nil: return nil
+        case .running?: return ("Running now", false)
+        case let .overdue(since)?: return ("Overdue since \(CronText.clock(since, now: now))", true)
+        case let .upcoming(date)?: return ("Next run \(RelativeTimeFormatter().until(date, now: now))", false)
+        }
     }
 }
 
@@ -125,7 +121,7 @@ struct CronRow: View {
     }
 
     private var age: String? {
-        job.lastRunAt.map { CronTiming.ago($0, now: now) }
+        job.lastRunAt.map { RelativeTimeFormatter().string(for: $0, now: now, style: .ago) }
     }
 
     private var status: CronJob.LastStatus? {

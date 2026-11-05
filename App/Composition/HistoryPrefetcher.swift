@@ -34,15 +34,7 @@ final class HistoryPrefetcher {
 
     /// Queues every session that is neither cached nor already queued or loading.
     func prefetch(_ sessions: [SessionSummary]) {
-        for session in sessions where !cache.contains(SessionKey(session)) {
-            enqueue(SessionKey(session), atFront: false)
-        }
-        pump()
-    }
-
-    /// Fetches the transcript again even when it is cached (a chat that changed while it was open).
-    func refresh(_ key: SessionKey) {
-        enqueue(key, atFront: true)
+        for session in sessions where !cache.contains(session.key) { enqueue(session.key) }
         pump()
     }
 
@@ -54,9 +46,9 @@ final class HistoryPrefetcher {
         inflight.removeAll()
     }
 
-    private func enqueue(_ key: SessionKey, atFront: Bool) {
+    private func enqueue(_ key: SessionKey) {
         guard !inflight.contains(key), !queue.contains(key) else { return }
-        if atFront { queue.insert(key, at: 0) } else { queue.append(key) }
+        queue.append(key)
     }
 
     private func pump() {

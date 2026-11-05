@@ -9,8 +9,9 @@ import SwiftUI
 ///   by the end of the turn;
 /// - `open_requests` of a `session.resume` (reported by the chat screen through `replace`) and answers given there
 ///   (`resolve`);
-/// - `session.active_list` (`status == "waiting"`), the only view of sessions this socket is not attached to, polled
-///   while the app runs and refreshed on every `sessions.changed` / new request.
+/// - `session.active_list` (`status == "waiting"`), the only view of sessions this socket is not attached to,
+///   refreshed on every `sessions.changed` / new request / reconnect, and polled slowly while the app is in the
+///   foreground as a backstop.
 ///
 /// A chat awaits input while any source says so; the `session.active_list` reading is authoritative for requests
 /// that were already tracked before it was asked.
@@ -34,36 +35,38 @@ final class AwaitingInput {
     @ObservationIgnored private let gateway: any GatewayServicing
     @ObservationIgnored private let sleep: Sleep
     @ObservationIgnored private let pollInterval: Duration
+    @ObservationIgnored private let live: LiveRefresh
     @ObservationIgnored private var tracked: [String: Tracked] = [:]
     @ObservationIgnored private var runtimeToStored: [String: String] = [:]
     /// Stored ids `session.active_list` last reported as waiting.
     @ObservationIgnored private var serverWaiting: Set<String> = []
     @ObservationIgnored private var counter = 0
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
-    @ObservationIgnored private var refreshing: Task<Void, Never>?
-    @ObservationIgnored private var refreshQueued = false
+    @ObservationIgnored private var isForeground = true
 
-    init(gateway: any GatewayServicing, sleep: @escaping Sleep = Sleeper.real, pollInterval: Duration = .seconds(6)) {
-        self.gateway = gateway
+    init(gateway: any GatewayServicing, sleep: @escaping Sleep = Sleeper.real, pollInterval: Duration = .seconds(30)) {
         self.sleep = sleep
         self.pollInterval = pollInterval
+        live = LiveRefresh(
+            gateway: gateway, configuration: .init(coalescing: .zero, staleAfter: 0), sleep: sleep, now: Date.init,
+            isTrigger: { if case .sessionsChanged = $0 { true } else { false } }
+        )
+        self.gateway = gateway
+        live.fetch = { [weak self] _ in await self?.refresh() }
     }
 
     /// Starts listening and polling. Idempotent.
     func start() {
         guard tasks.isEmpty else { return }
-        let events = gateway.events()
+        live.start { [weak self] event in self?.receive(event) }
         let requests = gateway.serverRequests()
         tasks = [
-            Task { [weak self] in
-                for await event in events { self?.receive(event) }
-            },
             Task { [weak self] in
                 for await request in requests { self?.receive(request) }
             },
             Task { [weak self, sleep, pollInterval] in
                 while !Task.isCancelled {
-                    await self?.refresh()
+                    await self?.poll()
                     do { try await sleep(pollInterval) } catch { return }
                 }
             },
@@ -71,14 +74,25 @@ final class AwaitingInput {
     }
 
     func stop() {
+        live.stop()
         tasks.forEach { $0.cancel() }
         tasks = []
-        refreshing?.cancel()
-        refreshing = nil
         tracked = [:]
         runtimeToStored = [:]
         serverWaiting = []
         publish()
+    }
+
+    /// The app moved to the foreground (or away): the poll runs only in the foreground, and coming back asks at once.
+    func setForeground(_ isForeground: Bool) {
+        self.isForeground = isForeground
+        if isForeground { live.request() }
+    }
+
+    /// The first call asks at once; later ones follow the pushes slowly.
+    private func poll() async {
+        guard isForeground else { return }
+        if live.state == .idle { await live.loadIfNeeded() } else { live.request() }
     }
 
     // MARK: Fed by the gateway streams
@@ -96,26 +110,15 @@ final class AwaitingInput {
         case let .requestCancelled(requestID):
             resolve(requestID: requestID)
         case let .approvalCancelled(requestIDs):
-            let runtime = event.sessionID
-            var doomed: [String] = []
-            for entry in tracked.values {
-                guard case let .approval(approval) = entry.request else { continue }
-                let matches = if requestIDs.isEmpty {
-                    runtime == nil || approval.sessionID == nil || approval.sessionID == runtime
-                } else {
-                    requestIDs.contains(approval.id) || approval.approvalRequestID.map(requestIDs.contains) == true
-                }
-                if matches { doomed.append(approval.id) }
-            }
-            forget(doomed)
+            forget(tracked.values.map(\.request).filter {
+                $0.isWithdrawn(byQueueIDs: requestIDs, sessionID: event.sessionID)
+            }.map(\.id))
         case .messageComplete, .error:
             // A finished turn cannot still wait for an answer.
             guard let runtime = event.sessionID, !runtime.isEmpty else { return }
             dropRequests(ofRuntime: runtime)
         case let .sessionTitle(stored, _):
             if let runtime = event.sessionID, let stored, !runtime.isEmpty { runtimeToStored[runtime] = stored }
-        case .sessionsChanged:
-            requestRefresh()
         default:
             break
         }
@@ -147,31 +150,21 @@ final class AwaitingInput {
 
     // MARK: session.active_list
 
-    /// Asks the server which sessions wait. Calls overlap safely: one runs, one more is queued.
+    /// Asks the server which sessions wait: coalesced, one round trip at a time, applied in order.
     func requestRefresh() {
-        if refreshing != nil {
-            refreshQueued = true
-            return
-        }
-        refreshing = Task { [weak self] in
-            await self?.refresh()
-            self?.refreshFinished()
-        }
-    }
-
-    private func refreshFinished() {
-        refreshing = nil
-        if refreshQueued {
-            refreshQueued = false
-            requestRefresh()
-        }
+        live.request()
     }
 
     /// One `session.active_list` round trip, applied. A failed request keeps what is known.
     func refresh() async {
+        let ticket = live.beginFetch()
         let startedAt = counter
-        guard let sessions = try? await gateway.activeSessions() else { return }
-        guard !Task.isCancelled else { return }
+        guard let sessions = try? await gateway.activeSessions() else {
+            live.markLoaded()
+            return
+        }
+        // Cancelled (sign-out), or a newer answer already landed.
+        guard !Task.isCancelled, live.accept(ticket) else { return }
         var waiting: Set<String> = []
         for session in sessions {
             runtimeToStored[session.runtimeID] = session.storedID

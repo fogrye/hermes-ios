@@ -206,7 +206,7 @@ final class ModelControls {
         } catch {
             guard mine == modelGeneration else { return }
             restore(before)
-            message = Message(text: "Couldn't switch the model. \(ChatErrorText.describe(error))", isInfo: false)
+            message = Message(text: "Couldn't switch the model. \(ErrorText.describe(error))", isInfo: false)
         }
     }
 
@@ -236,7 +236,7 @@ final class ModelControls {
         } catch {
             guard mine == reasoningGeneration else { return }
             reasoning = before
-            message = Message(text: "Couldn't change the reasoning level. \(ChatErrorText.describe(error))", isInfo: false)
+            message = Message(text: "Couldn't change the reasoning level. \(ErrorText.describe(error))", isInfo: false)
         }
     }
 
@@ -258,7 +258,7 @@ final class ModelControls {
         } catch {
             guard mine == fastGeneration else { return }
             fast = before
-            message = Message(text: "Couldn't change the speed. \(ChatErrorText.describe(error))", isInfo: false)
+            message = Message(text: "Couldn't change the speed. \(ErrorText.describe(error))", isInfo: false)
         }
     }
 

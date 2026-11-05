@@ -31,9 +31,8 @@ final class AppSession {
     /// Stored transcripts of recently seen chats (instant re-open) and the background fill of it.
     let transcripts: TranscriptCache
     let prefetcher: HistoryPrefetcher
-
-    /// Latest gateway socket state (drives the "Reconnecting to Hermes…" banner).
-    private(set) var connectionState: GatewayConnectionState = .disconnected
+    /// The connection as the navigation bars show it (after a short grace delay) and as Settings states it.
+    let status = ConnectionStatus()
 
     @ObservationIgnored private var connectionTask: Task<Void, Never>?
     /// Agent pages by profile name, kept for the session so reopening one shows what it last knew at once.
@@ -42,6 +41,7 @@ final class AppSession {
     /// The gateway start; exposed so callers (and tests) can wait for it.
     @ObservationIgnored private(set) var startTask: Task<Void, Never>?
 
+    /// `defaults` holds this device's per-server state (pins, model choices and list preferences).
     init(
         account: Account,
         dashboard: any DashboardServicing,
@@ -49,6 +49,7 @@ final class AppSession {
         cron: any CronServicing,
         preferences: Preferences,
         media: MediaFactory,
+        defaults: UserDefaults,
         sleep: @escaping Sleep = Sleeper.real,
         signOut: @escaping () async -> Void
     ) {
@@ -57,20 +58,18 @@ final class AppSession {
         self.gateway = gateway
         self.preferences = preferences
         self.media = media
+        let server = account.server.description
         chatList = ChatListViewModel(
-            dashboard: dashboard, gateway: gateway, sleep: sleep, pins: LocalPinStore(server: account.server.description)
+            dashboard: dashboard, gateway: gateway, pins: LocalPinStore(server: server, defaults: defaults), sleep: sleep
         )
-        // Its poll interval is real time: the injected `sleep` of the other timers may return at once (tests), which
-        // would turn the poll into a busy loop.
         awaitingInput = AwaitingInput(gateway: gateway)
-        let bots = BotsViewModel(gateway: gateway, sleep: sleep)
+        bots = BotsViewModel(gateway: gateway, sleep: sleep)
         self.cron = CronViewModel(cron: cron, gateway: gateway, sleep: sleep)
-        self.bots = bots
         let models = ModelCatalog(dashboard: dashboard)
         self.models = models
-        let modelFilter = ModelFilterStore(server: account.server.description)
+        let modelFilter = ModelFilterStore(server: server, defaults: defaults)
         self.modelFilter = modelFilter
-        modelSnapshots = ModelSnapshotStore(server: account.server.description)
+        modelSnapshots = ModelSnapshotStore(server: server, defaults: defaults)
         settings = SettingsViewModel(
             account: account, dashboard: dashboard, preferences: preferences, catalog: models, filter: modelFilter,
             signOut: signOut
@@ -78,15 +77,6 @@ final class AppSession {
         let transcripts = TranscriptCache()
         self.transcripts = transcripts
         prefetcher = HistoryPrefetcher(dashboard: dashboard, cache: transcripts)
-    }
-
-    /// The connection as the navigation bars show it (after a short grace delay).
-    let status = ConnectionStatus()
-
-    /// True while the socket is down and retrying.
-    var isReconnecting: Bool {
-        if case .reconnecting = connectionState { return true }
-        return false
     }
 
     /// Opens the gateway and starts the long-lived subscriptions, then warms everything the tabs show (chat list,
@@ -97,15 +87,19 @@ final class AppSession {
         connectionTask = Task { [weak self] in
             for await state in states {
                 guard let self else { return }
-                connectionState = state
                 status.update(state)
             }
         }
         chatList.agentProfiles = { [bots] in bots.bots.filter { !$0.isDefault }.map(\.name) }
+        chatList.onSessionsLoaded = { [weak self] sessions in
+            guard let self else { return }
+            transcripts.sessionsListed(sessions)
+            prefetcher.prefetch(HistoryPrefetcher.candidates(in: sessions))
+        }
         chatList.start()
         awaitingInput.start()
         bots.start()
-        self.cron.start()
+        cron.start()
         let gateway = gateway
         let start = Task { await gateway.start() }
         startTask = start
@@ -114,9 +108,6 @@ final class AppSession {
         let settings = settings
         let models = models
         let cron = cron
-        chatList.onSessionsLoaded = { [weak self] sessions in
-            self?.prefetcher.prefetch(HistoryPrefetcher.candidates(in: sessions))
-        }
         warmUpTask = Task {
             await start.value  // gateway requests (bots) need the socket to have been started
             async let list: Void = chatList.loadIfNeeded()
@@ -125,6 +116,21 @@ final class AppSession {
             async let modelOptions: Void = models.load(profile: nil)
             async let jobs: Void = cron.loadIfNeeded()
             _ = await (list, botList, facts, modelOptions, jobs)
+        }
+    }
+
+    /// The app became active or went to the background. Coming back checks the socket at once (a connection that died
+    /// while suspended is replaced without waiting for the heartbeat) and refreshes what may have changed meanwhile;
+    /// the slow poll for chats that wait for an answer runs only while the app is active.
+    func scenePhaseChanged(isActive: Bool) {
+        awaitingInput.setForeground(isActive)
+        guard isActive, startTask != nil else { return }
+        let gateway = gateway
+        Task { await gateway.reconnectNow() }
+        chatList.requestRefresh()
+        Task {
+            await bots.revalidate()
+            await cron.revalidate()
         }
     }
 
@@ -141,6 +147,7 @@ final class AppSession {
         awaitingInput.stop()
         bots.stop()
         cron.stop()
+        agentPages.values.forEach { $0.stop() }
         await startTask?.value
         startTask = nil
         await gateway.stop()
@@ -171,9 +178,12 @@ final class AppSession {
         return page
     }
 
+    /// Nothing about a deleted agent stays: its page, row, cached chats and model catalog go, the lists refetch.
     private func agentWasDeleted(_ name: String) {
         agentPages[name] = nil
         bots.forget(name)
+        transcripts.remove(profile: name)
+        models.forget(profile: name)
         Task {
             await bots.refresh()
             chatList.requestRefresh()

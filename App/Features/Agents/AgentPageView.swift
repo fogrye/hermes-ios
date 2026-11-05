@@ -58,7 +58,7 @@ struct AgentPageView: View {
         }
         .sheet(isPresented: $model.isPickingModel) {
             ModelPickerSheet(
-                mode: .defaultModel, catalog: model.catalog, profile: model.name.profileScope, current: model.modelSelection,
+                mode: .defaultModel, catalog: model.catalog, profile: model.scope, current: model.modelSelection,
                 filter: model.filter,
                 onPick: { selection in Task { await model.pickModel(selection) } }
             )

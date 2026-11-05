@@ -9,20 +9,12 @@ import Observation
 final class ModelFilterStore {
     private(set) var preferences: ModelPreferences
 
-    @ObservationIgnored private let defaults: UserDefaults
-    @ObservationIgnored private let storageKey: String
+    @ObservationIgnored private let storage: PerServerDefaults<ModelPreferences>
 
     /// `server` keys the stored value: each gateway has its own list.
-    init(server: String, defaults: UserDefaults = .standard) {
-        self.defaults = defaults
-        storageKey = "hermes.model-preferences.\(server)"
-        preferences = defaults.data(forKey: storageKey)
-            .flatMap { try? JSONDecoder().decode(ModelPreferences.self, from: $0) } ?? ModelPreferences()
-    }
-
-    /// A store that persists nowhere shared (previews, tests, screens built without an account).
-    static func ephemeral() -> ModelFilterStore {
-        ModelFilterStore(server: UUID().uuidString, defaults: UserDefaults(suiteName: "hermes.model-filter.\(UUID().uuidString)") ?? .standard)
+    init(server: String, defaults: UserDefaults) {
+        storage = PerServerDefaults(prefix: "hermes.model-preferences.", server: server, defaults: defaults)
+        preferences = storage.load() ?? ModelPreferences()
     }
 
     // MARK: Intents (each persists)
@@ -65,6 +57,6 @@ final class ModelFilterStore {
         body(&next)
         guard next != preferences else { return }
         preferences = next
-        if let data = try? JSONEncoder().encode(next) { defaults.set(data, forKey: storageKey) }
+        storage.save(next)
     }
 }

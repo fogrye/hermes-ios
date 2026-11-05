@@ -189,7 +189,7 @@ final class NewAgentViewModel {
             if lowered.contains("exist") { return "An agent called “\(name)” already exists." }
             return message
         }
-        return "Couldn't create the agent. \(AgentErrorText.describe(error))"
+        return "Couldn't create the agent. \(ErrorText.describe(error, subject: "agent"))"
     }
 }
 
