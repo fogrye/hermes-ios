@@ -17,6 +17,7 @@ struct ChatView: View {
     @State private var tracker = ScrollTracker()
     @State private var endRowID: String?
     @State private var viewing: MessageAttachment?
+    @State private var selecting: SelectableText?
     @State private var toast: ToastMessage?
     @State private var isRenaming = false
     @State private var renameText = ""
@@ -50,6 +51,7 @@ struct ChatView: View {
             .navigationTitle(model.title)
             .toolbar { toolbar }
             .toast($toast)
+            .sheet(item: $selecting) { SelectTextSheet(item: $0) }
             .task { await model.run() }
             .onChange(of: model.errorMessage) { _, message in
                 guard let message else { return }
@@ -91,21 +93,35 @@ struct ChatView: View {
 
     @ViewBuilder
     private func content(_ rows: [ChatRow], hasEarlier: Bool) -> some View {
-        switch model.phase {
-        case .failed(let message) where rows.isEmpty:
-            ContentUnavailableView {
-                Label("Couldn't open chat", systemImage: "exclamationmark.triangle")
-            } description: {
-                Text(message)
-            } actions: {
-                Button("Try again") { Task { await model.reload() } }
-                    .buttonStyle(.borderedProminent)
-                    .accessibilityIdentifier("chat.reload")
+        // Skeleton → transcript (and failure → transcript) crossfade; only the transcript area changes, the navigation
+        // bar and the composer stay put. A chat that opens from the cache never shows a skeleton.
+        Group {
+            switch model.phase {
+            case .failed(let message) where rows.isEmpty:
+                ContentUnavailableView {
+                    Label("Couldn't open chat", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(message)
+                } actions: {
+                    Button("Try again") { Task { await model.reload() } }
+                        .buttonStyle(.borderedProminent)
+                        .accessibilityIdentifier("chat.reload")
+                }
+                .transition(.opacity)
+            case .loading where rows.isEmpty:
+                TranscriptSkeleton().transition(.opacity)
+            default:
+                transcript(rows, hasEarlier: hasEarlier).transition(.opacity)
             }
-        case .loading where rows.isEmpty:
-            TranscriptSkeleton()
-        default:
-            transcript(rows, hasEarlier: hasEarlier)
+        }
+        .animation(.easeOut(duration: 0.25), value: contentKind(rows))
+    }
+
+    private func contentKind(_ rows: [ChatRow]) -> Int {
+        switch model.phase {
+        case .failed where rows.isEmpty: 1
+        case .loading where rows.isEmpty: 0
+        default: 2
         }
     }
 
@@ -186,6 +202,7 @@ struct ChatView: View {
             retryTurn: { model.retryLastTurn() },
             answerApproval: { model.answer($0, choice: $1) },
             answerClarify: { model.answer($0, answers: $1) },
+            selectText: { selecting = $0 },
             images: model.images
         )
     }
@@ -249,13 +266,13 @@ struct ChatView: View {
                     .font(.headline)
                     .lineLimit(1)
                     .contentTransition(.interpolate)
-                if let subtitle = model.modelSubtitle {
-                    Text(subtitle)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .transition(.opacity)
-                }
+                // The subtitle line is always laid out (a blank one while the model is unknown): the title never
+                // moves when the model name arrives.
+                Text(model.modelSubtitle ?? " ")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .contentTransition(.opacity)
             }
             .animation(.smooth(duration: 0.3), value: model.title)
             .animation(.smooth(duration: 0.3), value: model.modelSubtitle)

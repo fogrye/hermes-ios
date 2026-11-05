@@ -74,4 +74,36 @@ final class ChatFlowUITests: XCTestCase {
         XCTAssertTrue(arguments.waitForNonExistence(timeout: 5), "tapping again collapses it")
         XCTAssertTrue(app.buttons["composer.dictate"].waitForExistence(timeout: 90), "after the turn the composer is idle again")
     }
+
+    /// Long-pressing an assistant message (a stored chat, no model call) shows the compact preview and the menu
+    /// Copy / Select Text / Share; "Select Text" opens the full text in a sheet, "Copy" dismisses the menu.
+    @MainActor
+    func testLongPressOnAMessageOffersCopySelectTextAndShare() throws {
+        let app = UITestSupport.launchSignedIn()
+        let row = app.elements(withIdentifierPrefix: "chat.row.").firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 30), "the chat list should show a stored chat")
+        let message = app.element("chat.message.assistant")
+        XCTAssertTrue(tap(row, until: message, attempts: 4, timeout: 15), "an assistant message should be on screen")
+        // The transcript opens at its end: the newest assistant message is the one that is on screen.
+        func lastMessage() -> XCUIElement {
+            let all = app.descendants(matching: .any).matching(identifier: "chat.message.assistant")
+            return all.element(boundBy: max(0, all.count - 1))
+        }
+
+        lastMessage().press(forDuration: 1.2)
+        let copy = app.buttons["Copy"]
+        XCTAssertTrue(copy.waitForExistence(timeout: 5), "long press shows the menu")
+        XCTAssertTrue(app.buttons["Select Text"].exists)
+        XCTAssertTrue(app.buttons["Share"].exists)
+
+        app.buttons["Select Text"].tap()
+        XCTAssertTrue(app.textViews["selectText.text"].waitForExistence(timeout: 5), "the sheet shows the full selectable text")
+        app.buttons["selectText.done"].tap()
+        XCTAssertTrue(app.textViews["selectText.text"].waitForNonExistence(timeout: 5))
+
+        lastMessage().press(forDuration: 1.2)
+        XCTAssertTrue(copy.waitForExistence(timeout: 5))
+        copy.tap()
+        XCTAssertTrue(copy.waitForNonExistence(timeout: 5), "Copy closes the menu")
+    }
 }

@@ -7,6 +7,7 @@ struct UserMessageRow: View, Equatable {
     let images: MediaImageLoader
     let onOpenImage: (MessageAttachment) -> Void
     let onRetry: () -> Void
+    let onSelectText: (SelectableText) -> Void
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.message == rhs.message
@@ -37,20 +38,16 @@ struct UserMessageRow: View, Equatable {
                 }
                 if !message.text.isEmpty {
                     Text(message.text)
-                        .textSelection(.enabled)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
                         .background(Theme.userBubble, in: RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))
+                        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))
+                        .messageMenu(text: message.text, title: "Message", style: .user, select: onSelectText)
                 }
                 footer
             }
             .opacity(message.delivery == .sending ? 0.7 : 1)
             .animation(.smooth(duration: 0.2), value: message.delivery)
-        }
-        .contextMenu {
-            if !message.text.isEmpty {
-                Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
-            }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chat.message.user")
@@ -81,64 +78,57 @@ struct UserMessageRow: View, Equatable {
     }
 }
 
-/// An attachment image, aspect-fit inside `maxSide` × `maxSide` points: the local preview first, otherwise loaded
-/// from the host through the dashboard.
+/// An attachment image inside a box of fixed size: the local preview first, otherwise loaded from the host through
+/// the dashboard. The box is reserved before anything loads (the picture's proportions when they are known from the
+/// local bytes or an earlier decode, else a `maxSide` square), so the row never changes height when the image arrives;
+/// a cached image is drawn in the very first frame.
 struct AttachmentThumbnail: View {
     let attachment: MessageAttachment
     let images: MediaImageLoader
     let maxSide: CGFloat
 
     @Environment(\.displayScale) private var displayScale
-    @State private var image: UIImage?
+    @State private var loaded: UIImage?
     @State private var failed = false
 
     var body: some View {
+        let image = loaded ?? images.cachedImage(for: attachment, maxPixel: pixels)
+        let box = images.knownSize(of: attachment).map { Self.boxSize(aspect: $0, maxSide: maxSide) }
+            ?? CGSize(width: maxSide, height: maxSide)
         ZStack {
+            Rectangle().fill(.quaternary)
             if let image {
-                let size = Self.fittedSize(pixels: image.size, scale: image.scale, displayScale: displayScale, maxSide: maxSide)
                 Image(uiImage: image)
                     .resizable()
-                    .frame(width: size.width, height: size.height)
+                    .scaledToFill()
                     .transition(.opacity)
+            } else if failed {
+                Image(systemName: "photo").font(.title2).foregroundStyle(.secondary)
             } else {
-                Rectangle().fill(.quaternary)
-                    .frame(width: placeholderSide, height: placeholderSide)
-                    .overlay {
-                        if failed {
-                            Image(systemName: "photo").font(.title2).foregroundStyle(.secondary)
-                        } else {
-                            ProgressView()
-                        }
-                    }
+                ProgressView()
             }
         }
+        .frame(width: box.width, height: box.height)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.medium, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: Theme.Radius.medium, style: .continuous).strokeBorder(.quaternary, lineWidth: 0.5)
         }
         .animation(.smooth(duration: 0.2), value: image == nil)
         .task(id: attachment.path) {
-            let pixels = (maxSide * displayScale).rounded(.up)
-            if let cached = images.cachedImage(for: attachment, maxPixel: pixels) {
-                image = cached
-                return
-            }
-            image = await images.image(for: attachment, maxPixel: pixels)
-            failed = image == nil
+            guard images.cachedImage(for: attachment, maxPixel: pixels) == nil else { return }
+            loaded = await images.image(for: attachment, maxPixel: pixels)
+            failed = loaded == nil
         }
     }
 
-    private var placeholderSide: CGFloat { min(maxSide, 130) }
+    private var pixels: CGFloat { (maxSide * displayScale).rounded(.up) }
 
-    /// The size an image of `pixels` (× `scale`) takes on screen: aspect-fit in `maxSide`, never larger than its own
-    /// point size, never zero-sized for a decodable image.
-    nonisolated static func fittedSize(pixels: CGSize, scale: CGFloat, displayScale: CGFloat, maxSide: CGFloat) -> CGSize {
-        let divisor = max(displayScale, 1)
-        let width = pixels.width * scale / divisor
-        let height = pixels.height * scale / divisor
-        guard width > 0, height > 0 else { return CGSize(width: maxSide, height: maxSide) }
-        let factor = min(1, maxSide / max(width, height))
-        return CGSize(width: max(1, width * factor), height: max(1, height * factor))
+    /// The box of a picture with the proportions of `aspect`: it fits into `maxSide` × `maxSide` on its long edge.
+    /// Degenerate input gives a square.
+    nonisolated static func boxSize(aspect: CGSize, maxSide: CGFloat) -> CGSize {
+        guard aspect.width > 0, aspect.height > 0 else { return CGSize(width: maxSide, height: maxSide) }
+        let factor = maxSide / max(aspect.width, aspect.height)
+        return CGSize(width: max(1, aspect.width * factor), height: max(1, aspect.height * factor))
     }
 }
 

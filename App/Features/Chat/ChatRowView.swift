@@ -10,6 +10,7 @@ struct ChatRowActions {
     var retryTurn: () -> Void
     var answerApproval: (ApprovalRequest, ApprovalChoice) -> Void
     var answerClarify: (ClarifyRequest, [String: String]?) -> Void
+    var selectText: (SelectableText) -> Void
     let images: MediaImageLoader
 }
 
@@ -41,22 +42,31 @@ struct ChatRowView: View, Equatable {
         case let .user(message):
             UserMessageRow(
                 message: message, images: actions.images, onOpenImage: actions.openImage,
-                onRetry: { actions.retryMessage(message.id) }
+                onRetry: { actions.retryMessage(message.id) }, onSelectText: actions.selectText
             )
             .equatable()
         case let .assistant(message):
-            AssistantMessageRow(message: message).equatable()
+            AssistantMessageRow(message: message, onSelectText: actions.selectText).equatable()
         case let .reasoning(block):
-            ReasoningRow(block: block, isExpanded: expansion.contains(block.id), onToggle: { actions.toggle(block.id) })
-                .equatable()
+            ReasoningRow(
+                block: block, isExpanded: expansion.contains(block.id), onToggle: { actions.toggle(block.id) },
+                onSelectText: actions.selectText
+            )
+            .equatable()
         case let .tools(id, tools):
             if tools.count > 2 {
-                ToolGroupRow(rowID: id, tools: tools, expanded: expansion, onToggle: actions.toggle).equatable()
+                ToolGroupRow(
+                    rowID: id, tools: tools, expanded: expansion, onToggle: actions.toggle, onSelectText: actions.selectText
+                )
+                .equatable()
             } else {
                 VStack(alignment: .leading, spacing: Theme.Spacing.m) {
                     ForEach(tools) { tool in
-                        ToolRow(tool: tool, isExpanded: expansion.contains(tool.id), onToggle: { actions.toggle(tool.id) })
-                            .equatable()
+                        ToolRow(
+                            tool: tool, isExpanded: expansion.contains(tool.id), onToggle: { actions.toggle(tool.id) },
+                            onSelectText: actions.selectText
+                        )
+                        .equatable()
                     }
                 }
             }

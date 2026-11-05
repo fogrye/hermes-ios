@@ -52,6 +52,12 @@ final class ChatViewModel {
 
     /// Called once with the stored session id when this chat creates its session (new chat / first bot message).
     var onSessionCreated: ((String) -> Void)?
+    /// The account's local pins (`makeChatViewModel`): pinning from the chat goes through the same store as the list.
+    @ObservationIgnored var pinStore: LocalPinStore?
+    /// Called with the stored transcript each time it was fetched from the server (feeds the transcript cache).
+    @ObservationIgnored var onHistoryLoaded: ((_ storedID: String, _ rows: [RawMessage]) -> Void)?
+    /// Called when the screen goes away after live events changed the chat: the cached copy is out of date.
+    @ObservationIgnored var onHistoryStale: ((_ storedID: String) -> Void)?
 
     private(set) var allRows: [ChatRow] = []
     /// Rows that appeared after the chat was loaded (they fade in; rows of the loaded history just appear).
@@ -89,6 +95,8 @@ final class ChatViewModel {
     /// Messages whose submit succeeded while the history was being fetched: the fetch may predate them on the server.
     @ObservationIgnored var sentDuringAttach: [(message: UserMessage, rowID: Int?)] = []
     @ObservationIgnored var hasLoadedHistory = false
+    /// `eventCount` when the stored transcript was last loaded; later events make the cached copy stale.
+    @ObservationIgnored var eventsAtLoad = 0
     @ObservationIgnored var untitled: String
     /// Display ids that keep a row's identity when the reducer re-keys a live item to its persisted id.
     @ObservationIgnored var rowAliases: [String: String] = [:]
@@ -104,6 +112,8 @@ final class ChatViewModel {
         makeRecorder: @escaping () -> any VoiceRecording,
         makeTranscriber: @escaping () -> any SpeechTranscribing,
         drafts: ChatDraftStore = ChatDraftStore(),
+        history cachedHistory: [RawMessage]? = nil,
+        fallbackModel: String? = nil,
         haptics: ComposerHaptics = .live,
         sleep: @escaping Sleep = Sleeper.real,
         coalescingInterval: Duration = .milliseconds(33),
@@ -132,6 +142,7 @@ final class ChatViewModel {
             untitled = "New chat"
             title = untitled
             isPinned = false
+            model = fallbackModel
             stored = nil
         case let .bot(bot):
             untitled = bot.title
@@ -141,9 +152,19 @@ final class ChatViewModel {
             stored = bot.canonicalSession?.id
         }
         storedSessionID = stored
-        // Only a chat with stored history has anything to load; an empty chat is ready at once.
-        phase = stored == nil ? .ready : .loading
-        tracksFreshness = stored == nil
+        if stored != nil, let cachedHistory {
+            // Seen before: the stored transcript is shown in the first frame and refreshed once the chat attaches.
+            transcript = ChatTranscript(history: cachedHistory)
+            hasLoadedHistory = true
+            phase = .ready
+            tracksFreshness = false
+            transcriptDidChange()
+            tracksFreshness = true
+        } else {
+            // Only a chat with stored history has anything to load; an empty chat is ready at once.
+            phase = stored == nil ? .ready : .loading
+            tracksFreshness = stored == nil
+        }
         if let key = target.draftKey, let draft = drafts.draft(for: key) { composer.draft = draft }
     }
 
@@ -240,6 +261,13 @@ final class ChatViewModel {
         _ = await (eventLoop, requestLoop, stateLoop)
         flush()
         saveDraft()
+        if let stored = storedSessionID, eventCount > eventsAtLoad { onHistoryStale?(stored) }
+    }
+
+    /// The stored transcript ends with a finished assistant message (or is empty): no turn was mid-flight when it was read.
+    nonisolated private static func isSettled(_ rows: [RawMessage]) -> Bool {
+        guard let last = rows.last else { return true }
+        return last.role == .assistant && last.toolCalls.isEmpty
     }
 
     /// Retries opening after a failure.
@@ -313,8 +341,17 @@ final class ChatViewModel {
         }
         if !hasLoadedHistory { phase = .loading }
         do {
+            // The REST history does not depend on the socket round trip, so both run at once (one latency, not two).
+            async let fetched = dashboard.messages(sessionID: stored, profile: target.profile)
             let live = try await resume(stored)
-            let rows = try await dashboard.messages(sessionID: live.storedID, profile: target.profile)
+            var rows = try await fetched
+            // A turn in flight when the history was read: events between that read and the resume would be missing,
+            // so read it again now that the socket delivers them.
+            if live.running || !Self.isSettled(rows) {
+                rows = try await dashboard.messages(sessionID: live.storedID, profile: target.profile)
+            }
+            onHistoryLoaded?(live.storedID, rows)
+            eventsAtLoad = eventCount
             // `replaceHistory` keeps local messages that are still unsent and the pending request cards.
             transcript.replaceHistory(rows)
             let sentMeanwhile = reinstateMessagesSentDuringAttach()

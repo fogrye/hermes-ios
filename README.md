@@ -57,6 +57,7 @@ How the app talks to Hermes (all verified against a live 0.22.7 dashboard):
 - REST with `Authorization: Bearer` from `/auth/native/token`. Password sign-in uses the native broker flow, so no browser is involved.
 - One WebSocket per account at `/api/ws?ticket=…` (ticket from `/api/auth/ws-ticket`), JSON-RPC with newline-delimited frames. Chats call `session.resume` / `session.create`, `prompt.submit`, `session.interrupt`, `image.attach_bytes`, `file.attach`; bots come from `profiles.list`.
 - Pin, rename, archive and delete are fenced: `mutation-snapshot` first, then `PATCH`/`DELETE` with `request_id` and the expected revision.
+- Pins are local first: pinning or unpinning changes `LocalPinStore` (per server, in UserDefaults) at once and the server `PATCH` is best effort, so a dashboard that refuses it (403 on sessions you do not own) neither shows an error nor undoes the pin. A row is pinned when the server says so or it is pinned locally; locally unpinning a server pin hides it until the server reports the row unpinned. Local pins come first, most recent first, then server-only pins.
 
 ## Gateways behind a sign-in proxy
 

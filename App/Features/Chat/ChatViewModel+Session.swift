@@ -14,14 +14,16 @@ extension ChatViewModel {
         }
     }
 
+    /// Local first (see `LocalPinStore`): the chat is pinned or unpinned at once, the server request is best effort and
+    /// its failure is neither shown nor undone.
     func togglePinned() async {
         guard let stored = storedSessionID else { return }
         let pinned = !isPinned
-        do {
-            try await dashboard.setPinned(pinned, sessionID: stored, profile: target.profile)
-            isPinned = pinned
-        } catch {
-            errorMessage = "\(pinned ? "Pin" : "Unpin") failed. \(ChatErrorText.describe(error))"
+        isPinned = pinned
+        if let pinStore {
+            await pinStore.setPinned(pinned, id: stored, profile: target.profile, syncingWith: dashboard)
+        } else {
+            try? await dashboard.setPinned(pinned, sessionID: stored, profile: target.profile)
         }
     }
 
@@ -30,6 +32,7 @@ extension ChatViewModel {
         guard let stored = storedSessionID else { return false }
         do {
             try await dashboard.deleteSession(sessionID: stored, profile: target.profile)
+            pinStore?.forget(id: stored)
             return true
         } catch {
             errorMessage = "Delete failed. \(ChatErrorText.describe(error))"

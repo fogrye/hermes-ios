@@ -169,19 +169,15 @@ struct ChatIdentityTests {
         #expect(TranscriptSkeleton.lineWidth(container: 402, fraction: 0.5) == (402 - 32) * 0.5)
     }
 
-    @Test("thumbnails fit inside the maximum side, keep their aspect ratio and never grow past their own size")
+    @Test("thumbnail boxes fit the maximum side on the long edge and keep the aspect ratio")
     func thumbnailSizes() {
-        // 3000 × 2000 px at 3x: 1000 × 667 pt natural → fits 220 pt on the long edge.
-        let big = AttachmentThumbnail.fittedSize(pixels: CGSize(width: 3000, height: 2000), scale: 1, displayScale: 3, maxSide: 220)
-        #expect(abs(big.width - 220) < 0.001 && abs(big.height - 220 * 2 / 3) < 0.001)
+        let wide = AttachmentThumbnail.boxSize(aspect: CGSize(width: 3000, height: 2000), maxSide: 220)
+        #expect(abs(wide.width - 220) < 0.001 && abs(wide.height - 220 * 2 / 3) < 0.001)
         // A portrait image fits by its height.
-        let tall = AttachmentThumbnail.fittedSize(pixels: CGSize(width: 600, height: 1200), scale: 1, displayScale: 3, maxSide: 220)
-        #expect(abs(tall.height - 220) < 0.001 && abs(tall.width - 110) < 0.001, "200 × 400 pt natural, fitted into 220 pt")
-        // A small image is not upscaled.
-        let small = AttachmentThumbnail.fittedSize(pixels: CGSize(width: 90, height: 60), scale: 1, displayScale: 3, maxSide: 220)
-        #expect(small == CGSize(width: 30, height: 20))
+        let tall = AttachmentThumbnail.boxSize(aspect: CGSize(width: 600, height: 1200), maxSide: 220)
+        #expect(abs(tall.height - 220) < 0.001 && abs(tall.width - 110) < 0.001)
         // Degenerate input yields a usable square instead of zero or NaN.
-        #expect(AttachmentThumbnail.fittedSize(pixels: .zero, scale: 1, displayScale: 3, maxSide: 220) == CGSize(width: 220, height: 220))
+        #expect(AttachmentThumbnail.boxSize(aspect: .zero, maxSide: 220) == CGSize(width: 220, height: 220))
     }
 
     @Test("distance from the bottom accounts for the composer inset and is zero at the end")

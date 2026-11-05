@@ -457,6 +457,32 @@ struct ChatViewModelTests {
         #expect(!deleted)
     }
 
+    @Test("pins are local first: a refused server request shows no error and keeps the pin")
+    func pinFailureIsSilent() async {
+        let harness = ChatHarness(target: .session(Fixture.summary()), history: Fixture.history())
+        let pins = LocalPinStore.isolated()
+        harness.model.pinStore = pins
+        await harness.start()
+        defer { harness.stop() }
+        harness.dashboard.update { $0.mutationError = DashboardError.http(status: 403, detail: "permission_denied") }
+
+        await harness.model.togglePinned()
+        #expect(harness.model.isPinned)
+        #expect(harness.model.errorMessage == nil)
+        #expect(pins.effectivePinned(Fixture.summary()))
+        #expect(harness.dashboard.calls.contains("setPinned(true,s1)"))
+
+        await harness.model.togglePinned()
+        #expect(!harness.model.isPinned)
+        #expect(harness.model.errorMessage == nil)
+        #expect(!pins.effectivePinned(Fixture.summary(pinned: true)), "the unpin hides a server pin the server would not release")
+
+        await harness.model.togglePinned()
+        harness.dashboard.update { $0.mutationError = nil }
+        #expect(await harness.model.delete())
+        #expect(pins.pinned.isEmpty, "deleting the chat forgets its pin")
+    }
+
     // MARK: Preferences
 
     @Test("hiding reasoning and tool activity filters rows, but failed tools always show")

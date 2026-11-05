@@ -94,9 +94,9 @@ struct AppModelTests {
         await h.model.launch()
 
         #expect(h.session?.account == FakeAuth.account)
-        #expect(h.dashboard.calls == ["me"])
+        #expect(h.dashboard.calls.contains("me"))
         await h.session?.startTask?.value
-        #expect(h.gateway.calls == ["start"])
+        #expect(h.gateway.lifecycleCalls == ["start"])
         #expect(h.store.clearCount == 0)
     }
 
@@ -109,7 +109,7 @@ struct AppModelTests {
         #expect(h.login?.errorMessage == "Your session expired. Sign in again.")
         #expect(h.login?.urlText == "http://127.0.0.1:9119")
         #expect(h.store.account == nil)
-        #expect(h.gateway.calls.last == "stop", "the gateway of the dead session is shut down")
+        #expect(h.gateway.lifecycleCalls.last == "stop", "the gateway of the dead session is shut down")
     }
 
     /// A proxy session that ran out looks like any other expiry to the dashboard client; the login screen then offers
@@ -157,7 +157,7 @@ struct AppModelTests {
         let first = h.session
         await h.model.launch()
         #expect(h.session === first)
-        #expect(h.dashboard.calls == ["me"])
+        #expect(h.dashboard.calls.contains("me"))
     }
 
     // MARK: Sign-in
@@ -176,7 +176,7 @@ struct AppModelTests {
         let session = try #require(h.session)
         #expect(session.account == FakeAuth.account)
         await session.startTask?.value
-        #expect(h.gateway.calls == ["start"])
+        #expect(h.gateway.lifecycleCalls == ["start"])
     }
 
     @Test func sessionScreensChangeIdentityOnEveryTransition() async throws {
@@ -199,7 +199,7 @@ struct AppModelTests {
         await h.session?.settings.confirmSignOut()
         #expect(h.session == nil)
         #expect(h.store.account == nil)
-        #expect(h.gateway.calls == ["start", "stop"])
+        #expect(h.gateway.lifecycleCalls == ["start", "stop"])
         #expect(h.login?.errorMessage == nil, "a deliberate sign-out shows no notice")
         #expect(h.login?.urlText == "http://127.0.0.1:9119")
     }
@@ -276,7 +276,7 @@ struct AppModelTests {
 
         let recorder = Recorder()
         let gateway = h.gateway
-        h.store.state.withLock { $0.onClear = { recorder.set(gateway.calls) } }
+        h.store.state.withLock { $0.onClear = { recorder.set(gateway.lifecycleCalls) } }
         await h.session?.settings.confirmSignOut()
 
         #expect(recorder.value == ["start", "stop"], "the gateway must be stopped before the Keychain is cleared")
@@ -295,7 +295,7 @@ struct AppModelTests {
         await h.session?.startTask?.value
         let recorder = Recorder()
         let gateway = h.gateway
-        h.store.state.withLock { $0.onClear = { recorder.set(gateway.calls) } }
+        h.store.state.withLock { $0.onClear = { recorder.set(gateway.lifecycleCalls) } }
         let hook = try #require(h.hooks.withLock { $0.last })
 
         hook.onSessionExpired()
@@ -327,6 +327,6 @@ struct AppModelTests {
         session.begin()
         session.begin()
         await session.startTask?.value
-        #expect(h.gateway.calls == ["start"])
+        #expect(h.gateway.lifecycleCalls == ["start"])
     }
 }

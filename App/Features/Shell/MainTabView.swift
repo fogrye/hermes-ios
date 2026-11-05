@@ -42,24 +42,32 @@ struct MainTabView: View {
     }
 }
 
-/// Builds the chat screen for a `ChatTarget`. The model is created exactly once per pushed screen, on first
-/// appearance: the navigation destination closure re-runs whenever the tab view re-renders, so nothing is built in `init`.
+/// Builds the chat screen for a `ChatTarget`, with its view model, in the very first frame of the push: the navigation
+/// title, toolbar and (for a chat seen before) the transcript are all there while the screen slides in.
+///
+/// The navigation destination closure re-runs whenever the tab view re-renders, so this view is created many times
+/// per push; the model is created lazily by the first `body` and kept by `holder` (`@State`), which makes it exactly
+/// one model per pushed screen. Only the empty holder is allocated per `init`.
 struct ChatScreen: View {
     let target: ChatTarget
     let session: AppSession
-    @State private var model: ChatViewModel?
+    @State private var holder = ChatModelHolder()
 
     var body: some View {
-        Group {
-            if let model {
-                ChatView(model: model)
-            } else {
-                Color(.systemBackground)
-            }
-        }
-        .task {
-            if model == nil { model = session.makeChatViewModel(for: target) }
-        }
+        ChatView(model: holder.model { session.makeChatViewModel(for: target) })
+    }
+}
+
+/// Creates a pushed chat's view model on first use and hands the same one back afterwards.
+@MainActor
+final class ChatModelHolder {
+    private var created: ChatViewModel?
+
+    func model(make: () -> ChatViewModel) -> ChatViewModel {
+        if let created { return created }
+        let model = make()
+        created = model
+        return model
     }
 }
 

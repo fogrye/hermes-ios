@@ -17,7 +17,10 @@ struct EmptyChat: View {
 /// Redacted placeholder rows while the stored transcript loads.
 struct TranscriptSkeleton: View {
     var body: some View {
+        // Bottom-aligned like the transcript it stands in for (the real one is anchored to its end), with the same
+        // horizontal padding, so content replaces it without moving.
         VStack(alignment: .leading, spacing: Theme.Spacing.l) {
+            Spacer()
             HStack {
                 Spacer(minLength: 80)
                 RoundedRectangle(cornerRadius: Theme.Radius.bubble).fill(.quaternary).frame(height: 44)
@@ -29,9 +32,10 @@ struct TranscriptSkeleton: View {
                         .containerRelativeFrame(.horizontal) { width, _ in Self.lineWidth(container: width, fraction: fraction) }
                 }
             }
-            Spacer()
         }
-        .padding(Theme.Spacing.l)
+        .padding(.horizontal, Theme.Spacing.l)
+        .padding(.top, Theme.Spacing.s)
+        .padding(.bottom, Theme.Spacing.l)
         .shimmering()
         .accessibilityLabel("Opening chat")
         .accessibilityIdentifier("chat.loading")

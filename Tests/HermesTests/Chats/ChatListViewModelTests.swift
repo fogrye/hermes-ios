@@ -255,26 +255,6 @@ struct ChatListViewModelTests {
         #expect(h.model.toast == nil)
     }
 
-    @Test func aFailedPinRollsBackAndToasts() async {
-        let h = makeHarness(sessions: [makeSession("a"), makeSession("b")])
-        await h.model.loadIfNeeded()
-        h.dashboard.update { $0.mutationError = DashboardError.http(status: 409, detail: "conflict") }
-
-        await h.model.togglePin(h.model.sessions[0])
-        #expect(h.model.sessions.first { $0.id == "a" }?.pinned == false)
-        #expect(h.model.toast?.text == "Pin failed")
-        #expect(h.model.toast?.style == .error)
-    }
-
-    @Test func unpinningFailureHasItsOwnCopy() async {
-        let h = makeHarness(sessions: [makeSession("a", pinned: true)])
-        await h.model.loadIfNeeded()
-        h.dashboard.update { $0.mutationError = DashboardError.unreachable("down") }
-        await h.model.togglePin(h.model.sessions[0])
-        #expect(h.model.sessions[0].pinned)
-        #expect(h.model.toast?.text == "Unpin failed")
-    }
-
     @Test func archiveRemovesTheRowAndFailureReinsertsItWhereItWas() async {
         let h = makeHarness(sessions: [makeSession("a"), makeSession("b", hoursAgo: 2), makeSession("c", hoursAgo: 3)])
         await h.model.loadIfNeeded()
@@ -345,8 +325,8 @@ struct ChatListViewModelTests {
         let h = makeHarness(sessions: [makeSession("a")])
         await h.model.loadIfNeeded()
         h.dashboard.update { $0.mutationError = AuthError.sessionExpired }
-        await h.model.togglePin(h.model.sessions[0])
-        #expect(!h.model.sessions[0].pinned)
+        await h.model.setUnread(true, for: h.model.sessions[0])
+        #expect(!h.model.sessions[0].unread)
         #expect(h.model.toast == nil)
     }
 
@@ -527,7 +507,7 @@ struct ChatListViewModelTests {
         #expect(g.model.sessions.map(\.id) == ["a", "b", "c"], "an answer to an older request must not overwrite newer data")
     }
 
-    @Test func aFailedPinUndoesOnlyItselfAndKeepsAConcurrentUnreadChange() async throws {
+    @Test func aFailedPinKeepsItAndAConcurrentUnreadChangeWithoutAToast() async throws {
         let pinGate = Gate()
         let g = makeGated(sessions: [makeSession("a")], pinGate: pinGate)
         await g.model.loadIfNeeded()
@@ -535,7 +515,7 @@ struct ChatListViewModelTests {
 
         let pin = Task { await g.model.togglePin(row) }
         #expect(await eventually { pinGate.isWaiting })
-        #expect(g.model.sessions[0].pinned)
+        #expect(g.model.sessions[0].pinned, "the local pin is visible while the server request is still parked")
 
         await g.model.setUnread(true, for: g.model.sessions[0])   // succeeds while the pin is still in flight
         #expect(g.model.sessions[0].unread)
@@ -544,9 +524,9 @@ struct ChatListViewModelTests {
         pinGate.open()
         await pin.value
 
-        #expect(!g.model.sessions[0].pinned, "the failed pin is undone")
-        #expect(g.model.sessions[0].unread, "the concurrent unread change survives the rollback")
-        #expect(g.model.toast?.text == "Pin failed")
+        #expect(g.model.sessions[0].pinned, "the refused server request does not undo the pin")
+        #expect(g.model.sessions[0].unread)
+        #expect(g.model.toast == nil)
     }
 }
 
@@ -593,8 +573,8 @@ extension ChatListViewModelTests {
         #expect(h.model.toast?.text == "Delete failed")
 
         await h.model.togglePin(remote)
-        #expect(h.model.visibleSessions.first?.pinned == false)
-        #expect(h.model.toast?.text == "Pin failed")
+        #expect(h.model.visibleSessions.first?.pinned == true, "a failed pin request never undoes the local pin")
+        #expect(h.model.toast?.text == "Delete failed", "and shows nothing of its own")
     }
 
     @Test func renamingASearchOnlyRowKeepsItInTheResult() async {

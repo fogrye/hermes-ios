@@ -14,7 +14,7 @@ struct MarkdownText: View, Equatable {
     var isStreaming = false
 
     var body: some View {
-        MarkdownView(text, style: style == .reasoning ? .reasoning : .message, isStreaming: isStreaming)
+        MarkdownView(text, style: style == .reasoning ? .reasoning : .message, isStreaming: isStreaming, selectable: false)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

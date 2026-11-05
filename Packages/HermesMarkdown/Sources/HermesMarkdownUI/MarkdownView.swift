@@ -14,15 +14,19 @@ public struct MarkdownView: View, Equatable {
     private let markdown: String
     private let style: MarkdownStyle
     private let isStreaming: Bool
+    private let selectable: Bool
 
     @State private var streamingMemo = StreamingParseMemo()
 
     /// - Parameter isStreaming: pass `true` while the text is still growing; pass `false` (the
     ///   default) for settled text so it is cached across view re-creation (lazy stacks).
-    public init(_ markdown: String, style: MarkdownStyle = .message, isStreaming: Bool = false) {
+    /// - Parameter selectable: in-place text selection. Off where the text lives inside a long-press menu / scroll view
+    ///   of its own (the transcript); on by default.
+    public init(_ markdown: String, style: MarkdownStyle = .message, isStreaming: Bool = false, selectable: Bool = true) {
         self.markdown = markdown
         self.style = style
         self.isStreaming = isStreaming
+        self.selectable = selectable
     }
 
     nonisolated public static func == (lhs: Self, rhs: Self) -> Bool {
@@ -35,7 +39,7 @@ public struct MarkdownView: View, Equatable {
     }
 
     public var body: some View {
-        MarkdownBlocksView(
+        let content = MarkdownBlocksView(
             blocks: blocks,
             style: style,
             listDepth: 0,
@@ -43,7 +47,13 @@ public struct MarkdownView: View, Equatable {
         )
         .font(style.bodyFont)
         .foregroundStyle(style.foreground)
-        .textSelection(.enabled)
+        Group {
+            if selectable {
+                content.textSelection(.enabled)
+            } else {
+                content.textSelection(.disabled)
+            }
+        }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

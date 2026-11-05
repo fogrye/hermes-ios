@@ -2,6 +2,9 @@ import HermesCore
 import SwiftUI
 
 /// Settings tab: account and server facts, chat preferences, about, sign out.
+///
+/// Every row exists from the first frame: values that are still on their way show as redacted placeholders of the same
+/// size and are replaced in place, so nothing is inserted above or below what the reader sees.
 struct SettingsView: View {
     @Bindable var model: SettingsViewModel
     var connectionState: GatewayConnectionState
@@ -14,17 +17,13 @@ struct SettingsView: View {
         Form {
             Section("Account") {
                 accountHeader
-                if let provider = model.providerName {
-                    LabeledContent("Provider", value: provider)
-                }
+                row("Provider", model.providerName, placeholder: "provider")
                 LabeledContent("Gateway") {
                     Text(model.serverURL)
                         .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
                         .textSelection(.enabled)
                 }
-                if let version = model.hermesVersion {
-                    LabeledContent("Hermes version", value: version)
-                }
+                row("Hermes version", model.hermesVersion, placeholder: "0.00.0")
                 LabeledContent("Connection") {
                     HStack(spacing: Theme.Spacing.s) {
                         Circle().fill(connectionColor).frame(width: 8, height: 8)
@@ -34,12 +33,10 @@ struct SettingsView: View {
                 }
             }
 
-            if model.modelName != nil {
-                Section("Model") {
-                    if let name = model.modelName { LabeledContent("Model", value: name) }
-                    if let provider = model.modelProvider { LabeledContent("Provider", value: provider) }
-                    if let context = model.contextLength { LabeledContent("Context length", value: context) }
-                }
+            Section("Model") {
+                row("Model", model.modelName, placeholder: "provider/model-name")
+                row("Provider", model.modelProvider, placeholder: "provider")
+                row("Context length", model.contextLength, placeholder: "1,000,000 tokens")
             }
 
             Section("Chat") {
@@ -64,8 +61,10 @@ struct SettingsView: View {
             }
         }
         .navigationTitle("Settings")
-        .task { await model.load() }
+        // The session already loaded these when it started; this only refreshes values older than half a minute.
+        .task { await model.revalidate() }
         .refreshable { await model.load() }
+        .animation(.easeOut(duration: 0.2), value: model.hasLoaded)
         .confirmationDialog("Sign out of Hermes?", isPresented: $model.isConfirmingSignOut, titleVisibility: .visible) {
             Button("Sign out", role: .destructive) { Task { await model.confirmSignOut() } }
                 .accessibilityIdentifier("settings.signOut.confirm")
@@ -74,16 +73,39 @@ struct SettingsView: View {
         }
     }
 
+    /// A value row: the value, a placeholder while the first load is out, "—" when the server had none.
+    private func row(_ title: String, _ value: String?, placeholder: String) -> some View {
+        LabeledContent(title) {
+            if let value {
+                Text(value)
+            } else if model.hasLoaded {
+                Text("—").foregroundStyle(.secondary)
+            } else {
+                Text(placeholder).redacted(reason: .placeholder)
+            }
+        }
+    }
+
     private var accountHeader: some View {
         HStack(spacing: Theme.Spacing.m) {
-            AvatarView(name: model.accountName, image: nil, color: nil, size: avatarSize)
+            if model.isIdentityKnown {
+                AvatarView(name: model.accountName, image: nil, color: nil, size: avatarSize)
+            } else {
+                Circle().fill(.quaternary).frame(width: avatarSize, height: avatarSize)
+            }
             VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                Text(model.accountName).font(.headline)
-                if let detail = model.accountDetail, detail != model.accountName {
-                    Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                if model.isIdentityKnown {
+                    Text(model.accountName).font(.headline)
+                    if let detail = model.accountDetail, detail != model.accountName {
+                        Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                } else {
+                    Text("Signed-in account").font(.headline).redacted(reason: .placeholder)
+                    Text("account@example.com").font(.subheadline).redacted(reason: .placeholder)
                 }
             }
         }
+        .frame(minHeight: avatarSize)
         .padding(.vertical, Theme.Spacing.xs)
         .accessibilityElement(children: .combine)
     }

@@ -6,9 +6,12 @@ struct ChatListView: View {
     @Bindable var model: ChatListViewModel
     @State private var renaming: SessionSummary?
     @State private var deleting: SessionSummary?
+    /// Ages and date sections are recomputed every minute (and on midnight rollover) by `minuteClock`.
+    @State private var now = Date()
 
     var body: some View {
         content
+            .animation(.easeOut(duration: 0.2), value: stateKey)
             .navigationTitle("Chats")
             .searchable(text: $model.searchText, prompt: "Search sessions")
             .toolbar {
@@ -20,7 +23,8 @@ struct ChatListView: View {
                     .accessibilityIdentifier("chats.new")
                 }
             }
-            .task { await model.loadIfNeeded() }
+            .task { await model.revalidate() }
+            .minuteClock($now)
             .toast($model.toast)
             .sheet(item: $renaming) { session in
                 RenameSheet(session: session) { title in
@@ -43,22 +47,31 @@ struct ChatListView: View {
 
     // MARK: States
 
+    /// Which screen the list shows; a change crossfades (skeleton → rows), the first appearance never animates.
+    private var stateKey: Int {
+        if model.sessions.isEmpty, model.loadState == .idle || model.loadState == .loading { return 0 }
+        if case .failed = model.loadState, model.sessions.isEmpty { return 1 }
+        return model.isEmpty ? 2 : 3
+    }
+
     @ViewBuilder private var content: some View {
-        if model.sessions.isEmpty, model.loadState == .idle || model.loadState == .loading {
-            skeleton
-        } else if case let .failed(message) = model.loadState, model.sessions.isEmpty {
+        switch stateKey {
+        case 0:
+            skeleton.transition(.opacity)
+        case 1:
             ContentUnavailableView {
-                Label(message, systemImage: "wifi.exclamationmark")
+                Label("Could not load sessions", systemImage: "wifi.exclamationmark")
             } description: {
                 Text("Check your connection and try again.")
             } actions: {
                 Button("Try again") { Task { await model.refresh() } }
                     .buttonStyle(.glass)
             }
-        } else if model.isEmpty {
-            emptyState
-        } else {
-            list
+            .transition(.opacity)
+        case 2:
+            emptyState.transition(.opacity)
+        default:
+            list.transition(.opacity)
         }
     }
 
@@ -103,37 +116,35 @@ struct ChatListView: View {
 
     // MARK: List
 
-    /// Ages and date sections are recomputed every minute (and on midnight rollover) by the timeline.
+    /// The grouped rows; their ages and the date sections follow `now`.
     private var list: some View {
-        TimelineView(.everyMinute) { timeline in
-            let sections = model.sections(now: timeline.date)
-            List {
-                ForEach(sections) { section in
-                    Section {
-                        ForEach(section.sessions) { session in
-                            row(for: session, now: timeline.date)
-                        }
-                    } header: {
-                        Text(section.title)
-                            .font(.subheadline.weight(.semibold))
-                            // Explicit colour: list headers are already secondary, and `.secondary` on top dims them twice.
-                            .foregroundStyle(Color(.secondaryLabel))
-                            .textCase(nil)
-                            .accessibilityIdentifier("chats.section.\(section.key.identifier)")
+        let sections = model.sections(now: now)
+        return List {
+            ForEach(sections) { section in
+                Section {
+                    ForEach(section.sessions) { session in
+                        row(for: session, now: now)
                     }
-                }
-                if model.isLoadingMore {
-                    ProgressView()
-                        .frame(maxWidth: .infinity)
-                        .listRowSeparator(.hidden)
+                } header: {
+                    Text(section.title)
+                        .font(.subheadline.weight(.semibold))
+                        // Explicit colour: list headers are already secondary, and `.secondary` on top dims them twice.
+                        .foregroundStyle(Color(.secondaryLabel))
+                        .textCase(nil)
+                        .accessibilityIdentifier("chats.section.\(section.key.identifier)")
                 }
             }
-            .listStyle(.plain)
-            .refreshable { await model.refresh() }
-            // Changes whenever rows are inserted, removed, moved between sections or re-pinned, so those animate.
-            .animation(.snappy, value: sections.flatMap { section in section.sessions.map { "\(section.key):\($0.id)" } })
-            .accessibilityIdentifier("chats.list")
+            if model.isLoadingMore {
+                ProgressView()
+                    .frame(maxWidth: .infinity)
+                    .listRowSeparator(.hidden)
+            }
         }
+        .listStyle(.plain)
+        .refreshable { await model.refresh() }
+        // Changes whenever rows are inserted, removed, moved between sections or re-pinned, so those animate.
+        .animation(.snappy, value: sections.flatMap { section in section.sessions.map { "\(section.key):\($0.id)" } })
+        .accessibilityIdentifier("chats.list")
     }
 
     private func row(for session: SessionSummary, now: Date) -> some View {

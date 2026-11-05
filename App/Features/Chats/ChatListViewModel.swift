@@ -9,7 +9,7 @@ extension SessionSummary {
     nonisolated var displayTitle: String { title ?? Self.untitledTitle }
 }
 
-/// State and intents of the Chats tab: paginated recents, server-back-filled pins, search, optimistic mutations.
+/// State and intents of the Chats tab: paginated recents, server-back-filled pins, local-first pins, search, optimistic mutations.
 @MainActor
 @Observable
 final class ChatListViewModel {
@@ -27,12 +27,17 @@ final class ChatListViewModel {
         var refreshCoalescing: Duration = .milliseconds(400)
         /// Rows from the last N of the displayed (date-grouped) list trigger loading the next page.
         var prefetchDistance = 5
+        /// A list that was fetched less than this long ago is not fetched again when its screen appears.
+        var staleAfter: TimeInterval = 10
     }
 
     // MARK: Observable state
 
-    /// Every loaded, visible session (server order: recency window, then back-filled pins).
-    private(set) var sessions: [SessionSummary] = []
+    /// Every loaded, visible session (server order: recency window, then back-filled pins) with the effective pinned
+    /// flag: the server's or a local pin, unless the user unpinned the row (`LocalPinStore`).
+    var sessions: [SessionSummary] { loadedRows.map(pins.applying(to:)) }
+    /// The same rows as the server sent them (`pinned` is the server flag).
+    private var loadedRows: [SessionSummary] = []
     private(set) var loadState: LoadState = .idle
     private(set) var isLoadingMore = false
     private(set) var canLoadMore = false
@@ -54,6 +59,8 @@ final class ChatListViewModel {
     @ObservationIgnored private let sleep: Sleep
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let calendar: Calendar
+    /// Pins of this account; the chat screen shares it (`AppSession.makeChatViewModel`).
+    @ObservationIgnored let pins: LocalPinStore
 
     // MARK: Internals
 
@@ -66,9 +73,12 @@ final class ChatListViewModel {
     /// Head fetches started / applied so far. A response is applied only if no newer fetch has already landed.
     @ObservationIgnored private var fetchesStarted = 0
     @ObservationIgnored private var fetchesApplied = 0
+    @ObservationIgnored private var lastLoadedAt: Date?
+    /// Called with the displayed sessions after every successful first-page fetch (feeds the transcript prefetch).
+    @ObservationIgnored var onSessionsLoaded: (([SessionSummary]) -> Void)?
 
     /// An optimistic change. Incoming server data is passed through every overlay so a fetch that raced the request
-    /// cannot resurrect a deleted row or un-pin a just-pinned one. After the request succeeds the overlay stays until
+    /// cannot resurrect a deleted row or revert a just-made edit. After the request succeeds the overlay stays until
     /// a fetch that *started after* it has been applied (an older in-flight fetch may still carry stale data).
     private struct Overlay {
         let id = UUID()
@@ -87,7 +97,8 @@ final class ChatListViewModel {
         configuration: Configuration = Configuration(),
         sleep: @escaping Sleep = Sleeper.real,
         now: @escaping () -> Date = Date.init,
-        calendar: Calendar = .current
+        calendar: Calendar = .current,
+        pins: LocalPinStore = .isolated()
     ) {
         self.dashboard = dashboard
         self.gateway = gateway
@@ -95,6 +106,7 @@ final class ChatListViewModel {
         self.sleep = sleep
         self.now = now
         self.calendar = calendar
+        self.pins = pins
         coalescer = RefreshCoalescer(interval: configuration.refreshCoalescing, sleep: sleep) { [weak self] in
             await self?.reloadSilently()
         }
@@ -104,25 +116,27 @@ final class ChatListViewModel {
 
     /// The rows the list shows: all loaded sessions, or the search result while a query is typed.
     var visibleSessions: [SessionSummary] {
+        let loaded = sessions
         let query = trimmedQuery
-        guard !query.isEmpty else { return sessions }
-        let local = sessions.filter { Self.matches($0, query: query) }
+        guard !query.isEmpty else { return loaded }
+        let local = loaded.filter { Self.matches($0, query: query) }
         guard let serverSearch, serverSearch.query == query else { return local }
-        let byID = Dictionary(sessions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let byID = Dictionary(loaded.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var seen = Set<String>()
         var merged: [SessionSummary] = []
         for row in serverSearch.rows + local {
             guard seen.insert(row.id).inserted else { continue }
-            merged.append(byID[row.id] ?? row)
+            merged.append(byID[row.id] ?? pins.applying(to: row))
         }
         return merged
     }
 
     var sections: [SessionSection] { sections(now: now()) }
 
-    /// Sections as of `date` (the view passes its timeline's date so "Today" rolls over at midnight).
+    /// Sections as of `date` (the view passes its timeline's date so "Today" rolls over at midnight). Pinned rows come
+    /// in pin order (see `LocalPinStore.ordered`), every other row keeps the backend order for tie-breaking.
     func sections(now date: Date) -> [SessionSection] {
-        DateGrouping.group(visibleSessions, now: date, calendar: calendar)
+        DateGrouping.group(pins.ordered(visibleSessions), now: date, calendar: calendar)
     }
 
     var isSearching: Bool { !trimmedQuery.isEmpty }
@@ -184,8 +198,8 @@ final class ChatListViewModel {
         case .sessionsChanged:
             coalescer?.request()
         case let .sessionTitle(storedSessionID, title):
-            guard let storedSessionID, let index = sessions.firstIndex(where: { $0.id == storedSessionID }) else { return }
-            sessions[index].title = title.isEmpty ? nil : title
+            guard let storedSessionID, let index = loadedRows.firstIndex(where: { $0.id == storedSessionID }) else { return }
+            loadedRows[index].title = title.isEmpty ? nil : title
         default:
             break
         }
@@ -212,6 +226,23 @@ final class ChatListViewModel {
         await fetchHead(reportFailureAsToast: false)
     }
 
+    /// Called whenever the list screen appears: the cached rows stay on screen and are replaced silently when the
+    /// server has something newer (a chat that was just left changed its preview or unread state). Not more often
+    /// than `Configuration.staleAfter`; a failed first load is retried.
+    func revalidate() async {
+        switch loadState {
+        case .idle:
+            await loadIfNeeded()
+        case .loading:
+            return
+        case .failed:
+            await refresh()
+        case .loaded:
+            guard let lastLoadedAt, now().timeIntervalSince(lastLoadedAt) >= configuration.staleAfter else { return }
+            await fetchHead(reportFailureAsToast: false)
+        }
+    }
+
     /// Re-fetches the window the user has already scrolled through (first page at minimum).
     private func fetchHead(reportFailureAsToast: Bool) async {
         fetchesStarted += 1
@@ -225,10 +256,12 @@ final class ChatListViewModel {
             overlays.removeAll { overlay in overlay.completedAfterFetch.map { ticket > $0 } ?? false }
             let rows = visibleRows(from: page.sessions)
             // An identical answer (most `sessions.changed` refetches) must not invalidate the list.
-            if rows != sessions { sessions = rows }
+            if rows != loadedRows { loadedRows = rows }
             nextOffset = limit
             canLoadMore = !page.sessions.isEmpty && limit < page.total
             loadState = .loaded
+            lastLoadedAt = now()
+            onSessionsLoaded?(sessions)
         } catch {
             if Self.isSessionExpiry(error) { return }
             if sessions.isEmpty {
@@ -255,7 +288,7 @@ final class ChatListViewModel {
         let offset = nextOffset
         do {
             let page = try await dashboard.listSessions(profile: nil, limit: configuration.pageSize, offset: offset)
-            var updated = sessions
+            var updated = loadedRows
             for row in visibleRows(from: page.sessions) {
                 if let index = updated.firstIndex(where: { $0.id == row.id }) {
                     updated[index] = row
@@ -263,7 +296,7 @@ final class ChatListViewModel {
                     updated.append(row)
                 }
             }
-            sessions = updated
+            loadedRows = updated
             nextOffset = offset + configuration.pageSize
             canLoadMore = !page.sessions.isEmpty && nextOffset < page.total
         } catch {
@@ -272,8 +305,10 @@ final class ChatListViewModel {
         }
     }
 
-    /// Server rows → what the list may show: no hidden (Bot Chat) or archived rows, in-flight edits applied.
+    /// Server rows → what the list may show: no hidden (Bot Chat) or archived rows, in-flight edits applied. The rows
+    /// are what the server says right now, so unpin overrides that it has caught up with end here.
     private func visibleRows(from rows: [SessionSummary]) -> [SessionSummary] {
+        pins.reconcile(with: rows)
         var result: [SessionSummary] = []
         var seen = Set<String>()
         for var row in rows where !row.hidden && !row.archived && seen.insert(row.id).inserted {
@@ -317,18 +352,12 @@ final class ChatListViewModel {
         }
     }
 
-    // MARK: Mutations (optimistic; roll back with a toast on failure)
+    // MARK: Mutations (optimistic; all but pins roll back with a toast on failure)
 
+    /// Local first: the row is pinned or unpinned on this device at once, and the server request that follows is best
+    /// effort. Its failure shows nothing and undoes nothing (see `LocalPinStore`).
     func togglePin(_ session: SessionSummary) async {
-        let pinned = !session.pinned
-        let previous = session.pinned
-        await perform(
-            on: session, failure: pinned ? "Pin failed" : "Unpin failed",
-            edit: { $0.pinned = pinned }, inverse: { $0.pinned = previous },
-            request: { [dashboard] in
-                try await dashboard.setPinned(pinned, sessionID: session.id, profile: session.profile)
-            }
-        )
+        await pins.setPinned(!pins.effectivePinned(session), id: session.id, profile: session.profile, syncingWith: dashboard)
     }
 
     func setUnread(_ unread: Bool, for session: SessionSummary) async {
@@ -343,12 +372,14 @@ final class ChatListViewModel {
     }
 
     func archive(_ session: SessionSummary) async {
+        pins.forget(id: session.id)
         await perform(on: session, removes: true, failure: "Archive failed") { [dashboard] in
             try await dashboard.setArchived(true, sessionID: session.id, profile: session.profile)
         }
     }
 
     func delete(_ session: SessionSummary) async {
+        pins.forget(id: session.id)
         await perform(on: session, removes: true, failure: "Delete failed") { [dashboard] in
             try await dashboard.deleteSession(sessionID: session.id, profile: session.profile)
         }
@@ -368,7 +399,8 @@ final class ChatListViewModel {
     }
 
     /// Applies the change to every place the row lives (loaded pages and the search result), sends the request, and
-    /// on failure undoes exactly this change, leaving concurrent edits and fresher server data alone.
+    /// on failure undoes exactly this change, leaving concurrent edits and fresher server data alone. (Pins do not go
+    /// through here: they are local first and never roll back.)
     private func perform(
         on session: SessionSummary,
         removes: Bool = false,
@@ -377,15 +409,15 @@ final class ChatListViewModel {
         inverse: @escaping (inout SessionSummary) -> Void = { _ in },
         request: @Sendable () async throws -> Void
     ) async {
-        let loadedIndex = sessions.firstIndex { $0.id == session.id }
+        let loadedIndex = loadedRows.firstIndex { $0.id == session.id }
         let searchIndex = serverSearch?.rows.firstIndex { $0.id == session.id }
         guard loadedIndex != nil || searchIndex != nil else { return }
 
-        let original = loadedIndex.map { sessions[$0] } ?? serverSearch?.rows[searchIndex!] ?? session
+        let original = loadedIndex.map { loadedRows[$0] } ?? serverSearch?.rows[searchIndex!] ?? session
         let overlay = Overlay(sessionID: session.id, removes: removes, edit: edit)
         overlays.append(overlay)
         if let loadedIndex {
-            if removes { sessions.remove(at: loadedIndex) } else { edit(&sessions[loadedIndex]) }
+            if removes { loadedRows.remove(at: loadedIndex) } else { edit(&loadedRows[loadedIndex]) }
         }
         if let searchIndex, serverSearch != nil {
             if removes { serverSearch?.rows.remove(at: searchIndex) } else { edit(&serverSearch!.rows[searchIndex]) }
@@ -404,7 +436,7 @@ final class ChatListViewModel {
             if removes {
                 reinsert(original, latest: latest, loadedIndex: loadedIndex, searchIndex: searchIndex)
             } else {
-                if let current = sessions.firstIndex(where: { $0.id == session.id }) { inverse(&sessions[current]) }
+                if let current = loadedRows.firstIndex(where: { $0.id == session.id }) { inverse(&loadedRows[current]) }
                 if let current = serverSearch?.rows.firstIndex(where: { $0.id == session.id }) { inverse(&serverSearch!.rows[current]) }
             }
             if !Self.isSessionExpiry(error) {
@@ -420,8 +452,8 @@ final class ChatListViewModel {
         var row = latest ?? snapshot
         for overlay in overlays where overlay.sessionID == row.id && !overlay.removes { overlay.edit(&row) }
         if overlays.contains(where: { $0.sessionID == row.id && $0.removes }) { return }
-        if let loadedIndex, !sessions.contains(where: { $0.id == row.id }) {
-            sessions.insert(row, at: min(loadedIndex, sessions.count))
+        if let loadedIndex, !loadedRows.contains(where: { $0.id == row.id }) {
+            loadedRows.insert(row, at: min(loadedIndex, loadedRows.count))
         }
         if let searchIndex, let rows = serverSearch?.rows, !rows.contains(where: { $0.id == row.id }) {
             serverSearch?.rows.insert(row, at: min(searchIndex, rows.count))

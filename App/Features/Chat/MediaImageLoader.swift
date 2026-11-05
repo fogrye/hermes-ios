@@ -1,5 +1,6 @@
 import HermesChat
 import HermesCore
+import ImageIO
 import UIKit
 
 /// Loads and caches attachment images for the transcript: the local preview first, otherwise `GET /api/media`.
@@ -12,6 +13,8 @@ final class MediaImageLoader {
     private let dashboard: any DashboardServicing
     private let cache = NSCache<NSString, UIImage>()
     private var inflight: [String: Task<UIImage?, Never>] = [:]
+    /// Aspect of every attachment seen so far (the decoded size, which keeps the original's proportions).
+    private var sizes: [String: CGSize] = [:]
 
     init(dashboard: any DashboardServicing) {
         self.dashboard = dashboard
@@ -38,13 +41,36 @@ final class MediaImageLoader {
         inflight[key] = task
         let image = await task.value
         inflight[key] = nil
-        if let image { cache.setObject(image, forKey: key as NSString, cost: Self.cost(of: image)) }
+        if let image {
+            cache.setObject(image, forKey: key as NSString, cost: Self.cost(of: image))
+            sizes[attachment.path] = image.size
+        }
         return image
     }
 
     /// The cached image, if any (lets rows render without a placeholder flash when scrolled back).
     func cachedImage(for attachment: MessageAttachment, maxPixel: CGFloat) -> UIImage? {
         cache.object(forKey: Self.key(for: attachment, maxPixel: maxPixel) as NSString)
+    }
+
+    /// Width and height of the picture when it is known before it loads: from the local bytes of an image sent from
+    /// this device (header only, no decoding), or from an earlier decode of the same attachment. Lets a row reserve
+    /// the exact box for the thumbnail.
+    func knownSize(of attachment: MessageAttachment) -> CGSize? {
+        if let size = sizes[attachment.path] { return size }
+        guard let data = attachment.localPreview, let size = Self.pixelSize(ofImageData: data) else { return nil }
+        sizes[attachment.path] = size
+        return size
+    }
+
+    nonisolated static func pixelSize(ofImageData data: Data) -> CGSize? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? CGFloat,
+              let height = properties[kCGImagePropertyPixelHeight] as? CGFloat,
+              width > 0, height > 0
+        else { return nil }
+        return CGSize(width: width, height: height)
     }
 
     nonisolated private static func key(for attachment: MessageAttachment, maxPixel: CGFloat) -> String {

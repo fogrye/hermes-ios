@@ -161,6 +161,9 @@ final class FakeGateway: GatewayServicing {
 
     var calls: [String] { state.withLock { $0.calls } }
 
+    /// Only `start` / `stop` (the session's own warm-up requests, like `listBots`, are not part of the lifecycle).
+    var lifecycleCalls: [String] { calls.filter { $0 == "start" || $0 == "stop" } }
+
     func update(_ body: (inout State) -> Void) {
         state.withLock { body(&$0) }
     }

@@ -26,23 +26,23 @@ struct AvatarView: View {
     var size: CGFloat = 44
 
     var body: some View {
-        Group {
+        // The colored initial is always there; the picture fades in over it once it has decoded (same circle, no jump).
+        ZStack {
+            (color ?? Color.avatarColor(for: name))
+            Text(initial)
+                .font(.system(size: size * 0.44, weight: .semibold, design: .rounded))
+                .foregroundStyle(.white)
             if let image {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFill()
-            } else {
-                ZStack {
-                    (color ?? Color.avatarColor(for: name))
-                    Text(initial)
-                        .font(.system(size: size * 0.44, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.white)
-                }
+                    .transition(.opacity)
             }
         }
         .frame(width: size, height: size)
         .clipShape(Circle())
         .overlay(Circle().strokeBorder(.primary.opacity(0.08), lineWidth: 0.5))
+        .animation(.easeOut(duration: 0.2), value: image != nil)
         .accessibilityHidden(true)
     }
 

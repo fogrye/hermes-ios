@@ -36,8 +36,19 @@ final class BotsViewModel {
     /// Ticket numbers keep an older `listBots` answer from overwriting a newer one.
     @ObservationIgnored private var fetchesStarted = 0
     @ObservationIgnored private var fetchesApplied = 0
+    @ObservationIgnored private var lastLoadedAt: Date?
+    @ObservationIgnored private let now: () -> Date
+    @ObservationIgnored private let staleAfter: TimeInterval
 
-    init(gateway: any GatewayServicing, refreshCoalescing: Duration = .seconds(1), sleep: @escaping Sleep = Sleeper.real) {
+    init(
+        gateway: any GatewayServicing,
+        refreshCoalescing: Duration = .seconds(1),
+        sleep: @escaping Sleep = Sleeper.real,
+        now: @escaping () -> Date = Date.init,
+        staleAfter: TimeInterval = 30
+    ) {
+        self.now = now
+        self.staleAfter = staleAfter
         self.gateway = gateway
         coalescer = RefreshCoalescer(interval: refreshCoalescing, sleep: sleep) { [weak self] in
             await self?.reloadSilently()
@@ -113,6 +124,22 @@ final class BotsViewModel {
         await fetch(showFailure: bots.isEmpty)
     }
 
+    /// Called whenever the Bots screen appears: what is cached stays on screen and is refreshed silently when older
+    /// than `staleAfter`; a failed first load is retried.
+    func revalidate() async {
+        switch loadState {
+        case .idle:
+            await loadIfNeeded()
+        case .loading:
+            return
+        case .failed:
+            await refresh()
+        case .loaded:
+            guard let lastLoadedAt, now().timeIntervalSince(lastLoadedAt) >= staleAfter else { return }
+            await fetch(showFailure: false)
+        }
+    }
+
     private func reloadSilently() async {
         guard loadState == .loaded else { return }
         await fetch(showFailure: false)
@@ -128,6 +155,7 @@ final class BotsViewModel {
             fetchesApplied = ticket
             bots = profiles
             loadState = .loaded
+            lastLoadedAt = now()
             fetchAvatars(for: profiles)
             await decodeThumbnails()
         } catch {

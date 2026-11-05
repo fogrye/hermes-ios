@@ -1,0 +1,355 @@
+import Foundation
+import HermesChat
+import HermesCore
+import Testing
+import UIKit
+@testable import Hermes
+
+/// Stale-while-revalidate: the session warms what the tabs show, a chat seen before opens complete, nothing starts empty.
+@MainActor
+struct LoadingPolishTests {
+    // MARK: Harness
+
+    private func makeSession(
+        dashboard: FakeDashboard = FakeDashboard(), gateway: FakeGateway = FakeGateway()
+    ) -> AppSession {
+        AppSession(
+            account: FakeAuth.account, dashboard: dashboard, gateway: gateway,
+            preferences: Preferences(defaults: UserDefaults(suiteName: "LoadingPolish-\(UUID().uuidString)")!),
+            media: MediaFactory(
+                makeRecorder: { FakeVoiceRecorder() }, makeTranscriber: { _, _, _ in FakeTranscriber(result: .success("")) }
+            ),
+            sleep: noSleep, signOut: {}
+        )
+    }
+
+    private func summaries(_ count: Int, pinned: Set<Int> = []) -> [SessionSummary] {
+        (0..<count).map { index in
+            SessionSummary(
+                id: "s\(index)", title: "Chat \(index)", pinned: pinned.contains(index),
+                lastActive: testNow.addingTimeInterval(-Double(index) * 60)
+            )
+        }
+    }
+
+    private func messageCalls(_ dashboard: FakeDashboard) -> [String] {
+        dashboard.calls.filter { $0.hasPrefix("messages(") }
+    }
+
+    private func makeChat(
+        target: ChatTarget, history: [RawMessage]?, dashboard: FakeDashboard = FakeDashboard(), gateway: FakeGateway = FakeGateway()
+    ) -> ChatViewModel {
+        ChatViewModel(
+            target: target, dashboard: dashboard, gateway: gateway,
+            preferences: Preferences(defaults: UserDefaults(suiteName: "LoadingPolish-\(UUID().uuidString)")!),
+            makeRecorder: { FakeVoiceRecorder() }, makeTranscriber: { FakeTranscriber(result: .success("")) },
+            history: history, haptics: .none, sleep: noSleep
+        )
+    }
+
+    // MARK: Session start
+
+    @Test("the session loads chats, bots, settings facts and the newest transcripts when it starts, not when a tab opens")
+    func sessionStartWarmsEverything() async {
+        let dashboard = FakeDashboard()
+        let gateway = FakeGateway()
+        dashboard.update { $0.sessionsResult = .success(SessionPage(sessions: summaries(7), total: 7)) }
+        gateway.update { $0.bots = [Fixture.bot(name: "helper")] }
+        let session = makeSession(dashboard: dashboard, gateway: gateway)
+
+        session.begin()
+        let warmed = await eventually {
+            session.chatList.loadState == .loaded && session.bots.loadState == .loaded && session.settings.hasLoaded
+                && (0..<5).allSatisfy { session.transcripts.contains("s\($0)") }
+        }
+        #expect(warmed)
+        #expect(session.chatList.sessions.count == 7)
+        #expect(session.bots.bots.map(\.name) == ["helper"])
+        #expect(session.settings.hermesVersion == "0.22.7")
+        #expect(!session.transcripts.contains("s5"), "only the newest five unpinned chats are prefetched")
+        #expect(!session.transcripts.contains("s6"))
+        await session.end()
+    }
+
+    @Test("prefetch covers pinned chats first plus the newest five, and never more than two requests at once")
+    func prefetchIsBoundedAndCancelledOnSignOut() async {
+        let dashboard = FakeDashboard()
+        let gate = AsyncGate()
+        dashboard.update {
+            $0.sessionsResult = .success(SessionPage(sessions: summaries(12, pinned: [9, 10]), total: 12))
+            $0.messagesGate = gate
+        }
+        let session = makeSession(dashboard: dashboard)
+        session.begin()
+
+        #expect(await eventually { gate.waiterCount == 2 })
+        await drainMainActor()
+        #expect(messageCalls(dashboard).count == 2, "two requests on the wire, the rest wait in the queue")
+        #expect(Set(messageCalls(dashboard)) == ["messages(s9)", "messages(s10)"], "pins first")
+
+        await session.end()
+        gate.open()
+        await drainMainActor()
+        await drainMainActor()
+        #expect(messageCalls(dashboard).count == 2, "nothing further is requested after sign-out")
+        #expect(session.transcripts.isEmpty, "answers that arrive after sign-out are dropped")
+    }
+
+    @Test("the prefetch candidates are the pinned rows then the newest unpinned ones")
+    func candidates() {
+        let all = summaries(20, pinned: [15, 16])
+        let ids = HistoryPrefetcher.candidates(in: all).map(\.id)
+        #expect(ids == ["s15", "s16", "s0", "s1", "s2", "s3", "s4"])
+    }
+
+    // MARK: Transcript cache
+
+    @Test("the cache keeps the most recently used chats and drops the least recently used")
+    func cacheIsLeastRecentlyUsed() {
+        let cache = TranscriptCache(capacity: 3)
+        for id in ["a", "b", "c"] { cache.store(Fixture.history(), for: id) }
+        _ = cache.history(for: "a")  // a is now the newest
+        cache.store(Fixture.history(), for: "d")
+        #expect(cache.contains("a") && cache.contains("c") && cache.contains("d"))
+        #expect(!cache.contains("b"))
+        #expect(cache.count == 3)
+    }
+
+    // MARK: Opening a chat
+
+    @Test("a cached chat opens with its history, ready, in the first frame — before anything runs")
+    func cachedChatIsCompleteImmediately() {
+        let model = makeChat(target: .session(Fixture.summary()), history: Fixture.history())
+        #expect(model.phase == .ready)
+        #expect(model.transcript.userTexts == ["List two fruits"])
+        #expect(model.transcript.assistantTexts == ["Apple and pear."])
+        #expect(!model.allRows.isEmpty)
+        #expect(model.windowAnchorID != nil, "the window is pinned, so the first layout shows the end")
+        #expect(model.title == "List two fruits", "the navigation title is known before the first frame")
+        #expect(model.modelSubtitle == "claude-opus-4.6")
+    }
+
+    @Test("an uncached chat shows the loading phase with the chrome (title, model) already set")
+    func uncachedChatHasChromeAndLoadingPhase() {
+        let model = makeChat(target: .session(Fixture.summary()), history: nil)
+        #expect(model.phase == .loading)
+        #expect(model.title == "List two fruits")
+        #expect(model.modelSubtitle == "claude-opus-4.6")
+    }
+
+    @Test("a new chat starts with the account's default model as its subtitle")
+    func newChatSubtitle() {
+        let model = ChatViewModel(
+            target: .newChat(profile: nil), dashboard: FakeDashboard(), gateway: FakeGateway(),
+            preferences: Preferences(defaults: UserDefaults(suiteName: "LoadingPolish-\(UUID().uuidString)")!),
+            makeRecorder: { FakeVoiceRecorder() }, makeTranscriber: { FakeTranscriber(result: .success("")) },
+            fallbackModel: "anthropic/claude-opus-4.6", haptics: .none, sleep: noSleep
+        )
+        #expect(model.modelSubtitle == "claude-opus-4.6")
+        #expect(model.phase == .ready)
+    }
+
+    @Test("a cached chat is revalidated once it attaches: fresh rows replace the cached ones and refill the cache")
+    func cachedChatRevalidates() async {
+        let dashboard = FakeDashboard()
+        let fresh = Fixture.history() + [
+            RawMessage(rowID: 3, role: .user, content: "and a third", timestamp: Date(timeIntervalSince1970: 3)),
+            RawMessage(rowID: 4, role: .assistant, content: "Cherry.", timestamp: Date(timeIntervalSince1970: 4)),
+        ]
+        dashboard.update { $0.messagesResult = .success(fresh) }
+        let model = makeChat(target: .session(Fixture.summary()), history: Fixture.history(), dashboard: dashboard)
+        var stored: [(String, Int)] = []
+        model.onHistoryLoaded = { id, rows in stored.append((id, rows.count)) }
+
+        #expect(model.transcript.userTexts == ["List two fruits"])
+        let task = Task { await model.run() }
+        defer { task.cancel() }
+        #expect(await eventually { model.transcript.userTexts.count == 2 })
+        #expect(model.phase == .ready, "never went back to loading")
+        #expect(stored.map(\.0) == ["s1"] && stored.map(\.1) == [4])
+    }
+
+    @Test("an uncached chat fetches its history while the socket resumes the session (one latency, not two)")
+    func historyAndResumeOverlap() async {
+        let dashboard = FakeDashboard()
+        let gateway = FakeGateway()
+        let gate = AsyncGate()
+        dashboard.update { $0.messagesResult = .success(Fixture.history()) }
+        gateway.update { $0.resumeGate = gate }
+        let model = makeChat(target: .session(Fixture.summary()), history: nil, dashboard: dashboard, gateway: gateway)
+        let task = Task { await model.run() }
+        defer { task.cancel() }
+
+        #expect(await eventually { gate.waiterCount == 1 }, "the resume is parked")
+        #expect(await eventually { messageCalls(dashboard) == ["messages(s1)"] }, "the history was requested meanwhile")
+        #expect(model.phase == .loading)
+        gate.open()
+        #expect(await eventually { model.phase == .ready })
+        #expect(messageCalls(dashboard).count == 1, "a settled history is not read twice")
+    }
+
+    @Test("a history that ends mid-turn is read again once the socket delivers events")
+    func midTurnHistoryIsReread() async {
+        let dashboard = FakeDashboard()
+        let midTurn = [RawMessage(rowID: 1, role: .user, content: "still working", timestamp: Date(timeIntervalSince1970: 1))]
+        dashboard.update { $0.messagesResult = .success(midTurn) }
+        let model = makeChat(target: .session(Fixture.summary()), history: nil, dashboard: dashboard)
+        let task = Task { await model.run() }
+        defer { task.cancel() }
+        #expect(await eventually { model.phase == .ready })
+        #expect(messageCalls(dashboard).count == 2)
+    }
+
+    @Test("a chat changed by live events reports its cached copy stale when the screen goes away")
+    func staleAfterLiveEvents() async {
+        let harness = ChatHarness(target: .session(Fixture.summary()), history: Fixture.history())
+        var stale: [String] = []
+        harness.model.onHistoryStale = { stale.append($0) }
+        await harness.start()
+        harness.emit(.messageDelta(text: "x", segment: nil, turnID: nil), runtimeID: "rt-s1")
+        _ = await eventually { harness.model.eventCount == 1 }
+        harness.stop()
+        #expect(await eventually { stale == ["s1"] })
+    }
+
+    @Test("a pushed chat screen creates exactly one model however often its view is rebuilt")
+    func holderCreatesOnce() {
+        let holder = ChatModelHolder()
+        var created = 0
+        func make() -> ChatViewModel {
+            created += 1
+            return makeChat(target: .session(Fixture.summary()), history: nil)
+        }
+        let first = holder.model(make: make)
+        for _ in 0..<5 { #expect(holder.model(make: make) === first) }
+        #expect(created == 1)
+    }
+
+    @Test("makeChatViewModel hands the cached transcript to the model and feeds the cache back")
+    func sessionBuildsModelsFromTheCache() async {
+        let dashboard = FakeDashboard()
+        let session = makeSession(dashboard: dashboard)
+        let target = ChatTarget.session(Fixture.summary(id: "cached"))
+        let cold = session.makeChatViewModel(for: target)
+        #expect(cold.phase == .loading)
+
+        session.transcripts.store(Fixture.history(), for: "cached")
+        let warm = session.makeChatViewModel(for: target)
+        #expect(warm.phase == .ready)
+        #expect(warm.transcript.userTexts == ["List two fruits"])
+
+        warm.onHistoryLoaded?("cached", Fixture.history() + Fixture.history())
+        #expect(session.transcripts.history(for: "cached")?.count == 4)
+    }
+
+    // MARK: Tabs
+
+    @Test("settings keep their values while a stale refresh runs, and a fresh one is not repeated")
+    func settingsRevalidation() async {
+        let dashboard = FakeDashboard()
+        var clock = Date(timeIntervalSince1970: 1_000)
+        let model = SettingsViewModel(
+            account: FakeAuth.account, dashboard: dashboard,
+            preferences: Preferences(defaults: UserDefaults(suiteName: "LoadingPolish-\(UUID().uuidString)")!),
+            now: { clock }, staleAfter: 30, signOut: {}
+        )
+        #expect(!model.hasLoaded)
+        #expect(!model.isIdentityKnown || FakeAuth.account.displayName != nil)
+        await model.load()
+        #expect(model.hasLoaded)
+        let loads = dashboard.calls.filter { $0 == "status" }.count
+
+        clock = clock.addingTimeInterval(10)
+        await model.revalidate()
+        #expect(dashboard.calls.filter { $0 == "status" }.count == loads, "fresh values are not fetched again")
+
+        clock = clock.addingTimeInterval(60)
+        dashboard.update { $0.statusResult = .failure(DashboardError.unreachable("down")) }
+        await model.revalidate()
+        #expect(dashboard.calls.filter { $0 == "status" }.count == loads + 1)
+        #expect(model.hermesVersion == "0.22.7", "a failed refresh keeps what is shown")
+    }
+
+    @Test("two overlapping settings loads share one set of requests")
+    func settingsLoadIsSingleFlight() async {
+        let dashboard = FakeDashboard()
+        let model = SettingsViewModel(
+            account: FakeAuth.account, dashboard: dashboard,
+            preferences: Preferences(defaults: UserDefaults(suiteName: "LoadingPolish-\(UUID().uuidString)")!), signOut: {}
+        )
+        async let first: Void = model.load()
+        async let second: Void = model.load()
+        _ = await (first, second)
+        #expect(dashboard.calls.filter { $0 == "status" }.count == 1)
+    }
+
+    @Test("the chat list shows cached rows on re-appearing and refreshes silently only when stale or failed")
+    func chatListRevalidation() async {
+        let dashboard = FakeDashboard()
+        dashboard.update { $0.sessionsResult = .success(SessionPage(sessions: summaries(2), total: 2)) }
+        var clock = testNow
+        var configuration = ChatListViewModel.Configuration()
+        configuration.staleAfter = 10
+        let model = ChatListViewModel(
+            dashboard: dashboard, gateway: FakeGateway(), configuration: configuration, sleep: noSleep, now: { clock }
+        )
+        var loaded = 0
+        model.onSessionsLoaded = { _ in loaded += 1 }
+        await model.revalidate()
+        #expect(model.sessions.count == 2 && loaded == 1)
+
+        await model.revalidate()
+        #expect(loaded == 1, "just loaded: the screen appearing again does not refetch")
+
+        clock = clock.addingTimeInterval(11)
+        dashboard.update { $0.sessionsResult = .success(SessionPage(sessions: summaries(3), total: 3)) }
+        await model.revalidate()
+        #expect(model.sessions.count == 3 && loaded == 2)
+        #expect(model.toast == nil)
+    }
+
+    @Test("a failed first load of the bots is retried when the tab appears")
+    func botsRetryOnAppear() async {
+        let gateway = FakeGateway()
+        gateway.update { $0.listBotsError = GatewayError.notConnected }
+        let model = BotsViewModel(gateway: gateway, sleep: noSleep)
+        await model.loadIfNeeded()
+        #expect(model.loadState == .failed("Could not load bots"))
+
+        gateway.update {
+            $0.listBotsError = nil
+            $0.bots = [Fixture.bot(name: "helper")]
+        }
+        await model.revalidate()
+        #expect(model.loadState == .loaded)
+        #expect(model.bots.map(\.name) == ["helper"])
+    }
+
+    // MARK: Thumbnails
+
+    @Test("a thumbnail knows its proportions from the image header before anything is decoded")
+    func knownSizeFromLocalBytes() throws {
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 20), format: .init())
+        let data = renderer.pngData { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 40, height: 20))
+        }
+        let size = try #require(MediaImageLoader.pixelSize(ofImageData: data))
+        #expect(size.width / size.height == 2)
+        #expect(MediaImageLoader.pixelSize(ofImageData: Data([1, 2, 3])) == nil)
+        let loader = MediaImageLoader(dashboard: FakeDashboard())
+        let attachment = MessageAttachment(kind: .image, path: "/p.png", name: "p.png", localPreview: data)
+        #expect(loader.knownSize(of: attachment)?.width == size.width)
+        #expect(loader.knownSize(of: MessageAttachment(kind: .image, path: "/remote.png", name: "r")) == nil)
+    }
+
+    @Test("the long-press preview is capped to a dozen lines and a bounded number of characters")
+    func previewExcerpt() {
+        let long = (1...200).map { "line \($0)" }.joined(separator: "\n")
+        let excerpt = MessagePreview.excerpt(of: long)
+        #expect(excerpt.split(separator: "\n").count <= MessagePreview.lineLimit)
+        #expect(excerpt.hasSuffix("…"))
+        #expect(MessagePreview.excerpt(of: "short") == "short")
+        #expect(MessagePreview.excerpt(of: String(repeating: "x", count: 5_000)).count <= MessagePreview.characterLimit + 1)
+    }
+}

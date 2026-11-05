@@ -14,16 +14,31 @@ final class SettingsViewModel {
     private(set) var identity: UserIdentity?
     private(set) var modelInfo: ModelInfo?
     private(set) var isLoading = false
+    /// True once the first load finished (answered or not): rows still without a value then show "—", not a placeholder.
+    private(set) var hasLoaded = false
     var isConfirmingSignOut = false
     private(set) var isSigningOut = false
 
     @ObservationIgnored private let dashboard: any DashboardServicing
     @ObservationIgnored private let signOutAction: () async -> Void
+    @ObservationIgnored private let now: () -> Date
+    @ObservationIgnored private let staleAfter: TimeInterval
+    @ObservationIgnored private var loadTask: Task<Void, Never>?
+    @ObservationIgnored private var lastLoadedAt: Date?
 
-    init(account: Account, dashboard: any DashboardServicing, preferences: Preferences, signOut: @escaping () async -> Void) {
+    init(
+        account: Account,
+        dashboard: any DashboardServicing,
+        preferences: Preferences,
+        now: @escaping () -> Date = Date.init,
+        staleAfter: TimeInterval = 30,
+        signOut: @escaping () async -> Void
+    ) {
         self.account = account
         self.dashboard = dashboard
         self.preferences = preferences
+        self.now = now
+        self.staleAfter = staleAfter
         signOutAction = signOut
     }
 
@@ -35,6 +50,9 @@ final class SettingsViewModel {
             ?? identity?.userID
             ?? "Signed in"
     }
+
+    /// False until the account's name is known (from the stored account or the server): the form shows a placeholder.
+    var isIdentityKnown: Bool { identity != nil || account.displayName != nil }
 
     var accountDetail: String? {
         identity?.email.flatMap { $0.isEmpty ? nil : $0 } ?? identity?.userID
@@ -64,8 +82,26 @@ final class SettingsViewModel {
 
     // MARK: Intents
 
-    /// Each request fails independently; whatever answered is shown.
+    /// Loads status, identity and model info (each request fails independently; whatever answered is shown). A load
+    /// already in flight is joined, not repeated, and keeps going when the screen that asked for it disappears.
     func load() async {
+        if let loadTask {
+            await loadTask.value
+            return
+        }
+        let task = Task { await self.fetch() }
+        loadTask = task
+        await task.value
+        loadTask = nil
+    }
+
+    /// For the screen's appearance: values already shown stay, and are refreshed silently when older than `staleAfter`.
+    func revalidate() async {
+        if let lastLoadedAt, now().timeIntervalSince(lastLoadedAt) < staleAfter { return }
+        await load()
+    }
+
+    private func fetch() async {
         isLoading = true
         defer { isLoading = false }
         async let status = try? dashboard.status()
@@ -75,6 +111,8 @@ final class SettingsViewModel {
         self.status = loadedStatus ?? self.status
         self.identity = loadedIdentity ?? self.identity
         modelInfo = loadedModel ?? modelInfo
+        hasLoaded = true
+        lastLoadedAt = now()
     }
 
     func requestSignOut() {

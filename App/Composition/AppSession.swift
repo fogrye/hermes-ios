@@ -18,11 +18,15 @@ final class AppSession {
     let chatList: ChatListViewModel
     let bots: BotsViewModel
     let settings: SettingsViewModel
+    /// Stored transcripts of recently seen chats (instant re-open) and the background fill of it.
+    let transcripts: TranscriptCache
+    let prefetcher: HistoryPrefetcher
 
     /// Latest gateway socket state (drives the "Reconnecting to Hermes…" banner).
     private(set) var connectionState: GatewayConnectionState = .disconnected
 
     @ObservationIgnored private var connectionTask: Task<Void, Never>?
+    @ObservationIgnored private var warmUpTask: Task<Void, Never>?
     /// The gateway start; exposed so callers (and tests) can wait for it.
     @ObservationIgnored private(set) var startTask: Task<Void, Never>?
 
@@ -40,9 +44,14 @@ final class AppSession {
         self.gateway = gateway
         self.preferences = preferences
         self.media = media
-        chatList = ChatListViewModel(dashboard: dashboard, gateway: gateway, sleep: sleep)
+        chatList = ChatListViewModel(
+            dashboard: dashboard, gateway: gateway, sleep: sleep, pins: LocalPinStore(server: account.server.description)
+        )
         bots = BotsViewModel(gateway: gateway, sleep: sleep)
         settings = SettingsViewModel(account: account, dashboard: dashboard, preferences: preferences, signOut: signOut)
+        let transcripts = TranscriptCache()
+        self.transcripts = transcripts
+        prefetcher = HistoryPrefetcher(dashboard: dashboard, cache: transcripts)
     }
 
     /// True while the socket is down and retrying.
@@ -51,7 +60,8 @@ final class AppSession {
         return false
     }
 
-    /// Opens the gateway and starts the long-lived subscriptions. Idempotent.
+    /// Opens the gateway and starts the long-lived subscriptions, then warms everything the tabs show (chat list,
+    /// bots with avatars, settings facts, the newest transcripts) so no tab starts empty. Idempotent.
     func begin() {
         guard startTask == nil else { return }
         let states = gateway.connectionStates()
@@ -64,13 +74,32 @@ final class AppSession {
         chatList.start()
         bots.start()
         let gateway = gateway
-        startTask = Task { await gateway.start() }
+        let start = Task { await gateway.start() }
+        startTask = start
+        let chatList = chatList
+        let bots = bots
+        let settings = settings
+        chatList.onSessionsLoaded = { [weak self] sessions in
+            self?.prefetcher.prefetch(HistoryPrefetcher.candidates(in: sessions))
+        }
+        warmUpTask = Task {
+            await start.value  // gateway requests (bots) need the socket to have been started
+            async let list: Void = chatList.loadIfNeeded()
+            async let botList: Void = bots.loadIfNeeded()
+            async let facts: Void = settings.load()
+            _ = await (list, botList, facts)
+        }
     }
 
     /// Stops the gateway and every subscription.
     func end() async {
         connectionTask?.cancel()
         connectionTask = nil
+        warmUpTask?.cancel()
+        warmUpTask = nil
+        prefetcher.cancelAll()
+        chatList.onSessionsLoaded = nil
+        transcripts.removeAll()
         chatList.stop()
         bots.stop()
         await startTask?.value
