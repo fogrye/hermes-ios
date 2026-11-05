@@ -1,10 +1,11 @@
 import HermesCore
 import SwiftUI
+import UIKit
 
 /// One bot (Hermes profile): avatar, name, handle, description, model and last activity.
 struct BotRow: View {
     var bot: BotProfile
-    var avatar: Data?
+    var avatar: UIImage?
     var now: Date
     var formatter = RelativeTimeFormatter()
 

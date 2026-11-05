@@ -12,14 +12,16 @@ struct ChatView: View {
     /// turns it off; layout changes (streaming growth, the composer resizing, the keyboard) never do.
     @State private var isFollowing = true
     @State private var scrollPhase = ScrollPhase.idle
+    /// Last scroll measurements. A reference type on purpose: writing to it must not re-render the view (a `@State`
+    /// distance fed back into body and the re-pin made the transcript relayout endlessly).
+    @State private var tracker = ScrollTracker()
+    @State private var endRowID: String?
     @State private var viewing: MessageAttachment?
     @State private var toast: ToastMessage?
     @State private var isRenaming = false
     @State private var renameText = ""
     @State private var isConfirmingDelete = false
 
-    /// How far (pt) the user may sit above the end and still count as "at the bottom".
-    private static let bottomTolerance: CGFloat = 32
     private static let statusID = "status-line"
 
     init(model: ChatViewModel) {
@@ -51,13 +53,21 @@ struct ChatView: View {
                 toast = .error(message)
                 model.errorMessage = nil
             }
+            .onChange(of: model.composer.draft) { model.saveDraft() }
             .onChange(of: model.sendCount) {
                 isFollowing = true
                 scrollToEnd()
             }
-            .fullScreenCover(item: $viewing) { attachment in
-                ImageViewer(attachment: attachment, images: model.images)
+            .toolbarVisibility(viewing == nil ? .automatic : .hidden, for: .navigationBar)
+            .statusBarHidden(viewing != nil)
+            .overlay {
+                // An overlay, not a cover: presenting a cover makes this screen disappear, which stops the live stream.
+                if let attachment = viewing {
+                    ImageViewer(attachment: attachment, images: model.images) { viewing = nil }
+                        .transition(.opacity)
+                }
             }
+            .animation(.smooth(duration: 0.2), value: viewing == nil)
             .alert("Rename session", isPresented: $isRenaming) {
                 TextField("Untitled session", text: $renameText)
                 Button("Cancel", role: .cancel) {}
@@ -124,22 +134,27 @@ struct ChatView: View {
         .defaultScrollAnchor(.bottom, for: .alignment)
         .scrollPosition($scrollPosition)
         .scrollDismissesKeyboard(.interactively)
-        .onScrollPhaseChange { _, newPhase in scrollPhase = newPhase }
-        // The user's own scrolling decides whether the end is followed.
-        .onScrollGeometryChange(for: CGFloat.self) { Self.distanceFromBottom($0) } action: { _, distance in
-            switch scrollPhase {
-            case .interacting, .decelerating, .animating:
-                let following = distance <= Self.bottomTolerance
-                if following != isFollowing { withAnimation(.snappy(duration: 0.2)) { isFollowing = following } }
-            case .idle, .tracking:
-                break
+        .onScrollPhaseChange { _, newPhase in
+            scrollPhase = newPhase
+            // A programmatic scroll that ended short of a still-growing end is finished off once the view is at rest.
+            if ChatFollowRule.shouldRepin(phase: newPhase, isFollowing: isFollowing, distance: tracker.distance) { scrollToEnd() }
+        }
+        // Every change of the scrollable extent (a taller or shorter row, a composer that grew or shrank, the keyboard)
+        // and every scroll lands here: the user's own scrolling decides whether the end is followed, and while following
+        // at rest the view re-pins to the end without animation.
+        .onScrollGeometryChange(for: ScrollExtent.self) { ScrollExtent($0) } action: { _, extent in
+            tracker.distance = extent.distance
+            let following = ChatFollowRule.isFollowing(phase: scrollPhase, distance: extent.distance, current: isFollowing)
+            if following != isFollowing { withAnimation(.snappy(duration: 0.2)) { isFollowing = following } }
+            // Re-pin when the scrollable size changed, never merely because the distance is not zero: pinning itself
+            // changes the distance, and acting on that would loop.
+            let resized = tracker.size != extent.size
+            tracker.size = extent.size
+            if resized, ChatFollowRule.shouldRepin(phase: scrollPhase, isFollowing: following, distance: extent.distance) {
+                scrollToEnd()
             }
         }
-        // While following, any change of the scrollable extent re-pins to the end without animation: a taller or
-        // shorter row, a composer that grew or shrank (the bottom inset), the keyboard (the container height).
-        .onScrollGeometryChange(for: ScrollExtent.self) { ScrollExtent($0) } action: { _, _ in
-            if isFollowing { scrollToEnd() }
-        }
+        .onChange(of: rows.last?.id, initial: true) { _, id in endRowID = id }
         .overlay {
             if rows.isEmpty, model.phase == .ready { EmptyChat(isBot: isBot) }
         }
@@ -182,7 +197,7 @@ struct ChatView: View {
     /// leaves the view short once content grew below a position that already is "at the bottom edge", so the end is
     /// targeted by identity.)
     private var endTargetID: String? {
-        model.showsStatusLine ? Self.statusID : model.rows.last?.id
+        model.showsStatusLine ? Self.statusID : endRowID
     }
 
     private func scrollToEnd() {
@@ -245,15 +260,30 @@ struct ChatView: View {
     }
 }
 
-/// What changes the scrollable extent: content height, bottom inset (composer) and container height (keyboard).
-private struct ScrollExtent: Equatable {
+/// Content height, bottom inset (composer) and container height (keyboard): what makes the end move.
+private struct ScrollSize: Equatable {
     var contentHeight: CGFloat
     var bottomInset: CGFloat
     var containerHeight: CGFloat
+}
+
+/// The scroll size plus how far the view sits above the end, in half-point steps so ordinary scrolling does not flood
+/// the handler.
+private struct ScrollExtent: Equatable {
+    var size: ScrollSize
+    var distance: CGFloat
 
     init(_ geometry: ScrollGeometry) {
-        contentHeight = geometry.contentSize.height
-        bottomInset = geometry.contentInsets.bottom
-        containerHeight = geometry.containerSize.height
+        size = ScrollSize(
+            contentHeight: geometry.contentSize.height, bottomInset: geometry.contentInsets.bottom,
+            containerHeight: geometry.containerSize.height
+        )
+        distance = (ChatView.distanceFromBottom(geometry) * 2).rounded() / 2
     }
+}
+
+/// Mutable scroll measurements that do not drive rendering.
+private final class ScrollTracker {
+    var distance: CGFloat = 0
+    var size: ScrollSize?
 }

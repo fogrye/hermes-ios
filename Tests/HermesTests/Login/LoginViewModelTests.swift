@@ -147,10 +147,16 @@ struct LoginViewModelTests {
     @Test func autoDetectionIgnoresImplausibleHosts() async {
         let (model, auth, sleeper, _) = makeModel()
         model.urlText = "h"
-        #expect(sleeper.requestedDurations.isEmpty)
-        await Task.yield()
-        #expect(auth.calls.isEmpty)
         #expect(model.stage == .address)
+
+        // A plausible host right after is the only one that schedules a probe; anything "h" scheduled would have
+        // registered its sleep first (main-actor tasks run in order) and shows up in `requestedDurations`.
+        model.urlText = "127.0.0.1:9119"
+        #expect(await eventually { sleeper.pendingCount >= 1 })
+        sleeper.releaseAll()
+        #expect(await eventually { model.discovery != nil })
+        #expect(sleeper.requestedDurations.count == 1)
+        #expect(auth.calls == ["discover(http://127.0.0.1:9119)"])
     }
 
     @Test func autoDetectionFailureStaysQuiet() async {

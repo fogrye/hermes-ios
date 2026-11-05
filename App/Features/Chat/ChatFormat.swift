@@ -40,8 +40,13 @@ enum ChatFormat {
         return String(text.prefix(limit)) + "\n… (\(total - limit) more characters)"
     }
 
-    /// Pretty text of a tool argument/result value, `nil` when there is nothing to show.
+    /// Pretty text of a tool argument/result value, clipped for display; `nil` when there is nothing to show.
     nonisolated static func payload(_ value: JSONValue?) -> String? {
+        fullPayload(value).map { clipped($0) }
+    }
+
+    /// The same text, never clipped (what "Copy result" puts on the pasteboard).
+    nonisolated static func fullPayload(_ value: JSONValue?) -> String? {
         guard let value, !value.isNull else { return nil }
         switch value {
         case let .object(object) where object.isEmpty: return nil
@@ -49,8 +54,7 @@ enum ChatFormat {
         default: break
         }
         let text = value.prettyPrinted().trimmingCharacters(in: .whitespacesAndNewlines)
-        if text.isEmpty { return nil }
-        return clipped(text)
+        return text.isEmpty ? nil : text
     }
 
     /// File name part of a host path.

@@ -3,8 +3,7 @@
 build/
 DerivedData/
 *.xcodeproj/
-*.xcworkspace/xcuserdata/
 xcuserdata/
 *.xcresult
-Packages/HermesKit/.swiftpm/
-Packages/HermesKit/.build/
+Packages/*/.build/
+Packages/*/.swiftpm/

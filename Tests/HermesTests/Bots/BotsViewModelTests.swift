@@ -1,6 +1,7 @@
 import Foundation
 import HermesCore
 import Testing
+import UIKit
 @testable import Hermes
 
 @MainActor
@@ -116,7 +117,26 @@ struct BotsViewModelTests {
         await model.loadIfNeeded()
         #expect(await eventually { model.avatars["with"] == png })
         #expect(model.avatars["without"] == nil)
-        #expect(model.avatar(for: model.bots.first { $0.name == "with" }!) == png)
+        #expect(model.avatar(for: model.bots.first { $0.name == "with" }!) == nil, "bytes that are not an image never decode")
+    }
+
+    @Test func avatarImagesAreDecodedOnceAndDownsampled() async throws {
+        let size = CGSize(width: 1024, height: 512)
+        let big = UIGraphicsImageRenderer(size: size).pngData { context in
+            UIColor.systemTeal.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+        }
+        let (model, gateway, _) = makeModel([bot("with", hasAvatar: true)])
+        gateway.update { $0.avatars["with"] = big }
+
+        await model.loadIfNeeded()
+        #expect(await eventually { model.avatar(for: model.bots[0]) != nil })
+        let image = try #require(model.avatar(for: model.bots[0]))
+        let longEdge = max(image.size.width, image.size.height) * image.scale
+        #expect(longEdge <= 256, "thumbnails are capped at 256 px")
+
+        await model.refresh()
+        #expect(model.avatar(for: model.bots[0]) === image, "an unchanged avatar is not decoded again")
     }
 
     @Test func embeddedPhotoMetaIsDecodedWithoutAFetch() async {
@@ -132,6 +152,23 @@ struct BotsViewModelTests {
         #expect(BotsViewModel.embeddedImage(bot("x", image: "data:image/png;base64")) == nil)
     }
 
+    @Test func anOlderListAnsweredLateDoesNotOverwriteANewerOne() async {
+        let (model, gateway, _) = makeModel([bot("old")])
+        await model.loadIfNeeded()
+        let gate = AsyncGate()
+        gateway.update { $0.listBotsGate = gate }
+        let slow = Task { await model.refresh() }   // captures ["old"], then parks
+        #expect(await eventually { gate.waiterCount == 1 })
+
+        gateway.update { $0.bots = [bot("new")] }
+        await model.refresh()                       // answered at once with ["new"]
+        #expect(model.bots.map(\.name) == ["new"])
+
+        gate.open()
+        await slow.value
+        #expect(model.bots.map(\.name) == ["new"], "the stale answer is discarded")
+    }
+
     // MARK: Live refresh
 
     @Test func sessionsChangedRefreshesTheListOnceForABurst() async {
@@ -142,7 +179,7 @@ struct BotsViewModelTests {
         gateway.update { $0.bots = [bot("a"), bot("b")] }
         for _ in 0..<4 { gateway.emit(GatewayEvent(sessionID: nil, kind: .sessionsChanged)) }
         #expect(await eventually { sleeper.pendingCount == 1 })
-        await settle()   // all four events are consumed before the window closes
+        #expect(await eventually { model.eventsHandled == 4 }, "all four events are consumed before the window closes")
         sleeper.releaseAll()
         #expect(await eventually { model.bots.count == 2 })
         #expect(gateway.calls.filter { $0 == "listBots" }.count == 2)

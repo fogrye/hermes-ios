@@ -1,6 +1,7 @@
 import Foundation
 import HermesCore
 import Observation
+import UIKit
 
 /// State of the Bots tab: profiles from the gateway, their avatars, search, ordering.
 @MainActor
@@ -17,6 +18,8 @@ final class BotsViewModel {
     private(set) var loadState: LoadState = .idle
     /// Avatar image bytes by profile name.
     private(set) var avatars: [String: Data] = [:]
+    /// Decoded thumbnails of `avatars`, ready for the rows.
+    private(set) var avatarImages: [String: UIImage] = [:]
     var searchText = ""
 
     @ObservationIgnored private let gateway: any GatewayServicing
@@ -24,6 +27,15 @@ final class BotsViewModel {
     @ObservationIgnored private var eventsTask: Task<Void, Never>?
     /// Profiles whose avatar was already requested, so list refreshes do not refetch images.
     @ObservationIgnored private var requestedAvatars: Set<String> = []
+    @ObservationIgnored private var avatarTask: Task<Void, Never>?
+    @ObservationIgnored private var avatarQueue: [String] = []
+    /// The bytes each `avatarImages` entry was decoded from.
+    @ObservationIgnored private var decodedSources: [String: Data] = [:]
+    /// Gateway events consumed so far; lets tests wait for "all delivered" without yielding blindly.
+    @ObservationIgnored private(set) var eventsHandled = 0
+    /// Ticket numbers keep an older `listBots` answer from overwriting a newer one.
+    @ObservationIgnored private var fetchesStarted = 0
+    @ObservationIgnored private var fetchesApplied = 0
 
     init(gateway: any GatewayServicing, refreshCoalescing: Duration = .seconds(1), sleep: @escaping Sleep = Sleeper.real) {
         self.gateway = gateway
@@ -63,7 +75,7 @@ final class BotsViewModel {
             .contains { $0.localizedCaseInsensitiveContains(query) }
     }
 
-    func avatar(for bot: BotProfile) -> Data? { avatars[bot.name] }
+    func avatar(for bot: BotProfile) -> UIImage? { avatarImages[bot.name] }
 
     // MARK: Loading
 
@@ -74,6 +86,7 @@ final class BotsViewModel {
             for await event in events {
                 guard let self else { return }
                 if case .sessionsChanged = event.kind { coalescer?.request() }
+                eventsHandled += 1
             }
         }
     }
@@ -81,6 +94,11 @@ final class BotsViewModel {
     func stop() {
         eventsTask?.cancel()
         eventsTask = nil
+        avatarTask?.cancel()
+        avatarTask = nil
+        // Names that never got an answer are asked for again after the next start.
+        requestedAvatars.subtract(avatarQueue)
+        avatarQueue.removeAll()
         coalescer?.cancel()
     }
 
@@ -101,11 +119,17 @@ final class BotsViewModel {
     }
 
     private func fetch(showFailure: Bool) async {
+        fetchesStarted += 1
+        let ticket = fetchesStarted
         do {
             let profiles = try await gateway.listBots()
+            // A newer fetch already landed: this answer is older data.
+            guard ticket > fetchesApplied else { return }
+            fetchesApplied = ticket
             bots = profiles
             loadState = .loaded
             fetchAvatars(for: profiles)
+            await decodeThumbnails()
         } catch {
             if (error as? AuthError) == .sessionExpired { return }
             if showFailure && bots.isEmpty {
@@ -123,18 +147,31 @@ final class BotsViewModel {
         }
         let pending = profiles.filter { $0.hasAvatar && Self.embeddedImage($0) == nil && requestedAvatars.insert($0.name).inserted }
         guard !pending.isEmpty else { return }
-        Task { [weak self] in
-            for bot in pending {
-                guard let self else { return }
+        avatarQueue.append(contentsOf: pending.map(\.name))
+        guard avatarTask == nil else { return }  // the running loader picks the new names up
+        // One loader drains the queue in order; `stop()` cancels it.
+        avatarTask = Task { [weak self] in
+            while let self, !Task.isCancelled, !avatarQueue.isEmpty {
+                let name = avatarQueue.removeFirst()
                 do {
-                    if let data = try await gateway.botAvatar(profile: bot.name) {
-                        avatars[bot.name] = data
+                    if let data = try await gateway.botAvatar(profile: name) {
+                        avatars[name] = data
+                        await decodeThumbnails()
                     }
                 } catch {
                     // Allow a retry on the next refresh; the colored initial stands in meanwhile.
-                    requestedAvatars.remove(bot.name)
+                    requestedAvatars.remove(name)
                 }
             }
+            if !Task.isCancelled { self?.avatarTask = nil }  // a cancelled loader was already replaced by `stop()`
+        }
+    }
+
+    /// Decodes each changed avatar once, downsampled and off the main actor, so rows never decode in `body`.
+    private func decodeThumbnails() async {
+        for (name, data) in avatars where decodedSources[name] != data {
+            decodedSources[name] = data
+            avatarImages[name] = await AvatarThumbnail.make(from: data)
         }
     }
 

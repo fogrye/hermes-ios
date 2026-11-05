@@ -2,17 +2,10 @@ import ImageIO
 import SwiftUI
 import UIKit
 
-/// Decodes avatar bytes once, at thumbnail size, and shares the result across rows and re-renders.
-enum AvatarImageCache {
-    private static let cache: NSCache<NSData, UIImage> = {
-        let cache = NSCache<NSData, UIImage>()
-        cache.countLimit = 64
-        return cache
-    }()
-
-    static func image(for data: Data) -> UIImage? {
-        let key = data as NSData
-        if let cached = cache.object(forKey: key) { return cached }
+/// Downsampled avatar decoding. Runs off the main actor; callers keep the result so views never decode in `body`.
+enum AvatarThumbnail {
+    @concurrent
+    static func make(from data: Data) async -> UIImage? {
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
@@ -21,23 +14,21 @@ enum AvatarImageCache {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
         else { return nil }
-        let image = UIImage(cgImage: thumbnail)
-        cache.setObject(image, forKey: key)
-        return image
+        return UIImage(cgImage: thumbnail)
     }
 }
 
 /// Round avatar: the bot's picture when there is one, otherwise a colored circle with the name's initial.
 struct AvatarView: View {
     var name: String
-    var image: Data?
+    var image: UIImage?
     var color: Color?
     var size: CGFloat = 44
 
     var body: some View {
         Group {
-            if let image, let uiImage = AvatarImageCache.image(for: image) {
-                Image(uiImage: uiImage)
+            if let image {
+                Image(uiImage: image)
                     .resizable()
                     .scaledToFill()
             } else {

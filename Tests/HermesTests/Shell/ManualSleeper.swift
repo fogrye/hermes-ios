@@ -60,9 +60,9 @@ final class ManualSleeper: Sendable {
 /// A `Sleep` that returns immediately.
 let noSleep: Sleep = { _ in }
 
-/// Lets already-queued main-actor work (stream consumers) run. Use only to prove that something did NOT happen
-/// after every scripted input was delivered; use `eventually` to wait for something that must happen.
+/// Returns once every main-actor task enqueued before this call has run its first segment (the main executor is FIFO).
+/// A deterministic marker for "the synchronous part of that work did not do X"; use `eventually` to wait for outcomes.
 @MainActor
-func settle(_ iterations: Int = 200) async {
-    for _ in 0..<iterations { await Task.yield() }
+func drainMainActor() async {
+    await Task { @MainActor in }.value
 }

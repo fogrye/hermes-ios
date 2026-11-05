@@ -11,9 +11,7 @@ extension ChatViewModel {
             return
         case let .approvalCancelled(requestIDs):
             // Named queue ids are unique; "everything" only applies to this session's approvals.
-            if !requestIDs.isEmpty || event.sessionID == nil || event.sessionID == runtime?.runtimeID {
-                resolveApprovals(queueIDs: requestIDs)
-            }
+            resolveApprovals(queueIDs: requestIDs, sessionID: event.sessionID)
             return
         default:
             break
@@ -90,7 +88,7 @@ extension ChatViewModel {
 
     private func accept(_ request: ServerRequest) {
         guard let runtime, request.sessionID == nil || request.sessionID == runtime.runtimeID else { return }
-        transcript.receive(request)
+        updateTranscript { $0.receive(request) }
         transcriptDidChange()
     }
 
@@ -120,7 +118,7 @@ extension ChatViewModel {
             default:
                 break
             }
-            transcript.apply(event, at: date)
+            updateTranscript { $0.apply(event, at: date) }
         }
         transcriptDidChange()
     }
@@ -128,20 +126,22 @@ extension ChatViewModel {
     private func resolve(requestID: String) {
         heldRequests.removeAll { $0.id == requestID }
         guard transcript.pendingRequests.contains(where: { $0.id == requestID }) else { return }
-        transcript.resolveRequest(id: requestID)
+        updateTranscript { $0.resolveRequest(id: requestID) }
         transcriptDidChange()
     }
 
-    /// `approval.cancelled` lists the approval queue's own ids; an empty list withdraws every pending approval.
-    private func resolveApprovals(queueIDs: [String]) {
+    /// `approval.cancelled` lists the approval queue's own ids; an empty list withdraws every pending approval of the event's
+    /// session (held ones too: the runtime id may not be adopted yet, and a withdrawal must not outrun the replay).
+    private func resolveApprovals(queueIDs: [String], sessionID: String?) {
         func isCancelled(_ request: ServerRequest) -> Bool {
             guard case let .approval(approval) = request else { return false }
-            return queueIDs.isEmpty || queueIDs.contains(approval.id) || approval.approvalRequestID.map(queueIDs.contains) == true
+            if queueIDs.isEmpty { return sessionID == nil || request.sessionID == nil || request.sessionID == sessionID }
+            return queueIDs.contains(approval.id) || approval.approvalRequestID.map(queueIDs.contains) == true
         }
         heldRequests.removeAll(where: isCancelled)
         let doomed = transcript.pendingRequests.filter(isCancelled).map(\.id)
         guard !doomed.isEmpty else { return }
-        doomed.forEach { transcript.resolveRequest(id: $0) }
+        updateTranscript { transcript in doomed.forEach { transcript.resolveRequest(id: $0) } }
         transcriptDidChange()
     }
 }

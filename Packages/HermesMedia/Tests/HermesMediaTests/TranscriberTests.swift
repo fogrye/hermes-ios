@@ -171,3 +171,44 @@ struct FallbackSpeechTranscriberTests {
         #expect(notified.count == 1)
     }
 }
+
+@Suite("On-device error mapping")
+struct OnDeviceErrorMappingTests {
+    private func error(_ domain: String, _ code: Int, _ text: String = "boom") -> NSError {
+        NSError(domain: domain, code: code, userInfo: [NSLocalizedDescriptionKey: text])
+    }
+
+    @Test func recogniserThatCannotStartIsUnavailableSoTheServerEngineTakesOver() {
+        // What the simulator reports for every on-device attempt.
+        let mapped = OnDeviceSpeechTranscriber.dictationError(for: error("kLSRErrorDomain", 300, "Failed to initialize recognizer"))
+        #expect(mapped == .transcriptionUnavailable("Failed to initialize recognizer"))
+        #expect(
+            OnDeviceSpeechTranscriber.dictationError(for: error("kAFAssistantErrorDomain", 1101, "x")) == .transcriptionUnavailable("x")
+        )
+    }
+
+    @Test func missingModelOrLanguageIsUnavailable() {
+        for text in ["The language model asset is missing", "Locale not supported", "On-device recognition is offline-only"] {
+            #expect(OnDeviceSpeechTranscriber.dictationError(for: error("SomeDomain", 9, text)) == .transcriptionUnavailable(text))
+        }
+    }
+
+    @Test func silenceStaysNoSpeechAndOtherErrorsStayFailures() {
+        #expect(OnDeviceSpeechTranscriber.dictationError(for: error("kAFAssistantErrorDomain", 1110)) == .noSpeechDetected)
+        #expect(OnDeviceSpeechTranscriber.dictationError(for: error("NSURLErrorDomain", -1009, "boom")) == .failed("boom"))
+    }
+
+    @Test func unavailableOnDeviceFallsThroughToTheServerEngine() async throws {
+        struct Failing: SpeechTranscribing {
+            func transcribe(_ audio: RecordedAudio) async throws -> String {
+                throw OnDeviceSpeechTranscriber.dictationError(for: NSError(domain: "kLSRErrorDomain", code: 300))
+            }
+        }
+        struct Server: SpeechTranscribing {
+            func transcribe(_ audio: RecordedAudio) async throws -> String { "from the server" }
+        }
+        let audio = RecordedAudio(url: URL(fileURLWithPath: "/tmp/unused.m4a"), duration: 1, mimeType: "audio/mp4")
+        let text = try await FallbackSpeechTranscriber(primary: Failing(), fallback: Server()).transcribe(audio)
+        #expect(text == "from the server")
+    }
+}

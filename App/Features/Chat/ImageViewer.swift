@@ -5,8 +5,8 @@ import SwiftUI
 struct ImageViewer: View {
     let attachment: MessageAttachment
     let images: MediaImageLoader
+    let onClose: () -> Void
 
-    @Environment(\.dismiss) private var dismiss
     @State private var image: UIImage?
     @State private var failed = false
     @State private var scale: CGFloat = 1
@@ -47,7 +47,7 @@ struct ImageViewer: View {
             }
         }
         .overlay(alignment: .topTrailing) {
-            Button { dismiss() } label: {
+            Button { onClose() } label: {
                 Image(systemName: "xmark")
                     .font(.body.weight(.semibold))
                     .foregroundStyle(.white)
@@ -58,7 +58,6 @@ struct ImageViewer: View {
             .accessibilityLabel("Close")
             .accessibilityIdentifier("imageviewer.close")
         }
-        .presentationBackground(.clear)
         .animation(.smooth(duration: 0.2), value: image == nil)
         .task {
             image = await images.image(for: attachment, maxPixel: Self.maxPixel)
@@ -85,7 +84,7 @@ struct ImageViewer: View {
             }
             .onEnded { value in
                 if scale <= 1.01, abs(value.translation.height) > Self.dismissDistance {
-                    dismiss()
+                    onClose()
                 } else if scale <= 1.01 {
                     withAnimation(.smooth) { reset() }
                 } else {

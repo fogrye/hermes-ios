@@ -1,8 +1,11 @@
 import AVFoundation
 import Foundation
 import HermesCore
+import os
 import Speech
 import Synchronization
+
+private let speechLog = Logger(subsystem: "xyz.kuvshynov.hermes", category: "speech")
 
 // MARK: - Server
 
@@ -99,6 +102,7 @@ public struct OnDeviceSpeechTranscriber: SpeechTranscribing {
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
+                Self.log(error, engine: "SpeechAnalyzer")
                 analyzerFailure = error.localizedDescription
             }
         }
@@ -223,7 +227,8 @@ public struct OnDeviceSpeechTranscriber: SpeechTranscribing {
                     if let result, result.isFinal {
                         run.finish(.success(result.bestTranscription.formattedString))
                     } else if let error {
-                        run.finish(isNoSpeech(error) ? .success("") : .failure(DictationError.failed(error.localizedDescription)))
+                        Self.log(error, engine: "SFSpeechRecognizer")
+                        run.finish(isNoSpeech(error) ? .success("") : .failure(dictationError(for: error)))
                     }
                 }
                 run.attach(task)
@@ -241,8 +246,38 @@ public struct OnDeviceSpeechTranscriber: SpeechTranscribing {
         }
     }
 
+    /// Logs the real error (domain and code are not private): `localizedDescription` alone says too little to diagnose.
+    private static func log(_ error: any Error, engine: String) {
+        let nsError = error as NSError
+        speechLog.error("\(engine, privacy: .public) failed: \(nsError.domain, privacy: .public) \(nsError.code) \(error.localizedDescription, privacy: .public)")
+    }
+
+    /// What a recogniser error means for the user. Errors that say the on-device engine cannot run here (no model for the
+    /// locale, assets missing, recognition not available offline) are `.transcriptionUnavailable`, so the fallback engine
+    /// (the Hermes server) takes over; anything else is a plain failure.
+    static func dictationError(for error: any Error) -> DictationError {
+        let nsError = error as NSError
+        let description = error.localizedDescription
+        if isNoSpeech(error) { return .noSpeechDetected }
+        if unavailableDomains.contains(nsError.domain) || unavailableCodes[nsError.domain]?.contains(nsError.code) == true {
+            return .transcriptionUnavailable(description)
+        }
+        let hints = ["asset", "locale", "not supported", "unsupported", "on-device", "offline", "language"]
+        if hints.contains(where: { description.localizedCaseInsensitiveContains($0) }) {
+            return .transcriptionUnavailable(description)
+        }
+        return .failed(description)
+    }
+
+    /// `kLSRErrorDomain` is the local (on-device) speech recogniser failing to start: on the simulator every attempt ends in
+    /// `kLSRErrorDomain 300 "Failed to initialize recognizer"` (observed, not documented API).
+    private static let unavailableDomains: Set<String> = ["kLSRErrorDomain", "com.apple.speech.localspeechrecognition"]
+
+    /// `kAFAssistantErrorDomain` codes meaning "this engine cannot run here" (observed behaviour).
+    private static let unavailableCodes: [String: Set<Int>] = ["kAFAssistantErrorDomain": [1100, 1101, 1107]]
+
     /// `kAFAssistantErrorDomain` 1110 / 203: the recogniser ran but found no speech (observed behaviour, not documented API).
-    private static func isNoSpeech(_ error: Error) -> Bool {
+    static func isNoSpeech(_ error: Error) -> Bool {
         let nsError = error as NSError
         return nsError.domain == "kAFAssistantErrorDomain" && (nsError.code == 1110 || nsError.code == 203)
     }

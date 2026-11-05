@@ -151,6 +151,8 @@ final class FakeGateway: GatewayServicing {
         var avatars: [String: Data] = [:]
         /// Makes `listBots` throw.
         var listBotsError: (any Error)?
+        /// Holds the next `listBots` call (after it captured its answer) until the gate opens.
+        var listBotsGate: AsyncGate?
         var approvalAnswers: [(id: String, choice: ApprovalChoice)] = []
         var clarifyAnswers: [(id: String, answers: [String: String]?)] = []
     }
@@ -277,11 +279,14 @@ final class FakeGateway: GatewayServicing {
     }
 
     func listBots() async throws -> [BotProfile] {
-        try state.withLock { state in
+        let (gate, outcome) = state.withLock { state -> (AsyncGate?, Result<[BotProfile], any Error>) in
             state.calls.append("listBots")
-            if let error = state.listBotsError { throw error }
-            return state.bots
+            defer { state.listBotsGate = nil }  // only the next call is held
+            if let error = state.listBotsError { return (state.listBotsGate, .failure(error)) }
+            return (state.listBotsGate, .success(state.bots))
         }
+        await gate?.wait()
+        return try outcome.get()
     }
 
     func botAvatar(profile: String) async throws -> Data? {

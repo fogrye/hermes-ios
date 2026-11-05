@@ -57,7 +57,7 @@ struct ComposerView: View {
             guard case let .success(urls) = result else { return }
             for url in urls { model.attach { try AttachmentLoader.load(fileURL: url) } }
         }
-        .fullScreenCover(isPresented: $showsCamera) {
+        .sheet(isPresented: $showsCamera) {
             CameraPicker { image in
                 showsCamera = false
                 model.attach {

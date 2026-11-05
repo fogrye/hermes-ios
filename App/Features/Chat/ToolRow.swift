@@ -63,8 +63,11 @@ struct ToolRow: View, Equatable {
             .buttonStyle(.plain)
             .contextMenu {
                 Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = description.title }
-                if let text = ChatFormat.payload(tool.result) {
-                    Button("Copy result", systemImage: "doc.on.clipboard") { UIPasteboard.general.string = text }
+                if tool.result != nil {
+                    // Formatted on tap, in full (the on-screen section is clipped).
+                    Button("Copy result", systemImage: "doc.on.clipboard") {
+                        UIPasteboard.general.string = ChatFormat.fullPayload(tool.result)
+                    }
                 }
             }
             .accessibilityLabel(description.title)

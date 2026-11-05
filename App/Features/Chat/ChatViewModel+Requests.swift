@@ -35,7 +35,7 @@ extension ChatViewModel {
     private func finishAnswering(_ id: String, symbol: String, text: String) {
         answeringRequestIDs.remove(id)
         answered.append(AnsweredRequest(id: id, afterItemID: transcript.items.last?.id, symbol: symbol, text: text))
-        transcript.resolveRequest(id: id)
+        updateTranscript { $0.resolveRequest(id: id) }
         transcriptDidChange()
     }
 

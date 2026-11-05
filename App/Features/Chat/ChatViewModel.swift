@@ -2,6 +2,7 @@ import Foundation
 import HermesChat
 import HermesCore
 import Observation
+import os
 
 /// A user message on its way to the server (kept so a failed send can be retried without losing anything).
 nonisolated struct OutgoingMessage: Equatable {
@@ -26,6 +27,7 @@ final class ChatViewModel {
     nonisolated static let imageOnlyPrompt = "What do you see in this image?"
     nonisolated static let botChatTitle = "Bot Chat"
     nonisolated static let heldEventLimit = 5_000
+    nonisolated private static let log = Logger(subsystem: "xyz.kuvshynov.hermes", category: "chat")
 
     // MARK: Observable state
 
@@ -34,13 +36,13 @@ final class ChatViewModel {
     let images: MediaImageLoader
 
     private(set) var phase: Phase
-    var transcript = ChatTranscript()
+    private(set) var transcript = ChatTranscript()
     var title: String
     /// Model name from `session.info` / the session result.
     var model: String?
     var isPinned: Bool
     private(set) var connection: GatewayConnectionState = .connecting
-    var storedSessionID: String?
+    private(set) var storedSessionID: String?
     private(set) var expandedIDs: Set<String> = []
     var answeringRequestIDs: Set<String> = []
     /// Bumped on every user send (the view scrolls to the bottom).
@@ -65,7 +67,7 @@ final class ChatViewModel {
     @ObservationIgnored let sleep: Sleep
     @ObservationIgnored let coalescingInterval: Duration
 
-    @ObservationIgnored var runtime: LiveSession?
+    @ObservationIgnored private(set) var runtime: LiveSession?
     /// The one in-flight `session.resume` (reconnect attach and a send racing it share it).
     @ObservationIgnored var resumeTask: Task<LiveSession, any Error>?
     /// The one in-flight `session.create` (overlapping first sends create a single session).
@@ -82,7 +84,7 @@ final class ChatViewModel {
     @ObservationIgnored var heldEvents: [GatewayEvent] = []
     @ObservationIgnored var heldRequests: [ServerRequest] = []
     /// Messages whose submit succeeded while the history was being fetched: the fetch may predate them on the server.
-    @ObservationIgnored var sentDuringAttach: [UserMessage] = []
+    @ObservationIgnored var sentDuringAttach: [(message: UserMessage, rowID: Int?)] = []
     @ObservationIgnored var hasLoadedHistory = false
     @ObservationIgnored var untitled: String
     /// Display ids that keep a row's identity when the reducer re-keys a live item to its persisted id.
@@ -223,6 +225,8 @@ final class ChatViewModel {
     /// Runs for as long as the chat screen is visible: subscribes to the gateway and keeps the transcript live.
     /// Cancel the surrounding task (SwiftUI `.task`) to stop; the draft is kept for the next time this chat opens.
     func run() async {
+        Self.log.debug("run begins")
+        defer { Self.log.debug("run ends") }
         let events = gateway.events()
         let requests = gateway.serverRequests()
         let states = gateway.connectionStates()
@@ -238,6 +242,24 @@ final class ChatViewModel {
     /// Retries opening after a failure.
     func reload() async {
         await attach()
+    }
+
+    /// The only way for the extension files to change the transcript; callers follow with `transcriptDidChange()`
+    /// (rows are rebuilt once per batch, not per mutation).
+    func updateTranscript(_ body: (inout ChatTranscript) -> Void) {
+        body(&transcript)
+    }
+
+    /// Saves the draft after a failed send restored its text, merging with what the store already holds: the screen may be
+    /// gone and the chat reopened meanwhile, and neither draft may overwrite the other.
+    func saveDraftKeepingStored() {
+        guard let key = target.draftKey ?? storedSessionID.map(ChatTarget.draftKey(forStoredID:)) else { return }
+        let mine = composer.draft
+        guard let stored = drafts.draft(for: key), !stored.isEmpty, stored != mine, !mine.contains(stored) else {
+            drafts.save(mine, for: key)
+            return
+        }
+        drafts.save(mine.isEmpty ? stored : mine + "\n" + stored, for: key)
     }
 
     func saveDraft() {
@@ -312,23 +334,27 @@ final class ChatViewModel {
 
     /// A message submitted while the history was in flight may be missing from it (the fetch can predate the server's
     /// write) and `replaceHistory` drops sent messages as "already in the history": put the missing ones back.
+    /// A message is in the history when its server row id (`row-N`) is there; without a row id the text decides.
     /// Returns whether any message was submitted meanwhile (its turn is then running even if the resume said idle).
     private func reinstateMessagesSentDuringAttach() -> Bool {
         let sent = sentDuringAttach
         sentDuringAttach = []
+        let ids = Set(transcript.items.map(\.id))
         var historyTexts = transcript.items.compactMap { item -> String? in
             if case let .user(message) = item, !message.id.hasPrefix("local-") { return message.text }
             return nil
         }
-        for message in sent {
-            if let index = historyTexts.firstIndex(of: message.text) {
+        for (message, rowID) in sent {
+            if let rowID {
+                if ids.contains("row-\(rowID)") { continue }
+            } else if let index = historyTexts.firstIndex(of: message.text) {
                 historyTexts.remove(at: index)
-            } else {
-                transcript.appendLocalUserMessage(
-                    id: message.id, text: message.text, attachments: message.attachments, at: message.timestamp ?? now()
-                )
-                transcript.updateDelivery(of: message.id, to: .sent)
+                continue
             }
+            transcript.appendLocalUserMessage(
+                id: message.id, text: message.text, attachments: message.attachments, at: message.timestamp ?? now()
+            )
+            transcript.updateDelivery(of: message.id, to: .sent)
         }
         return !sent.isEmpty
     }

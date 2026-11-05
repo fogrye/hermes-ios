@@ -13,7 +13,7 @@ Live voice mode, push notifications, Watch, widgets and the Conduit plugin featu
 
 ## Requirements
 
-- Xcode 27, iOS 26 SDK, [XcodeGen](https://github.com/yonaskolb/XcodeGen) 2.42+.
+- Xcode 27 (iOS 27 SDK; deployment target iOS 26.0), [XcodeGen](https://github.com/yonaskolb/XcodeGen) 2.42+, SwiftLint 0.65+ for `scripts/lint.sh`.
 - A Hermes dashboard (tested against Hermes Agent 0.22.7). Remote dashboards need https; plain http is accepted only for loopback, private (RFC 1918), link-local, Tailscale (100.64.0.0/10, `*.ts.net`) and `*.local` hosts.
 
 ## Build and run
@@ -59,12 +59,15 @@ How the app talks to Hermes (all verified against a live 0.22.7 dashboard):
 ## Tests
 
 ```sh
+scripts/lint.sh              # SwiftLint (strict) over app, tests and packages; --fix applies autocorrections
 scripts/test.sh packages     # all package suites on macOS (no simulator)
 scripts/test.sh app          # view-model tests on the simulator
 scripts/test.sh              # both
 ```
 
-Swift Testing throughout; no sleeps in unit tests (fakes, injected clocks and sleepers). Package tests decode real frames and payloads captured from a live dashboard (`Packages/*/Tests/*/Fixtures`).
+`SIMULATOR` picks the simulator (default `iPhone 18 Pro`); use an iOS 26 runtime simulator, e.g. `SIMULATOR="iPhone 17 Pro"`, to check the deployment floor.
+
+Unit tests use Swift Testing with fakes, injected clocks and sleepers instead of real waits. Package tests decode real frames and payloads captured from a live dashboard (`Packages/*/Tests/*/Fixtures`). The XCUITest flows run against a live dashboard and wait on real UI.
 
 Live tests run against a real dashboard and are skipped unless configured:
 

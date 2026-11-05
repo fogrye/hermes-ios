@@ -19,6 +19,8 @@ struct ChatAttachTests {
             gateway.update {
                 $0.resumeGate = gate
                 $0.resumeOpenRequests = openRequests
+                // A row id the fixture history does not use (it holds rows 1 and 2).
+                $0.submitResult = .success(SubmitReceipt(status: .streaming, userRowID: 99))
             }
         }
         return (harness, gate)
@@ -94,8 +96,9 @@ struct ChatAttachTests {
     @Test("a message submitted while the history loads survives a history fetch that predates it")
     func sendDuringHistoryFetch() async {
         let messages = AsyncGate()
-        let harness = ChatHarness(target: .session(Fixture.summary()), history: Fixture.history()) { dashboard, _ in
+        let harness = ChatHarness(target: .session(Fixture.summary()), history: Fixture.history()) { dashboard, gateway in
             dashboard.update { $0.messagesGate = messages }
+            gateway.update { $0.submitResult = .success(SubmitReceipt(status: .streaming, userRowID: 99)) }
         }
         harness.begin()
         defer { harness.stop() }

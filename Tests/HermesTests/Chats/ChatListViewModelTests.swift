@@ -456,6 +456,30 @@ struct ChatListViewModelTests {
         #expect(g.model.sessions.map(\.id) == ["a"])
     }
 
+    @Test func aFailedDeleteRestoresTheRowAsTheLatestFetchSawIt() async throws {
+        let gate = Gate()
+        let g = makeGated(sessions: [makeSession("a"), makeSession("b", title: "Before", hoursAgo: 2)], gate: gate)
+        await g.model.loadIfNeeded()
+        let doomed = g.model.sessions[1]
+
+        let deletion = Task { await g.model.delete(doomed) }
+        #expect(await eventually { gate.isWaiting })
+        // While the delete is parked, another device renames the row and a refresh lands (the row stays hidden).
+        g.base.update {
+            $0.sessionsResult = .success(SessionPage(
+                sessions: [makeSession("a"), makeSession("b", title: "After", hoursAgo: 2)], total: 2
+            ))
+        }
+        await g.model.refresh()
+        #expect(g.model.sessions.map(\.id) == ["a"])
+
+        g.base.update { $0.mutationError = DashboardError.unreachable("down") }
+        gate.open()
+        await deletion.value
+        #expect(g.model.sessions.map(\.id) == ["a", "b"])
+        #expect(g.model.sessions[1].title == "After", "the row comes back with the newest server data, not the old snapshot")
+    }
+
     @Test func aFetchIssuedBeforeTheMutationFinishedCannotBringTheRowBack() async throws {
         let hold = ListHold()
         let g = makeGated(sessions: [makeSession("a"), makeSession("b", hoursAgo: 2)], listHold: hold)

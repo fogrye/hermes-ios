@@ -3,13 +3,36 @@ import XCTest
 /// Login, tab navigation, opening a chat and signing out against the live test dashboard.
 @MainActor
 final class LoginAndNavigationUITests: XCTestCase {
-    override func setUp() {
+    private var app: XCUIApplication?
+
+    override func setUpWithError() throws {
         continueAfterFailure = false
+        try UITestSupport.requireLiveDashboard()
+    }
+
+    /// On failure, keep what the screen looked like and what the accessibility tree held: "element not found"
+    /// alone cannot tell a login screen from an error state from a slow load.
+    override func tearDown() async throws {
+        if let app, (testRun?.totalFailureCount ?? 0) > 0 {
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = "screen-at-failure"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            let tree = XCTAttachment(string: app.debugDescription)
+            tree.name = "hierarchy-at-failure"
+            tree.lifetime = .keepAlways
+            add(tree)
+        }
+        app = nil
     }
 
     func testSearchFiltersTheChatList() {
         let app = UITestSupport.launchSignedIn()
-        XCTAssertTrue(app.element("chats.list").waitForExistence(timeout: 20))
+        self.app = app
+        XCTAssertTrue(
+            app.element("chats.list").waitForExistence(timeout: 20),
+            "chat list missing (login screen, error state or slow load?)"
+        )
 
         let searchField = app.searchFields["Search sessions"]
         let plainField = app.textFields["Search sessions"]
@@ -31,6 +54,7 @@ final class LoginAndNavigationUITests: XCTestCase {
 
     func testSignInBrowseTabsOpenAChatAndSignOut() {
         let app = UITestSupport.launch(resetState: true)
+        self.app = app
 
         // Login: URL pre-filled from HERMES_UITEST_SERVER, password method discovered.
         let url = app.textFields["login.url"]
@@ -48,18 +72,18 @@ final class LoginAndNavigationUITests: XCTestCase {
         XCTAssertTrue(app.buttons["chats.new"].exists)
 
         // Bots tab.
-        selectTab("Bots", in: app)
+        selectTab("bots", in: app)
         XCTAssertTrue(app.element("bots.list").waitForExistence(timeout: 15), "bots list did not load")
 
         // Settings tab.
-        selectTab("Settings", in: app)
+        selectTab("settings", in: app)
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Account"].waitForExistence(timeout: 5))
         let gateway = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", UITestSupport.server)).firstMatch
         XCTAssertTrue(gateway.waitForExistence(timeout: 5), "gateway URL should be listed")
 
         // Back to Chats, open the first chat.
-        selectTab("Chats", in: app)
+        selectTab("chats", in: app)
         let firstRow = app.elements(withIdentifierPrefix: "chat.row.").firstMatch
         XCTAssertTrue(firstRow.waitForExistence(timeout: 10))
         firstRow.tap()
@@ -68,7 +92,7 @@ final class LoginAndNavigationUITests: XCTestCase {
         XCTAssertTrue(app.element("chats.list").waitForExistence(timeout: 10))
 
         // Sign out (with confirmation) returns to the login screen.
-        selectTab("Settings", in: app)
+        selectTab("settings", in: app)
         let signOut = app.buttons["settings.signOut"]
         // The button is the last row of a lazily rendered form: scroll until it exists.
         for _ in 0..<5 where !signOut.exists { app.swipeUp() }
@@ -82,14 +106,15 @@ final class LoginAndNavigationUITests: XCTestCase {
     }
 
     /// Taps a tab until it is selected. A system sheet that is still animating away (the Save Password prompt)
-    /// swallows the first tap, so one tap is not reliable right after signing in.
-    private func selectTab(_ title: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-        let tab = app.tabBars.buttons[title]
+    /// swallows the first tap, so one tap is not reliable right after signing in. Found by identifier, so it
+    /// works for the bottom tab bar on iPhone and the top tab bar on iPad.
+    private func selectTab(_ name: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let tab = app.tab(name)
+        XCTAssertTrue(tab.waitForExistence(timeout: 10), "tab \(name) missing", file: file, line: line)
         for _ in 0..<5 {
             tab.tap()
-            if tab.isSelected { return }
-            Thread.sleep(forTimeInterval: 1)
+            if UITestSupport.waitUntil(timeout: 2, { tab.isSelected }) { return }
         }
-        XCTFail("tab \(title) could not be selected", file: file, line: line)
+        XCTFail("tab \(name) could not be selected", file: file, line: line)
     }
 }

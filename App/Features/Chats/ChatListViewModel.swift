@@ -77,6 +77,8 @@ final class ChatListViewModel {
         let edit: (inout SessionSummary) -> Void
         /// Number of fetches started when the request succeeded; `nil` while in flight.
         var completedAfterFetch: Int?
+        /// The newest server row seen while this removal was pending.
+        var latest: SessionSummary?
     }
 
     init(
@@ -274,8 +276,13 @@ final class ChatListViewModel {
         var seen = Set<String>()
         for var row in rows where !row.hidden && !row.archived && seen.insert(row.id).inserted {
             var removed = false
-            for overlay in overlays where overlay.sessionID == row.id {
-                if overlay.removes { removed = true } else { overlay.edit(&row) }
+            for index in overlays.indices where overlays[index].sessionID == row.id {
+                if overlays[index].removes {
+                    removed = true
+                    overlays[index].latest = row  // what the server says now; a failed removal is restored from this
+                } else {
+                    overlays[index].edit(&row)
+                }
             }
             if !removed { result.append(row) }
         }
@@ -390,9 +397,10 @@ final class ChatListViewModel {
             // Pull the authoritative state, which also retires the overlay.
             coalescer?.request()
         } catch {
+            let latest = overlays.first { $0.id == overlay.id }?.latest
             overlays.removeAll { $0.id == overlay.id }
             if removes {
-                reinsert(original, loadedIndex: loadedIndex, searchIndex: searchIndex)
+                reinsert(original, latest: latest, loadedIndex: loadedIndex, searchIndex: searchIndex)
             } else {
                 if let current = sessions.firstIndex(where: { $0.id == session.id }) { inverse(&sessions[current]) }
                 if let current = serverSearch?.rows.firstIndex(where: { $0.id == session.id }) { inverse(&serverSearch!.rows[current]) }
@@ -404,9 +412,10 @@ final class ChatListViewModel {
         }
     }
 
-    /// Puts a removed row back where it was, with any other in-flight edits applied on top.
-    private func reinsert(_ original: SessionSummary, loadedIndex: Int?, searchIndex: Int?) {
-        var row = original
+    /// Puts a removed row back where it was, with any other in-flight edits applied on top. Prefers the row as the
+    /// newest fetch saw it (`latest`) over the snapshot from before the request, so a rollback never shows stale data.
+    private func reinsert(_ snapshot: SessionSummary, latest: SessionSummary?, loadedIndex: Int?, searchIndex: Int?) {
+        var row = latest ?? snapshot
         for overlay in overlays where overlay.sessionID == row.id && !overlay.removes { overlay.edit(&row) }
         if overlays.contains(where: { $0.sessionID == row.id && $0.removes }) { return }
         if let loadedIndex, !sessions.contains(where: { $0.id == row.id }) {

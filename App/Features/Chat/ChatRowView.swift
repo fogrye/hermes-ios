@@ -88,6 +88,12 @@ private struct FadesIn: ViewModifier {
                 guard isActive, !shown else { return }
                 withAnimation(.smooth(duration: 0.25)) { shown = true }
             }
+            // Whatever happens to the transition, a row never stays invisible.
+            .task(id: isActive) {
+                guard isActive else { return }
+                try? await Task.sleep(for: .milliseconds(700))
+                shown = true
+            }
     }
 }
 

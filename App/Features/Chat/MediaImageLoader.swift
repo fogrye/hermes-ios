@@ -56,7 +56,7 @@ final class MediaImageLoader {
         Int(image.size.width * image.scale * image.size.height * image.scale) * 4
     }
 
-    nonisolated private static func decode(_ data: Data, maxPixel: CGFloat) async -> UIImage? {
+    @concurrent private static func decode(_ data: Data, maxPixel: CGFloat) async -> UIImage? {
         guard let image = UIImage(data: data) else { return nil }
         let longEdge = max(image.size.width, image.size.height) * image.scale
         guard longEdge > maxPixel else { return await image.byPreparingForDisplay() ?? image }

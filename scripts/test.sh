@@ -3,7 +3,7 @@
 #
 #   scripts/test.sh packages   # every SwiftPM package (macOS, fast, no simulator)
 #   scripts/test.sh app        # HermesTests (view models) on the simulator
-#   scripts/test.sh ui         # HermesUITests against a live dashboard (needs HERMES_UITEST_* below)
+#   scripts/test.sh ui         # HermesUITests against a live dashboard (needs HERMES_LIVE_* below)
 #   scripts/test.sh live       # package integration tests against a live dashboard
 #   scripts/test.sh            # packages + app
 #

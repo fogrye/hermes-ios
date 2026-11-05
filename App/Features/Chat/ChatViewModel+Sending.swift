@@ -10,9 +10,8 @@ extension ChatViewModel {
         composer.haptics.send()
         let message = OutgoingMessage(localID: "local-\(UUID().uuidString)", text: content.text, attachments: content.attachments)
         outgoing[message.localID] = message
-        transcript.appendLocalUserMessage(
-            id: message.localID, text: message.text, attachments: message.attachments.map(Self.preview(of:)), at: now()
-        )
+        let preview = message.attachments.map(Self.preview(of:))
+        updateTranscript { $0.appendLocalUserMessage(id: message.localID, text: message.text, attachments: preview, at: now()) }
         sendCount += 1
         transcriptDidChange()
         enqueueDelivery(message)
@@ -25,7 +24,7 @@ extension ChatViewModel {
             return false
         }) else { return }
         composer.discardRestored(text: message.text, attachments: message.attachments)
-        transcript.updateDelivery(of: messageID, to: .sending)
+        updateTranscript { $0.updateDelivery(of: messageID, to: .sending) }
         transcriptDidChange()
         enqueueDelivery(message)
     }
@@ -39,7 +38,7 @@ extension ChatViewModel {
         guard let text = lastUserText, !text.isEmpty else { return }
         let message = OutgoingMessage(localID: "local-\(UUID().uuidString)", text: text, attachments: [])
         outgoing[message.localID] = message
-        transcript.appendLocalUserMessage(id: message.localID, text: text, attachments: [], at: now())
+        updateTranscript { $0.appendLocalUserMessage(id: message.localID, text: text, attachments: [], at: now()) }
         sendCount += 1
         transcriptDidChange()
         enqueueDelivery(message)
@@ -79,20 +78,21 @@ extension ChatViewModel {
             let eventsBefore = eventCount
             let receipt = try await gateway.submit(runtimeID: live.runtimeID, text: text)
             outgoing[message.localID] = nil
-            transcript.updateDelivery(of: message.localID, to: receipt.status == .queued ? .queued : .sent)
+            updateTranscript { $0.updateDelivery(of: message.localID, to: receipt.status == .queued ? .queued : .sent) }
             if holdDepth > 0, receipt.status != .queued, let sent = userMessage(id: message.localID) {
-                sentDuringAttach.append(sent)
+                sentDuringAttach.append((sent, receipt.userRowID))
             }
             if receipt.status != .queued, eventCount == eventsBefore, !transcript.isRunning {
-                transcript.setRunning(true, at: now())
+                updateTranscript { $0.setRunning(true, at: now()) }
             }
             transcriptDidChange()
         } catch {
             if let runtimeID {
                 for path in stagedImages { try? await gateway.detachImage(runtimeID: runtimeID, path: path) }
             }
-            transcript.updateDelivery(of: message.localID, to: .failed(ChatErrorText.describe(error)))
+            updateTranscript { $0.updateDelivery(of: message.localID, to: .failed(ChatErrorText.describe(error))) }
             composer.restore(text: message.text, attachments: message.attachments)
+            saveDraftKeepingStored()
             transcriptDidChange()
         }
     }
@@ -108,6 +108,7 @@ extension ChatViewModel {
         let task = Task { () throws -> LiveSession in
             let live = try await self.createSession()
             self.adopt(live)
+            self.hasLoadedHistory = true // a session created here has nothing stored to load; a later reattach just refreshes
             self.onSessionCreated?(live.storedID)
             return live
         }

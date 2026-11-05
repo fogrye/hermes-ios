@@ -216,7 +216,7 @@ struct AppModelTests {
 
         oldHooks.onSessionExpired()
         await oldHooks.signOut()
-        for _ in 0..<50 { await Task.yield() }
+        await drainMainActor()   // the stale expiry task has run its (synchronous) generation check
         #expect(h.session === newSession, "stale hooks are ignored")
     }
 
@@ -227,7 +227,8 @@ struct AppModelTests {
         hook.onSessionExpired()
         hook.onSessionExpired()
         #expect(await eventually { h.session == nil })
-        for _ in 0..<50 { await Task.yield() }
+        #expect(await eventually { h.store.account == nil }, "teardown finished")
+        await drainMainActor()
         #expect(h.gateway.calls.filter { $0 == "stop" }.count == 1)
     }
 

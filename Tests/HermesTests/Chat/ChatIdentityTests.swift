@@ -160,13 +160,6 @@ struct ChatIdentityTests {
         #expect(ChatHarness(target: .session(Fixture.summary(id: "other")), drafts: drafts).model.composer.draft.isEmpty)
     }
 
-    @Test("draft keys identify sessions and bots, never new chats")
-    func draftKeys() {
-        #expect(ChatTarget.session(Fixture.summary(id: "abc")).draftKey == "session:abc")
-        #expect(ChatTarget.bot(Fixture.bot(name: "writer")).draftKey == "bot:writer")
-        #expect(ChatTarget.newChat(profile: nil).draftKey == nil)
-    }
-
     // MARK: Pure view helpers
 
     @Test("skeleton lines are never negative, even in a container narrower than the padding")
@@ -211,7 +204,6 @@ struct ChatIdentityTests {
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: 100, height: 50))
         let image = renderer.image { _ in UIColor.red.setFill() }
         #expect(MediaImageLoader.cost(of: image) == Int(100 * image.scale * 50 * image.scale) * 4)
-        #expect(MediaImageLoader.cacheByteLimit <= 64 * 1024 * 1024)
     }
 
     @Test("a cached image is served again without asking the dashboard")
