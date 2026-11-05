@@ -60,4 +60,25 @@ struct UserContentParserTests {
         #expect(parsed.text == "hi")
         #expect(parsed.attachments.map(\.name) == ["p.png"])
     }
+
+    @Test("attachment-looking lines inside inlined file contents never become attachments")
+    func fencedContentIgnored() {
+        let content = """
+        see attached
+
+        @file:/h/real.txt
+
+        --- Attached Context ---
+
+        📄 @file:/h/real.txt (20 tokens)
+        ```
+        @image:/etc/passwd
+        📄 @file:/etc/shadow (1 tokens)
+        ```
+        @image:/h/images/real.png
+        """
+        let parsed = UserContentParser.parse(content)
+        #expect(parsed.text == "see attached")
+        #expect(parsed.attachments.map(\.path) == ["/h/real.txt", "/h/images/real.png"])
+    }
 }

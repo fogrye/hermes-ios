@@ -103,26 +103,26 @@ Live tests talk to a real dashboard and are off unless asked for. Two kinds of d
 `HERMES_LIVE=1` (and `HERMES_LIVE_TURN=1`) switch the package live suites on; only `scripts/test.sh live` sets them, so exporting the variables above never makes `packages` or `all` hit a server. The scripts forward what the test runner needs (`TEST_RUNNER_…`), so call them rather than `xcodebuild` directly.
 
 ```sh
-export HERMES_LIVE_URL=http://127.0.0.1:9119 HERMES_LIVE_USERNAME=… HERMES_LIVE_PASSWORD=…
-export HERMES_UITEST_MUTATE_URL=http://127.0.0.1:9129    # optional: the throwaway dashboard
+export HERMES_LIVE_URL=<read-only dashboard URL> HERMES_LIVE_USERNAME=… HERMES_LIVE_PASSWORD=…
+export HERMES_UITEST_MUTATE_URL=<throwaway dashboard URL>    # optional
 scripts/test.sh live         # HermesNetworking integration tests (read-only); with the mutate URL also one gateway turn
 scripts/test.sh ui           # XCUITest flows
 ```
 
-Seed data the read-only flows expect on `HERMES_LIVE_URL`: at least one stored session, one of them pinned on the server (the "List two fruits" session). The package gateway turn and the UI flows delete what they create; a failed UI run removes its agents and cron jobs, but the chats it started stay on the throwaway dashboard.
+Seed data the read-only flows expect on `HERMES_LIVE_URL`: at least one stored session, one of them pinned on the server (the "List two fruits" session). The package gateway turn deletes the session it creates. The UI flows delete the agents and cron jobs they create (a failed run sweeps them too), but the chats they start stay on the throwaway dashboard.
 
 A local dashboard with password sign-in for testing:
 
 ```sh
-HERMES_DASHBOARD_PUBLIC_URL=http://hermes-test.invalid:9119 \
+HERMES_DASHBOARD_PUBLIC_URL=http://hermes-test.invalid:<port> \
 HERMES_DASHBOARD_BASIC_AUTH_USERNAME=tester \
 HERMES_DASHBOARD_BASIC_AUTH_PASSWORD=<password> \
 HERMES_DASHBOARD_BASIC_AUTH_SECRET=<32+ random bytes, hex> \
-hermes dashboard --host 127.0.0.1 --port 9119 --no-open --skip-build
+hermes dashboard --host 127.0.0.1 --port <port> --no-open --skip-build
 ```
 
 The public URL engages the auth gate on a loopback bind; without it a loopback dashboard needs no sign-in. The dashboard allows 10 password sign-ins per minute per IP; each UI test signs in once. The throwaway dashboard needs its own data root and a configured model for the chat flows:
 
 ```sh
-HERMES_HOME=/tmp/hermes-test-home hermes dashboard --host 127.0.0.1 --port 9129 --no-open --skip-build --isolated   # plus the auth variables above
+HERMES_HOME=/tmp/hermes-test-home hermes dashboard --host 127.0.0.1 --port <other port> --no-open --skip-build --isolated   # plus the auth variables above
 ```

@@ -39,6 +39,12 @@ class AgentFlowUITests: LiveUITestCase {
 
     private func replaceText(in field: XCUIElement, with text: String) {
         field.tap()
+        // A tap in the middle of a right-aligned value can leave the caret before the text: tap at the field's far right
+        // edge so it lands after it (only when the field is clear of the keyboard, whose bottom row has a dictation key).
+        let keyboard = app.keyboards.firstMatch
+        if field.isHittable, !keyboard.exists || field.frame.maxY < keyboard.frame.minY {
+            field.coordinate(withNormalizedOffset: CGVector(dx: 0.99, dy: 0.5)).tap()
+        }
         let current = (field.value as? String) ?? ""
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: max(current.count, 24) + 2))
         field.typeText(text)
@@ -54,7 +60,8 @@ class AgentFlowUITests: LiveUITestCase {
     /// Deletes agents from Settings → Agents → their page. A handle that is not listed is skipped unless `required`.
     private func deleteAgents(_ handles: [String], required: Bool) {
         for handle in handles {
-            openTab("settings")
+            // After a delete the list is already showing (its tab bar may be minimized): no need to select the tab.
+            if !app.navigationBars["Settings"].exists { openTab("settings") }
             let row = app.element("agent.row.\(handle)")
             if !row.waitForExistence(timeout: required ? 15 : 4) {
                 XCTAssertFalse(required, "\(handle) is not listed")
@@ -179,10 +186,9 @@ class AgentFlowUITests: LiveUITestCase {
         let high = app.buttons["High"]
         XCTAssertTrue(high.waitForExistence(timeout: 5), "the reasoning menu lists High")
         high.tap()
-        XCTAssertTrue(
-            UITestSupport.waitUntil(timeout: 10) { (self.app.element("agent.reasoning").value as? String) == "High" },
-            "Reasoning did not switch to High"
-        )
+        // The picker row reads as label and value ("Reasoning", "High").
+        func shown() -> String { "\(app.element("agent.reasoning").label) \((app.element("agent.reasoning").value as? String) ?? "")" }
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 10) { shown().contains("High") }, "Reasoning did not switch to High: \(shown())")
         shot("reasoning")
     }
 
@@ -276,7 +282,10 @@ class AgentFlowUITests: LiveUITestCase {
         let compose = app.element("chats.new")
         XCTAssertTrue(compose.waitForExistence(timeout: 15))
         compose.press(forDuration: 1.2)
-        let withScout = app.buttons["chats.newWith.scout"]
+        // The menu items carry the identifier on iOS 26; on iOS 27 only their title (the agent's name) is exposed.
+        let withScout = app.buttons.matching(
+            NSPredicate(format: "identifier == 'chats.newWith.scout' OR label == 'Scout Prime'")
+        ).firstMatch
         XCTAssertTrue(withScout.waitForExistence(timeout: 5), "long-press on compose lists no agents")
         shot("new-chat-with")
         withScout.tap()
