@@ -78,8 +78,9 @@ extension ServerAddress {
         let host = rawHost.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
         if host == "localhost" || host == "::1" || host.hasSuffix(".local") || host.hasSuffix(".ts.net") { return true }
         if !host.contains(".") && !host.contains(":") { return true }
-        let octets = host.split(separator: ".").compactMap { Int($0) }
-        guard octets.count == 4, octets.allSatisfy({ (0...255).contains($0) }) else {
+        let labels = host.split(separator: ".", omittingEmptySubsequences: false)
+        let octets = labels.compactMap { UInt8($0) }.map(Int.init)
+        guard labels.count == 4, octets.count == 4 else {
             guard host.contains(":") else { return false }
             return host.hasPrefix("fe80:") || host.hasPrefix("fd") || host.hasPrefix("fc")
         }

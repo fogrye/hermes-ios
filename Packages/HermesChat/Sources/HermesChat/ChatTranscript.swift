@@ -1,0 +1,575 @@
+import Foundation
+import HermesCore
+
+/// The transcript reducer owned by the chat view model. Pure value type: history rows and live gateway events go in,
+/// a flat ordered `[TranscriptItem]` plus turn state comes out. The caller pre-filters events by runtime session id.
+///
+/// Sequencing: events carrying a `seq` no greater than the last applied one are ignored. `replaceHistory` resets the
+/// watermark, so call it after a (re)subscription (a restarted backend restarts its sequence numbers). Re-sent
+/// `message.delta` text is dropped by `(turn, segment, offset)`.
+///
+/// Settling: once a turn completed (or was stopped), content events (`reasoning.*`, `tool.*`, `message.delta`,
+/// `message.interim`) are ignored until the next `message.start` or `setRunning(true)`, so redelivered frames cannot
+/// start a phantom turn. A resumed mid-turn session therefore needs `setRunning(true, at:)` from the resume result.
+public struct ChatTranscript: Sendable, Equatable {
+    public private(set) var items: [TranscriptItem] = []
+    public private(set) var isRunning = false
+    /// Thinking/status line ("ruminating…", "Running terminal…"); `nil` when none. Never transcript content.
+    public private(set) var statusText: String?
+    public private(set) var turnStartedAt: Date?
+    public private(set) var pendingRequests: [ServerRequest] = []
+
+    private var lastSeq: Int?
+    private var turn: Turn?
+    private var turnCounter = 0
+    private var noticeCounter = 0
+    /// No active turn: late/duplicate content frames are ignored.
+    private var settled = false
+    private var lastCompletedTurnID: String?
+    private var lastCompletedRowID: Int?
+
+    /// Bookkeeping for the assistant turn currently being streamed.
+    private struct Turn: Equatable {
+        var number: Int
+        var turnID: String?
+        /// Index in `items` where this turn's output starts.
+        var startIndex: Int
+        var segment: Int?
+        /// The server sealed a segment (interim or a new `segment` number) during this turn.
+        var serverSealed = false
+        var itemCounter = 0
+        var interimIDs: Set<String> = []
+        /// UTF-16 units already applied per `message.delta` segment (key `-1` = unnumbered).
+        var applied: [Int: Int] = [:]
+    }
+
+    /// Cheap stand-in swapped into `items` while a streaming item is mutated in place (avoids copying its string).
+    private static let placeholder = TranscriptItem.notice(TranscriptNotice(id: "", kind: .info, message: ""))
+
+    public init() {}
+
+    public init(history: [RawMessage]) {
+        replaceHistory(history)
+    }
+
+    // MARK: - History
+
+    /// Replaces everything with the projection of `rows`; local user messages that are still `.sending`, `.queued`
+    /// or `.failed` stay at the end unless the fetched rows already contain them (same text, not older than the local
+    /// message minus a clock-skew allowance). Resets the event sequence watermark and any in-flight turn bookkeeping.
+    public mutating func replaceHistory(_ rows: [RawMessage]) {
+        let projected = HistoryProjection.project(rows)
+        var historyUsers: [(text: String, timestamp: Date?)] = projected.compactMap { item in
+            if case let .user(message) = item { return (message.text, message.timestamp) }
+            return nil
+        }
+        let skew: TimeInterval = 300
+        let local = items.filter { item in
+            guard case let .user(message) = item, message.delivery != .sent else { return false }
+            guard !message.text.isEmpty, let sentAt = message.timestamp else { return true }
+            let match = historyUsers.firstIndex { $0.text == message.text && ($0.timestamp ?? .distantFuture) >= sentAt.addingTimeInterval(-skew) }
+            guard let match else { return true }
+            historyUsers.remove(at: match)
+            return false
+        }
+        items = projected + local
+        lastSeq = nil
+        turn = nil
+    }
+
+    // MARK: - Local user messages
+
+    public mutating func appendLocalUserMessage(id: String, text: String, attachments: [MessageAttachment], at: Date) {
+        guard !items.contains(where: { $0.id == id }) else { return }
+        items.append(.user(UserMessage(id: id, text: text, attachments: attachments, timestamp: at, delivery: .sending)))
+    }
+
+    public mutating func updateDelivery(of id: String, to delivery: UserMessage.Delivery) {
+        guard let index = items.firstIndex(where: { $0.id == id }), case var .user(message) = items[index] else { return }
+        message.delivery = delivery
+        items[index] = .user(message)
+    }
+
+    // MARK: - Turn state
+
+    /// `setRunning(false)` is idempotent: it settles streaming output and fails tools that never got a result
+    /// (including a dangling call at the tail of history), so call it unconditionally after attaching an idle session.
+    public mutating func setRunning(_ running: Bool, at: Date) {
+        if running {
+            if !isRunning { turnStartedAt = at }
+            isRunning = true
+            settled = false
+        } else {
+            settleEverything(runningToolStatus: .failed, at: at)
+            endTurn()
+        }
+    }
+
+    private mutating func endTurn() {
+        isRunning = false
+        statusText = nil
+        turnStartedAt = nil
+        turn = nil
+        settled = true
+    }
+
+    // MARK: - Server requests
+
+    public mutating func receive(_ request: ServerRequest) {
+        guard !pendingRequests.contains(where: { $0.id == request.id }) else { return }
+        pendingRequests.append(request)
+    }
+
+    public mutating func resolveRequest(id: String) {
+        pendingRequests.removeAll { $0.id == id }
+    }
+
+    /// Replaces the pending list with the server's authoritative `open_requests` (after `session.resume`).
+    public mutating func replacePendingRequests(_ requests: [ServerRequest]) {
+        pendingRequests = []
+        for request in requests { receive(request) }
+    }
+
+    // MARK: - Live events
+
+    public mutating func apply(_ event: GatewayEvent, at now: Date) {
+        if let seq = event.seq {
+            if let lastSeq, seq <= lastSeq { return }
+            lastSeq = seq
+        }
+
+        switch event.kind {
+        case let .messageStart(turnID):
+            startTurnFromEvent(turnID: turnID, at: now)
+
+        case let .thinkingStatus(text):
+            guard isRunning else { return }
+            statusText = text.isEmpty ? nil : text
+
+        case let .statusUpdate(_, text):
+            guard isRunning else { return }
+            statusText = (text?.isEmpty ?? true) ? nil : text
+
+        case let .reasoningDelta(text):
+            guard !settled else { return }
+            appendReasoning(text, at: now)
+
+        case let .reasoningAvailable(text):
+            guard !settled else { return }
+            settleReasoning(with: text, at: now)
+
+        case let .toolGenerating(name):
+            guard isRunning else { return }
+            statusText = "\(ToolPresentation.presentVerb(forToolNamed: name)) \(name)…"
+
+        case let .toolStart(start):
+            guard !settled else { return }
+            startTool(start, at: now)
+
+        case let .toolProgress(_, message, _):
+            guard isRunning, let message, !message.isEmpty else { return }
+            statusText = message
+
+        case let .toolComplete(completion):
+            guard !settled else { return }
+            completeTool(completion, at: now)
+
+        case let .messageDelta(text, segment, turnID):
+            guard !settled else { return }
+            appendAssistantDelta(text, segment: segment, turnID: turnID, offset: event.offset, at: now)
+
+        case let .messageInterim(text):
+            guard !settled else { return }
+            appendInterim(text, at: now)
+
+        case let .messageComplete(completion):
+            if settled, let row = completion.finalAssistantRowID, row == lastCompletedRowID { return }
+            finishTurn(completion, at: now)
+
+        case let .error(message):
+            settleEverything(runningToolStatus: .failed, at: now)
+            appendNotice(.error, message)
+            endTurn()
+
+        case let .sessionInfo(_, _, running):
+            if running == false, isRunning { setRunning(false, at: now) }
+
+        case let .requestCancelled(requestID):
+            resolveRequest(id: requestID)
+
+        case let .approvalCancelled(requestIDs):
+            if requestIDs.isEmpty {
+                pendingRequests.removeAll { if case .approval = $0 { true } else { false } }
+            } else {
+                // `approval.cancelled` lists the approval queue's ids; `srq-…` ids are accepted too.
+                pendingRequests.removeAll { request in
+                    if requestIDs.contains(request.id) { return true }
+                    if case let .approval(approval) = request, let queueID = approval.approvalRequestID {
+                        return requestIDs.contains(queueID)
+                    }
+                    return false
+                }
+            }
+
+        case .gatewayReady, .sessionTitle, .sessionsChanged, .unknown:
+            break
+        }
+    }
+
+    // MARK: - Turn helpers
+
+    private mutating func startTurnFromEvent(turnID: String?, at now: Date) {
+        // A redelivered start of the turn that just ended must not reopen it.
+        if settled, let turnID, turnID == lastCompletedTurnID { return }
+        if let turnID, turn?.turnID == turnID {
+            // Same turn announced again (replay / second socket): keep going.
+            if !isRunning { turnStartedAt = now }
+            isRunning = true
+            settled = false
+            statusText = nil
+            return
+        }
+        sealStreaming(at: now)
+        startTurn(turnID: turnID)
+        if !isRunning { turnStartedAt = now }
+        isRunning = true
+        settled = false
+        statusText = nil
+    }
+
+    private mutating func startTurn(turnID: String? = nil) {
+        turnCounter += 1
+        turn = Turn(number: turnCounter, turnID: turnID, startIndex: items.count)
+    }
+
+    /// Events can arrive without `message.start` (resumed mid-turn); begin a turn lazily.
+    private mutating func ensureTurn(at now: Date) {
+        if turn == nil { startTurn() }
+        if !isRunning {
+            isRunning = true
+            turnStartedAt = now
+        }
+    }
+
+    private mutating func nextID(_ kind: String) -> String {
+        guard var current = turn else { return "live-\(kind)-\(items.count)" }
+        defer { turn = current }
+        current.itemCounter += 1
+        return "live-\(current.number)-\(kind)-\(current.itemCounter)"
+    }
+
+    private mutating func appendNotice(_ kind: TranscriptNotice.Kind, _ message: String) {
+        noticeCounter += 1
+        items.append(.notice(TranscriptNotice(id: "notice-\(noticeCounter)", kind: kind, message: message)))
+    }
+
+    /// Seals every streaming reasoning block / assistant segment (tools untouched).
+    private mutating func sealStreaming(at now: Date) {
+        for index in items.indices {
+            switch items[index] {
+            case var .reasoning(block) where block.isStreaming:
+                block.isStreaming = false
+                block.duration = block.startedAt.map { max(0, now.timeIntervalSince($0)) }
+                items[index] = .reasoning(block)
+            case var .assistant(message) where message.isStreaming:
+                message.isStreaming = false
+                items[index] = .assistant(message)
+            default:
+                break
+            }
+        }
+    }
+
+    /// Seals streaming output and settles tools still running.
+    private mutating func settleEverything(runningToolStatus: ToolActivity.Status, at now: Date) {
+        sealStreaming(at: now)
+        for index in items.indices {
+            guard case var .tool(tool) = items[index], tool.status == .running else { continue }
+            tool.status = runningToolStatus
+            if tool.duration == nil { tool.duration = tool.startedAt.map { max(0, now.timeIntervalSince($0)) } }
+            items[index] = .tool(tool)
+        }
+    }
+
+    private mutating func sealLastAssistant() {
+        guard let last = items.indices.last, case var .assistant(message) = items[last], message.isStreaming else { return }
+        message.isStreaming = false
+        items[last] = .assistant(message)
+    }
+
+    private mutating func sealReasoning(at now: Date) {
+        guard let last = items.indices.last, case var .reasoning(block) = items[last], block.isStreaming else { return }
+        block.isStreaming = false
+        block.duration = block.startedAt.map { max(0, now.timeIntervalSince($0)) }
+        items[last] = .reasoning(block)
+    }
+
+    private var turnItems: ArraySlice<TranscriptItem> {
+        guard let turn else { return [] }
+        return items[min(turn.startIndex, items.count)...]
+    }
+
+    // MARK: - Reasoning
+
+    private mutating func appendReasoning(_ text: String, at now: Date) {
+        guard !text.isEmpty else { return }
+        ensureTurn(at: now)
+        if let last = items.indices.last, case var .reasoning(block) = items[last], block.isStreaming {
+            items[last] = Self.placeholder   // drop the array's reference so the append below is in place
+            block.text += text
+            items[last] = .reasoning(block)
+            return
+        }
+        sealLastAssistant()
+        let block = ReasoningBlock(id: nextID("reasoning"), text: text, isStreaming: true, startedAt: now, duration: nil)
+        items.append(.reasoning(block))
+    }
+
+    private mutating func settleReasoning(with text: String, at now: Date) {
+        guard !text.isEmpty else { return }
+        ensureTurn(at: now)
+        if let last = items.indices.last, case var .reasoning(block) = items[last], block.isStreaming {
+            block.text = text
+            block.isStreaming = false
+            block.duration = block.startedAt.map { max(0, now.timeIntervalSince($0)) }
+            items[last] = .reasoning(block)
+            return
+        }
+        let hasReasoning = turnItems.contains { if case .reasoning = $0 { true } else { false } }
+        guard !hasReasoning else { return }
+        sealLastAssistant()
+        items.append(.reasoning(ReasoningBlock(id: nextID("reasoning"), text: text, isStreaming: false)))
+    }
+
+    // MARK: - Tools
+
+    private func toolIndex(_ id: String) -> Int? {
+        items.lastIndex { $0.id == id }
+    }
+
+    private mutating func startTool(_ start: ToolStart, at now: Date) {
+        ensureTurn(at: now)
+        sealReasoning(at: now)
+        sealLastAssistant()
+        statusText = nil
+        let id = start.toolID.isEmpty ? nextID("tool") : "tool-\(start.toolID)"
+        if let index = toolIndex(id), case var .tool(tool) = items[index] {
+            tool.name = start.name
+            tool.context = start.context ?? tool.context
+            tool.arguments = start.args ?? tool.arguments
+            tool.status = .running
+            items[index] = .tool(tool)
+            return
+        }
+        items.append(.tool(ToolActivity(
+            id: id, name: start.name, context: start.context, arguments: start.args, status: .running, startedAt: now
+        )))
+    }
+
+    private mutating func completeTool(_ completion: ToolCompletion, at now: Date) {
+        ensureTurn(at: now)
+        statusText = nil
+        let id = completion.toolID.isEmpty ? nextID("tool") : "tool-\(completion.toolID)"
+        let status = ToolResultClassifier.status(for: completion.result)
+        if let index = toolIndex(id), case var .tool(tool) = items[index] {
+            if !completion.name.isEmpty { tool.name = completion.name }
+            tool.arguments = completion.args ?? tool.arguments
+            tool.result = completion.result
+            tool.status = status
+            tool.duration = completion.duration ?? tool.startedAt.map { max(0, now.timeIntervalSince($0)) }
+            items[index] = .tool(tool)
+            return
+        }
+        sealReasoning(at: now)
+        sealLastAssistant()
+        items.append(.tool(ToolActivity(
+            id: id, name: completion.name, context: nil, arguments: completion.args, result: completion.result,
+            status: status, startedAt: nil, duration: completion.duration
+        )))
+    }
+
+    // MARK: - Assistant text
+
+    private mutating func appendAssistantDelta(_ text: String?, segment: Int?, turnID: String?, offset: Int?, at now: Date) {
+        ensureTurn(at: now)
+        if turn?.turnID == nil { turn?.turnID = turnID }
+        sealReasoning(at: now)
+        guard let text else {
+            sealLastAssistant()
+            return
+        }
+        guard !text.isEmpty else { return }
+
+        if let segment, let current = turn?.segment, segment != current {
+            sealLastAssistant()
+            turn?.serverSealed = true
+        }
+        if let segment { turn?.segment = segment }
+
+        // Drop the prefix of a re-sent delta that was already applied (offsets count UTF-16 units).
+        let key = segment ?? -1
+        let applied = turn?.applied[key] ?? 0
+        var fresh = Substring(text)
+        if let offset {
+            if offset < applied {
+                let skip = applied - offset
+                let units = text.utf16
+                if skip >= units.count { return }
+                let cut = units.index(units.startIndex, offsetBy: skip)
+                guard let start = cut.samePosition(in: text) else { return }   // never split a surrogate pair
+                fresh = text[start...]
+            }
+            turn?.applied[key] = max(applied, offset + text.utf16.count)
+        } else {
+            turn?.applied[key] = applied + text.utf16.count
+        }
+        statusText = nil
+
+        if let last = items.indices.last, case var .assistant(message) = items[last], message.isStreaming {
+            items[last] = Self.placeholder   // drop the array's reference so the append below is in place
+            message.text.append(contentsOf: fresh)
+            items[last] = .assistant(message)
+            return
+        }
+        let leading = fresh.drop { $0.isWhitespace || $0.isNewline }
+        guard !leading.isEmpty else { return }
+        items.append(.assistant(AssistantMessage(id: nextID("assistant"), text: String(leading), isStreaming: true, timestamp: now)))
+    }
+
+    private mutating func appendInterim(_ text: String, at now: Date) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        ensureTurn(at: now)
+        sealReasoning(at: now)
+        turn?.serverSealed = true
+        // Redelivered interim of this turn.
+        let interimIDs = turn?.interimIDs ?? []
+        let duplicate = turnItems.contains { item in
+            if case let .assistant(message) = item, interimIDs.contains(message.id) {
+                return message.text.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed
+            }
+            return false
+        }
+        if duplicate { return }
+        if let last = items.indices.last, case var .assistant(message) = items[last], message.isStreaming {
+            message.isStreaming = false
+            if message.text.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed {
+                turn?.interimIDs.insert(message.id)
+                items[last] = .assistant(message)
+                return
+            }
+            items[last] = .assistant(message)
+        }
+        let id = nextID("assistant")
+        turn?.interimIDs.insert(id)
+        items.append(.assistant(AssistantMessage(id: id, text: trimmed, isStreaming: false, timestamp: now)))
+    }
+
+    /// With interim messages disabled the server streams one cumulative segment across tools, and `message.complete`
+    /// repeats all of it. Returns the part of `text` that follows `priors` (the bubbles already shown), or `nil` when
+    /// `text` does not start with them.
+    private static func remainder(of text: String, after priors: [String]) -> String? {
+        var remaining = Substring(text)
+        for prior in priors {
+            let trimmed = prior.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty { continue }
+            remaining = remaining.drop { $0.isWhitespace || $0.isNewline }
+            guard remaining.hasPrefix(trimmed) else { return nil }
+            remaining = remaining.dropFirst(trimmed.count)
+        }
+        return remaining.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private mutating func finishTurn(_ completion: MessageCompletion, at now: Date) {
+        if turn == nil {
+            let afterUser = (items.lastIndex { if case .user = $0 { true } else { false } }).map { $0 + 1 } ?? 0
+            turnCounter += 1
+            turn = Turn(number: turnCounter, turnID: nil, startIndex: afterUser)
+        }
+        sealReasoning(at: now)
+        let interim = turn?.interimIDs ?? []
+        let serverSealed = turn?.serverSealed ?? false
+        var text = completion.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        var noticeMessage: String?
+        var applyText = !text.isEmpty
+        if completion.status == .error {
+            noticeMessage = completion.errorMessage ?? (text.isEmpty ? "The turn failed." : text)
+            if completion.errorMessage == nil { applyText = false }
+        }
+
+        var finalIndex: Int?
+        if applyText {
+            let slice = turnItems
+            let lastTool = slice.lastIndex { if case .tool = $0 { true } else { false } }
+            let from = lastTool.map { $0 + 1 } ?? slice.startIndex
+            let candidate = (from..<items.endIndex).last { index in
+                if case let .assistant(message) = items[index] { return !interim.contains(message.id) }
+                return false
+            }
+
+            if interim.isEmpty, !serverSealed {
+                let priors = slice.indices.compactMap { index -> String? in
+                    guard index != candidate, case let .assistant(message) = items[index] else { return nil }
+                    return message.text
+                }
+                if !priors.isEmpty, let rest = Self.remainder(of: text, after: priors) {
+                    text = rest
+                    applyText = !rest.isEmpty
+                }
+            }
+
+            if applyText {
+                if let index = candidate, case var .assistant(message) = items[index] {
+                    message.text = text
+                    message.isStreaming = false
+                    items[index] = .assistant(message)
+                    finalIndex = index
+                } else {
+                    items.append(.assistant(AssistantMessage(id: nextID("assistant"), text: text, isStreaming: false, timestamp: now)))
+                    finalIndex = items.count - 1
+                }
+            } else {
+                finalIndex = candidate
+            }
+        }
+
+        let toolStatus: ToolActivity.Status = completion.status == .complete ? .succeeded : .failed
+        settleEverything(runningToolStatus: toolStatus, at: now)
+
+        if let reasoning = completion.reasoning, !reasoning.isEmpty,
+           !turnItems.contains(where: { if case .reasoning = $0 { true } else { false } }) {
+            let block = ReasoningBlock(id: nextID("reasoning"), text: reasoning, isStreaming: false)
+            let at = finalIndex ?? items.count
+            items.insert(.reasoning(block), at: at)
+            if let current = finalIndex { finalIndex = current + 1 }
+        }
+
+        rekeyFinalBubble(at: finalIndex, rowID: completion.finalAssistantRowID)
+
+        switch completion.status {
+        case .error: appendNotice(.error, noticeMessage ?? "The turn failed.")
+        case .interrupted: appendNotice(.interrupted, "Stopped")
+        case .complete: break
+        }
+        lastCompletedTurnID = turn?.turnID
+        lastCompletedRowID = completion.finalAssistantRowID
+        endTurn()
+    }
+
+    /// Gives the final live bubble (and the reasoning block right before it) the ids history projection will use,
+    /// so a later `replaceHistory` keeps SwiftUI identity (expanded/collapsed state, scroll position).
+    private mutating func rekeyFinalBubble(at index: Int?, rowID: Int?) {
+        guard let index, let rowID, index < items.count, case var .assistant(message) = items[index] else { return }
+        let newID = "row-\(rowID)"
+        guard !items.contains(where: { $0.id == newID }) else { return }
+        message.id = newID
+        items[index] = .assistant(message)
+        if index > 0, case var .reasoning(block) = items[index - 1], block.id.hasPrefix("live-") {
+            let reasoningID = "row-\(rowID)-reasoning"
+            if !items.contains(where: { $0.id == reasoningID }) {
+                block.id = reasoningID
+                items[index - 1] = .reasoning(block)
+            }
+        }
+    }
+}

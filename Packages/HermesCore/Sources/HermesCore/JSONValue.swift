@@ -60,7 +60,7 @@ extension JSONValue {
     }
 
     public var intValue: Int? {
-        if case let .number(value) = self, value.rounded() == value { return Int(value) }
+        if case let .number(value) = self { return Int(exactly: value) }
         return nil
     }
 

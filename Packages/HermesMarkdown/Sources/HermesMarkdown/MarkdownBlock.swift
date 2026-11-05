@@ -26,10 +26,20 @@ public struct MarkdownList: Hashable, Sendable {
     /// Starting number for ordered lists, `nil` for bullets.
     public var start: Int?
     public var items: [Item]
+    /// `true` when items are separated by blank lines (or an item holds blank-separated blocks);
+    /// renderers use a wider gap between items.
+    public var isLoose: Bool
 
     public init(start: Int?, items: [Item]) {
         self.start = start
         self.items = items
+        self.isLoose = false
+    }
+
+    public init(start: Int?, items: [Item], isLoose: Bool) {
+        self.start = start
+        self.items = items
+        self.isLoose = isLoose
     }
 }
 

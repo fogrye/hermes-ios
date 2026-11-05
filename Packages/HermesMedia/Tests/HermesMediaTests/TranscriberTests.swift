@@ -1,0 +1,155 @@
+import Foundation
+import HermesCore
+import Synchronization
+import Testing
+@testable import HermesMedia
+
+/// Minimal `DashboardServicing`: only `transcribe` is meaningful; everything else is never called by the transcribers.
+private struct FakeDashboard: DashboardServicing {
+    struct Unused: Error {}
+    var onTranscribe: @Sendable (Data, String, String?) async throws -> String
+
+    func transcribe(audio: Data, mimeType: String, profile: String?) async throws -> String {
+        try await onTranscribe(audio, mimeType, profile)
+    }
+
+    func status() async throws -> ServerStatus { throw Unused() }
+    func me() async throws -> UserIdentity { throw Unused() }
+    func modelInfo(profile: String?) async throws -> ModelInfo { throw Unused() }
+    func listSessions(profile: String?, limit: Int, offset: Int) async throws -> SessionPage { throw Unused() }
+    func searchSessions(query: String, profile: String?, limit: Int) async throws -> [SessionSummary] { throw Unused() }
+    func messages(sessionID: String, profile: String?) async throws -> [RawMessage] { throw Unused() }
+    func setPinned(_ pinned: Bool, sessionID: String, profile: String?) async throws { throw Unused() }
+    func setArchived(_ archived: Bool, sessionID: String, profile: String?) async throws { throw Unused() }
+    func setUnread(_ unread: Bool, sessionID: String, profile: String?) async throws { throw Unused() }
+    func rename(sessionID: String, title: String?, profile: String?) async throws { throw Unused() }
+    func deleteSession(sessionID: String, profile: String?) async throws { throw Unused() }
+    func media(path: String) async throws -> Data { throw Unused() }
+    func gatewayConnectionURL() async throws -> URL { throw Unused() }
+}
+
+private struct ScriptedTranscriber: SpeechTranscribing {
+    var outcome: Result<String, DictationError>
+    func transcribe(_ audio: RecordedAudio) async throws -> String { try outcome.get() }
+}
+
+private struct SpyTranscriber: SpeechTranscribing {
+    let calls: CallCounter
+    let outcome: Result<String, DictationError>
+    func transcribe(_ audio: RecordedAudio) async throws -> String {
+        calls.increment()
+        return try outcome.get()
+    }
+}
+
+private final class CallCounter: Sendable {
+    private let value = Mutex(0)
+    func increment() { value.withLock { $0 += 1 } }
+    var count: Int { value.withLock { $0 } }
+}
+
+private func tempAudio(_ bytes: Data = Data("audio-bytes".utf8)) throws -> RecordedAudio {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("hermes-test-\(UUID().uuidString).m4a")
+    try bytes.write(to: url)
+    return RecordedAudio(url: url, duration: 2, mimeType: "audio/mp4")
+}
+
+@Suite("Server transcriber")
+struct ServerSpeechTranscriberTests {
+    @Test func sendsFileBytesMIMETypeAndProfileThenTrimsResult() async throws {
+        let audio = try tempAudio()
+        defer { try? FileManager.default.removeItem(at: audio.url) }
+        let dashboard = FakeDashboard { data, mime, profile in
+            #expect(data == Data("audio-bytes".utf8))
+            #expect(mime == "audio/mp4")
+            #expect(profile == "work")
+            return "  hello world \n"
+        }
+        let text = try await ServerSpeechTranscriber(dashboard: dashboard, profile: "work").transcribe(audio)
+        #expect(text == "hello world")
+    }
+
+    @Test func missingSTTProviderMapsToTranscriptionUnavailable() async throws {
+        let audio = try tempAudio()
+        defer { try? FileManager.default.removeItem(at: audio.url) }
+        let dashboard = FakeDashboard { _, _, _ in throw DashboardError.transcriptionUnavailable("No STT provider") }
+        await #expect(throws: DictationError.transcriptionUnavailable("No STT provider")) {
+            try await ServerSpeechTranscriber(dashboard: dashboard, profile: nil).transcribe(audio)
+        }
+    }
+
+    @Test func emptyTranscriptMapsToNoSpeech() async throws {
+        let audio = try tempAudio()
+        defer { try? FileManager.default.removeItem(at: audio.url) }
+        let dashboard = FakeDashboard { _, _, _ in " \n\t" }
+        await #expect(throws: DictationError.noSpeechDetected) {
+            try await ServerSpeechTranscriber(dashboard: dashboard, profile: nil).transcribe(audio)
+        }
+    }
+
+    @Test func otherErrorsBecomeFailedWithLocalizedDescription() async throws {
+        let audio = try tempAudio()
+        defer { try? FileManager.default.removeItem(at: audio.url) }
+        struct Boom: LocalizedError { var errorDescription: String? { "boom" } }
+        let dashboard = FakeDashboard { _, _, _ in throw Boom() }
+        await #expect(throws: DictationError.failed("boom")) {
+            try await ServerSpeechTranscriber(dashboard: dashboard, profile: nil).transcribe(audio)
+        }
+    }
+
+    @Test func unreadableRecordingBecomesFailed() async {
+        let audio = RecordedAudio(url: URL(fileURLWithPath: "/nonexistent/\(UUID().uuidString).m4a"), duration: 1, mimeType: "audio/mp4")
+        let dashboard = FakeDashboard { _, _, _ in "never" }
+        await #expect {
+            try await ServerSpeechTranscriber(dashboard: dashboard, profile: nil).transcribe(audio)
+        } throws: { error in
+            if case DictationError.failed = error { return true }
+            return false
+        }
+    }
+}
+
+@Suite("Fallback transcriber")
+struct FallbackSpeechTranscriberTests {
+    private let audio = RecordedAudio(url: URL(fileURLWithPath: "/tmp/unused.m4a"), duration: 1, mimeType: "audio/mp4")
+
+    @Test func primarySuccessSkipsFallback() async throws {
+        let calls = CallCounter()
+        let transcriber = FallbackSpeechTranscriber(
+            primary: ScriptedTranscriber(outcome: .success("primary")),
+            fallback: SpyTranscriber(calls: calls, outcome: .success("fallback")))
+        #expect(try await transcriber.transcribe(audio) == "primary")
+        #expect(calls.count == 0)
+    }
+
+    @Test func unavailablePrimaryFallsBack() async throws {
+        let calls = CallCounter()
+        let transcriber = FallbackSpeechTranscriber(
+            primary: ScriptedTranscriber(outcome: .failure(.transcriptionUnavailable("no model"))),
+            fallback: SpyTranscriber(calls: calls, outcome: .success("fallback")))
+        #expect(try await transcriber.transcribe(audio) == "fallback")
+        #expect(calls.count == 1)
+    }
+
+    @Test(arguments: [
+        DictationError.noSpeechDetected,
+        .failed("x"),
+        .microphonePermissionDenied,
+        .noMicrophone,
+    ])
+    func otherErrorsDoNotFallBack(error: DictationError) async {
+        let calls = CallCounter()
+        let transcriber = FallbackSpeechTranscriber(
+            primary: ScriptedTranscriber(outcome: .failure(error)),
+            fallback: SpyTranscriber(calls: calls, outcome: .success("fallback")))
+        await #expect(throws: error) { try await transcriber.transcribe(audio) }
+        #expect(calls.count == 0)
+    }
+
+    @Test func fallbackErrorIsPropagated() async {
+        let transcriber = FallbackSpeechTranscriber(
+            primary: ScriptedTranscriber(outcome: .failure(.transcriptionUnavailable("a"))),
+            fallback: ScriptedTranscriber(outcome: .failure(.transcriptionUnavailable("b"))))
+        await #expect(throws: DictationError.transcriptionUnavailable("b")) { try await transcriber.transcribe(audio) }
+    }
+}

@@ -1,0 +1,316 @@
+import Foundation
+import HermesCore
+import Observation
+
+/// Haptic feedback hooks, injected so the view model stays testable and free of UIKit.
+struct ComposerHaptics {
+    var send: () -> Void = {}
+    var recordStart: () -> Void = {}
+    var recordStop: () -> Void = {}
+    var success: () -> Void = {}
+    var warning: () -> Void = {}
+    var selection: () -> Void = {}
+
+    static let none = ComposerHaptics()
+}
+
+/// What the user sees when dictation fails.
+struct DictationNotice: Equatable, Identifiable {
+    let id = UUID()
+    var message: String
+    /// Show an "Open Settings" action (microphone permission denied).
+    var offersSettings: Bool = false
+
+    static func == (lhs: DictationNotice, rhs: DictationNotice) -> Bool {
+        lhs.id == rhs.id
+    }
+
+    init(message: String, offersSettings: Bool = false) {
+        self.message = message
+        self.offersSettings = offersSettings
+    }
+
+    init(_ error: DictationError) {
+        switch error {
+        case .microphonePermissionDenied:
+            self.init(message: "Microphone permission was denied.", offersSettings: true)
+        case .noMicrophone:
+            self.init(message: "No microphone is available.")
+        case .noSpeechDetected:
+            self.init(message: "No speech detected. Try recording again.")
+        case .transcriptionUnavailable:
+            self.init(message: "Voice transcription is unavailable. Try the other dictation engine in Settings.")
+        case .failed:
+            self.init(message: "Voice transcription failed. Try recording again.")
+        }
+    }
+}
+
+/// Draft text, attachments and the push-to-talk dictation state machine of one chat's composer.
+@Observable
+final class ComposerViewModel {
+    enum PrimaryAction: Equatable {
+        case send
+        case stop
+        case dictate
+    }
+
+    enum DictationState: Equatable {
+        case idle
+        case recording
+        case transcribing
+    }
+
+    static let newChatPlaceholders = [
+        "What are we building?", "Give Hermes a task", "What's on your mind?", "Describe what you need",
+        "What should we tackle?", "Ask anything", "Start with a goal",
+    ]
+
+    static let followUpPlaceholders = [
+        "Send a follow-up", "Add more context", "Refine the request", "What's next?",
+        "Keep it going", "Push it further", "Adjust or continue",
+    ]
+
+    static let reconnectingPlaceholder = "Reconnecting to Hermes…"
+
+    // MARK: State
+
+    var draft = ""
+    private(set) var attachments: [PendingAttachment] = []
+    /// Attachments still being decoded/downscaled (shown as placeholder chips).
+    private(set) var loadingAttachmentCount = 0
+    private(set) var dictationState: DictationState = .idle
+    /// Incremented every time a transcript lands in the draft (the view restores keyboard focus).
+    private(set) var insertionCount = 0
+    var notice: DictationNotice?
+    var attachmentError: String?
+
+    /// Mirrored from the chat: a turn is streaming.
+    var isTurnRunning = false
+    /// Mirrored from the chat: the gateway socket is down.
+    var isReconnecting = false
+    /// Mirrored from the chat: the transcript already holds a user message.
+    var hasConversation = false
+
+    private(set) var recorder: (any VoiceRecording)?
+
+    @ObservationIgnored private let makeRecorder: () -> any VoiceRecording
+    @ObservationIgnored private let makeTranscriber: () -> any SpeechTranscribing
+    @ObservationIgnored let haptics: ComposerHaptics
+    @ObservationIgnored private let newChatPlaceholder: String
+    @ObservationIgnored private let followUpPlaceholder: String
+    @ObservationIgnored private var startTask: Task<Void, Never>?
+    @ObservationIgnored private var transcribeTask: Task<Void, Never>?
+    /// Bumped on every start/cancel so late async results of an abandoned recording are dropped.
+    @ObservationIgnored private var generation = 0
+
+    init(
+        makeRecorder: @escaping () -> any VoiceRecording,
+        makeTranscriber: @escaping () -> any SpeechTranscribing,
+        haptics: ComposerHaptics = .none,
+        placeholderSeed: Int = .random(in: 0..<10_000)
+    ) {
+        self.makeRecorder = makeRecorder
+        self.makeTranscriber = makeTranscriber
+        self.haptics = haptics
+        newChatPlaceholder = Self.newChatPlaceholders[placeholderSeed % Self.newChatPlaceholders.count]
+        followUpPlaceholder = Self.followUpPlaceholders[placeholderSeed % Self.followUpPlaceholders.count]
+    }
+
+    // MARK: Derived state
+
+    /// Stable per chat: the two candidates are chosen once at init.
+    var placeholder: String {
+        if isReconnecting { return Self.reconnectingPlaceholder }
+        return hasConversation ? followUpPlaceholder : newChatPlaceholder
+    }
+
+    var hasContent: Bool {
+        !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty
+    }
+
+    var primaryAction: PrimaryAction {
+        if hasContent || loadingAttachmentCount > 0 { return .send }
+        return isTurnRunning ? .stop : .dictate
+    }
+
+    /// Send needs content and no attachment still loading.
+    var isSendEnabled: Bool { hasContent && loadingAttachmentCount == 0 }
+
+    var isDictating: Bool { dictationState != .idle }
+
+    /// Live microphone level in 0…1 (reads the observable recorder, so views update ~20×/s).
+    var level: Float { recorder?.level ?? 0 }
+    var elapsed: TimeInterval { recorder?.elapsed ?? 0 }
+    /// False once the recorder stopped by itself (5-minute limit) while we still think we record.
+    var recorderIsActive: Bool { recorder?.isRecording ?? false }
+
+    // MARK: Attachments
+
+    func add(_ attachment: PendingAttachment) {
+        attachments.append(attachment)
+        haptics.selection()
+    }
+
+    func removeAttachment(id: PendingAttachment.ID) {
+        attachments.removeAll { $0.id == id }
+        haptics.selection()
+    }
+
+    /// Loads an attachment off the main flow (photo picker decode, file read…) and appends it when ready.
+    func attach(_ load: @escaping @Sendable () async throws -> PendingAttachment) {
+        loadingAttachmentCount += 1
+        attachmentError = nil
+        Task { [weak self] in
+            do {
+                let attachment = try await load()
+                self?.finishLoading(.success(attachment))
+            } catch {
+                self?.finishLoading(.failure(error))
+            }
+        }
+    }
+
+    private func finishLoading(_ result: Result<PendingAttachment, any Error>) {
+        loadingAttachmentCount = max(0, loadingAttachmentCount - 1)
+        switch result {
+        case let .success(attachment):
+            add(attachment)
+        case let .failure(error):
+            attachmentError = (error as? any LocalizedError)?.errorDescription ?? "Couldn't attach that file."
+        }
+    }
+
+    // MARK: Send support
+
+    /// Takes the trimmed draft and attachments for sending and clears the composer.
+    func takeContent() -> (text: String, attachments: [PendingAttachment])? {
+        guard isSendEnabled else { return nil }
+        let content = (text: draft.trimmingCharacters(in: .whitespacesAndNewlines), attachments: attachments)
+        draft = ""
+        attachments = []
+        notice = nil
+        attachmentError = nil
+        return content
+    }
+
+    /// Puts an unsent message back (never lose text). Anything typed meanwhile stays below it.
+    func restore(text: String, attachments restored: [PendingAttachment]) {
+        let typed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        draft = typed.isEmpty || typed == text ? text : text.isEmpty ? typed : text + "\n" + typed
+        let known = Set(attachments.map(\.id))
+        attachments.insert(contentsOf: restored.filter { !known.contains($0.id) }, at: 0)
+    }
+
+    /// Removes the restored copy of a message that is being retried from the transcript instead.
+    func discardRestored(text: String, attachments discarded: [PendingAttachment]) {
+        if draft.trimmingCharacters(in: .whitespacesAndNewlines) == text { draft = "" }
+        let ids = Set(discarded.map(\.id))
+        attachments.removeAll { ids.contains($0.id) }
+    }
+
+    // MARK: Dictation
+
+    /// Idle → recording. Permission is requested by the recorder on first use.
+    func startDictation() {
+        guard dictationState == .idle else { return }
+        notice = nil
+        generation += 1
+        let token = generation
+        let recorder = makeRecorder()
+        self.recorder = recorder
+        dictationState = .recording
+        haptics.recordStart()
+        startTask = Task { [weak self] in
+            do {
+                try await recorder.start()
+                if Task.isCancelled { recorder.cancel() }
+            } catch {
+                self?.startFailed(error, token: token)
+            }
+        }
+    }
+
+    private func startFailed(_ error: any Error, token: Int) {
+        guard token == generation, dictationState != .idle else { return }
+        generation += 1
+        transcribeTask?.cancel()
+        reset()
+        haptics.warning()
+        notice = Self.notice(for: error)
+    }
+
+    /// Recording → transcribing → idle, with the text appended to the draft (never auto-sent).
+    func finishDictation() {
+        guard dictationState == .recording, let recorder else { return }
+        dictationState = .transcribing
+        haptics.recordStop()
+        let token = generation
+        let starting = startTask
+        transcribeTask = Task { [weak self] in
+            await starting?.value
+            await self?.transcribe(recorder, token: token)
+        }
+    }
+
+    private func transcribe(_ recorder: any VoiceRecording, token: Int) async {
+        var audioURL: URL?
+        defer { if let audioURL { try? FileManager.default.removeItem(at: audioURL) } }
+        do {
+            let audio = try await recorder.stop()
+            audioURL = audio.url
+            guard token == generation else { return }
+            let text = try await makeTranscriber().transcribe(audio).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard token == generation else { return }
+            guard !text.isEmpty else { throw DictationError.noSpeechDetected }
+            insert(text)
+            reset()
+            haptics.success()
+        } catch is CancellationError {
+            return
+        } catch {
+            guard token == generation else { return }
+            reset()
+            haptics.warning()
+            notice = Self.notice(for: error)
+        }
+    }
+
+    /// Discards the recording (or a transcription in flight).
+    func cancelDictation() {
+        guard dictationState != .idle else { return }
+        generation += 1
+        startTask?.cancel()
+        transcribeTask?.cancel()
+        recorder?.cancel()
+        reset()
+        haptics.selection()
+    }
+
+    /// The recorder ended on its own (time limit): move on to transcription.
+    func recorderStopped() {
+        guard dictationState == .recording, !recorderIsActive else { return }
+        finishDictation()
+    }
+
+    private func reset() {
+        dictationState = .idle
+        recorder = nil
+        startTask = nil
+        transcribeTask = nil
+    }
+
+    private func insert(_ text: String) {
+        if draft.isEmpty || draft.last?.isWhitespace == true {
+            draft += text
+        } else {
+            draft += " " + text
+        }
+        insertionCount += 1
+    }
+
+    static func notice(for error: any Error) -> DictationNotice {
+        if let error = error as? DictationError { return DictationNotice(error) }
+        return DictationNotice(.failed(error.localizedDescription))
+    }
+}

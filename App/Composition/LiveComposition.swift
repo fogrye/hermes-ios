@@ -1,0 +1,45 @@
+import Foundation
+import HermesCore
+import HermesGateway
+import HermesMedia
+import HermesNetworking
+
+/// Builds the production object graph. The only place that knows the concrete service types.
+enum LiveComposition {
+    static func makeAppModel(options: LaunchOptions = .current) -> AppModel {
+        let store = KeychainAccountStore()
+        let preferences = Preferences()
+        return AppModel(
+            auth: AuthService(),
+            store: store,
+            presenter: WebAuthPresenter(),
+            options: options
+        ) { account, hooks in
+            let dashboard = DashboardClient(account: account, store: hooks.store, onSessionExpired: hooks.onSessionExpired)
+            let gateway = GatewayClient(connectionURL: { try await dashboard.gatewayConnectionURL() })
+            return AppSession(
+                account: account,
+                dashboard: dashboard,
+                gateway: gateway,
+                preferences: preferences,
+                media: .live,
+                signOut: hooks.signOut
+            )
+        }
+    }
+}
+
+extension MediaFactory {
+    /// Microphone + speech engines: the preferred engine first, the other one as fallback when it is unavailable.
+    static let live = MediaFactory(
+        makeRecorder: { VoiceRecorder() },
+        makeTranscriber: { engine, dashboard, profile in
+            let onDevice = OnDeviceSpeechTranscriber()
+            let server = ServerSpeechTranscriber(dashboard: dashboard, profile: profile)
+            switch engine {
+            case .onDevice: return FallbackSpeechTranscriber(primary: onDevice, fallback: server)
+            case .server: return FallbackSpeechTranscriber(primary: server, fallback: onDevice)
+            }
+        }
+    )
+}

@@ -1,0 +1,308 @@
+import Foundation
+import HermesCore
+import Synchronization
+import Testing
+@testable import Hermes
+
+@MainActor
+struct AppModelTests {
+    /// Records the hooks each created session received (newest last). `Mutex` is noncopyable, hence the class.
+    final class HookLog: Sendable {
+        private let storage = Mutex<[AppModel.SessionHooks]>([])
+        func withLock<R>(_ body: (inout [AppModel.SessionHooks]) -> R) -> R { storage.withLock { body(&$0) } }
+    }
+
+    /// Everything an `AppModel` test needs, with the session factory wired to fakes.
+    @MainActor final class Harness {
+        let auth: FakeAuth
+        let store: FakeAccountStore
+        let dashboard = FakeDashboard()
+        let gateway = FakeGateway()
+        let model: AppModel
+        let hooks = HookLog()
+
+        init(storedAccount: Account? = nil, options: LaunchOptions = LaunchOptions(), auth: FakeAuth = FakeAuth()) {
+            self.auth = auth
+            store = FakeAccountStore(account: storedAccount)
+            let dashboard = dashboard
+            let gateway = gateway
+            let hooks = hooks
+            let preferences = Preferences(defaults: UserDefaults(suiteName: "AppModelTests-\(UUID().uuidString)")!)
+            model = AppModel(
+                auth: auth, store: store, presenter: FakePresenter(), options: options, loginDebounce: .zero
+            ) { account, sessionHooks in
+                hooks.withLock { $0.append(sessionHooks) }
+                return AppSession(
+                    account: account, dashboard: dashboard, gateway: gateway, preferences: preferences,
+                    media: MediaFactory(
+                        makeRecorder: { FakeVoiceRecorder() },
+                        makeTranscriber: { _, _, _ in FakeTranscriber(result: .success("")) }
+                    ),
+                    sleep: noSleep,
+                    signOut: sessionHooks.signOut
+                )
+            }
+        }
+
+        var session: AppSession? {
+            if case let .signedIn(session) = model.phase { return session }
+            return nil
+        }
+
+        var login: LoginViewModel? {
+            if case let .signedOut(login) = model.phase { return login }
+            return nil
+        }
+    }
+
+    // MARK: Launch
+
+    @Test func startsInLaunchingUntilLaunchRuns() {
+        let h = Harness()
+        guard case .launching = h.model.phase else {
+            Issue.record("expected .launching")
+            return
+        }
+    }
+
+    @Test func noStoredAccountShowsLogin() async {
+        let h = Harness()
+        await h.model.launch()
+        #expect(h.login != nil)
+        #expect(h.login?.errorMessage == nil)
+        #expect(h.session == nil)
+        #expect(h.dashboard.calls.isEmpty, "no network without an account")
+    }
+
+    @Test func theUITestServerPrefillsTheLoginURL() async {
+        let h = Harness(options: LaunchOptions(prefilledServer: "http://127.0.0.1:9119"))
+        await h.model.launch()
+        #expect(h.login?.urlText == "http://127.0.0.1:9119")
+    }
+
+    @Test func resetStateClearsTheStoredAccountBeforeLoading() async {
+        let h = Harness(storedAccount: FakeAuth.account, options: LaunchOptions(resetState: true))
+        await h.model.launch()
+        #expect(h.store.account == nil)
+        #expect(h.login != nil)
+        #expect(h.session == nil)
+    }
+
+    @Test func storedAccountShowsTheMainUIAndIsValidatedWithMe() async {
+        let h = Harness(storedAccount: FakeAuth.account)
+        await h.model.launch()
+
+        #expect(h.session?.account == FakeAuth.account)
+        #expect(h.dashboard.calls == ["me"])
+        await h.session?.startTask?.value
+        #expect(h.gateway.calls == ["start"])
+        #expect(h.store.clearCount == 0)
+    }
+
+    @Test func anExpiredStoredAccountReturnsToLoginWithTheNoticeAndURL() async {
+        let h = Harness(storedAccount: FakeAuth.account)
+        h.dashboard.update { $0.meResult = .failure(AuthError.sessionExpired) }
+        await h.model.launch()
+
+        #expect(h.session == nil)
+        #expect(h.login?.errorMessage == "Your session expired. Sign in again.")
+        #expect(h.login?.urlText == "http://127.0.0.1:9119")
+        #expect(h.store.account == nil)
+        #expect(h.gateway.calls.last == "stop", "the gateway of the dead session is shut down")
+    }
+
+    @Test func beingOfflineAtLaunchDoesNotSignAnyoneOut() async {
+        let h = Harness(storedAccount: FakeAuth.account)
+        h.dashboard.update { $0.meResult = .failure(DashboardError.unreachable("offline")) }
+        await h.model.launch()
+
+        #expect(h.session != nil)
+        #expect(h.store.account == FakeAuth.account)
+        #expect(h.store.clearCount == 0)
+    }
+
+    @Test func aKeychainReadFailureFallsBackToLogin() async {
+        let h = Harness(storedAccount: FakeAuth.account)
+        h.store.state.withLock { $0.loadError = CocoaError(.fileReadNoPermission) }
+        await h.model.launch()
+        #expect(h.login != nil)
+    }
+
+    @Test func launchRunsOnlyOnce() async {
+        let h = Harness(storedAccount: FakeAuth.account)
+        await h.model.launch()
+        let first = h.session
+        await h.model.launch()
+        #expect(h.session === first)
+        #expect(h.dashboard.calls == ["me"])
+    }
+
+    // MARK: Sign-in
+
+    @Test func signingInSavesTheAccountAndEntersTheMainUI() async throws {
+        let h = Harness()
+        await h.model.launch()
+        let login = try #require(h.login)
+        login.urlText = "127.0.0.1:9119"
+        await login.continueTapped()
+        login.username = "tester"
+        login.password = "pw"
+        await login.signInWithPassword()
+
+        #expect(h.store.account == FakeAuth.account)
+        let session = try #require(h.session)
+        #expect(session.account == FakeAuth.account)
+        await session.startTask?.value
+        #expect(h.gateway.calls == ["start"])
+    }
+
+    @Test func sessionScreensChangeIdentityOnEveryTransition() async throws {
+        let h = Harness(storedAccount: FakeAuth.account)
+        let launching = h.model.phase.screenID
+        await h.model.launch()
+        let signedIn = h.model.phase.screenID
+        await h.model.signOut()
+        let signedOut = h.model.phase.screenID
+        #expect(Set([launching, signedIn, signedOut]).count == 3)
+    }
+
+    // MARK: Sign-out and expiry
+
+    @Test func signOutClearsTheKeychainStopsTheGatewayAndShowsLogin() async {
+        let h = Harness(storedAccount: FakeAuth.account)
+        await h.model.launch()
+        await h.session?.startTask?.value
+
+        await h.session?.settings.confirmSignOut()
+        #expect(h.session == nil)
+        #expect(h.store.account == nil)
+        #expect(h.gateway.calls == ["start", "stop"])
+        #expect(h.login?.errorMessage == nil, "a deliberate sign-out shows no notice")
+        #expect(h.login?.urlText == "http://127.0.0.1:9119")
+    }
+
+    @Test func signOutWithoutASessionDoesNothing() async {
+        let h = Harness()
+        await h.model.launch()
+        await h.model.signOut()
+        #expect(h.login != nil)
+        #expect(h.store.clearCount == 0)
+    }
+
+    @Test func theDashboardClientExpiringTheSessionSignsOutWithTheNotice() async throws {
+        let h = Harness(storedAccount: FakeAuth.account)
+        await h.model.launch()
+        let hook = try #require(h.hooks.withLock { $0.last })
+
+        hook.onSessionExpired()
+        #expect(await eventually { h.session == nil })
+        #expect(h.login?.errorMessage == "Your session expired. Sign in again.")
+        #expect(await eventually { h.store.account == nil }, "cleared once the session has been torn down")
+    }
+
+    @Test func aLateExpiryFromAnOldSessionCannotSignOutTheNewOne() async throws {
+        let h = Harness(storedAccount: FakeAuth.account)
+        await h.model.launch()
+        let oldHooks = try #require(h.hooks.withLock { $0.last })
+
+        await h.model.signOut()
+        let login = try #require(h.login)
+        login.urlText = "127.0.0.1:9119"
+        await login.continueTapped()
+        login.username = "tester"
+        login.password = "pw"
+        await login.signInWithPassword()
+        let newSession = try #require(h.session)
+
+        oldHooks.onSessionExpired()
+        await oldHooks.signOut()
+        for _ in 0..<50 { await Task.yield() }
+        #expect(h.session === newSession, "stale hooks are ignored")
+    }
+
+    @Test func expiryIsIdempotent() async throws {
+        let h = Harness(storedAccount: FakeAuth.account)
+        await h.model.launch()
+        let hook = try #require(h.hooks.withLock { $0.last })
+        hook.onSessionExpired()
+        hook.onSessionExpired()
+        #expect(await eventually { h.session == nil })
+        for _ in 0..<50 { await Task.yield() }
+        #expect(h.gateway.calls.filter { $0 == "stop" }.count == 1)
+    }
+
+    // MARK: Sign-out ordering
+
+    /// Snapshot taken by a store hook.
+    final class Recorder: Sendable {
+        private let storage = Mutex<[String]>([])
+        var value: [String] { storage.withLock { $0 } }
+        func set(_ calls: [String]) { storage.withLock { $0 = calls } }
+    }
+
+    @Test func signOutRevokesTheSessionStoreStopsTheGatewayThenClearsTheKeychain() async throws {
+        let h = Harness(storedAccount: FakeAuth.account)
+        await h.model.launch()
+        await h.session?.startTask?.value
+        let hook = try #require(h.hooks.withLock { $0.last })
+
+        // While the session is alive its client may persist refreshed tokens.
+        try hook.store.save(FakeAuth.account)
+        #expect(h.store.events == ["save"])
+
+        let recorder = Recorder()
+        let gateway = h.gateway
+        h.store.state.withLock { $0.onClear = { recorder.set(gateway.calls) } }
+        await h.session?.settings.confirmSignOut()
+
+        #expect(recorder.value == ["start", "stop"], "the gateway must be stopped before the Keychain is cleared")
+        #expect(h.store.events == ["save", "clear"])
+        #expect(h.store.account == nil)
+
+        // A refresh that completes after sign-out cannot resurrect the account.
+        try hook.store.save(FakeAuth.account)
+        #expect(h.store.account == nil)
+        #expect(h.store.events == ["save", "clear"])
+    }
+
+    @Test func expiryUsesTheSameOrdering() async throws {
+        let h = Harness(storedAccount: FakeAuth.account)
+        await h.model.launch()
+        await h.session?.startTask?.value
+        let recorder = Recorder()
+        let gateway = h.gateway
+        h.store.state.withLock { $0.onClear = { recorder.set(gateway.calls) } }
+        let hook = try #require(h.hooks.withLock { $0.last })
+
+        hook.onSessionExpired()
+        #expect(await eventually { h.session == nil && h.store.clearCount == 1 })
+        #expect(recorder.value == ["start", "stop"])
+        try hook.store.save(FakeAuth.account)
+        #expect(h.store.account == nil)
+    }
+
+    // MARK: Session wiring
+
+    @Test func connectionStatesDriveTheReconnectingFlag() async throws {
+        let h = Harness(storedAccount: FakeAuth.account)
+        await h.model.launch()
+        let session = try #require(h.session)
+        #expect(await eventually { session.connectionState == .connected })
+        #expect(!session.isReconnecting)
+
+        h.gateway.setConnectionState(.reconnecting(attempt: 2, retryIn: 2))
+        #expect(await eventually { session.isReconnecting })
+        h.gateway.setConnectionState(.connected)
+        #expect(await eventually { !session.isReconnecting })
+    }
+
+    @Test func beginIsIdempotent() async throws {
+        let h = Harness(storedAccount: FakeAuth.account)
+        await h.model.launch()
+        let session = try #require(h.session)
+        session.begin()
+        session.begin()
+        await session.startTask?.value
+        #expect(h.gateway.calls == ["start"])
+    }
+}

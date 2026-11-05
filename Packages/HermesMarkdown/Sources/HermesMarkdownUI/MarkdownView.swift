@@ -1,0 +1,226 @@
+import HermesMarkdown
+import SwiftUI
+
+/// Renders Markdown (assistant messages, reasoning) as native SwiftUI.
+///
+/// Cheap to re-render while streaming:
+/// - the text is parsed once per distinct string (process-wide cache keyed by the text; a view
+///   created with `isStreaming: true` keeps only its latest parse in its own state, so the
+///   hundreds of intermediate prefixes of a streamed answer never fill the shared cache),
+/// - every block is an `Equatable` view with a stable identity (its index), so appending to the
+///   last block never re-lays-out earlier blocks,
+/// - no `GeometryReader`s.
+public struct MarkdownView: View, Equatable {
+    private let markdown: String
+    private let style: MarkdownStyle
+    private let isStreaming: Bool
+
+    @State private var streamingMemo = StreamingParseMemo()
+
+    /// - Parameter isStreaming: pass `true` while the text is still growing; pass `false` (the
+    ///   default) for settled text so it is cached across view re-creation (lazy stacks).
+    public init(_ markdown: String, style: MarkdownStyle = .message, isStreaming: Bool = false) {
+        self.markdown = markdown
+        self.style = style
+        self.isStreaming = isStreaming
+    }
+
+    public nonisolated static func == (lhs: MarkdownView, rhs: MarkdownView) -> Bool {
+        lhs.markdown == rhs.markdown && lhs.style == rhs.style
+    }
+
+    private var blocks: [MarkdownBlock] {
+        guard isStreaming else { return MarkdownParseCache.blocks(for: markdown) }
+        return streamingMemo.blocks(for: markdown)
+    }
+
+    public var body: some View {
+        MarkdownBlocksView(
+            blocks: blocks,
+            style: style,
+            listDepth: 0,
+            spacing: style.blockSpacing
+        )
+        .font(style.bodyFont)
+        .foregroundStyle(style.foreground)
+        .textSelection(.enabled)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+// MARK: - Parse cache
+
+/// Immutable parse result stored in the cache.
+final class ParsedMarkdown: Sendable {
+    let blocks: [MarkdownBlock]
+    init(_ blocks: [MarkdownBlock]) { self.blocks = blocks }
+}
+
+/// Latest parse of one streaming view. A plain reference held in `@State`: it is a memo, not
+/// observed state, so updating it during `body` triggers no re-render.
+@MainActor
+final class StreamingParseMemo {
+    private var text: String?
+    private var parsed: [MarkdownBlock] = []
+
+    func blocks(for markdown: String) -> [MarkdownBlock] {
+        if text == markdown { return parsed }
+        // A settled string may already be cached (e.g. the view switched from streaming to done).
+        let result = MarkdownParseCache.cachedBlocks(for: markdown) ?? MarkdownParser.parse(markdown)
+        text = markdown
+        parsed = result
+        return result
+    }
+}
+
+/// Process-wide memo of `MarkdownParser.parse`. Views are re-created freely (lazy stacks, parent
+/// state changes); the parse must not be.
+enum MarkdownParseCache {
+    private static let storage = CacheBox()
+
+    static func cachedBlocks(for markdown: String) -> [MarkdownBlock]? {
+        if markdown.isEmpty { return [] }
+        return storage.cache.object(forKey: markdown as NSString)?.blocks
+    }
+
+    static func blocks(for markdown: String) -> [MarkdownBlock] {
+        if let hit = cachedBlocks(for: markdown) { return hit }
+        let parsed = ParsedMarkdown(MarkdownParser.parse(markdown))
+        storage.cache.setObject(parsed, forKey: markdown as NSString, cost: markdown.utf8.count)
+        return parsed.blocks
+    }
+
+    /// `NSCache` is documented as thread-safe, but is not declared `Sendable` on every platform.
+    private final class CacheBox: @unchecked Sendable {
+        let cache: NSCache<NSString, ParsedMarkdown> = {
+            let cache = NSCache<NSString, ParsedMarkdown>()
+            cache.countLimit = 256
+            cache.totalCostLimit = 8 * 1024 * 1024
+            return cache
+        }()
+    }
+}
+
+// MARK: - Blocks
+
+struct MarkdownBlocksView: View {
+    let blocks: [MarkdownBlock]
+    let style: MarkdownStyle
+    let listDepth: Int
+    let spacing: CGFloat
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: spacing) {
+            ForEach(blocks.indices, id: \.self) { index in
+                MarkdownBlockView(block: blocks[index], style: style, listDepth: listDepth).equatable()
+            }
+        }
+    }
+}
+
+struct MarkdownBlockView: View, Equatable {
+    let block: MarkdownBlock
+    let style: MarkdownStyle
+    let listDepth: Int
+
+    var body: some View {
+        switch block {
+        case .heading(let level, let text):
+            InlineText(source: text, style: style, font: style.headingFont(level: level))
+                .equatable()
+                .padding(.top, level <= 2 ? 4 : 2)
+                .accessibilityAddTraits(.isHeader)
+        case .paragraph(let text):
+            InlineText(source: text, style: style, font: style.bodyFont).equatable()
+        case .codeBlock(let language, let code):
+            CodeBlockView(code: code, language: language, style: style).equatable()
+        case .quote(let blocks):
+            MarkdownBlocksView(blocks: blocks, style: style, listDepth: listDepth, spacing: style.blockSpacing)
+                .padding(.leading, 12)
+                .overlay(alignment: .leading) {
+                    Capsule().fill(Color.secondary.opacity(0.4)).frame(width: 3)
+                }
+                .foregroundStyle(.secondary)
+        case .list(let list):
+            MarkdownListView(list: list, style: style, depth: listDepth).equatable()
+        case .table(let table):
+            MarkdownTableView(table: table, style: style).equatable()
+        case .thematicBreak:
+            Divider().padding(.vertical, 4)
+        }
+    }
+}
+
+// MARK: - Inline text
+
+struct InlineText: View, Equatable {
+    let source: String
+    let style: MarkdownStyle
+    let font: Font
+
+    var body: some View {
+        Text(InlineRenderer.render(source, codeFont: style.codeFont))
+            .font(font)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+// MARK: - Lists
+
+struct MarkdownListView: View, Equatable {
+    let list: MarkdownList
+    let style: MarkdownStyle
+    let depth: Int
+
+    @ScaledMetric(relativeTo: .body) private var unit: CGFloat = 10
+
+    nonisolated static func == (lhs: MarkdownListView, rhs: MarkdownListView) -> Bool {
+        lhs.list == rhs.list && lhs.style == rhs.style && lhs.depth == rhs.depth
+    }
+
+    private var markerWidth: CGFloat {
+        guard let start = list.start else { return unit * 1.2 }
+        let last = start + max(list.items.count - 1, 0)
+        let digits = String(max(last, start)).count
+        return unit * CGFloat(digits) + unit * 0.7
+    }
+
+    var body: some View {
+        let spacing = list.isLoose ? style.blockSpacing : style.tightSpacing
+        VStack(alignment: .leading, spacing: spacing) {
+            ForEach(list.items.indices, id: \.self) { index in
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    marker(for: index)
+                        .frame(minWidth: markerWidth, alignment: list.start == nil ? .center : .trailing)
+                    MarkdownBlocksView(
+                        blocks: list.items[index].blocks,
+                        style: style,
+                        listDepth: depth + 1,
+                        spacing: spacing
+                    )
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func marker(for index: Int) -> some View {
+        let item = list.items[index]
+        if let checked = item.checked {
+            Image(systemName: checked ? "checkmark.square.fill" : "square")
+                .foregroundStyle(checked ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                .accessibilityLabel(checked ? "Completed" : "Not completed")
+        } else if let start = list.start {
+            Text("\(start + index).")
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+        } else {
+            Text(depth == 0 ? "•" : "◦")
+                .fontWeight(.bold)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+        }
+    }
+}

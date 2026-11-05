@@ -7,6 +7,10 @@ final class FakeDashboard: DashboardServicing {
     struct State {
         var calls: [String] = []
         var sessionsResult: Result<SessionPage, any Error> = .success(SessionPage(sessions: [], total: 0))
+        /// Per-offset override of `sessionsResult` (pagination tests).
+        var sessionsByOffset: [Int: Result<SessionPage, any Error>] = [:]
+        /// `limit` of every `listSessions` call, in order.
+        var sessionLimits: [Int] = []
         var searchResult: Result<[SessionSummary], any Error> = .success([])
         var messagesResult: Result<[RawMessage], any Error> = .success([])
         var mutationError: (any Error)?
@@ -50,7 +54,8 @@ final class FakeDashboard: DashboardServicing {
     func modelInfo(profile: String?) async throws -> ModelInfo { try record("modelInfo") { $0.modelInfoResult } }
 
     func listSessions(profile: String?, limit: Int, offset: Int) async throws -> SessionPage {
-        try record("listSessions(offset:\(offset))") { $0.sessionsResult }
+        state.withLock { $0.sessionLimits.append(limit) }
+        return try record("listSessions(offset:\(offset))") { $0.sessionsByOffset[offset] ?? $0.sessionsResult }
     }
 
     func searchSessions(query: String, profile: String?, limit: Int) async throws -> [SessionSummary] {
@@ -102,10 +107,13 @@ final class FakeGateway: GatewayServicing {
         var connectionState: GatewayConnectionState = .connected
         var nextRuntimeID = 1
         var resumeRunning = false
+        var resumeOpenRequests: [ServerRequest] = []
         var resumeError: (any Error)?
         var submitResult: Result<SubmitReceipt, any Error> = .success(SubmitReceipt(status: .streaming, userRowID: 1))
         var bots: [BotProfile] = []
         var avatars: [String: Data] = [:]
+        /// Makes `listBots` throw.
+        var listBotsError: (any Error)?
         var approvalAnswers: [(id: String, choice: ApprovalChoice)] = []
         var clarifyAnswers: [(id: String, answers: [String: String]?)] = []
     }
@@ -186,7 +194,10 @@ final class FakeGateway: GatewayServicing {
         try state.withLock { state in
             state.calls.append("resume(\(storedID))")
             if let error = state.resumeError { throw error }
-            return LiveSession(runtimeID: "rt-\(storedID)", storedID: storedID, running: state.resumeRunning, model: "test-model")
+            return LiveSession(
+                runtimeID: "rt-\(storedID)", storedID: storedID, running: state.resumeRunning, model: "test-model",
+                openRequests: state.resumeOpenRequests
+            )
         }
     }
 
@@ -226,8 +237,9 @@ final class FakeGateway: GatewayServicing {
     }
 
     func listBots() async throws -> [BotProfile] {
-        state.withLock { state in
+        try state.withLock { state in
             state.calls.append("listBots")
+            if let error = state.listBotsError { throw error }
             return state.bots
         }
     }

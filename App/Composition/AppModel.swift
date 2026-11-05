@@ -1,0 +1,166 @@
+import Foundation
+import HermesCore
+import Observation
+
+/// Root of the app: decides between Login and the main UI, and moves between them.
+@MainActor
+@Observable
+final class AppModel {
+    enum Phase {
+        /// Reading the Keychain.
+        case launching
+        case signedOut(LoginViewModel)
+        case signedIn(AppSession)
+
+        /// Identity of the screen, so SwiftUI animates only real transitions.
+        var screenID: String {
+            switch self {
+            case .launching: "launching"
+            case let .signedOut(model): "signedOut-\(ObjectIdentifier(model).hashValue)"
+            case let .signedIn(session): "signedIn-\(ObjectIdentifier(session).hashValue)"
+            }
+        }
+    }
+
+    /// Callbacks and services a session needs from its owner.
+    struct SessionHooks {
+        /// The dashboard client could no longer authenticate (refresh failed). May be called from any thread.
+        var onSessionExpired: @Sendable () -> Void
+        var signOut: @MainActor () async -> Void
+        /// The store for this session's `DashboardClient`; revoked before sign-out clears the real one.
+        var store: any AccountStoring
+    }
+
+    typealias SessionFactory = @MainActor (Account, SessionHooks) -> AppSession
+
+    private(set) var phase: Phase = .launching
+
+    @ObservationIgnored private let auth: any AuthServicing
+    @ObservationIgnored private let store: any AccountStoring
+    @ObservationIgnored private let presenter: any BrowserAuthPresenting
+    @ObservationIgnored private let options: LaunchOptions
+    @ObservationIgnored private let makeSession: SessionFactory
+    @ObservationIgnored private let loginDebounce: Duration
+    @ObservationIgnored private var sessionGeneration = 0
+    @ObservationIgnored private var scopedStore: SessionScopedAccountStore?
+    /// Teardown of the previous session (stop gateway, then clear the Keychain). A new sign-in waits for it.
+    @ObservationIgnored private var teardown: Task<Void, Never>?
+
+    init(
+        auth: any AuthServicing,
+        store: any AccountStoring,
+        presenter: any BrowserAuthPresenting,
+        options: LaunchOptions = .current,
+        loginDebounce: Duration = .milliseconds(600),
+        makeSession: @escaping SessionFactory
+    ) {
+        self.auth = auth
+        self.store = store
+        self.presenter = presenter
+        self.options = options
+        self.loginDebounce = loginDebounce
+        self.makeSession = makeSession
+    }
+
+    // MARK: Launch
+
+    /// Loads the stored account and shows the main UI right away; the account is validated in the background.
+    /// Returns once validation finished.
+    func launch() async {
+        guard case .launching = phase else { return }
+        if options.resetState { try? store.clear() }
+        guard let account = try? store.load() else {
+            phase = .signedOut(makeLoginModel(initialURL: options.prefilledServer ?? "", notice: nil))
+            return
+        }
+        let session = enter(account)
+        await validate(session)
+    }
+
+    private func validate(_ session: AppSession) async {
+        do {
+            _ = try await session.dashboard.me()
+        } catch {
+            // Only an unrecoverable 401 ends the session; being offline must not sign anyone out.
+            if (error as? AuthError) == .sessionExpired { await expire(session) }
+        }
+    }
+
+    // MARK: Transitions
+
+    private func makeLoginModel(initialURL: String, notice: String?) -> LoginViewModel {
+        LoginViewModel(
+            auth: auth,
+            presenter: presenter,
+            initialURL: initialURL,
+            notice: notice,
+            debounce: loginDebounce
+        ) { [weak self] account in
+            await self?.completeSignIn(account)
+        }
+    }
+
+    private func completeSignIn(_ account: Account) async {
+        // Never race the previous session's Keychain clear.
+        await teardown?.value
+        // A Keychain failure must not block the user from working; they just sign in again next launch.
+        try? store.save(account)
+        enter(account)
+    }
+
+    @discardableResult
+    private func enter(_ account: Account) -> AppSession {
+        sessionGeneration += 1
+        let generation = sessionGeneration
+        let scoped = SessionScopedAccountStore(base: store)
+        scopedStore = scoped
+        let hooks = SessionHooks(
+            onSessionExpired: { [weak self] in
+                Task { @MainActor in await self?.expire(generation: generation) }
+            },
+            signOut: { [weak self] in
+                await self?.signOut(generation: generation)
+            },
+            store: scoped
+        )
+        let session = makeSession(account, hooks)
+        phase = .signedIn(session)
+        session.begin()
+        return session
+    }
+
+    /// Signs out of the current session: stops the gateway, clears the Keychain, back to Login.
+    func signOut() async {
+        await signOut(generation: sessionGeneration)
+    }
+
+    private func signOut(generation: Int) async {
+        guard generation == sessionGeneration, case let .signedIn(session) = phase else { return }
+        await leave(session, notice: nil)
+    }
+
+    private func expire(_ session: AppSession) async {
+        guard case let .signedIn(current) = phase, current === session else { return }
+        await expire(generation: sessionGeneration)
+    }
+
+    private func expire(generation: Int) async {
+        guard generation == sessionGeneration, case let .signedIn(session) = phase else { return }
+        await leave(session, notice: LoginViewModel.Message.sessionExpired)
+    }
+
+    /// Order matters: revoke the session's store (no more Keychain writes from its client), stop the session, and only
+    /// then clear the Keychain. The screen flips first so the transition starts immediately.
+    private func leave(_ session: AppSession, notice: String?) async {
+        sessionGeneration += 1
+        scopedStore?.revoke()
+        scopedStore = nil
+        phase = .signedOut(makeLoginModel(initialURL: session.account.server.description, notice: notice))
+        let task = Task { [store] in
+            await session.end()
+            try? store.clear()
+        }
+        teardown = task
+        await task.value
+    }
+}

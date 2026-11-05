@@ -1,0 +1,356 @@
+import Foundation
+import HermesCore
+
+/// Authenticated REST client for one signed-in account (backend contract §4).
+///
+/// Token handling: bearer tokens are refreshed proactively when `TokenSet.needsRefresh` and reactively on a 401
+/// (request is retried once). Concurrent callers share one refresh. When the account can no longer authenticate,
+/// `onSessionExpired` runs exactly once and calls throw `AuthError.sessionExpired`.
+public actor DashboardClient: DashboardServicing {
+    public private(set) var account: Account
+
+    private let store: (any AccountStoring)?
+    private let transport: any HTTPTransport
+    private let now: @Sendable () -> Date
+    private let onSessionExpired: @Sendable () -> Void
+    private var refreshTask: Task<Void, any Error>?
+    private var didExpire = false
+
+    private static let defaultTimeout: TimeInterval = 30
+    private static let transcribeTimeout: TimeInterval = 120
+    private static let messagePageSize = 500
+    private static let maxMessagePages = 200
+
+    public init(
+        account: Account,
+        store: (any AccountStoring)?,
+        transport: any HTTPTransport = URLSessionHTTPTransport(),
+        now: @escaping @Sendable () -> Date = Date.init,
+        onSessionExpired: @escaping @Sendable () -> Void
+    ) {
+        self.account = account
+        self.store = store
+        self.transport = transport
+        self.now = now
+        self.onSessionExpired = onSessionExpired
+    }
+
+    // MARK: Read endpoints
+
+    public func status() async throws -> ServerStatus {
+        try await getJSON("/api/status")
+    }
+
+    public func me() async throws -> UserIdentity {
+        try await getJSON("/api/auth/me")
+    }
+
+    public func modelInfo(profile: String?) async throws -> ModelInfo {
+        try await getJSON("/api/model/info", query: [profileItem(profile)])
+    }
+
+    public func listSessions(profile: String?, limit: Int, offset: Int) async throws -> SessionPage {
+        struct Envelope: Decodable {
+            var sessions: [SessionSummary]
+            var total: Int?
+        }
+        let envelope: Envelope = try await getJSON("/api/sessions", query: [
+            URLQueryItem(name: "limit", value: String(limit)),
+            URLQueryItem(name: "offset", value: String(offset)),
+            URLQueryItem(name: "order", value: "recent"),
+            URLQueryItem(name: "archived", value: "exclude"),
+            profileItem(profile),
+        ])
+        // The server back-fills pinned rows beyond `limit`; they are kept on purpose.
+        return SessionPage(sessions: envelope.sessions, total: envelope.total ?? envelope.sessions.count)
+    }
+
+    public func searchSessions(query: String, profile: String?, limit: Int) async throws -> [SessionSummary] {
+        struct Envelope: Decodable { var results: [SessionSummary] }
+        let envelope: Envelope = try await getJSON("/api/sessions/search", query: [
+            URLQueryItem(name: "q", value: query),
+            URLQueryItem(name: "limit", value: String(limit)),
+            profileItem(profile),
+        ])
+        return envelope.results
+    }
+
+    public func messages(sessionID: String, profile: String?) async throws -> [RawMessage] {
+        struct Envelope: Decodable {
+            struct Pagination: Decodable {
+                var limit: Int?
+                var returned: Int?
+            }
+
+            var messages: [RawMessage]
+            var pagination: Pagination?
+        }
+        var collected: [RawMessage] = []
+        var offset = 0
+        for _ in 0..<Self.maxMessagePages {
+            var query = [
+                profileItem(profile),
+                URLQueryItem(name: "limit", value: String(Self.messagePageSize)),
+                URLQueryItem(name: "order", value: "oldest"),
+            ]
+            if offset > 0 { query.append(URLQueryItem(name: "offset", value: String(offset))) }
+            let page: Envelope = try await getJSON("/api/sessions/\(sessionID)/messages", query: query)
+            collected += page.messages
+            // A full page (by the server's own page size) means there may be more.
+            let pageSize = page.pagination?.limit ?? Self.messagePageSize
+            guard !page.messages.isEmpty, page.messages.count >= pageSize else { return collected }
+            offset += page.messages.count
+        }
+        // Returning a silently truncated transcript would show a wrong history; refuse instead.
+        throw DashboardError.decoding("transcript too large: more than \(Self.maxMessagePages * Self.messagePageSize) messages")
+    }
+
+    // MARK: Fenced mutations
+
+    public func setPinned(_ pinned: Bool, sessionID: String, profile: String?) async throws {
+        try await patch(sessionID: sessionID, profile: profile, fields: ["pinned": pinned])
+    }
+
+    public func setArchived(_ archived: Bool, sessionID: String, profile: String?) async throws {
+        // Archiving also unpins, as Desktop does.
+        let fields: [String: Any] = archived ? ["archived": true, "pinned": false] : ["archived": false]
+        try await patch(sessionID: sessionID, profile: profile, fields: fields)
+    }
+
+    public func setUnread(_ unread: Bool, sessionID: String, profile: String?) async throws {
+        try await patch(sessionID: sessionID, profile: profile, fields: ["unread": unread])
+    }
+
+    public func rename(sessionID: String, title: String?, profile: String?) async throws {
+        try await patch(sessionID: sessionID, profile: profile, fields: ["title": title ?? ""])
+    }
+
+    public func deleteSession(sessionID: String, profile: String?) async throws {
+        do {
+            try await fenced(sessionID: sessionID, profile: profile) { snapshot, requestID in
+                var query = [
+                    profileItem(profile),
+                    URLQueryItem(name: "request_id", value: requestID),
+                    URLQueryItem(name: "expected_revision", value: String(snapshot.runtimeRevision)),
+                    URLQueryItem(name: "expected_generation", value: String(snapshot.runtimeGeneration)),
+                ]
+                query.removeAll { $0.value == nil }
+                return Call(method: .delete, path: "/api/sessions/\(sessionID)", query: query)
+            }
+        } catch DashboardError.notFound {
+            return  // Already gone: deleting is idempotent.
+        }
+    }
+
+    private func patch(sessionID: String, profile: String?, fields: [String: Any]) async throws {
+        try await fenced(sessionID: sessionID, profile: profile) { snapshot, requestID in
+            var body = fields
+            if let profile { body["profile"] = profile }
+            body["request_id"] = requestID
+            body["expected_revision"] = snapshot.runtimeRevision
+            body["expected_generation"] = snapshot.runtimeGeneration
+            return Call(method: .patch, path: "/api/sessions/\(sessionID)", body: serializeJSON(body))
+        }
+    }
+
+    /// snapshot → write carrying the snapshot's fence. A 409 that is not "identity required" means the session moved
+    /// between snapshot and write: take a fresh snapshot and retry once.
+    private func fenced(
+        sessionID: String, profile: String?, build: (MutationSnapshot, String) -> Call
+    ) async throws {
+        var retried = false
+        while true {
+            let snapshot: MutationSnapshot = try await getJSON(
+                "/api/sessions/\(sessionID)/mutation-snapshot", query: [profileItem(profile)]
+            )
+            guard snapshot.exists else { throw DashboardError.notFound }
+            let call = build(snapshot, UUID().uuidString.lowercased())
+            let (data, response) = try await send(call)
+            if response.statusCode == 409, !retried, !Self.requiresIdentity(data) {
+                retried = true
+                continue
+            }
+            try Self.ensureSuccess(data, response)
+            return
+        }
+    }
+
+    private static func requiresIdentity(_ data: Data) -> Bool {
+        String(data: data, encoding: .utf8)?.contains("mutation_identity_required") == true
+    }
+
+    // MARK: Media, transcription, gateway
+
+    public func media(path: String) async throws -> Data {
+        struct Envelope: Decodable {
+            var dataURL: String
+            enum CodingKeys: String, CodingKey { case dataURL = "data_url" }
+        }
+        let envelope: Envelope = try await getJSON("/api/media", query: [URLQueryItem(name: "path", value: path)])
+        guard let comma = envelope.dataURL.firstIndex(of: ","),
+              envelope.dataURL[..<comma].hasSuffix(";base64"),
+              let data = Data(base64Encoded: String(envelope.dataURL[envelope.dataURL.index(after: comma)...]))
+        else { throw DashboardError.decoding("/api/media returned a malformed data URL") }
+        return data
+    }
+
+    public func transcribe(audio: Data, mimeType: String, profile: String?) async throws -> String {
+        struct Envelope: Decodable { var transcript: String? }
+        let body = serializeJSON([
+            "data_url": "data:\(mimeType);base64,\(audio.base64EncodedString())",
+            "mime_type": mimeType,
+        ])
+        let call = Call(
+            method: .post, path: "/api/audio/transcribe", query: [profileItem(profile)], body: body,
+            timeout: Self.transcribeTimeout
+        )
+        let (data, response) = try await send(call)
+        if response.statusCode == 400, let detail = errorDetail(in: data), detail.hasPrefix("No STT provider") {
+            throw DashboardError.transcriptionUnavailable(detail)
+        }
+        try Self.ensureSuccess(data, response)
+        return try decodeJSON(Envelope.self, from: data).transcript ?? ""
+    }
+
+    public func gatewayConnectionURL() async throws -> URL {
+        let server = account.server
+        switch account.credential {
+        case .none:
+            return server.webSocketURL("/api/ws")
+        case let .sessionToken(token):
+            return server.webSocketURL("/api/ws", query: [URLQueryItem(name: "token", value: token)])
+        case .bearer:
+            struct Ticket: Decodable { var ticket: String }
+            let ticket: Ticket = try await decoded(Call(method: .post, path: "/api/auth/ws-ticket"))
+            return server.webSocketURL("/api/ws", query: [URLQueryItem(name: "ticket", value: ticket.ticket)])
+        }
+    }
+
+    // MARK: Request pipeline
+
+    private struct Call {
+        var method: HTTPMethod
+        var path: String
+        var query: [URLQueryItem] = []
+        var body: Data?
+        var timeout: TimeInterval = DashboardClient.defaultTimeout
+    }
+
+    private func profileItem(_ profile: String?) -> URLQueryItem {
+        URLQueryItem(name: "profile", value: profile?.nonEmpty)
+    }
+
+    private func getJSON<T: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> T {
+        try await decoded(Call(method: .get, path: path, query: query))
+    }
+
+    private func decoded<T: Decodable>(_ call: Call) async throws -> T {
+        let (data, response) = try await send(call)
+        try Self.ensureSuccess(data, response)
+        return try decodeJSON(T.self, from: data)
+    }
+
+    private static func ensureSuccess(_ data: Data, _ response: HTTPURLResponse) throws {
+        guard !(200..<300).contains(response.statusCode) else { return }
+        let detail = errorDetail(in: data)
+        switch response.statusCode {
+        case 404: throw DashboardError.notFound
+        case 409: throw DashboardError.conflict(detail ?? "Conflict")
+        default: throw DashboardError.http(status: response.statusCode, detail: detail)
+        }
+    }
+
+    private func urlRequest(for call: Call) -> URLRequest {
+        var request = URLRequest.make(
+            call.method, account.server.url(call.path, query: call.query), headers: account.credential.authorizationHeaders,
+            timeout: call.timeout
+        )
+        if let body = call.body {
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        return request
+    }
+
+    /// Sends `call` with the current credential: refresh first when the access token is about to expire, and once more
+    /// after a 401. Returns the raw response for the caller to interpret.
+    private func send(_ call: Call) async throws -> (Data, HTTPURLResponse) {
+        if didExpire { throw AuthError.sessionExpired }
+
+        if case let .bearer(tokens) = account.credential, tokens.needsRefresh(now: now()) {
+            do {
+                try await refresh(replacing: tokens.accessToken)
+            } catch AuthError.sessionExpired {
+                throw AuthError.sessionExpired
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                // Could not reach the refresh endpoint: the access token may still be good for this request.
+            }
+        }
+
+        let credentialUsed = account.credential
+        let first = try await transport.perform(urlRequest(for: call))
+        guard first.1.statusCode == 401 else { return first }
+
+        guard case let .bearer(tokens) = credentialUsed, tokens.refreshToken != nil else { throw expire() }
+        try await refresh(replacing: tokens.accessToken)
+        let second = try await transport.perform(urlRequest(for: call))
+        if second.1.statusCode == 401 { throw expire() }
+        return second
+    }
+
+    /// Single-flight refresh. `staleAccessToken` is the token that just failed (or is about to expire): when the
+    /// account already holds a different one, another caller refreshed in the meantime.
+    private func refresh(replacing staleAccessToken: String) async throws {
+        guard case let .bearer(current) = account.credential else { throw expire() }
+        guard current.accessToken == staleAccessToken else { return }
+        if let inFlight = refreshTask {
+            try await inFlight.value
+            return
+        }
+        guard let refreshToken = current.refreshToken else { throw expire() }
+        let task = Task { try await self.performRefresh(current: current, refreshToken: refreshToken) }
+        refreshTask = task
+        defer { refreshTask = nil }
+        try await task.value
+    }
+
+    private func performRefresh(current: TokenSet, refreshToken: String) async throws {
+        var body: [String: Any] = ["refresh_token": refreshToken]
+        if let provider = current.provider { body["provider"] = provider }
+        let request = URLRequest.make(.post, account.server.url("/auth/native/refresh"), json: body)
+        let (data, response) = try await transport.perform(request)
+        switch response.statusCode {
+        case 200..<300:
+            let tokens = try decodeJSON(NativeTokenResponse.self, from: data).tokenSet(fallback: current)
+            account.credential = .bearer(tokens)
+            persistIfStillSignedIn(replacing: current)
+        case 400, 401, 403:
+            throw expire()
+        default:
+            throw DashboardError.http(status: response.statusCode, detail: errorDetail(in: data))
+        }
+    }
+
+    /// Writes the rotated tokens only while the store still holds the credential they replace. A refresh that was in
+    /// flight during sign-out (store cleared) or an account switch must not resurrect the old account; the new tokens
+    /// then live in memory only. The check is load-then-save, so a clear racing in between the two calls could still
+    /// lose; the `AccountStoring` contract has no atomic compare-and-set.
+    private func persistIfStillSignedIn(replacing replaced: TokenSet) {
+        guard let store,
+              let stored = try? store.load(), stored.server == account.server,
+              case let .bearer(storedTokens) = stored.credential, storedTokens.accessToken == replaced.accessToken
+        else { return }
+        // A failed Keychain write must not break the live session; the next launch would sign in again.
+        try? store.save(account)
+    }
+
+    private func expire() -> AuthError {
+        if !didExpire {
+            didExpire = true
+            onSessionExpired()
+        }
+        return .sessionExpired
+    }
+}

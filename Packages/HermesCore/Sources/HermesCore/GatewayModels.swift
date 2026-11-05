@@ -8,11 +8,14 @@ public struct GatewayEvent: Hashable, Sendable {
     public var sessionID: String?
     public var seq: Int?
     public var kind: Kind
+    /// `message.delta` only: UTF-16 offset of the delta inside its `(turn_id, segment)`; used to drop re-sent text.
+    public var offset: Int?
 
-    public init(sessionID: String?, seq: Int? = nil, kind: Kind) {
+    public init(sessionID: String?, seq: Int? = nil, kind: Kind, offset: Int? = nil) {
         self.sessionID = sessionID
         self.seq = seq
         self.kind = kind
+        self.offset = offset
     }
 
     public enum Kind: Hashable, Sendable {
@@ -110,14 +113,18 @@ public struct ApprovalRequest: Hashable, Sendable {
     public var description: String
     public var choices: [ApprovalChoice]
     public var toolName: String?
+    /// The approval queue's own id (`params.request_id`); `approval.cancelled` events list these, not the `srq-…` id.
+    public var approvalRequestID: String?
 
-    public init(id: String, sessionID: String?, command: String, description: String, choices: [ApprovalChoice], toolName: String?) {
+    public init(id: String, sessionID: String?, command: String, description: String, choices: [ApprovalChoice], toolName: String?,
+                approvalRequestID: String? = nil) {
         self.id = id
         self.sessionID = sessionID
         self.command = command
         self.description = description
         self.choices = choices
         self.toolName = toolName
+        self.approvalRequestID = approvalRequestID
     }
 }
 
@@ -175,6 +182,9 @@ public enum GatewayConnectionState: Hashable, Sendable {
     case connected
     /// Lost the socket; retrying after `retryIn` seconds.
     case reconnecting(attempt: Int, retryIn: TimeInterval)
+    /// Terminal: the server rejected authentication (ticket refused, HTTP 401/403, close code 4401/4403).
+    /// The client stopped retrying; the app should re-authenticate or sign out. `start()` begins again.
+    case failed(reason: String)
 }
 
 /// `session.create` / `session.resume` result.
@@ -185,12 +195,16 @@ public struct LiveSession: Hashable, Sendable {
     public var storedID: String
     public var running: Bool
     public var model: String?
+    /// Approval / clarify requests the server still waits on for this session (`open_requests` of `session.resume`).
+    /// Authoritative after a (re)attach: replace any locally pending requests with this list.
+    public var openRequests: [ServerRequest]
 
-    public init(runtimeID: String, storedID: String, running: Bool, model: String?) {
+    public init(runtimeID: String, storedID: String, running: Bool, model: String?, openRequests: [ServerRequest] = []) {
         self.runtimeID = runtimeID
         self.storedID = storedID
         self.running = running
         self.model = model
+        self.openRequests = openRequests
     }
 }
 

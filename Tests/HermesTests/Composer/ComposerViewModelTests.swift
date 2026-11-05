@@ -1,0 +1,311 @@
+import Foundation
+import HermesCore
+import Synchronization
+import Testing
+@testable import Hermes
+
+/// Counts transcription calls and can hold them open until released.
+private final class GatedTranscriber: SpeechTranscribing {
+    private let state = Mutex((calls: 0, continuations: [CheckedContinuation<Void, Never>](), open: false))
+    let text: String
+
+    init(text: String) { self.text = text }
+
+    var calls: Int { state.withLock { $0.calls } }
+
+    func release() {
+        let waiting = state.withLock { state -> [CheckedContinuation<Void, Never>] in
+            state.open = true
+            defer { state.continuations = [] }
+            return state.continuations
+        }
+        waiting.forEach { $0.resume() }
+    }
+
+    func transcribe(_ audio: RecordedAudio) async throws -> String {
+        state.withLock { $0.calls += 1 }
+        await withCheckedContinuation { continuation in
+            let resumeNow = state.withLock { state -> Bool in
+                if state.open { return true }
+                state.continuations.append(continuation)
+                return false
+            }
+            if resumeNow { continuation.resume() }
+        }
+        return text
+    }
+}
+
+@MainActor
+private final class HapticLog {
+    var events: [String] = []
+
+    var haptics: ComposerHaptics {
+        ComposerHaptics(
+            send: { self.events.append("send") }, recordStart: { self.events.append("recordStart") },
+            recordStop: { self.events.append("recordStop") }, success: { self.events.append("success") },
+            warning: { self.events.append("warning") }, selection: { self.events.append("selection") }
+        )
+    }
+}
+
+@MainActor
+@Suite("ComposerViewModel")
+struct ComposerViewModelTests {
+    private let recorder = FakeVoiceRecorder()
+
+    private func make(
+        transcriber: any SpeechTranscribing = FakeTranscriber(result: .success("hello world")),
+        haptics: ComposerHaptics = .none,
+        seed: Int = 3
+    ) -> ComposerViewModel {
+        let recorder = recorder
+        return ComposerViewModel(makeRecorder: { recorder }, makeTranscriber: { transcriber }, haptics: haptics, placeholderSeed: seed)
+    }
+
+    // MARK: Placeholder & primary action
+
+    @Test("placeholders come from the right list, stay stable and switch to follow-ups")
+    func placeholders() {
+        let composer = make(seed: 4)
+        let first = composer.placeholder
+        #expect(ComposerViewModel.newChatPlaceholders.contains(first))
+        #expect(composer.placeholder == first)
+        composer.draft = "typing does not reshuffle"
+        #expect(composer.placeholder == first)
+
+        composer.hasConversation = true
+        let followUp = composer.placeholder
+        #expect(ComposerViewModel.followUpPlaceholders.contains(followUp))
+        #expect(composer.placeholder == followUp)
+
+        composer.isReconnecting = true
+        #expect(composer.placeholder == "Reconnecting to Hermes…")
+        composer.isReconnecting = false
+        #expect(composer.placeholder == followUp)
+    }
+
+    @Test("different seeds pick different placeholders")
+    func placeholderSeeds() {
+        let picks = Set((0..<ComposerViewModel.newChatPlaceholders.count).map { make(seed: $0).placeholder })
+        #expect(picks.count == ComposerViewModel.newChatPlaceholders.count)
+    }
+
+    @Test("primary action: dictate when idle and empty, send with content, stop while running and empty")
+    func primaryActionMatrix() {
+        let composer = make()
+        #expect(composer.primaryAction == .dictate)
+
+        composer.draft = "  \n"
+        #expect(composer.primaryAction == .dictate, "whitespace is not content")
+
+        composer.draft = "hi"
+        #expect(composer.primaryAction == .send)
+        composer.isTurnRunning = true
+        #expect(composer.primaryAction == .send, "typing while a turn runs queues a message")
+
+        composer.draft = ""
+        #expect(composer.primaryAction == .stop)
+
+        composer.add(Fixture.image())
+        #expect(composer.primaryAction == .send, "an attachment alone is sendable")
+        composer.isTurnRunning = false
+        #expect(composer.isSendEnabled)
+    }
+
+    // MARK: Attachments
+
+    @Test("attachments load in the background, then become part of the sendable content")
+    func attachmentLoading() async {
+        let composer = make()
+        let image = Fixture.image()
+        composer.attach { image }
+        #expect(composer.loadingAttachmentCount == 1)
+        #expect(composer.primaryAction == .send)
+        #expect(!composer.isSendEnabled, "send waits for the attachment")
+
+        #expect(await eventually { composer.attachments.count == 1 })
+        #expect(composer.loadingAttachmentCount == 0)
+        #expect(composer.isSendEnabled)
+
+        composer.removeAttachment(id: image.id)
+        #expect(composer.attachments.isEmpty)
+    }
+
+    private struct LoadFailure: LocalizedError {
+        var errorDescription: String? { "That file is too large." }
+    }
+
+    @Test("a failing attachment load reports a user-facing error and adds nothing")
+    func attachmentFailure() async {
+        let composer = make()
+        composer.attach { throw LoadFailure() }
+        #expect(await eventually { composer.loadingAttachmentCount == 0 })
+        #expect(composer.attachmentError == "That file is too large.")
+        #expect(composer.attachments.isEmpty)
+    }
+
+    @Test("taking the content trims the text and clears the composer; restoring brings it back in front of new typing")
+    func takeAndRestore() {
+        let composer = make()
+        let file = Fixture.file()
+        composer.draft = "  hello \n"
+        composer.add(file)
+
+        let content = composer.takeContent()
+        #expect(content?.text == "hello")
+        #expect(content?.attachments.map(\.id) == [file.id])
+        #expect(composer.draft.isEmpty && composer.attachments.isEmpty)
+        #expect(composer.takeContent() == nil)
+
+        composer.draft = "next thought"
+        composer.restore(text: "hello", attachments: [file])
+        #expect(composer.draft == "hello\nnext thought")
+        #expect(composer.attachments.map(\.id) == [file.id])
+    }
+
+    // MARK: Dictation
+
+    @Test("dictation records, transcribes, appends the text to the draft and never sends")
+    func dictationHappyPath() async {
+        let log = HapticLog()
+        let composer = make(haptics: log.haptics)
+        composer.draft = "Please"
+
+        composer.startDictation()
+        #expect(composer.dictationState == .recording)
+        #expect(await eventually { recorder.isRecording })
+        recorder.level = 0.4
+        recorder.elapsed = 3
+        #expect(composer.level == 0.4 && composer.elapsed == 3)
+
+        composer.finishDictation()
+        #expect(composer.dictationState == .transcribing)
+        #expect(await eventually { composer.dictationState == .idle })
+
+        #expect(composer.draft == "Please hello world")
+        #expect(composer.insertionCount == 1)
+        #expect(composer.notice == nil)
+        #expect(log.events == ["recordStart", "recordStop", "success"])
+    }
+
+    @Test("dictation into an empty draft inserts the bare transcript")
+    func dictationIntoEmptyDraft() async {
+        let composer = make()
+        composer.startDictation()
+        composer.finishDictation()
+        #expect(await eventually { composer.dictationState == .idle })
+        #expect(composer.draft == "hello world")
+    }
+
+    @Test("a denied microphone permission explains itself and offers Settings")
+    func permissionDenied() async {
+        recorder.startError = .microphonePermissionDenied
+        let composer = make()
+        composer.startDictation()
+        #expect(await eventually { composer.dictationState == .idle })
+        #expect(composer.notice?.message == "Microphone permission was denied.")
+        #expect(composer.notice?.offersSettings == true)
+        #expect(composer.recorder == nil)
+    }
+
+    @Test("a silent recording reports 'No speech detected', whether the recorder or the engine says so")
+    func noSpeech() async {
+        let fromRecorder = make()
+        recorder.stopResult = .failure(.noSpeechDetected)
+        fromRecorder.startDictation()
+        fromRecorder.finishDictation()
+        #expect(await eventually { fromRecorder.dictationState == .idle })
+        #expect(fromRecorder.notice?.message == "No speech detected. Try recording again.")
+
+        let recorder2 = FakeVoiceRecorder()
+        let fromEngine = ComposerViewModel(
+            makeRecorder: { recorder2 }, makeTranscriber: { FakeTranscriber(result: .success("   ")) }
+        )
+        fromEngine.startDictation()
+        fromEngine.finishDictation()
+        #expect(await eventually { fromEngine.dictationState == .idle })
+        #expect(fromEngine.notice?.message == "No speech detected. Try recording again.")
+        #expect(fromEngine.draft.isEmpty)
+    }
+
+    @Test("an unavailable or failing engine says so and keeps the draft untouched")
+    func transcriptionErrors() async {
+        let unavailable = make(transcriber: FakeTranscriber(result: .failure(.transcriptionUnavailable("no model"))))
+        unavailable.draft = "keep"
+        unavailable.startDictation()
+        unavailable.finishDictation()
+        #expect(await eventually { unavailable.dictationState == .idle })
+        #expect(unavailable.notice?.message == "Voice transcription is unavailable. Try the other dictation engine in Settings.")
+        #expect(unavailable.draft == "keep")
+
+        let recorder2 = FakeVoiceRecorder()
+        let failing = ComposerViewModel(
+            makeRecorder: { recorder2 }, makeTranscriber: { FakeTranscriber(result: .failure(.failed("boom"))) }
+        )
+        failing.startDictation()
+        failing.finishDictation()
+        #expect(await eventually { failing.dictationState == .idle })
+        #expect(failing.notice?.message == "Voice transcription failed. Try recording again.")
+    }
+
+    @Test("cancelling a recording discards it")
+    func cancelRecording() async {
+        let composer = make()
+        composer.startDictation()
+        #expect(await eventually { recorder.isRecording })
+
+        composer.cancelDictation()
+        #expect(composer.dictationState == .idle)
+        #expect(recorder.cancelCount == 1)
+        #expect(!recorder.isRecording)
+        #expect(composer.draft.isEmpty)
+    }
+
+    @Test("cancelling during transcription drops the late result")
+    func cancelTranscription() async {
+        let transcriber = GatedTranscriber(text: "late words")
+        let composer = make(transcriber: transcriber)
+        composer.startDictation()
+        #expect(await eventually { recorder.isRecording })
+        composer.finishDictation()
+        #expect(await eventually { transcriber.calls == 1 })
+
+        composer.cancelDictation()
+        transcriber.release()
+        for _ in 0..<200 { await Task.yield() }
+
+        #expect(composer.dictationState == .idle)
+        #expect(composer.draft.isEmpty, "a cancelled transcription must not insert text")
+        #expect(composer.insertionCount == 0)
+    }
+
+    @Test("the recorder stopping on its own (time limit) moves on to transcription")
+    func recorderTimeLimit() async {
+        let composer = make()
+        composer.startDictation()
+        #expect(await eventually { recorder.isRecording })
+        composer.recorderStopped()
+        #expect(composer.dictationState == .recording, "still recording: nothing to do")
+
+        recorder.isRecording = false
+        composer.recorderStopped()
+        #expect(await eventually { composer.dictationState == .idle })
+        #expect(composer.draft == "hello world")
+    }
+
+    @Test("a second dictation can start after an error")
+    func dictationRecovers() async {
+        recorder.startError = .noMicrophone
+        let composer = make()
+        composer.startDictation()
+        #expect(await eventually { composer.dictationState == .idle })
+        #expect(composer.notice?.message == "No microphone is available.")
+
+        recorder.startError = nil
+        composer.startDictation()
+        #expect(composer.notice == nil)
+        #expect(composer.dictationState == .recording)
+        #expect(await eventually { recorder.isRecording })
+    }
+}

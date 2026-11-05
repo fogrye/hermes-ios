@@ -1,0 +1,49 @@
+import SwiftUI
+
+/// Shared look: system semantic colors plus the Hermes amber accent (the `AccentColor` asset, tuned per appearance).
+enum Theme {
+    enum Spacing {
+        nonisolated static let xxs: CGFloat = 2
+        nonisolated static let xs: CGFloat = 4
+        nonisolated static let s: CGFloat = 8
+        nonisolated static let m: CGFloat = 12
+        nonisolated static let l: CGFloat = 16
+        nonisolated static let xl: CGFloat = 24
+        nonisolated static let xxl: CGFloat = 32
+    }
+
+    enum Radius {
+        nonisolated static let small: CGFloat = 8
+        nonisolated static let medium: CGFloat = 12
+        nonisolated static let large: CGFloat = 16
+        nonisolated static let bubble: CGFloat = 18
+    }
+
+    /// Tinted surface behind the user's own messages.
+    static var userBubble: Color { Color.accentColor.opacity(0.16) }
+    /// Card surface on grouped backgrounds.
+    static var cardBackground: Color { Color(.secondarySystemGroupedBackground) }
+    static var warningTint: Color { Color.orange.opacity(0.14) }
+    static var errorTint: Color { Color.red.opacity(0.12) }
+}
+
+extension Color {
+    /// `#RRGGBB` / `RRGGBB`; `nil` for anything else.
+    init?(hex: String) {
+        var text = hex.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.hasPrefix("#") { text.removeFirst() }
+        guard text.count == 6, let value = UInt32(text, radix: 16) else { return nil }
+        self.init(
+            red: Double((value >> 16) & 0xFF) / 255,
+            green: Double((value >> 8) & 0xFF) / 255,
+            blue: Double(value & 0xFF) / 255
+        )
+    }
+
+    /// A stable, pleasant color for `name` (avatars without an explicit color).
+    static func avatarColor(for name: String) -> Color {
+        // Sum of scalars: stable across launches, unlike `hashValue`.
+        let seed = name.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) % 360 }
+        return Color(hue: Double(seed) / 360, saturation: 0.5, brightness: 0.78)
+    }
+}
