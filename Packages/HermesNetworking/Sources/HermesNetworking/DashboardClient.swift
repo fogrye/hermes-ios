@@ -1,5 +1,6 @@
 import Foundation
 import HermesCore
+import os
 
 /// Authenticated REST client for one signed-in account (backend contract §4).
 ///
@@ -62,6 +63,10 @@ public actor DashboardClient: DashboardServicing {
             profileItem(profile),
         ])
         // The server back-fills pinned rows beyond `limit`; they are kept on purpose.
+        Self.log.info("""
+            sessions page offset=\(offset) profile=\(profile ?? "-", privacy: .public) rows=\(envelope.sessions.count) \
+            pinned=\(envelope.sessions.filter(\.pinned).count) total=\(envelope.total ?? -1)
+            """)
         return SessionPage(sessions: envelope.sessions, total: envelope.total ?? envelope.sessions.count)
     }
 
@@ -256,9 +261,14 @@ public actor DashboardClient: DashboardServicing {
         return try decodeJSON(T.self, from: data)
     }
 
+    private static let log = Logger(subsystem: "xyz.kuvshynov.hermes", category: "dashboard")
+
     private static func ensureSuccess(_ data: Data, _ response: HTTPURLResponse) throws {
         guard !(200..<300).contains(response.statusCode) else { return }
         let detail = errorDetail(in: data)
+        log.error("""
+            HTTP \(response.statusCode) \(response.url?.path ?? "?", privacy: .public): \(detail ?? "-", privacy: .public)
+            """)
         switch response.statusCode {
         case 404: throw DashboardError.notFound
         case 409: throw DashboardError.conflict(detail ?? "Conflict")
