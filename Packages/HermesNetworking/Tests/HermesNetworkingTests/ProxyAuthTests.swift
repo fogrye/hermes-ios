@@ -104,16 +104,55 @@ struct ProxyDiscoveryTests {
 struct ProxySignInTests {
     private final class ScriptedPresenter: ProxyAuthPresenting {
         let result: Result<[ProxyCookie], any Error>
+        /// Cookie sets the "web view" reports to `accepts` while the user signs in.
+        let candidates: [[ProxyCookie]]
         let urls = Mutex<[URL]>([])
+        let answers = Mutex<[Bool]>([])
 
-        init(result: Result<[ProxyCookie], any Error>) {
+        init(result: Result<[ProxyCookie], any Error>, candidates: [[ProxyCookie]] = []) {
             self.result = result
+            self.candidates = candidates
         }
 
-        func signIn(at url: URL) async throws -> [ProxyCookie] {
+        func signIn(at url: URL, accepts: @escaping @Sendable ([ProxyCookie]) async -> Bool) async throws -> [ProxyCookie] {
             urls.withLock { $0.append(url) }
+            for candidate in candidates {
+                let answer = await accepts(candidate)
+                answers.withLock { $0.append(answer) }
+            }
             return try result.get()
         }
+
+        func authenticate<T: Sendable>(at url: URL, until: @escaping @Sendable () async throws -> T) async throws -> T {
+            try await until()
+        }
+    }
+
+    /// While the user is still on the proxy's pages the gateway keeps redirecting; once the proxy's session cookie is
+    /// there, it answers. `accepts` is how the web view learns that without guessing from URLs.
+    @Test func theAcceptsProbeAsksTheGatewayWithEachCookieSet() async throws {
+        let transport = FakeHTTPTransport { request in
+            request.header("Cookie")?.contains("authelia_session=SESSION") == true ? .json(statusJSON) : autheliaRedirect
+        }
+        let anonymous = ProxyCookie(name: "authelia_session", value: "ANON", domain: ".kuvsh.pro", isSecure: true)
+        let presenter = ScriptedPresenter(result: .success(cookies), candidates: [[], [anonymous], cookies])
+        _ = try await AuthService(transport: transport).signInThroughProxy(server: proxiedServer, presenter: presenter)
+
+        #expect(presenter.answers.withLock { $0 } == [false, false, true])
+        #expect(transport.requests.map { $0.header("Cookie") } == [
+            nil, "authelia_session=ANON", "authelia_session=SESSION", "authelia_session=SESSION",
+        ], "three probes plus the final verification")
+        #expect(transport.requests.allSatisfy { !$0.followRedirects })
+    }
+
+    @Test func aFailingProbeIsJustNo() async throws {
+        let transport = FakeHTTPTransport { request in
+            if request.header("Cookie") == nil { throw URLError(.notConnectedToInternet) }
+            return .json(statusJSON)
+        }
+        let presenter = ScriptedPresenter(result: .success(cookies), candidates: [[]])
+        _ = try await AuthService(transport: transport).signInThroughProxy(server: proxiedServer, presenter: presenter)
+        #expect(presenter.answers.withLock { $0 } == [false])
     }
 
     @Test func loadsTheGatewayURLAndReturnsCookiesTheGatewayAccepts() async throws {

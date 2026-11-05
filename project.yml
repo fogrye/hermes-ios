@@ -51,6 +51,13 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         INFOPLIST_KEY_CFBundleDisplayName: Hermes
         SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    # Passkeys in the proxy sign-in web view: WebKit hands WebAuthn to the platform only for relying parties the app is
+    # associated with (webcredentials). The RP ID is the proxy portal's host; the portal must serve the AASA file.
+    entitlements:
+      path: App/Supporting/Hermes.entitlements
+      properties:
+        com.apple.developer.associated-domains:
+          - webcredentials:auth.kuvsh.pro
     info:
       path: App/Supporting/Info.plist
       properties:

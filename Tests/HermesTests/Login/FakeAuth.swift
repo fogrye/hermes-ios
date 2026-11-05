@@ -79,7 +79,7 @@ final class FakeAuth: AuthServicing {
 
     func signInThroughProxy(server: ServerAddress, presenter: any ProxyAuthPresenting) async throws -> [ProxyCookie] {
         state.withLock { $0.calls.append("proxy(\(server))") }
-        return try await presenter.signIn(at: server.baseURL)
+        return try await presenter.signIn(at: server.baseURL) { _ in true }
     }
 
     func behindProxy(_ cookies: [ProxyCookie]) -> any AuthServicing {
@@ -91,7 +91,8 @@ final class FakeAuth: AuthServicing {
     }
 
     func signInWithBrowser(server: ServerAddress, provider: String?, presenter: any BrowserAuthPresenting) async throws -> Account {
-        try record("browser(\(provider ?? "nil"))", via: []) { $0.browserResult }
+        try await presenter.authenticate(at: server.baseURL) { () }
+        return try record("browser(\(provider ?? "nil"))", via: []) { $0.browserResult }
     }
 
     func signInWithSessionToken(server: ServerAddress, token: String) async throws -> Account {
@@ -125,7 +126,8 @@ struct ProxiedFakeAuth: AuthServicing {
     }
 
     func signInWithBrowser(server: ServerAddress, provider: String?, presenter: any BrowserAuthPresenting) async throws -> Account {
-        try base.record("browser(\(provider ?? "nil"))", via: cookies) { $0.browserResult }
+        try await presenter.authenticate(at: server.baseURL) { () }
+        return try base.record("browser(\(provider ?? "nil"))", via: cookies) { $0.browserResult }
     }
 
     func signInWithSessionToken(server: ServerAddress, token: String) async throws -> Account {
@@ -137,28 +139,52 @@ struct ProxiedFakeAuth: AuthServicing {
     }
 }
 
-struct FakePresenter: BrowserAuthPresenting {
+/// Stands in for the system browser sheet (ASWebAuthenticationSession).
+final class FakePresenter: BrowserAuthPresenting {
+    private let shown = Mutex<[URL]>([])
+
+    /// URLs this presenter was asked to show.
+    var urls: [URL] { shown.withLock { $0 } }
+
     // `@concurrent` spells out what HermesCore (compiled without NonisolatedNonsendingByDefault) declares.
     func authenticate<T: Sendable>(at url: URL, until: @escaping @Sendable @concurrent () async throws -> T) async throws -> T {
-        try await until()
+        shown.withLock { $0.append(url) }
+        return try await until()
     }
 }
 
-/// Stands in for the proxy sign-in sheet: "the user signs in" by returning `result`.
+/// Stands in for the proxy sign-in sheet: "the user signs in" by returning `result`. Also the browser sign-in sheet
+/// that shares the proxy's web view.
 final class FakeProxyPresenter: ProxyAuthPresenting {
-    private let state = Mutex<(result: Result<[ProxyCookie], any Error>, urls: [URL])>((.success([FakeAuth.proxyCookie]), []))
-
-    init(result: Result<[ProxyCookie], any Error> = .success([FakeAuth.proxyCookie])) {
-        state.withLock { $0.result = result }
+    private struct State {
+        var result: Result<[ProxyCookie], any Error>
+        var urls: [URL] = []
+        var browserURLs: [URL] = []
     }
 
-    var urls: [URL] { state.withLock { $0.urls } }
+    private let state: Mutex<State>
 
-    func signIn(at url: URL) async throws -> [ProxyCookie] {
+    init(result: Result<[ProxyCookie], any Error> = .success([FakeAuth.proxyCookie])) {
+        state = Mutex(State(result: result))
+    }
+
+    /// URLs shown for the proxy sign-in.
+    var urls: [URL] { state.withLock { $0.urls } }
+    /// URLs shown for Hermes' browser sign-in.
+    var browserURLs: [URL] { state.withLock { $0.browserURLs } }
+
+    func signIn(
+        at url: URL, accepts: @escaping @Sendable @concurrent ([ProxyCookie]) async -> Bool
+    ) async throws -> [ProxyCookie] {
         try state.withLock { state in
             state.urls.append(url)
             return try state.result.get()
         }
+    }
+
+    func authenticate<T: Sendable>(at url: URL, until: @escaping @Sendable @concurrent () async throws -> T) async throws -> T {
+        state.withLock { $0.browserURLs.append(url) }
+        return try await until()
     }
 }
 

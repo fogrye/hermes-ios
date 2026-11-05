@@ -227,33 +227,56 @@ final class LoginViewModel {
         } catch {
             guard generation == discoveryGeneration else { return }
             stage = .address
+            AuthLog.logger.error("discovery failed for \(address.description, privacy: .public): \(String(describing: error), privacy: .public)")
             if reportFailure { errorMessage = Self.discoveryMessage(for: error) }
         }
     }
 
     // MARK: Sign-in proxy
 
-    /// Signs in to the proxy in front of the gateway, then continues with normal Hermes discovery through it.
+    /// Signs in to the proxy in front of the gateway, then continues with normal Hermes discovery through it. When Hermes
+    /// then offers exactly one way in, an interactive provider (typically the same identity provider as the proxy), its
+    /// browser sign-in starts right away in the same kind of sheet.
     func signInThroughProxy() async {
         guard case let .proxy(proxied) = stage, !isBusy else { return }
-        let generation = discoveryGeneration
         activity = .proxy
         errorMessage = nil
-        defer { activity = nil }
+        let automatic = await completeProxyStep(proxied)
+        activity = nil
+        if let automatic {
+            AuthLog.logger.info("continuing with the only browser provider \(automatic.name, privacy: .public)")
+            await signInWithBrowser(provider: automatic)
+        }
+    }
+
+    /// The proxy sheet and the discovery behind it. Returns the provider to continue with automatically, if any.
+    private func completeProxyStep(_ proxied: AuthDiscovery) async -> AuthProviderInfo? {
+        let generation = discoveryGeneration
         do {
+            AuthLog.logger.info("proxy sign-in starting for \(proxied.server.description, privacy: .public)")
             let cookies = try await auth.signInThroughProxy(server: proxied.server, presenter: proxyPresenter)
+            AuthLog.logger.info("proxy sign-in returned \(cookies.count) cookies: \(cookies.map(\.name).joined(separator: ","), privacy: .public)")
             let discovery = try await auth.behindProxy(cookies).discover(proxied.server)
-            guard generation == discoveryGeneration else { return }
+            guard generation == discoveryGeneration else { return nil }
             guard !discovery.isBehindSignInProxy else { throw AuthError.proxySignInFailed }
             proxyCookies = cookies
             stage = .methods(discovery)
             if tokenEntryIsOnlyMethod { showsTokenEntry = true }
+            return Self.onlyBrowserProvider(in: discovery)
         } catch is CancellationError {
-            return
+            return nil
         } catch {
-            guard generation == discoveryGeneration else { return }
+            guard generation == discoveryGeneration else { return nil }
+            AuthLog.logger.error("proxy sign-in failed: \(String(describing: error), privacy: .public)")
             errorMessage = Self.message(for: error)
+            return nil
         }
+    }
+
+    /// Hermes asks for a sign-in and offers exactly one method, an interactive provider: nothing to choose.
+    nonisolated static func onlyBrowserProvider(in discovery: AuthDiscovery) -> AuthProviderInfo? {
+        guard discovery.requiresSignIn, discovery.passwordProviders.isEmpty, discovery.browserProviders.count == 1 else { return nil }
+        return discovery.browserProviders[0]
     }
 
     /// The proxy stopped accepting the cookies mid-flow: back to its sign-in step.
@@ -278,8 +301,10 @@ final class LoginViewModel {
     func signInWithBrowser(provider: AuthProviderInfo) async {
         guard let discovery, !isBusy else { return }
         let service = signInService
-        await signIn(.browser(provider: provider.name)) { [presenter] in
-            try await service.signInWithBrowser(server: discovery.server, provider: provider.name, presenter: presenter)
+        // Behind a proxy the system browser has no access to the proxy session; the web view that signed in does.
+        let browser: any BrowserAuthPresenting = isSignedInToProxy ? proxyPresenter : presenter
+        await signIn(.browser(provider: provider.name)) {
+            try await service.signInWithBrowser(server: discovery.server, provider: provider.name, presenter: browser)
         }
     }
 
@@ -315,6 +340,7 @@ final class LoginViewModel {
             // The proxy stopped accepting the cookies between sign-in steps.
             if let server { proxySessionLost(server: server) }
         } catch {
+            AuthLog.logger.error("sign-in failed: \(String(describing: error), privacy: .public)")
             errorMessage = Self.message(for: error)
         }
     }

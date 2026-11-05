@@ -28,13 +28,24 @@ public struct AuthService: AuthServicing {
 
     public func signInThroughProxy(server: ServerAddress, presenter: any ProxyAuthPresenting) async throws -> [ProxyCookie] {
         try requireSecure(server)
-        let cookies = try await presenter.signIn(at: server.baseURL)
-        // The web view saying "done" proves nothing: only a JSON `/api/status` through URLSession does.
-        let probe = Self(transport: transport, proxyCookies: cookies)
-        let (data, response, challenge) = try await probe.exchange(.make(.get, server.url("/api/status")), htmlSuccessIsChallenge: true)
-        guard challenge == nil, (200..<300).contains(response.statusCode), (try? JSONDecoder().decode(ServerStatus.self, from: data)) != nil
-        else { throw AuthError.proxySignInFailed }
+        let transport = transport
+        // The web view finishes the moment the gateway itself accepts its cookies: nothing else proves the proxy let it in.
+        let cookies = try await presenter.signIn(at: server.baseURL) { candidate in
+            let probe = Self(transport: transport, proxyCookies: candidate)
+            return (try? await probe.gatewayAnswersWithStatus(server)) ?? false
+        }
+        // The web view saying "done" proves nothing, either: only a JSON `/api/status` through URLSession does.
+        guard try await Self(transport: transport, proxyCookies: cookies).gatewayAnswersWithStatus(server) else {
+            throw AuthError.proxySignInFailed
+        }
         return cookies
+    }
+
+    /// `GET /api/status` with this service's cookies: true when it is Hermes' JSON status document, not the proxy.
+    private func gatewayAnswersWithStatus(_ server: ServerAddress) async throws -> Bool {
+        let (data, response, challenge) = try await exchange(.make(.get, server.url("/api/status")), htmlSuccessIsChallenge: true)
+        return challenge == nil && (200..<300).contains(response.statusCode)
+            && (try? JSONDecoder().decode(ServerStatus.self, from: data)) != nil
     }
 
     // MARK: Discovery

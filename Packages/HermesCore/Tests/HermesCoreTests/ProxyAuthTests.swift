@@ -111,11 +111,50 @@ struct ProxyOriginTests {
         #expect(URL(string: "wss://hermes.kuvsh.pro/api/ws")!.isSameOrigin(as: base))
     }
 
-    @Test func signInIsOverOnlyBackOnTheGatewayOrigin() {
+    @Test func signInIsOverOnlyBackOnAGatewayPageOutsideAuth() {
         let gateway = URL(string: "https://hermes.kuvsh.pro")!
-        #expect(!ProxySignInProgress.hasReturned(to: gateway, current: nil))
-        #expect(!ProxySignInProgress.hasReturned(to: gateway, current: URL(string: "https://auth.kuvsh.pro/?rd=https%3A%2F%2Fhermes.kuvsh.pro")!))
-        #expect(ProxySignInProgress.hasReturned(to: gateway, current: URL(string: "https://hermes.kuvsh.pro/")!))
+        func returned(_ url: String?) -> Bool {
+            ProxySignInProgress.hasReturned(to: gateway, current: url.flatMap(URL.init(string:)))
+        }
+        #expect(!returned(nil))
+        #expect(!returned("https://auth.kuvsh.pro/?rd=https%3A%2F%2Fhermes.kuvsh.pro"))
+        #expect(!returned("https://auth.kuvsh.pro/consent/openid/decision"))
+        // Hermes' own sign-in endpoints still have work to do (the observed Authelia OIDC round trip ends at /auth/callback).
+        #expect(!returned("https://hermes.kuvsh.pro/auth/callback?code=x&state=y"))
+        #expect(!returned("https://hermes.kuvsh.pro/auth"))
+        #expect(returned("https://hermes.kuvsh.pro/"))
+        #expect(returned("https://hermes.kuvsh.pro/login"))
+        #expect(returned("https://hermes.kuvsh.pro/authors"), "only /auth and /auth/… are sign-in endpoints")
+    }
+
+    @Test func theAuthPrefixIsRelativeToTheGatewaysPathPrefix() {
+        let gateway = URL(string: "https://example.com/hermes")!
+        #expect(!ProxySignInProgress.hasReturned(to: gateway, current: URL(string: "https://example.com/hermes/auth/callback")!))
+        #expect(ProxySignInProgress.hasReturned(to: gateway, current: URL(string: "https://example.com/hermes/")!))
+        #expect(ProxySignInProgress.hasReturned(to: gateway, current: URL(string: "https://example.com/hermes/chats")!))
+    }
+
+    @Test func hermesOwnSessionCookiesAreNotProxyCookies() {
+        let cookies = [
+            ProxyCookie(name: "authelia_session", value: "1", domain: ".kuvsh.pro"),
+            ProxyCookie(name: "__Host-hermes_sso_attempt", value: "2", domain: "hermes.kuvsh.pro"),
+            ProxyCookie(name: "__Host-hermes_session_pkce", value: "3", domain: "hermes.kuvsh.pro"),
+            ProxyCookie(name: "hermes_session", value: "4", domain: "hermes.kuvsh.pro"),
+            ProxyCookie(name: "__Secure-Hermes_x", value: "5", domain: "hermes.kuvsh.pro"),
+            ProxyCookie(name: "CF_Authorization", value: "6", domain: "hermes.kuvsh.pro"),
+            ProxyCookie(name: "other", value: "7", domain: "example.org"),
+        ]
+        #expect(cookies.proxyCookies(forGatewayHost: "hermes.kuvsh.pro").map(\.name) == ["authelia_session", "CF_Authorization"])
+    }
+
+    @Test func eachGatewayOriginGetsItsOwnStableDataStore() throws {
+        let a = ProxyDataStoreID.identifier(for: try #require(URL(string: "https://hermes.kuvsh.pro")))
+        #expect(a == ProxyDataStoreID.identifier(for: try #require(URL(string: "https://HERMES.kuvsh.pro:443/auth/native/authorize?x=1"))))
+        #expect(a == ProxyDataStoreID.identifier(for: try #require(URL(string: "wss://hermes.kuvsh.pro/api/ws"))))
+        #expect(a != ProxyDataStoreID.identifier(for: try #require(URL(string: "https://auth.kuvsh.pro"))))
+        #expect(a != ProxyDataStoreID.identifier(for: try #require(URL(string: "http://hermes.kuvsh.pro"))))
+        #expect(a != ProxyDataStoreID.identifier(for: try #require(URL(string: "https://hermes.kuvsh.pro:8443"))))
+        #expect(a.uuidString.count == 36)
     }
 }
 
