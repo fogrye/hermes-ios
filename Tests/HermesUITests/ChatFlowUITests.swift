@@ -106,4 +106,40 @@ final class ChatFlowUITests: XCTestCase {
         copy.tap()
         XCTAssertTrue(copy.waitForNonExistence(timeout: 5), "Copy closes the menu")
     }
+
+    /// Long-pressing a link in a reply shows the link menu (Open / Copy Link / Share Link), not the message menu;
+    /// long-pressing the plain text next to it still shows the message menu.
+    @MainActor
+    func testLongPressOnALinkOffersCopyLink() throws {
+        let app = UITestSupport.launchSignedIn()
+        let newChat = app.element("chats.new")
+        XCTAssertTrue(newChat.waitForExistence(timeout: 20))
+        let composer = app.element("composer.text")
+        XCTAssertTrue(tap(newChat, until: composer), "composer text field should appear")
+        composer.tap()
+        composer.typeText("Without tools, reply with two markdown links: [Apple](https://apple.com) and https://example.com")
+        app.buttons["composer.send"].tap()
+
+        let reply = app.staticTexts.matching(
+            NSPredicate(format: "identifier == 'chat.message.assistant' AND label CONTAINS[c] 'Apple'")
+        ).firstMatch
+        XCTAssertTrue(reply.waitForExistence(timeout: 120), "the reply with the links should appear")
+        XCTAssertTrue(app.buttons["composer.dictate"].waitForExistence(timeout: 60), "the turn finishes")
+
+        let link = app.links["Apple"].firstMatch
+        XCTAssertTrue(link.waitForExistence(timeout: 10), "the reply exposes its link")
+        link.press(forDuration: 1.2)
+        let copyLink = app.buttons["Copy Link"]
+        XCTAssertTrue(copyLink.waitForExistence(timeout: 5), "long press on a link shows the link menu")
+        XCTAssertTrue(app.buttons["Open"].exists)
+        XCTAssertTrue(app.buttons["Share Link"].exists)
+        XCTAssertFalse(app.buttons["Select Text"].exists, "the message menu does not appear over a link")
+        copyLink.tap()
+        XCTAssertTrue(copyLink.waitForNonExistence(timeout: 5), "Copy Link closes the menu")
+
+        // The text beside the link still belongs to the message menu.
+        reply.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["Select Text"].waitForExistence(timeout: 5), "long press on plain text shows the message menu")
+        XCTAssertFalse(app.buttons["Copy Link"].exists)
+    }
 }

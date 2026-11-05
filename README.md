@@ -5,7 +5,7 @@ A native iPhone client for a self-hosted [Hermes Agent](https://github.com/NousR
 MVP scope:
 - **Sign-in:** username and password, browser sign-in for OIDC/OAuth providers (RFC 8252 loopback redirect), a deployment session token, or no sign-in for a loopback dashboard with the auth gate off. Gateways behind an auth proxy (Authelia, Cloudflare Access, …) get a proxy sign-in step first (see [Gateways behind a sign-in proxy](#gateways-behind-a-sign-in-proxy)).
 - **Chats:** your sessions with a Pinned section and date groups, search, pin, rename, archive, mark read or unread, delete.
-- **Chat:** streaming replies with Markdown (code with highlighting, tables, lists, task lists), reasoning, tool calls with arguments and results, approval and clarify cards, stop, retry, image and file attachments, voice notes transcribed into the composer.
+- **Chat:** streaming replies with Markdown (code with highlighting, tables, lists, task lists), reasoning, tool calls with arguments and results, approval and clarify cards, stop, retry, image and file attachments, voice notes transcribed into the composer. Links (in replies, lists, quotes, tables and your own messages) open on tap; long-pressing one shows its site and address with Open / Copy Link / Share Link, while long-pressing any other text keeps the message menu (Copy / Select Text / Share).
 - **Bots:** your Hermes profiles; tapping one opens its "Bot Chat".
 - **Settings:** account, gateway and model information, reasoning and tool-activity display, dictation engine, sign out.
 

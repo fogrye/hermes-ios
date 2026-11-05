@@ -169,7 +169,7 @@ struct InlineText: View, Equatable {
     let font: Font
 
     var body: some View {
-        Text(InlineRenderer.render(source, codeFont: style.codeFont))
+        InlineContent(attributed: InlineRenderer.render(source, codeFont: style.codeFont))
             .font(font)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)

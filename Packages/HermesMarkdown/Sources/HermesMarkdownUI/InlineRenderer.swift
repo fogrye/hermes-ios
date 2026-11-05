@@ -37,6 +37,13 @@ enum InlineRenderer {
         return result
     }
 
+    /// Plain text (no Markdown) with its bare `http(s)://…` URLs turned into links: what a user typed stays verbatim.
+    static func linkified(plain source: String) -> AttributedString {
+        var result = AttributedString(source)
+        if source.contains("http") { linkify(&result) }
+        return result
+    }
+
     /// Model output is untrusted: only web and mail links stay tappable (no `tel:`, `sms:`,
     /// custom app schemes, `javascript:` …).
     static func isAllowedLink(_ url: URL) -> Bool {

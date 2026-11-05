@@ -1,4 +1,5 @@
 import HermesChat
+import HermesMarkdownUI
 import SwiftUI
 
 /// Right-aligned user bubble with attachments above the text and a delivery footer.
@@ -37,7 +38,7 @@ struct UserMessageRow: View, Equatable {
                     FileChip(name: attachment.name)
                 }
                 if !message.text.isEmpty {
-                    Text(message.text)
+                    LinkedText(message.text)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
                         .background(Theme.userBubble, in: RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))

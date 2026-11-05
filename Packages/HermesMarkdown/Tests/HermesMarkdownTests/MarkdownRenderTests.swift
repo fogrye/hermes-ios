@@ -242,6 +242,45 @@ struct InlineRendererTests {
     func urlMatcher(_ text: String, _ expected: [String]) {
         #expect(InlineRenderer.urlMatches(in: text).map(\.url.absoluteString) == expected)
     }
+
+    @Test("plain text keeps Markdown characters verbatim and links only its bare URLs")
+    func plainText() {
+        let source = "*not bold* [not a link](x) see https://example.com/a, ok"
+        let attributed = InlineRenderer.linkified(plain: source)
+        #expect(String(attributed.characters) == source)
+        #expect(attributed.runs.compactMap(\.link) == [URL(string: "https://example.com/a")!])
+        #expect(InlineRenderer.linkified(plain: "no urls here").runs.allSatisfy { $0.link == nil })
+    }
+
+    @Test("link menu display strings", arguments: [
+        ("https://www.apple.com/iphone?x=1", "apple.com", "https://www.apple.com/iphone?x=1"),
+        ("https://example.com", "example.com", "https://example.com"),
+        ("mailto:me@x.y", "me@x.y", "me@x.y"),
+        ("mailto:me%2Btag@x.y?subject=Hi", "me+tag@x.y", "me+tag@x.y"),
+    ])
+    func linkText(_ link: String, _ title: String, _ copied: String) throws {
+        let url = try #require(URL(string: link))
+        #expect(LinkText.title(for: url) == title)
+        #expect(LinkText.copyText(for: url) == copied)
+    }
+
+    @Test("paragraphs with links, in lists, quotes and tables, lay out")
+    func linkedBlocksRender() throws {
+        let markdown = """
+        A [link](https://example.com) and https://example.org inside prose.
+
+        - item with [a link](https://example.com/x)
+
+        > quoted https://example.net
+
+        | a | b |
+        |---|---|
+        | [c](https://example.com) | d |
+        """
+        let size = try #require(renderedSize(MarkdownView(markdown)))
+        #expect(size.height > 100)
+        #expect(renderedSize(LinkedText("see https://example.com now")) != nil)
+    }
 }
 
 @Suite("HermesMarkdownUI – parse cache and highlighting")
