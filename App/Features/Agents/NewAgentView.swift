@@ -85,8 +85,9 @@ struct NewAgentView: View {
                 preview
                 swatches
                 HStack(spacing: Theme.Spacing.l) {
+                    let photoTitle = model.photo == nil ? "Choose Photo" : "Change Photo"
                     PhotosPicker(selection: $photoItem, matching: .images) {
-                        Label(model.photo == nil ? "Choose Photo" : "Change Photo", systemImage: "photo")
+                        Label(photoTitle, systemImage: "photo")
                     }
                     .buttonStyle(.borderless)
                     .accessibilityIdentifier("newAgent.photo")
