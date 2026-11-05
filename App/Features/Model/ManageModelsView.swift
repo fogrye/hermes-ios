@@ -43,24 +43,8 @@ struct ManageModelsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Menu {
-                    ForEach(options.authenticatedProviders) { provider in
-                        Button("Show All in \(provider.name)", systemImage: "eye") {
-                            filter.setProviderVisible(true, provider: provider.slug, in: options)
-                        }
-                        Button("Hide All in \(provider.name)", systemImage: "eye.slash") {
-                            filter.setProviderVisible(false, provider: provider.slug, in: options)
-                        }
-                    }
-                    Divider()
-                    Button("Reset to Defaults", systemImage: "arrow.counterclockwise", role: .destructive) {
-                        isConfirmingReset = true
-                    }
+                Button("Reset to Defaults") { isConfirmingReset = true }
                     .accessibilityIdentifier("model.manage.reset")
-                } label: {
-                    Label("More", systemImage: "ellipsis.circle")
-                }
-                .accessibilityIdentifier("model.manage.more")
             }
         }
         .confirmationDialog("Reset the model list?", isPresented: $isConfirmingReset, titleVisibility: .visible) {
@@ -73,7 +57,7 @@ struct ManageModelsView: View {
 }
 
 /// The provider's master row: name, "3 of 14 shown" and one switch. On while any model shows. The whole row flips it:
-/// hidden → every model shown, shown (fully or partly) → the provider hidden. Bulk actions live in the row's context menu.
+/// hidden → every model shown, shown (fully or partly) → the provider hidden.
 private struct ProviderRow: View {
     let section: ModelManageSection
     let filter: ModelFilterStore
@@ -97,14 +81,6 @@ private struct ProviderRow: View {
         .accessibilityAction { binding.wrappedValue.toggle() }
         .accessibilityIdentifier("model.manage.provider.\(section.slug)")
         .sensoryFeedback(.selection, trigger: section.shownCount)
-        .contextMenu {
-            Button("Show All in \(section.title)", systemImage: "eye") {
-                filter.setProviderVisible(true, provider: section.slug, in: options)
-            }
-            Button("Hide All in \(section.title)", systemImage: "eye.slash") {
-                filter.setProviderVisible(false, provider: section.slug, in: options)
-            }
-        }
     }
 
     private var binding: Binding<Bool> {
