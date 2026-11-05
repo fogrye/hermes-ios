@@ -79,9 +79,10 @@ extension View {
         }
     }
 
-    /// A slim "Reconnecting to Hermes…" capsule below the navigation bar while the socket is retrying.
+    /// A slim "Reconnecting to Hermes…" capsule below the navigation bar while the socket is retrying. It floats over
+    /// the content (an overlay, not an inset), so showing and hiding it never moves the layout underneath.
     func reconnectingBanner(_ isReconnecting: Bool) -> some View {
-        safeAreaInset(edge: .top, spacing: 0) {
+        overlay(alignment: .top) {
             if isReconnecting {
                 HStack(spacing: Theme.Spacing.s) {
                     ProgressView().controlSize(.small)
@@ -91,9 +92,10 @@ extension View {
                 .padding(.horizontal, Theme.Spacing.l)
                 .padding(.vertical, Theme.Spacing.s)
                 .glassEffect(.regular, in: .capsule)
-                .padding(.bottom, Theme.Spacing.xs)
+                .padding(.top, Theme.Spacing.xs)
                 .frame(maxWidth: .infinity)
                 .transition(.move(edge: .top).combined(with: .opacity))
+                .allowsHitTesting(false)
                 .accessibilityIdentifier("connection.banner")
             }
         }

@@ -20,6 +20,15 @@ struct TranscriptWindowTests {
         (0..<turns).flatMap { [user("u\($0)"), toolRow("t\($0)"), answer("a\($0)")] }
     }
 
+    /// Enough turns (three rows of weight one each) to make several pages.
+    private static let longTurns = TranscriptWindow.pageWeight
+
+    @Test("a typical chat is rendered whole: it never pages")
+    func typicalChatIsWhole() {
+        let rows = conversation(turns: 150)
+        #expect(TranscriptWindow.pageStart(before: rows.count, in: rows) == 0)
+    }
+
     @Test("a short transcript is shown whole")
     func shortTranscript() {
         let rows = conversation(turns: 2)
@@ -30,7 +39,7 @@ struct TranscriptWindowTests {
 
     @Test("a long transcript opens on the newest page, starting at a user prompt")
     func newestPage() {
-        let rows = conversation(turns: 40)
+        let rows = conversation(turns: Self.longTurns)
         let start = TranscriptWindow.pageStart(before: rows.count, in: rows)
         #expect(start > 0)
         #expect(rows.count - start >= TranscriptWindow.minimumRows)
@@ -40,7 +49,7 @@ struct TranscriptWindowTests {
 
     @Test("heavy rows shrink the window but never below the minimum row count")
     func weightedWindow() {
-        let light = conversation(turns: 40)
+        let light = conversation(turns: Self.longTurns)
         let heavy = (0..<40).flatMap { [user("u\($0)"), answer("a\($0)", chars: TranscriptWindow.charactersPerUnit * 30)] }
         let lightCount = light.count - TranscriptWindow.pageStart(before: light.count, in: light)
         let heavyCount = heavy.count - TranscriptWindow.pageStart(before: heavy.count, in: heavy)
@@ -50,7 +59,7 @@ struct TranscriptWindowTests {
 
     @Test("a tool group is one row and is never split by the window")
     func toolGroupsStayWhole() {
-        let rows = [user("u0"), toolRow("t0", count: 6), answer("a0")] + conversation(turns: 30)
+        let rows = [user("u0"), toolRow("t0", count: 6), answer("a0")] + conversation(turns: Self.longTurns)
         let start = TranscriptWindow.pageStart(before: rows.count, in: rows)
         for row in rows[start...] {
             if case let .tools(_, tools) = row, row.id == "tools-t0" { #expect(tools.count == 6) }
@@ -59,7 +68,7 @@ struct TranscriptWindowTests {
 
     @Test("revealing moves the cut strictly earlier by a page and eventually reaches the top")
     func reveal() {
-        let rows = conversation(turns: 40)
+        let rows = conversation(turns: Self.longTurns)
         var start = TranscriptWindow.pageStart(before: rows.count, in: rows)
         var steps = 0
         while start > 0 {
@@ -76,7 +85,7 @@ struct TranscriptWindowTests {
 
     @Test("the anchor keeps the window in place while rows stream in, and falls back to the newest page when it is gone")
     func anchor() {
-        var rows = conversation(turns: 40)
+        var rows = conversation(turns: Self.longTurns)
         let start = TranscriptWindow.pageStart(before: rows.count, in: rows)
         let anchor = rows[start].id
 

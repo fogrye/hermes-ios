@@ -1,13 +1,14 @@
 import HermesChat
 
-/// Which tail of a long transcript is rendered. A bottom-anchored lazy stack measures every row it holds on open, so the
-/// cost of opening a chat grew with its length; like Desktop, only a recent window is rendered and older rows come
-/// on demand ("Show earlier messages"). Pure functions over the built rows, so the rules are unit-testable.
+/// Which tail of a very long transcript is rendered. The window is generous: a typical chat is rendered whole and never
+/// pages. Only a transcript heavier than one page keeps its older rows back; they are prepended automatically, ahead of
+/// the reader, as they scroll up (`ChatView.loadEarlierIfNeeded`). Pure functions over the built rows, so the rules are
+/// unit-testable.
 ///
 /// The window is a *page of weight*, not a row count: a long markdown answer weighs more than a one-line prompt.
 nonisolated enum TranscriptWindow {
-    /// Weight of one page (the first window and every "Show earlier" step).
-    static let pageWeight = 12
+    /// Weight of one page (the first window and every step back). 600 is several hundred ordinary rows, dozens of screens.
+    static let pageWeight = 600
     /// A page never shows fewer rows than this, however heavy they are (the newest turn must render).
     static let minimumRows = 6
     /// How far (rows) a cut may move back to start a page at a user prompt instead of mid-turn.
@@ -54,7 +55,7 @@ nonisolated enum TranscriptWindow {
         return pageStart(before: rows.count, in: rows)
     }
 
-    /// The first row after one "Show earlier" step from the current cut; always strictly earlier unless at the top.
+    /// The first row after one step back from the current cut; always strictly earlier unless at the top.
     static func revealedStart(in rows: [ChatRow], from current: Int) -> Int {
         guard current > 0 else { return 0 }
         return min(pageStart(before: current, in: rows), current - 1)

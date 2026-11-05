@@ -13,7 +13,7 @@ struct ChatListView: View {
         content
             .animation(.easeOut(duration: 0.2), value: stateKey)
             .navigationTitle("Chats")
-            .searchable(text: $model.searchText, prompt: "Search sessions")
+            .lateSearchable(text: $model.searchText, prompt: "Search sessions")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     NavigationLink(value: ChatTarget.newChat(profile: nil)) {

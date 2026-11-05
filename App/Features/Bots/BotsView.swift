@@ -12,9 +12,7 @@ struct BotsView: View {
             .animation(.easeOut(duration: 0.2), value: stateKey)
             .navigationTitle("Bots")
             .navigationBarTitleDisplayMode(.large)
-            // Always present: when the tab's first frame already has its rows (they were loaded when the session
-            // started) the automatic placement leaves the search field out.
-            .searchable(text: $model.searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search profiles...")
+            .lateSearchable(text: $model.searchText, prompt: "Search profiles...")
             // The session loaded the bots when it started; this retries a failed load and refreshes stale data silently.
             .task { await model.revalidate() }
             .minuteClock($now)

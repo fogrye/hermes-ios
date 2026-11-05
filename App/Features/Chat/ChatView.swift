@@ -24,7 +24,9 @@ struct ChatView: View {
     @State private var isConfirmingDelete = false
 
     private static let statusID = "status-line"
-    private static let earlierID = "show-earlier"
+    /// How many screens above the first visible row the next page of older rows is requested.
+    private static let prefetchScreens: CGFloat = 3
+    private static let prependCooldown = Duration.milliseconds(500)
 
     init(model: ChatViewModel) {
         self.model = model
@@ -129,15 +131,6 @@ struct ChatView: View {
         let retryID = retryNoticeID(in: rows)
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: Theme.Spacing.l) {
-                if hasEarlier {
-                    Button("Show earlier messages", systemImage: "chevron.up") { revealEarlier(before: rows.first?.id) }
-                        .font(.footnote.weight(.medium))
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, minHeight: 36)
-                        .id(Self.earlierID)
-                        .accessibilityIdentifier("chat.showEarlier")
-                }
                 ForEach(rows) { row in
                     ChatRowView(
                         row: row, expansion: model.expansion(of: row),
@@ -163,7 +156,9 @@ struct ChatView: View {
         .scrollPosition($scrollPosition)
         .scrollDismissesKeyboard(.interactively)
         .onScrollPhaseChange { _, newPhase in
+            if newPhase == .interacting { tracker.hasScrolled = true }
             scrollPhase = newPhase
+            if newPhase == .idle { loadEarlierIfNeeded(hasEarlier: hasEarlier) }
             // A programmatic scroll that ended short of a still-growing end is finished off once the view is at rest.
             if ChatFollowRule.shouldRepin(phase: newPhase, isFollowing: isFollowing, distance: tracker.distance) { scrollToEnd() }
         }
@@ -171,6 +166,9 @@ struct ChatView: View {
         // and every scroll lands here: the user's own scrolling decides whether the end is followed, and while following
         // at rest the view re-pins to the end without animation.
         .onScrollGeometryChange(for: ScrollExtent.self) { ScrollExtent($0) } action: { _, extent in
+            tracker.offset = extent.offset
+            tracker.isNearTop = extent.offset < extent.size.containerHeight * Self.prefetchScreens
+            compensatePrepend(extent, hasEarlier: hasEarlier)
             tracker.distance = extent.distance
             let following = ChatFollowRule.isFollowing(phase: scrollPhase, distance: extent.distance, current: isFollowing)
             if following != isFollowing { withAnimation(.snappy(duration: 0.2)) { isFollowing = following } }
@@ -181,11 +179,6 @@ struct ChatView: View {
             if resized, ChatFollowRule.shouldRepin(phase: scrollPhase, isFollowing: following, distance: extent.distance) {
                 scrollToEnd()
             }
-        }
-        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top <= 8 } action: { wasAtTop, isAtTop in
-            // Reaching the top edge by the user's own scrolling pages in older rows (never on open or on layout changes).
-            guard hasEarlier, isAtTop, !wasAtTop, scrollPhase == .interacting || scrollPhase == .decelerating else { return }
-            revealEarlier(before: rows.first?.id)
         }
         .onChange(of: rows.last?.id, initial: true) { _, id in endRowID = id }
         .overlay {
@@ -227,12 +220,36 @@ struct ChatView: View {
         withAnimation(.smooth) { scrollToEnd() }
     }
 
-    /// Reveals the next page of older rows and keeps what the reader is looking at in place: the row that was first stays
-    /// pinned at the top (no animation), so the new rows appear above the fold.
-    private func revealEarlier(before firstID: String?) {
+    /// Prepends the next page of older rows while the reader is still screens away from the top, and keeps what they
+    /// look at exactly in place. Only at rest: the content grows above the viewport, and putting the offset right while a
+    /// fling is in progress would stop its momentum. The offset is corrected in `onScrollGeometryChange` as soon as the
+    /// taller content arrives (no animation), by the height the prepended rows added.
+    private func loadEarlierIfNeeded(hasEarlier: Bool) {
+        guard hasEarlier, tracker.isNearTop, tracker.hasScrolled, scrollPhase == .idle, tracker.prependBaseline == nil,
+              .now >= tracker.cooldownUntil, let height = tracker.size?.contentHeight
+        else { return }
         isFollowing = false
+        tracker.prependBaseline = height
+        tracker.prependedAt = .now
         model.showEarlier()
-        if let firstID { scrollPosition.scrollTo(id: firstID, anchor: .top) }
+    }
+
+    /// Called with every geometry change: puts the offset right after a prepend, once the content has grown.
+    private func compensatePrepend(_ extent: ScrollExtent, hasEarlier: Bool) {
+        guard let baseline = tracker.prependBaseline else { return }
+        if .now - tracker.prependedAt > .seconds(2) {
+            tracker.prependBaseline = nil // the page never changed the height; do not mistake later growth for it
+            return
+        }
+        guard extent.size.contentHeight != baseline else { return }
+        tracker.prependBaseline = nil
+        scrollPosition.scrollTo(y: extent.offset + (extent.size.contentHeight - baseline))
+        // The next page (if the reader is still near the top) waits for the corrected layout to settle.
+        tracker.cooldownUntil = .now + Self.prependCooldown
+        Task { @MainActor in
+            try? await Task.sleep(for: Self.prependCooldown + .milliseconds(50))
+            loadEarlierIfNeeded(hasEarlier: hasEarlier)
+        }
     }
 
     /// The last thing in the transcript: pinning aligns its bottom with the visible bottom. (`scrollTo(edge: .bottom)` alone
@@ -314,6 +331,7 @@ private struct ScrollSize: Equatable {
 private struct ScrollExtent: Equatable {
     var size: ScrollSize
     var distance: CGFloat
+    var offset: CGFloat
 
     init(_ geometry: ScrollGeometry) {
         size = ScrollSize(
@@ -321,6 +339,7 @@ private struct ScrollExtent: Equatable {
             containerHeight: geometry.containerSize.height
         )
         distance = (ChatView.distanceFromBottom(geometry) * 2).rounded() / 2
+        offset = (geometry.contentOffset.y * 3).rounded() / 3
     }
 }
 
@@ -328,6 +347,16 @@ private struct ScrollExtent: Equatable {
 private final class ScrollTracker {
     var distance: CGFloat = 0
     var size: ScrollSize?
+    var offset: CGFloat = 0
+    /// The reader is within the prefetch distance of the first rendered row.
+    var isNearTop = false
+    /// The user has touched the transcript at least once (nothing pages in on open or from layout changes alone).
+    var hasScrolled = false
+    /// Content height when older rows were prepended; the next height change is the prepended rows arriving.
+    var prependBaseline: CGFloat?
+    var prependedAt = ContinuousClock.Instant.now
+    /// No further page is requested before this instant, so the corrected layout settles first.
+    var cooldownUntil = ContinuousClock.Instant.now
 }
 
 /// Saves the draft whenever it changes. A leaf of its own so that reading `draft` (every keystroke) re-evaluates only
