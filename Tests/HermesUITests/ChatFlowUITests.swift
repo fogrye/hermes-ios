@@ -49,6 +49,43 @@ final class ChatFlowUITests: XCTestCase {
         )
     }
 
+    /// A send anchors the new message near the top of the transcript, and the reply streaming below it never moves it;
+    /// the jump-to-latest button is offered while the reply runs past the bottom edge.
+    @MainActor
+    func testSendAnchorsTheMessageAndStreamingDoesNotMoveIt() throws {
+        let app = UITestSupport.launchSignedIn()
+        let newChat = app.element("chats.new")
+        XCTAssertTrue(newChat.waitForExistence(timeout: 20))
+        let composer = app.element("composer.text")
+        XCTAssertTrue(tap(newChat, until: composer), "composer text field should appear")
+        composer.tap()
+        composer.typeText("Without tools, write 12 numbered paragraphs of 4 sentences each about the sea.")
+        let send = app.buttons["composer.send"]
+        XCTAssertTrue(send.waitForExistence(timeout: 5))
+        send.tap()
+
+        let message = app.element("chat.message.user")
+        XCTAssertTrue(message.waitForExistence(timeout: 20), "the sent message should appear")
+        // Let the scroll to the top settle.
+        let settled = UITestSupport.waitUntil(timeout: 5) { message.frame.minY < app.frame.height * 0.3 }
+        XCTAssertTrue(settled, "the sent message should sit near the top of the screen, not at the bottom")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        let anchoredY = message.frame.minY
+
+        // Follow the reply until the turn ends (the composer goes back to dictation): the message must not move.
+        var sawJumpButton = false
+        var largestMove: CGFloat = 0
+        let deadline = Date().addingTimeInterval(90)
+        while Date() < deadline {
+            largestMove = max(largestMove, abs(message.frame.minY - anchoredY))
+            if app.buttons["chat.scrollToBottom"].exists { sawJumpButton = true }
+            if app.buttons["composer.dictate"].exists { break }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        }
+        XCTAssertLessThanOrEqual(largestMove, 1, "streaming must not move the reading position")
+        XCTAssertTrue(sawJumpButton, "a reply running past the bottom edge offers the jump-to-latest button")
+    }
+
     /// A finished tool row expands on tap (ARGUMENTS / RESULT) and collapses again.
     @MainActor
     func testToolRowExpandsAndCollapses() throws {

@@ -9,35 +9,6 @@ import Testing
 @MainActor
 @Suite("Chat follow rule, racing sends and drafts")
 struct ChatFollowAndSendTests {
-    // MARK: Follow rule
-
-    @Test("only the user's drag or fling changes whether the end is followed")
-    func followRule() {
-        // Dragging: leaving the end by more than a point stops following at once…
-        #expect(ChatFollowRule.isFollowing(phase: .interacting, distance: 0, current: true))
-        #expect(!ChatFollowRule.isFollowing(phase: .interacting, distance: 5, current: true))
-        #expect(!ChatFollowRule.isFollowing(phase: .decelerating, distance: 5, current: true))
-        // …and coming back within the tolerance starts following again.
-        #expect(ChatFollowRule.isFollowing(phase: .interacting, distance: 20, current: false))
-        #expect(ChatFollowRule.isFollowing(phase: .decelerating, distance: ChatFollowRule.tolerance, current: false))
-        #expect(!ChatFollowRule.isFollowing(phase: .interacting, distance: 40, current: false))
-        // A programmatic (animated) scroll, a resting finger and layout changes never change it.
-        for phase in [ScrollPhase.animating, .idle, .tracking] {
-            #expect(ChatFollowRule.isFollowing(phase: phase, distance: 500, current: true))
-            #expect(!ChatFollowRule.isFollowing(phase: phase, distance: 0, current: false))
-        }
-    }
-
-    @Test("the view re-pins only while following, at rest, and short of the end")
-    func repinRule() {
-        #expect(ChatFollowRule.shouldRepin(phase: .idle, isFollowing: true, distance: 34))
-        #expect(!ChatFollowRule.shouldRepin(phase: .idle, isFollowing: true, distance: 0.2), "already at the end")
-        #expect(!ChatFollowRule.shouldRepin(phase: .idle, isFollowing: false, distance: 34))
-        for phase in [ScrollPhase.tracking, .interacting, .decelerating, .animating] {
-            #expect(!ChatFollowRule.shouldRepin(phase: phase, isFollowing: true, distance: 34), "never fight a drag or an animation")
-        }
-    }
-
     // MARK: Sends racing the attach
 
     private func gatedHistory(
