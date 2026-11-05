@@ -20,6 +20,8 @@ final class AppSession {
     let settings: SettingsViewModel
     /// The host's model catalog, shared by every chat and Settings.
     let models: ModelCatalog
+    /// Which models the pickers list, which are starred: kept on this device, per gateway.
+    let modelFilter: ModelFilterStore
     /// Stored transcripts of recently seen chats (instant re-open) and the background fill of it.
     let transcripts: TranscriptCache
     let prefetcher: HistoryPrefetcher
@@ -52,8 +54,11 @@ final class AppSession {
         bots = BotsViewModel(gateway: gateway, sleep: sleep)
         let models = ModelCatalog(dashboard: dashboard)
         self.models = models
+        let modelFilter = ModelFilterStore(server: account.server.description)
+        self.modelFilter = modelFilter
         settings = SettingsViewModel(
-            account: account, dashboard: dashboard, preferences: preferences, catalog: models, signOut: signOut
+            account: account, dashboard: dashboard, preferences: preferences, catalog: models, filter: modelFilter,
+            signOut: signOut
         )
         let transcripts = TranscriptCache()
         self.transcripts = transcripts

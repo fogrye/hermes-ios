@@ -117,6 +117,7 @@ final class ChatViewModel {
         history cachedHistory: [RawMessage]? = nil,
         fallbackModel: String? = nil,
         models: ModelCatalog? = nil,
+        modelFilter: ModelFilterStore? = nil,
         haptics: ComposerHaptics = .live,
         sleep: @escaping Sleep = Sleeper.real,
         coalescingInterval: Duration = .milliseconds(33),
@@ -133,7 +134,8 @@ final class ChatViewModel {
         composer = ComposerViewModel(makeRecorder: makeRecorder, makeTranscriber: makeTranscriber, haptics: haptics)
         images = MediaImageLoader(dashboard: dashboard)
         modelControls = ModelControls(
-            catalog: models ?? ModelCatalog(dashboard: dashboard), profile: target.profile, gateway: gateway
+            catalog: models ?? ModelCatalog(dashboard: dashboard), filter: modelFilter ?? .ephemeral(),
+            profile: target.profile, gateway: gateway
         )
 
         let stored: String?

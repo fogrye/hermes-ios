@@ -19,6 +19,7 @@ struct ModelPickerSheet: View {
     /// A turn is streaming: a pick applies from the next one.
     var isTurnRunning = false
     var controls: ModelControls?
+    let filter: ModelFilterStore
     let onPick: (ModelSelection) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -30,6 +31,16 @@ struct ModelPickerSheet: View {
                 .navigationTitle(mode == .chat ? "Model" : "Default model")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        if let options = catalog.options(for: profile) {
+                            NavigationLink {
+                                ManageModelsView(options: options, filter: filter)
+                            } label: {
+                                Label("Edit Models", systemImage: "slider.horizontal.3")
+                            }
+                            .accessibilityIdentifier("model.manage")
+                        }
+                    }
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Done") { dismiss() }
                             .accessibilityIdentifier("model.done")
@@ -38,7 +49,10 @@ struct ModelPickerSheet: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-        .task { await catalog.load(profile: profile) }
+        .task {
+            await catalog.load(profile: profile)
+            if let options = catalog.options(for: profile) { filter.seedKnown(from: options) }
+        }
         .accessibilityIdentifier("model.picker")
     }
 
@@ -61,7 +75,12 @@ struct ModelPickerSheet: View {
     }
 
     private func list(_ options: ModelOptions) -> some View {
-        let sections = ModelPickerContent.sections(options: options, current: current, query: query)
+        let sections = ModelPickerContent.sections(
+            options: options, current: current, query: query, preferences: filter.preferences
+        )
+        let customCandidate = ModelVisibility.customCandidate(
+            search: query, providers: filter.preferences.catalog(options.authenticatedProviders)
+        )
         return List {
             if mode == .chat, let controls, controls.supportsReasoning || controls.supportsFast {
                 ThinkingSection(controls: controls)
@@ -76,6 +95,24 @@ struct ModelPickerSheet: View {
                             ModelRow(row: row)
                         }
                         .buttonStyle(.plain)
+                        .swipeActions(edge: .leading) {
+                            Button {
+                                filter.toggleFavorite(provider: row.providerSlug, model: row.model)
+                            } label: {
+                                Label(row.isFavorite ? "Unfavorite" : "Favorite", systemImage: row.isFavorite ? "star.slash" : "star")
+                            }
+                            .tint(.yellow)
+                        }
+                        .contextMenu {
+                            Button {
+                                filter.toggleFavorite(provider: row.providerSlug, model: row.model)
+                            } label: {
+                                Label(
+                                    row.isFavorite ? "Remove from Favorites" : "Add to Favorites",
+                                    systemImage: row.isFavorite ? "star.slash" : "star"
+                                )
+                            }
+                        }
                         .accessibilityIdentifier("model.row.\(row.model)")
                     }
                 } header: {
@@ -86,7 +123,17 @@ struct ModelPickerSheet: View {
                     }
                 }
             }
-            if sections.isEmpty {
+            if let customCandidate {
+                Section("Use “\(customCandidate)” as a custom model") {
+                    ForEach(options.authenticatedProviders) { provider in
+                        Button("With \(provider.name)") {
+                            filter.addCustom(provider: provider.slug, model: customCandidate, in: options)
+                            onPick(ModelSelection(provider: provider.slug, model: customCandidate))
+                            dismiss()
+                        }
+                    }
+                }
+            } else if sections.isEmpty {
                 ContentUnavailableView.search(text: query)
                     .listRowBackground(Color.clear)
             }

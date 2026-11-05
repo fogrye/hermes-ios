@@ -16,6 +16,8 @@ final class SettingsViewModel {
     private(set) var isLoading = false
     /// The model catalog the default-model picker lists.
     let catalog: ModelCatalog
+    /// Which models that picker lists (visibility, favorites), kept on this device.
+    let filter: ModelFilterStore
     var isPickingDefaultModel = false
     private(set) var isSavingDefaultModel = false
     /// A guarded default model awaiting the user's agreement (the alert shows its message).
@@ -39,6 +41,7 @@ final class SettingsViewModel {
         dashboard: any DashboardServicing,
         preferences: Preferences,
         catalog: ModelCatalog? = nil,
+        filter: ModelFilterStore? = nil,
         now: @escaping () -> Date = Date.init,
         staleAfter: TimeInterval = 30,
         signOut: @escaping () async -> Void
@@ -47,6 +50,7 @@ final class SettingsViewModel {
         self.dashboard = dashboard
         self.preferences = preferences
         self.catalog = catalog ?? ModelCatalog(dashboard: dashboard)
+        self.filter = filter ?? .ephemeral()
         self.now = now
         self.staleAfter = staleAfter
         signOutAction = signOut

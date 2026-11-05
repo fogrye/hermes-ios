@@ -19,12 +19,17 @@ nonisolated struct ModelPickerRow: Identifiable, Equatable {
     var title: String
     var capabilities: ModelCapabilities
     var isCurrent: Bool
+    var isFavorite = false
+    /// Which section shows the row (a starred model appears once, under Favorites).
+    var sectionID = ""
 
-    var id: String { "\(providerSlug)/\(model)" }
+    var id: String { "\(sectionID)/\(providerSlug)/\(model)" }
     var selection: ModelSelection { ModelSelection(provider: providerSlug, model: model) }
 }
 
 nonisolated struct ModelPickerSection: Identifiable, Equatable {
+    static let favoritesID = "favorites"
+
     var slug: String
     var title: String
     var rows: [ModelPickerRow]
@@ -32,38 +37,121 @@ nonisolated struct ModelPickerSection: Identifiable, Equatable {
     var id: String { slug }
 }
 
-/// What the picker lists: authenticated providers as sections, filtered by the search text, the current model marked.
+/// A model of the Edit Models list: one row per family (a `…-fast` sibling rides on its base).
+nonisolated struct ModelManageRow: Identifiable, Equatable {
+    var providerSlug: String
+    var model: String
+    var title: String
+    var isVisible: Bool
+    var isFavorite: Bool
+    var isCustom: Bool
+
+    var id: String { ModelVisibility.key(providerSlug, model) }
+}
+
+nonisolated struct ModelManageSection: Identifiable, Equatable {
+    var slug: String
+    var title: String
+    var rows: [ModelManageRow]
+
+    var id: String { slug }
+    /// The provider switch: on while any of its models shows.
+    var isOn: Bool { rows.contains(where: \.isVisible) }
+}
+
+/// What the picker lists: Favorites first, then the authenticated providers' visible models, filtered by the search text,
+/// the current model always shown and marked.
 nonisolated enum ModelPickerContent {
-    static func sections(options: ModelOptions, current: CurrentModel, query: String) -> [ModelPickerSection] {
+    static func sections(
+        options: ModelOptions, current: CurrentModel, query: String, preferences: ModelPreferences = ModelPreferences()
+    ) -> [ModelPickerSection] {
         let tokens = query.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
         let known = Set(options.providers.map(\.slug))
         let pinnedProvider = current.provider.flatMap { known.contains($0) ? $0 : nil }
+        let providers = preferences.catalog(options.authenticatedProviders)
+        let visibleKeys = preferences.visibleKeys(providers)
         var marked = false
 
-        var sections: [ModelPickerSection] = []
-        for provider in options.authenticatedProviders {
+        var rowsByProvider: [(provider: ModelProviderOption, rows: [ModelPickerRow])] = []
+        for provider in providers {
             let providerText = "\(provider.slug) \(provider.name)".lowercased()
+            let families = ModelVisibility.collapseFamilies(provider.models)
+            let familyIDs = Set(families.map(\.id))
             var rows: [ModelPickerRow] = []
             for model in provider.models {
                 let title = ModelDisplayName.displayName(model)
-                let haystack = "\(model) \(title) \(providerText)".lowercased()
-                guard tokens.allSatisfy(haystack.contains) else { continue }
                 let providerFits = pinnedProvider.map { $0 == provider.slug } ?? true
                 // Without a known provider the same model may appear under several: only the first is marked.
                 let isCurrent = current.model.map { matches(model, $0) } == true && providerFits && !marked
                 if isCurrent { marked = true }
+                // A `-fast` sibling follows its base's visibility; a snapshot folded into its alias shows only when current.
+                let baseID = familyIDs.contains(model) ? model : (families.first { $0.fastID == model }?.id)
+                let isShown = baseID.map { visibleKeys.contains(ModelVisibility.key(provider.slug, $0)) } ?? false
+                let isFavorite = preferences.isFavorite(provider: provider.slug, model: model)
+                guard isShown || isCurrent || isFavorite else { continue }
+                let haystack = "\(model) \(title) \(providerText)".lowercased()
+                guard tokens.allSatisfy(haystack.contains) else { continue }
                 rows.append(ModelPickerRow(
                     providerSlug: provider.slug, model: model, title: title,
-                    capabilities: provider.capabilities(of: model), isCurrent: isCurrent
+                    capabilities: provider.capabilities(of: model), isCurrent: isCurrent, isFavorite: isFavorite
                 ))
             }
-            if !rows.isEmpty { sections.append(ModelPickerSection(slug: provider.slug, title: provider.name, rows: rows)) }
+            rowsByProvider.append((provider, rows))
         }
-        // The provider serving the current model leads.
-        if let lead = sections.firstIndex(where: { $0.rows.contains(where: \.isCurrent) }), lead > 0 {
-            sections.insert(sections.remove(at: lead), at: 0)
+
+        var sections: [ModelPickerSection] = []
+        // Starred models lead, in the order they were starred; each appears once.
+        let starred = preferences.favorites.compactMap { favorite in
+            rowsByProvider.lazy.flatMap(\.rows).first { ModelVisibility.key($0.providerSlug, $0.model) == favorite }
+        }
+        if !starred.isEmpty {
+            let rows = starred.map { row -> ModelPickerRow in
+                var copy = row
+                copy.sectionID = ModelPickerSection.favoritesID
+                return copy
+            }
+            sections.append(ModelPickerSection(slug: ModelPickerSection.favoritesID, title: "Favorites", rows: rows))
+        }
+        let starredIDs = Set(starred.map { ModelVisibility.key($0.providerSlug, $0.model) })
+        for (provider, rows) in rowsByProvider {
+            let rest = rows.filter { !starredIDs.contains(ModelVisibility.key($0.providerSlug, $0.model)) }.map { row -> ModelPickerRow in
+                var copy = row
+                copy.sectionID = provider.slug
+                return copy
+            }
+            if !rest.isEmpty { sections.append(ModelPickerSection(slug: provider.slug, title: provider.name, rows: rest)) }
+        }
+        // The provider serving the current model leads the provider sections (Favorites stay first).
+        let firstProvider = sections.firstIndex { $0.slug != ModelPickerSection.favoritesID } ?? 0
+        if let lead = sections.firstIndex(where: { $0.slug != ModelPickerSection.favoritesID && $0.rows.contains(where: \.isCurrent) }),
+           lead > firstProvider {
+            sections.insert(sections.remove(at: lead), at: firstProvider)
         }
         return sections
+    }
+
+    /// The Edit Models list: every family of every authenticated provider (custom ids included), filtered by the search.
+    static func manageSections(
+        options: ModelOptions, preferences: ModelPreferences, query: String
+    ) -> [ModelManageSection] {
+        let tokens = query.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
+        let providers = preferences.catalog(options.authenticatedProviders)
+        let visibleKeys = preferences.visibleKeys(providers)
+        return providers.compactMap { provider in
+            let providerText = "\(provider.slug) \(provider.name)".lowercased()
+            let rows: [ModelManageRow] = ModelVisibility.collapseFamilies(provider.models).compactMap { family in
+                let title = ModelDisplayName.displayName(family.id)
+                let haystack = "\(family.id) \(title) \(providerText)".lowercased()
+                guard tokens.allSatisfy(haystack.contains) else { return nil }
+                return ModelManageRow(
+                    providerSlug: provider.slug, model: family.id, title: title,
+                    isVisible: visibleKeys.contains(ModelVisibility.key(provider.slug, family.id)),
+                    isFavorite: preferences.isFavorite(provider: provider.slug, model: family.id),
+                    isCustom: preferences.isCustom(provider: provider.slug, model: family.id)
+                )
+            }
+            return rows.isEmpty ? nil : ModelManageSection(slug: provider.slug, title: provider.name, rows: rows)
+        }
     }
 
     /// Capabilities of `model` from the catalog: under `provider` when it names a catalog provider, else wherever it is listed.

@@ -37,6 +37,7 @@ final class ModelControls {
     var message: Message?
     var confirmation: Confirmation?
 
+    let filter: ModelFilterStore
     @ObservationIgnored private let gateway: any GatewayServicing
     /// The chat's runtime session id, resuming a stored session when needed; `nil` while the chat has no session yet.
     /// Set by the chat view model right after it exists (the closure refers back to it).
@@ -48,7 +49,10 @@ final class ModelControls {
     @ObservationIgnored private var fastGeneration = 0
     @ObservationIgnored private var inFlight = 0
 
-    init(catalog: ModelCatalog, profile: String?, gateway: any GatewayServicing, model: String? = nil) {
+    init(
+        catalog: ModelCatalog, filter: ModelFilterStore, profile: String?, gateway: any GatewayServicing, model: String? = nil
+    ) {
+        self.filter = filter
         self.catalog = catalog
         self.profile = profile
         self.gateway = gateway

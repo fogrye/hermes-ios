@@ -99,6 +99,7 @@ struct SettingsView: View {
         .sheet(isPresented: $model.isPickingDefaultModel) {
             ModelPickerSheet(
                 mode: .defaultModel, catalog: model.catalog, profile: nil, current: model.defaultModelSelection,
+                filter: model.filter,
                 onPick: { selection in Task { await model.pickDefaultModel(selection) } }
             )
         }

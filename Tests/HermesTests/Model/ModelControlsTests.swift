@@ -21,7 +21,7 @@ struct ModelControlsTests {
         let dashboard = FakeDashboard()
         let catalog = ModelCatalog(dashboard: dashboard)
         if loadCatalog { await catalog.load(profile: nil) }
-        let controls = ModelControls(catalog: catalog, profile: nil, gateway: gateway, model: model)
+        let controls = ModelControls(catalog: catalog, filter: .ephemeral(), profile: nil, gateway: gateway, model: model)
         controls.adopt(model: model, provider: "anthropic", reasoningEffort: nil, fast: nil)
         controls.resolveRuntime = { runtime }
         return Rig(controls: controls, gateway: gateway, dashboard: dashboard, catalog: catalog)
@@ -219,7 +219,7 @@ struct ModelControlsTests {
         }
         let catalog = ModelCatalog(dashboard: dashboard)
         await catalog.load(profile: nil)
-        let controls = ModelControls(catalog: catalog, profile: nil, gateway: FakeGateway(), model: "m")
+        let controls = ModelControls(catalog: catalog, filter: .ephemeral(), profile: nil, gateway: FakeGateway(), model: "m")
         controls.adopt(model: "m", provider: "p", reasoningEffort: "ultra", fast: nil)
         #expect(controls.reasoningLevels == [.minimal, .low, .medium, .high, .xhigh, .max, .ultra], "ultra shows while it is current")
     }

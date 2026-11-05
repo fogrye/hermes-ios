@@ -67,6 +67,7 @@ struct ComposerView: View {
                 ModelPickerSheet(
                     mode: .chat, catalog: controls.catalog, profile: controls.profile, current: controls.current,
                     isTurnRunning: model.isTurnRunning, controls: controls,
+                    filter: controls.filter,
                     onPick: { selection in Task { await controls.pick(selection) } }
                 )
             }
