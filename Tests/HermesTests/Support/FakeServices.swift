@@ -66,6 +66,11 @@ final class FakeDashboard: DashboardServicing {
         var skillsResult: Result<[SkillInfo], any Error> = .success([])
         var soulResult: Result<String, any Error> = .success("")
         var deleteProfileResult: Result<ProfileDeletion, any Error> = .success(ProfileDeletion())
+        /// Held before `deleteSession` / `setPinned` is recorded, until the gate opens (races with in-flight edits).
+        var deleteGate: AsyncGate?
+        var pinGate: AsyncGate?
+        /// The next `listSessions` call is answered late: it reads the result when issued, then waits for the gate.
+        var staleListGate: AsyncGate?
     }
 
     let state = Mutex(State())
@@ -74,6 +79,15 @@ final class FakeDashboard: DashboardServicing {
 
     func update(_ body: (inout State) -> Void) {
         state.withLock { body(&$0) }
+    }
+
+    /// The gate to wait at, if one is set. `once` consumes it, so only the next call is held.
+    private func takeGate(_ gate: WritableKeyPath<State, AsyncGate?>, once: Bool = false) -> AsyncGate? {
+        state.withLock { state in
+            let held = state[keyPath: gate]
+            if once { state[keyPath: gate] = nil }
+            return held
+        }
     }
 
     private func record<T>(_ call: String, _ result: (State) -> Result<T, any Error>) throws -> T {
@@ -125,7 +139,10 @@ final class FakeDashboard: DashboardServicing {
 
     func listSessions(profile: String?, limit: Int, offset: Int) async throws -> SessionPage {
         state.withLock { $0.sessionLimits.append(limit); $0.listProfiles.append(profile) }
-        return try record("listSessions(offset:\(offset))") { $0.sessionsByOffset[offset] ?? $0.sessionsResult }
+        let page = try record("listSessions(offset:\(offset))") { $0.sessionsByOffset[offset] ?? $0.sessionsResult }
+        // A held call answers with what the server said when it was *issued*, after the gate opens: stale data.
+        await takeGate(\.staleListGate, once: true)?.wait()
+        return page
     }
 
     func searchSessions(query: String, profile: String?, limit: Int) async throws -> [SessionSummary] {
@@ -143,6 +160,7 @@ final class FakeDashboard: DashboardServicing {
     }
 
     func setPinned(_ pinned: Bool, sessionID: String, profile: String?) async throws {
+        await takeGate(\.pinGate)?.wait()
         try recordMutation("setPinned(\(pinned),\(sessionID))")
     }
 
@@ -159,6 +177,7 @@ final class FakeDashboard: DashboardServicing {
     }
 
     func deleteSession(sessionID: String, profile: String?) async throws {
+        await takeGate(\.deleteGate)?.wait()
         try recordMutation("delete(\(sessionID))")
     }
 
@@ -170,10 +189,6 @@ final class FakeDashboard: DashboardServicing {
 
     func transcribe(audio: Data, mimeType: String, profile: String?) async throws -> String {
         try record("transcribe") { $0.transcribeResult }
-    }
-
-    func gatewayConnectionURL() async throws -> URL {
-        URL(string: "ws://127.0.0.1:9119/api/ws")!
     }
 }
 
@@ -270,6 +285,7 @@ final class FakeGateway: GatewayServicing {
 
     func start() async { record("start") }
     func stop() async { record("stop") }
+    func reconnectNow() async { record("reconnectNow") }
 
     func connectionStates() -> AsyncStream<GatewayConnectionState> {
         let (stream, continuation) = AsyncStream.makeStream(of: GatewayConnectionState.self)
@@ -412,7 +428,10 @@ final class FakeGateway: GatewayServicing {
     }
 
     func botAvatar(profile: String) async throws -> Data? {
-        state.withLock { $0.avatars[profile] }
+        state.withLock { state in
+            state.calls.append("botAvatar(\(profile))")
+            return state.avatars[profile]
+        }
     }
 
     func describeProfile(name: String) async throws -> ProfileDescription {
@@ -513,12 +532,21 @@ struct FakeTranscriber: SpeechTranscribing {
     }
 }
 
-/// Polls `condition` on the main actor until it holds, yielding between checks (no wall-clock sleeps).
+/// Polls `condition` on the main actor until it holds or `timeout` passes (a clock deadline, not an iteration count, so
+/// work that needs real time off the main actor does not flake). Yields between checks and sleeps a millisecond every
+/// 64th check so a busy machine is not spun on.
 @MainActor
-func eventually(_ iterations: Int = 2_000, _ condition: () -> Bool) async -> Bool {
-    for _ in 0..<iterations {
+func eventually(timeout: Duration = .seconds(10), _ condition: () -> Bool) async -> Bool {
+    let deadline = ContinuousClock.now + timeout
+    var checks = 0
+    while ContinuousClock.now < deadline {
         if condition() { return true }
-        await Task.yield()
+        checks += 1
+        if checks.isMultiple(of: 64) {
+            try? await Task.sleep(for: .milliseconds(1))
+        } else {
+            await Task.yield()
+        }
     }
     return condition()
 }

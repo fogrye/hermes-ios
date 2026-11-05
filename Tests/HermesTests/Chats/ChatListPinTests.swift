@@ -15,27 +15,20 @@ struct ChatListPinTests {
         let pins: LocalPinStore
     }
 
-    /// A UserDefaults suite no other test (or the app) shares.
-    private func makeDefaults() -> UserDefaults {
-        let name = "xyz.kuvshynov.hermes.tests.pins.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name) ?? .standard
-        defaults.removePersistentDomain(forName: name)
-        return defaults
-    }
-
     private func makeRig(
         sessions: [SessionSummary],
-        defaults: UserDefaults? = nil,
+        defaults: UserDefaults = TestDefaults.make(),
         server: String = "https://one.example",
-        pinGate: Gate? = nil
+        pinGate: AsyncGate? = nil
     ) -> Rig {
         let base = FakeDashboard()
         base.update { $0.sessionsResult = .success(SessionPage(sessions: sessions, total: sessions.count)) }
         let sleeper = ManualSleeper()
-        let pins = LocalPinStore(defaults: defaults ?? makeDefaults(), server: server)
+        base.update { $0.pinGate = pinGate }
+        let pins = LocalPinStore(server: server, defaults: defaults)
         let model = ChatListViewModel(
-            dashboard: SlowDeleteDashboard(base: base, pinGate: pinGate), gateway: FakeGateway(),
-            sleep: sleeper.sleep, now: { testNow }, calendar: .testUTC, pins: pins
+            dashboard: base, gateway: FakeGateway(), pins: pins,
+            sleep: sleeper.sleep, now: { testNow }, calendar: .testUTC
         )
         return Rig(model: model, dashboard: base, sleeper: sleeper, pins: pins)
     }
@@ -73,12 +66,12 @@ struct ChatListPinTests {
     }
 
     @Test func theLocalPinShowsWhileTheServerRequestIsStillInFlight() async {
-        let pinGate = Gate()
+        let pinGate = AsyncGate()
         let rig = makeRig(sessions: [makeSession("a")], pinGate: pinGate)
         await rig.model.loadIfNeeded()
 
         let pin = Task { await rig.model.togglePin(row(rig.model, "a")) }
-        #expect(await eventually { pinGate.isWaiting })
+        #expect(await eventually { pinGate.waiterCount == 1 })
         #expect(row(rig.model, "a").pinned)
         pinGate.open()
         await pin.value
@@ -103,12 +96,12 @@ struct ChatListPinTests {
     }
 
     @Test func anUnpinShowsBeforeTheServerHasAnswered() async {
-        let pinGate = Gate()
+        let pinGate = AsyncGate()
         let rig = makeRig(sessions: [makeSession("a", pinned: true)], pinGate: pinGate)
         await rig.model.loadIfNeeded()
 
         let unpin = Task { await rig.model.togglePin(row(rig.model, "a")) }
-        #expect(await eventually { pinGate.isWaiting })
+        #expect(await eventually { pinGate.waiterCount == 1 })
         #expect(!row(rig.model, "a").pinned)
         await rig.model.refresh()   // the server still says pinned: the answer to the request is outstanding
         #expect(!row(rig.model, "a").pinned)
@@ -203,7 +196,7 @@ struct ChatListPinTests {
     // MARK: Persistence and accounts
 
     @Test func pinsAndOverridesSurviveRecreatingTheViewModel() async {
-        let defaults = makeDefaults()
+        let defaults = TestDefaults.make()
         let sessions = [makeSession("a"), makeSession("b", pinned: true, hoursAgo: 2), makeSession("c", hoursAgo: 3)]
         let first = makeRig(sessions: sessions, defaults: defaults)
         await first.model.loadIfNeeded()
@@ -219,20 +212,20 @@ struct ChatListPinTests {
     }
 
     @Test func eachServerKeepsItsOwnPins() {
-        let defaults = makeDefaults()
-        let one = LocalPinStore(defaults: defaults, server: "https://one.example")
+        let defaults = TestDefaults.make()
+        let one = LocalPinStore(server: "https://one.example", defaults: defaults)
         one.setPinned(true, id: "a", profile: nil)
 
-        let other = LocalPinStore(defaults: defaults, server: "https://two.example")
+        let other = LocalPinStore(server: "https://two.example", defaults: defaults)
         #expect(!other.effectivePinned(makeSession("a")))
         #expect(other.pinned.isEmpty)
 
-        let again = LocalPinStore(defaults: defaults, server: "https://one.example")
+        let again = LocalPinStore(server: "https://one.example", defaults: defaults)
         #expect(again.effectivePinned(makeSession("a")))
     }
 
     @Test func aPinBelongsToItsProfile() {
-        let pins = LocalPinStore(defaults: makeDefaults(), server: "https://one.example")
+        let pins = LocalPinStore(server: "https://one.example", defaults: TestDefaults.make())
         pins.setPinned(true, id: "a", profile: "work")
         #expect(pins.effectivePinned(SessionSummary(id: "a", profile: "work")))
         #expect(!pins.effectivePinned(SessionSummary(id: "a")))
@@ -257,11 +250,11 @@ struct ChatListPinTests {
     }
 
     @Test func forgettingASessionIsPersisted() {
-        let defaults = makeDefaults()
-        let pins = LocalPinStore(defaults: defaults, server: "https://one.example")
+        let defaults = TestDefaults.make()
+        let pins = LocalPinStore(server: "https://one.example", defaults: defaults)
         pins.setPinned(true, id: "a", profile: nil)
         pins.setPinned(true, id: "b", profile: nil)
-        pins.forget(id: "a")
-        #expect(LocalPinStore(defaults: defaults, server: "https://one.example").pinned.map(\.id) == ["b"])
+        pins.forget(SessionKey(id: "a", profile: nil))
+        #expect(LocalPinStore(server: "https://one.example", defaults: defaults).pinned.map(\.id) == ["b"])
     }
 }

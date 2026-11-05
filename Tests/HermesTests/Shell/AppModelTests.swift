@@ -27,7 +27,8 @@ struct AppModelTests {
             let dashboard = dashboard
             let gateway = gateway
             let hooks = hooks
-            let preferences = Preferences(defaults: UserDefaults(suiteName: "AppModelTests-\(UUID().uuidString)")!)
+            let defaults = TestDefaults.make()
+            let preferences = Preferences(defaults: defaults)
             model = AppModel(
                 auth: auth, store: store, presenter: FakePresenter(), proxyPresenter: FakeProxyPresenter(),
                 options: options, loginDebounce: .zero
@@ -39,6 +40,7 @@ struct AppModelTests {
                         makeRecorder: { FakeVoiceRecorder() },
                         makeTranscriber: { _, _, _ in FakeTranscriber(result: .success("")) }
                     ),
+                    defaults: defaults,
                     sleep: noSleep,
                     signOut: sessionHooks.signOut
                 )
@@ -307,17 +309,16 @@ struct AppModelTests {
 
     // MARK: Session wiring
 
-    @Test func connectionStatesDriveTheReconnectingFlag() async throws {
+    @Test func connectionStatesReachTheStatusModel() async throws {
         let h = Harness(storedAccount: FakeAuth.account)
         await h.model.launch()
         let session = try #require(h.session)
-        #expect(await eventually { session.connectionState == .connected })
-        #expect(!session.isReconnecting)
+        #expect(await eventually { session.status.state == .connected })
 
         h.gateway.setConnectionState(.reconnecting(attempt: 2, retryIn: 2))
-        #expect(await eventually { session.isReconnecting })
+        #expect(await eventually { session.status.state == .reconnecting(attempt: 2, retryIn: 2) })
         h.gateway.setConnectionState(.connected)
-        #expect(await eventually { !session.isReconnecting })
+        #expect(await eventually { session.status.state == .connected })
     }
 
     @Test func beginIsIdempotent() async throws {

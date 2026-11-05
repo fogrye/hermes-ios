@@ -3,7 +3,7 @@ import XCTest
 /// Real turns (model replies, a terminal command) against the throwaway mutation dashboard: they create chats there.
 @MainActor
 class ChatFlowUITests: LiveUITestCase {
-    override class var mutates: Bool { true }
+    override nonisolated class var mutates: Bool { true }
 
     func testNewChatSendsMessageAndStreamsReply() throws {
         try launchOnTestServer()

@@ -5,19 +5,20 @@ import XCTest
 @MainActor
 class LiveUITestCase: XCTestCase {
     /// True for classes that create, edit or delete data or run model turns: they use `HERMES_UITEST_MUTATE_URL`.
-    class var mutates: Bool { false }
+    nonisolated class var mutates: Bool { false }
     /// True for classes that need a dashboard running with `approvals.mode: manual`.
-    class var needsManualApprovals: Bool { false }
+    nonisolated class var needsManualApprovals: Bool { false }
     /// Prefix of the step screenshots written to `HERMES_UITEST_SCREENS`.
-    class var screenPrefix: String { "ui" }
+    nonisolated class var screenPrefix: String { "ui" }
 
-    private(set) var app = XCUIApplication()
-    private(set) var server = ""
+    var app = XCUIApplication()
+    /// The dashboard this class works against (validated in `setUp`).
+    var server: String { (try? UITestSupport.requireServer(mutating: Self.mutates)) ?? "" }
     private var shots = 0
 
     override func setUpWithError() throws {
         continueAfterFailure = false
-        server = try UITestSupport.requireServer(mutating: Self.mutates)
+        _ = try UITestSupport.requireServer(mutating: Self.mutates)
         if Self.needsManualApprovals && !UITestSupport.manualApprovals {
             throw XCTSkip("Set TEST_RUNNER_HERMES_UITEST_MANUAL_APPROVALS=1 for a dashboard with approvals.mode: manual.")
         }

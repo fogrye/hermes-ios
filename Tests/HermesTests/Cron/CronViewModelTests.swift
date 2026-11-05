@@ -60,7 +60,7 @@ struct CronViewModelTests {
         let h = makeHarness([job("a")])
         h.cron.update { $0.jobsError = DashboardError.unreachable("offline") }
         await h.model.loadIfNeeded()
-        #expect(h.model.loadState == .failed("Could not reach the server: offline"))
+        #expect(h.model.loadState == .failed("Hermes can't be reached."))
         h.cron.update { $0.jobsError = nil }
         await h.model.revalidate()
         #expect(h.model.loadState == .loaded)
@@ -102,9 +102,11 @@ struct CronViewModelTests {
         h.cron.update { $0.jobs = [job("a"), job("b")] }
         for _ in 0..<4 { h.gateway.emit(GatewayEvent(sessionID: nil, kind: .cronChanged)) }
         #expect(await eventually { h.sleeper.pendingCount == 1 })
-        #expect(await eventually { h.model.eventsHandled == 4 }, "all four events are consumed before the window closes")
+        for _ in 0..<3 { await drainMainActor() }  // the rest of the burst is consumed inside the open window
         h.sleeper.releaseAll()
         #expect(await eventually { h.model.jobs.count == 2 })
+        await drainMainActor()
+        #expect(h.sleeper.pendingCount == 0, "the burst opened one window, not one per event")
         #expect(h.cron.calls(prefix: "cronJobs").count == 2, "one refetch for the whole burst")
         h.model.stop()
     }
@@ -115,8 +117,9 @@ struct CronViewModelTests {
         h.model.start()
         h.gateway.emit(GatewayEvent(sessionID: nil, kind: .sessionsChanged))
         h.gateway.emit(GatewayEvent(sessionID: nil, kind: .cronChanged))
-        #expect(await eventually { h.model.eventsHandled == 2 })
-        #expect(await eventually { h.sleeper.pendingCount == 1 }, "only the cron event opened a refresh window")
+        #expect(await eventually { h.sleeper.pendingCount == 1 }, "the cron event opened a refresh window")
+        await drainMainActor()
+        #expect(h.sleeper.requestedDurations.count == 1, "the other event opened none")
         h.model.stop()
     }
 
@@ -362,7 +365,7 @@ struct CronViewModelTests {
     private func makeEditor(_ h: Harness, mode: CronEditorModel.Mode) -> CronEditorModel {
         CronEditorModel(
             mode: mode, cron: h.model, agents: [], catalog: ModelCatalog(dashboard: FakeDashboard()),
-            filter: ModelFilterStore(server: "cron-tests-\(UUID().uuidString)")
+            filter: .ephemeral()
         )
     }
 

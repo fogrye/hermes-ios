@@ -7,7 +7,7 @@ import Testing
 @MainActor
 struct SettingsViewModelTests {
     private func makePreferences() -> Preferences {
-        Preferences(defaults: UserDefaults(suiteName: "SettingsViewModelTests-\(UUID().uuidString)")!)
+        Preferences(defaults: TestDefaults.make())
     }
 
     private func makeModel(
@@ -15,7 +15,11 @@ struct SettingsViewModelTests {
         dashboard: FakeDashboard = FakeDashboard(),
         signOut: @escaping () async -> Void = {}
     ) -> (SettingsViewModel, FakeDashboard) {
-        (SettingsViewModel(account: account, dashboard: dashboard, preferences: makePreferences(), signOut: signOut), dashboard)
+        let model = SettingsViewModel(
+            account: account, dashboard: dashboard, preferences: makePreferences(),
+            catalog: ModelCatalog(dashboard: dashboard), filter: .ephemeral(), signOut: signOut
+        )
+        return (model, dashboard)
     }
 
     @Test func loadFillsAccountServerAndModelFacts() async {
@@ -86,7 +90,7 @@ struct SettingsViewModelTests {
 
     @Test func confirmingSignOutRunsTheActionOnceEvenWhenTappedTwice() async {
         let count = Mutex(0)
-        let gate = Gate()
+        let gate = AsyncGate()
         let (model, _) = makeModel {
             count.withLock { $0 += 1 }
             await gate.wait()
@@ -94,7 +98,7 @@ struct SettingsViewModelTests {
         model.requestSignOut()
 
         let first = Task { await model.confirmSignOut() }
-        #expect(await eventually { gate.isWaiting })
+        #expect(await eventually { gate.waiterCount == 1 })
         #expect(model.isSigningOut)
         #expect(!model.isConfirmingSignOut)
 

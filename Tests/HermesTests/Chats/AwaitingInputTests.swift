@@ -7,10 +7,14 @@ import Testing
 /// resume and the server's `session.active_list`.
 @MainActor
 struct AwaitingInputTests {
+    /// `ManualSleeper` parks the poll timer; the refresh coalescer's zero-length wait passes at once.
     private func make() -> (AwaitingInput, FakeGateway, ManualSleeper) {
         let gateway = FakeGateway()
         let sleeper = ManualSleeper()
-        let tracker = AwaitingInput(gateway: gateway, sleep: sleeper.sleep, pollInterval: .seconds(6))
+        let sleep: Sleep = { duration in
+            if duration > .zero { try await sleeper.sleep(duration) }
+        }
+        let tracker = AwaitingInput(gateway: gateway, sleep: sleep, pollInterval: .seconds(6))
         return (tracker, gateway, sleeper)
     }
 

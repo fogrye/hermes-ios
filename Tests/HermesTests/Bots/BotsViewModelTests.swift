@@ -91,7 +91,7 @@ struct BotsViewModelTests {
         let (model, gateway, _) = makeModel([bot("a")])
         gateway.update { $0.listBotsError = GatewayError.notConnected }
         await model.loadIfNeeded()
-        #expect(model.loadState == .failed("Could not load bots"))
+        #expect(model.loadState == .failed("Couldn't load bots"))
         #expect(model.bots.isEmpty)
 
         gateway.update { $0.listBotsError = nil }
@@ -109,42 +109,46 @@ struct BotsViewModelTests {
         #expect(model.bots.map(\.name) == ["a"])
     }
 
-    @Test func avatarsAreFetchedForBotsThatHaveOneAndCached() async {
+    private static func png(width: CGFloat, height: CGFloat) -> Data {
+        UIGraphicsImageRenderer(size: CGSize(width: width, height: height)).pngData { context in
+            UIColor.systemTeal.setFill()
+            context.fill(CGRect(origin: .zero, size: CGSize(width: width, height: height)))
+        }
+    }
+
+    @Test func avatarsAreFetchedOnlyForBotsThatHaveOne() async {
         let (model, gateway, _) = makeModel([bot("with", hasAvatar: true), bot("without")])
-        let png = Data([0x89, 0x50, 0x4E, 0x47])
-        gateway.update { $0.avatars["with"] = png }
+        gateway.update { $0.avatars["with"] = Data([0x89, 0x50, 0x4E, 0x47]) }
 
         await model.loadIfNeeded()
-        #expect(await eventually { model.avatars["with"] == png })
-        #expect(model.avatars["without"] == nil)
+        await model.avatarLoadsFinished()
+        #expect(gateway.calls.filter { $0.hasPrefix("botAvatar") } == ["botAvatar(with)"])
         #expect(model.avatar(for: model.bots.first { $0.name == "with" }!) == nil, "bytes that are not an image never decode")
     }
 
     @Test func avatarImagesAreDecodedOnceAndDownsampled() async throws {
-        let size = CGSize(width: 1024, height: 512)
-        let big = UIGraphicsImageRenderer(size: size).pngData { context in
-            UIColor.systemTeal.setFill()
-            context.fill(CGRect(origin: .zero, size: size))
-        }
         let (model, gateway, _) = makeModel([bot("with", hasAvatar: true)])
-        gateway.update { $0.avatars["with"] = big }
+        gateway.update { $0.avatars["with"] = Self.png(width: 1024, height: 512) }
 
         await model.loadIfNeeded()
-        #expect(await eventually { model.avatar(for: model.bots[0]) != nil })
+        await model.avatarLoadsFinished()
         let image = try #require(model.avatar(for: model.bots[0]))
         let longEdge = max(image.size.width, image.size.height) * image.scale
         #expect(longEdge <= 256, "thumbnails are capped at 256 px")
 
         await model.refresh()
+        await model.avatarLoadsFinished()
         #expect(model.avatar(for: model.bots[0]) === image, "an unchanged avatar is not decoded again")
+        #expect(gateway.calls.filter { $0 == "botAvatar(with)" }.count == 1, "and not fetched again")
     }
 
     @Test func embeddedPhotoMetaIsDecodedWithoutAFetch() async {
-        let bytes = Data([1, 2, 3, 4, 5])
-        let dataURL = "data:image/png;base64,\(bytes.base64EncodedString())"
-        let (model, _, _) = makeModel([bot("photo", hasAvatar: false, image: dataURL)])
+        let dataURL = "data:image/png;base64,\(Self.png(width: 64, height: 64).base64EncodedString())"
+        let (model, gateway, _) = makeModel([bot("photo", hasAvatar: false, image: dataURL)])
         await model.loadIfNeeded()
-        #expect(model.avatars["photo"] == bytes)
+        await model.avatarLoadsFinished()
+        #expect(model.avatar(for: model.bots[0]) != nil)
+        #expect(!gateway.calls.contains { $0.hasPrefix("botAvatar") }, "nothing was fetched")
     }
 
     @Test func malformedEmbeddedImageIsIgnored() {
@@ -179,9 +183,11 @@ struct BotsViewModelTests {
         gateway.update { $0.bots = [bot("a"), bot("b")] }
         for _ in 0..<4 { gateway.emit(GatewayEvent(sessionID: nil, kind: .sessionsChanged)) }
         #expect(await eventually { sleeper.pendingCount == 1 })
-        #expect(await eventually { model.eventsHandled == 4 }, "all four events are consumed before the window closes")
+        for _ in 0..<3 { await drainMainActor() }  // the rest of the burst is consumed inside the open window
         sleeper.releaseAll()
         #expect(await eventually { model.bots.count == 2 })
+        await drainMainActor()
+        #expect(sleeper.pendingCount == 0, "the burst opened one window, not one per event")
         #expect(gateway.calls.filter { $0 == "listBots" }.count == 2)
         model.stop()
     }

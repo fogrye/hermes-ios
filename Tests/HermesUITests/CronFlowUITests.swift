@@ -7,8 +7,8 @@ import XCTest
 /// to `HERMES_UITEST_SCREENS` (default `/tmp/hermes-ios/screens`) as `cron-ui-NN-<step>.png`.
 @MainActor
 class CronFlowUITests: LiveUITestCase {
-    override class var mutates: Bool { true }
-    override class var screenPrefix: String { "cron-ui" }
+    override nonisolated class var mutates: Bool { true }
+    override nonisolated class var screenPrefix: String { "cron-ui" }
 
     private static let namePrefix = "UITest "
     private var jobName = ""

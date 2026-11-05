@@ -6,9 +6,9 @@ import XCTest
 /// `echo` is never flagged, a `chmod -R 777` is, and Allow once actually runs it on that host). The tests skip without them.
 @MainActor
 class ApprovalFlowUITests: LiveUITestCase {
-    override class var mutates: Bool { true }
-    override class var needsManualApprovals: Bool { true }
-    override class var screenPrefix: String { "approval-ui" }
+    override nonisolated class var mutates: Bool { true }
+    override nonisolated class var needsManualApprovals: Bool { true }
+    override nonisolated class var screenPrefix: String { "approval-ui" }
 
     private static let dangerousCommand = "chmod -R 777 /tmp/hermes-approve-probe-dir"
 

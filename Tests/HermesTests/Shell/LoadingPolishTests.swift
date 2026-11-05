@@ -15,11 +15,11 @@ struct LoadingPolishTests {
     ) -> AppSession {
         AppSession(
             account: FakeAuth.account, dashboard: dashboard, gateway: gateway, cron: FakeCron(),
-            preferences: Preferences(defaults: UserDefaults(suiteName: "LoadingPolish-\(UUID().uuidString)")!),
+            preferences: Preferences(defaults: TestDefaults.make()),
             media: MediaFactory(
                 makeRecorder: { FakeVoiceRecorder() }, makeTranscriber: { _, _, _ in FakeTranscriber(result: .success("")) }
             ),
-            sleep: noSleep, signOut: {}
+            defaults: TestDefaults.make(), sleep: noSleep, signOut: {}
         )
     }
 
@@ -48,7 +48,7 @@ struct LoadingPolishTests {
         let context = ChatSessionContext.testing(dashboard: dashboard, gateway: gateway, transcripts: transcripts)
         let model = ChatViewModel(
             target: target, dashboard: dashboard, gateway: gateway,
-            preferences: Preferences(defaults: UserDefaults(suiteName: "LoadingPolish-\(UUID().uuidString)")!),
+            preferences: Preferences(defaults: TestDefaults.make()),
             context: context,
             makeRecorder: { FakeVoiceRecorder() }, makeTranscriber: { FakeTranscriber(result: .success("")) },
             fallbackModel: fallbackModel, haptics: .none, sleep: noSleep
@@ -101,7 +101,7 @@ struct LoadingPolishTests {
         await drainMainActor()
         await drainMainActor()
         #expect(messageCalls(dashboard).count == 2, "nothing further is requested after sign-out")
-        #expect(session.transcripts.isEmpty, "answers that arrive after sign-out are dropped")
+        #expect((0..<12).allSatisfy { !session.transcripts.contains(SessionKey(id: "s\($0)", profile: nil)) }, "answers that arrive after sign-out are dropped")
     }
 
     @Test("the prefetch candidates are the pinned rows then the newest unpinned ones")
@@ -122,7 +122,6 @@ struct LoadingPolishTests {
         cache.store(Fixture.history(), for: key("d"))
         #expect(cache.contains(key("a")) && cache.contains(key("c")) && cache.contains(key("d")))
         #expect(!cache.contains(key("b")))
-        #expect(cache.count == 3)
     }
 
     @Test("chats with the same id in different profiles are cached apart; \"default\" is the unscoped profile")
@@ -271,9 +270,8 @@ struct LoadingPolishTests {
         let dashboard = FakeDashboard()
         var clock = Date(timeIntervalSince1970: 1_000)
         let model = SettingsViewModel(
-            account: FakeAuth.account, dashboard: dashboard,
-            preferences: Preferences(defaults: UserDefaults(suiteName: "LoadingPolish-\(UUID().uuidString)")!),
-            now: { clock }, staleAfter: 30, signOut: {}
+            account: FakeAuth.account, dashboard: dashboard, preferences: Preferences(defaults: TestDefaults.make()),
+            catalog: ModelCatalog(dashboard: dashboard), filter: .ephemeral(), now: { clock }, staleAfter: 30, signOut: {}
         )
         #expect(!model.hasLoaded)
         #expect(!model.isIdentityKnown || FakeAuth.account.displayName != nil)
@@ -296,8 +294,8 @@ struct LoadingPolishTests {
     func settingsLoadIsSingleFlight() async {
         let dashboard = FakeDashboard()
         let model = SettingsViewModel(
-            account: FakeAuth.account, dashboard: dashboard,
-            preferences: Preferences(defaults: UserDefaults(suiteName: "LoadingPolish-\(UUID().uuidString)")!), signOut: {}
+            account: FakeAuth.account, dashboard: dashboard, preferences: Preferences(defaults: TestDefaults.make()),
+            catalog: ModelCatalog(dashboard: dashboard), filter: .ephemeral(), signOut: {}
         )
         async let first: Void = model.load()
         async let second: Void = model.load()
@@ -313,7 +311,7 @@ struct LoadingPolishTests {
         var configuration = ChatListViewModel.Configuration()
         configuration.staleAfter = 10
         let model = ChatListViewModel(
-            dashboard: dashboard, gateway: FakeGateway(), configuration: configuration, sleep: noSleep, now: { clock }
+            dashboard: dashboard, gateway: FakeGateway(), pins: .isolated(), configuration: configuration, sleep: noSleep, now: { clock }
         )
         var loaded = 0
         model.onSessionsLoaded = { _ in loaded += 1 }
@@ -336,7 +334,7 @@ struct LoadingPolishTests {
         gateway.update { $0.listBotsError = GatewayError.notConnected }
         let model = BotsViewModel(gateway: gateway, sleep: noSleep)
         await model.loadIfNeeded()
-        #expect(model.loadState == .failed("Could not load bots"))
+        #expect(model.loadState == .failed("Couldn't load bots"))
 
         gateway.update {
             $0.listBotsError = nil

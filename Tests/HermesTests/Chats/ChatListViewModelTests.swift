@@ -57,7 +57,7 @@ struct ChatListViewModelTests {
         var configuration = ChatListViewModel.Configuration()
         configuration.pageSize = pageSize
         let model = ChatListViewModel(
-            dashboard: dashboard, gateway: gateway, configuration: configuration,
+            dashboard: dashboard, gateway: gateway, pins: .isolated(), configuration: configuration,
             sleep: sleeper.sleep, now: { testNow }, calendar: .testUTC
         )
         return Harness(model: model, dashboard: dashboard, gateway: gateway, sleeper: sleeper)
@@ -101,7 +101,7 @@ struct ChatListViewModelTests {
         let h = makeHarness()
         h.dashboard.update { $0.sessionsResult = .failure(DashboardError.unreachable("down")) }
         await h.model.loadIfNeeded()
-        #expect(h.model.loadState == .failed("Could not load sessions"))
+        #expect(h.model.loadState == .failed("Couldn't load sessions"))
 
         h.dashboard.update { $0.sessionsResult = .success(SessionPage(sessions: [makeSession("a")], total: 1)) }
         await h.model.refresh()
@@ -117,10 +117,15 @@ struct ChatListViewModelTests {
 
         #expect(h.model.sessions.map(\.id) == ["a"])
         #expect(h.model.loadState == .loaded)
-        #expect(h.model.toast?.text == "Could not load sessions")
+        #expect(h.model.toast?.text == "Couldn't load sessions")
     }
 
     // MARK: Pagination and pinned back-fill
+
+    /// What the list does when `session`'s row appears: a row of the prefetch trigger asks for the next page.
+    private func appears(_ session: SessionSummary, in model: ChatListViewModel) async {
+        if model.prefetchTrigger(in: model.sections(now: testNow)).contains(session.key) { await model.nearEndAppeared() }
+    }
 
     @Test func scrollingToTheEndLoadsTheNextPageOnce() async throws {
         let first = (0..<40).map { makeSession("s\($0)", hoursAgo: Double($0)) }
@@ -134,19 +139,19 @@ struct ChatListViewModelTests {
         await h.model.loadIfNeeded()
         #expect(h.model.canLoadMore)
 
-        await h.model.rowAppeared(first[0])
+        await appears(first[0], in: h.model)
         #expect(h.listCalls == ["listSessions(offset:0)"], "rows far from the end must not trigger a load")
 
-        await h.model.rowAppeared(try #require(first.last))
+        await appears(try #require(first.last), in: h.model)
         #expect(h.model.sessions.count == 80)
         #expect(h.listCalls.last == "listSessions(offset:40)")
         #expect(h.model.canLoadMore)
 
-        await h.model.rowAppeared(try #require(second.last))
+        await appears(try #require(second.last), in: h.model)
         #expect(h.model.sessions.count == 100)
         #expect(!h.model.canLoadMore)
 
-        await h.model.rowAppeared(try #require(third.last))
+        await appears(try #require(third.last), in: h.model)
         #expect(h.listCalls.count == 3, "no request once everything is loaded")
     }
 
@@ -344,7 +349,7 @@ struct ChatListViewModelTests {
         h.dashboard.update { $0.mutationError = DashboardError.unreachable("down") }
         await h.model.setUnread(false, for: h.model.sessions[0])
         #expect(h.model.sessions[0].unread)
-        #expect(h.model.toast?.text == "Could not update unread state")
+        #expect(h.model.toast?.text == "Couldn't update unread state")
     }
 
     @Test func sessionExpiryDuringAMutationRollsBackWithoutAToast() async {
@@ -430,28 +435,28 @@ struct ChatListViewModelTests {
     }
 
     private func makeGated(
-        sessions: [SessionSummary], gate: Gate? = nil, pinGate: Gate? = nil, listHold: ListHold? = nil
+        sessions: [SessionSummary], gate: AsyncGate? = nil, pinGate: AsyncGate? = nil
     ) -> Gated {
         let base = FakeDashboard()
         base.update { $0.sessionsResult = .success(SessionPage(sessions: sessions, total: sessions.count)) }
         let gateway = FakeGateway()
         let sleeper = ManualSleeper()
-        let dashboard = SlowDeleteDashboard(base: base, gate: gate, pinGate: pinGate, listHold: listHold)
+        base.update { $0.deleteGate = gate; $0.pinGate = pinGate }
         let model = ChatListViewModel(
-            dashboard: dashboard, gateway: gateway, sleep: sleeper.sleep, now: { testNow }, calendar: .testUTC
+            dashboard: base, gateway: gateway, pins: .isolated(), sleep: sleeper.sleep, now: { testNow }, calendar: .testUTC
         )
         return Gated(model: model, base: base, gateway: gateway, sleeper: sleeper)
     }
 
     @Test func aRefreshThatRacesAnInFlightDeleteDoesNotResurrectTheRow() async throws {
-        let gate = Gate()
+        let gate = AsyncGate()
         let g = makeGated(sessions: [makeSession("a"), makeSession("b", hoursAgo: 2)], gate: gate)
         await g.model.loadIfNeeded()
         let doomed = g.model.sessions[1]
 
         // The delete is parked in the service while a refresh (which still lists the row) lands.
         let deletion = Task { await g.model.delete(doomed) }
-        #expect(await eventually { gate.isWaiting })
+        #expect(await eventually { gate.waiterCount == 1 })
         #expect(g.model.sessions.map(\.id) == ["a"])
 
         await g.model.refresh()
@@ -463,13 +468,13 @@ struct ChatListViewModelTests {
     }
 
     @Test func aFailedDeleteRestoresTheRowAsTheLatestFetchSawIt() async throws {
-        let gate = Gate()
+        let gate = AsyncGate()
         let g = makeGated(sessions: [makeSession("a"), makeSession("b", title: "Before", hoursAgo: 2)], gate: gate)
         await g.model.loadIfNeeded()
         let doomed = g.model.sessions[1]
 
         let deletion = Task { await g.model.delete(doomed) }
-        #expect(await eventually { gate.isWaiting })
+        #expect(await eventually { gate.waiterCount == 1 })
         // While the delete is parked, another device renames the row and a refresh lands (the row stays hidden).
         g.base.update {
             $0.sessionsResult = .success(SessionPage(
@@ -487,19 +492,19 @@ struct ChatListViewModelTests {
     }
 
     @Test func aFetchIssuedBeforeTheMutationFinishedCannotBringTheRowBack() async throws {
-        let hold = ListHold()
-        let g = makeGated(sessions: [makeSession("a"), makeSession("b", hoursAgo: 2)], listHold: hold)
+        let hold = AsyncGate()
+        let g = makeGated(sessions: [makeSession("a"), makeSession("b", hoursAgo: 2)])
         await g.model.loadIfNeeded()
         let doomed = g.model.sessions[1]
 
         // A refetch is issued (and sees the row), then the delete completes, then the stale answer arrives.
-        hold.arm()
+        g.base.update { $0.staleListGate = hold }
         let stale = Task { await g.model.refresh() }
-        #expect(await eventually { hold.gate.isWaiting })
+        #expect(await eventually { hold.waiterCount == 1 })
         await g.model.delete(doomed)
         #expect(g.model.sessions.map(\.id) == ["a"])
 
-        hold.gate.open()
+        hold.open()
         await stale.value
         #expect(g.model.sessions.map(\.id) == ["a"], "the overlay outlives the request until a newer fetch has landed")
 
@@ -512,13 +517,13 @@ struct ChatListViewModelTests {
     }
 
     @Test func anOlderFetchAnsweringLateIsDiscarded() async throws {
-        let hold = ListHold()
-        let g = makeGated(sessions: [makeSession("a"), makeSession("b", hoursAgo: 2)], listHold: hold)
+        let hold = AsyncGate()
+        let g = makeGated(sessions: [makeSession("a"), makeSession("b", hoursAgo: 2)])
         await g.model.loadIfNeeded()
 
-        hold.arm()
+        g.base.update { $0.staleListGate = hold }
         let older = Task { await g.model.refresh() }
-        #expect(await eventually { hold.gate.isWaiting })
+        #expect(await eventually { hold.waiterCount == 1 })
 
         g.base.update {
             $0.sessionsResult = .success(SessionPage(
@@ -528,19 +533,19 @@ struct ChatListViewModelTests {
         await g.model.refresh()
         #expect(g.model.sessions.map(\.id) == ["a", "b", "c"])
 
-        hold.gate.open()
+        hold.open()
         await older.value
         #expect(g.model.sessions.map(\.id) == ["a", "b", "c"], "an answer to an older request must not overwrite newer data")
     }
 
     @Test func aFailedPinKeepsItAndAConcurrentUnreadChangeWithoutAToast() async throws {
-        let pinGate = Gate()
+        let pinGate = AsyncGate()
         let g = makeGated(sessions: [makeSession("a")], pinGate: pinGate)
         await g.model.loadIfNeeded()
         let row = g.model.sessions[0]
 
         let pin = Task { await g.model.togglePin(row) }
-        #expect(await eventually { pinGate.isWaiting })
+        #expect(await eventually { pinGate.waiterCount == 1 })
         #expect(g.model.sessions[0].pinned, "the local pin is visible while the server request is still parked")
 
         await g.model.setUnread(true, for: g.model.sessions[0])   // succeeds while the pin is still in flight
@@ -621,14 +626,14 @@ extension ChatListViewModelTests {
         #expect(h.model.canLoadMore)
 
         // Pins are the last rows of `sessions` but the first rows on screen.
-        for pin in pins { await h.model.rowAppeared(pin) }
+        for pin in pins { await appears(pin, in: h.model) }
         #expect(h.listCalls == ["listSessions(offset:0)"], "pinned rows at the top must not prefetch")
 
         await h.model.refresh()   // the tail of `sessions` is still all pins
-        for pin in pins { await h.model.rowAppeared(pin) }
+        for pin in pins { await appears(pin, in: h.model) }
         #expect(!h.listCalls.contains("listSessions(offset:3)"))
 
-        await h.model.rowAppeared(recents[2])
+        await appears(recents[2], in: h.model)
         #expect(h.listCalls.contains("listSessions(offset:3)"), "the last row on screen loads the next page")
     }
 

@@ -8,17 +8,20 @@ import XCTest
 /// (default `/tmp/hermes-ios/screens`) as `agents-ui-NN-<step>.png`.
 @MainActor
 class AgentFlowUITests: LiveUITestCase {
-    override class var mutates: Bool { true }
-    override class var screenPrefix: String { "agents-ui" }
+    override nonisolated class var mutates: Bool { true }
+    override nonisolated class var screenPrefix: String { "agents-ui" }
 
     private static let handles = ["scout-2", "scout"]
 
-    /// Scrolls the frontmost list until `element` is on screen.
+    /// Scrolls the frontmost list (down first, then back up) until `element` is on screen.
     private func reveal(_ element: XCUIElement, maxSwipes: Int = 8) {
-        var swipes = 0
-        while !(element.exists && element.isHittable), swipes < maxSwipes {
-            app.swipeUp()
-            swipes += 1
+        for up in [true, false] {
+            var swipes = 0
+            while !(element.exists && element.isHittable), swipes < maxSwipes {
+                if up { app.swipeUp() } else { app.swipeDown() }
+                swipes += 1
+            }
+            if element.exists && element.isHittable { return }
         }
     }
 
