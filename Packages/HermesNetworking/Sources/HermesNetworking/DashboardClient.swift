@@ -226,6 +226,12 @@ public actor DashboardClient: DashboardServicing {
         }
     }
 
+    public func gatewayConnectionRequest() async throws -> URLRequest {
+        var request = URLRequest(url: try await gatewayConnectionURL())
+        request.attachProxyCookies(account.proxyCookies, now: now())
+        return request
+    }
+
     // MARK: Request pipeline
 
     private struct Call {
@@ -290,14 +296,28 @@ public actor DashboardClient: DashboardServicing {
         }
 
         let credentialUsed = account.credential
-        let first = try await transport.perform(urlRequest(for: call))
+        let first = try await deliver(urlRequest(for: call))
         guard first.1.statusCode == 401 else { return first }
 
         guard case let .bearer(tokens) = credentialUsed, tokens.refreshToken != nil else { throw expire() }
         try await refresh(replacing: tokens.accessToken)
-        let second = try await transport.perform(urlRequest(for: call))
+        let second = try await deliver(urlRequest(for: call))
         if second.1.statusCode == 401 { throw expire() }
         return second
+    }
+
+    /// Sends `request` with the account's proxy cookies. A sign-in proxy answering instead of the gateway (redirect to
+    /// another origin, HTML where JSON belongs) means the proxy session is gone: the account has expired. The redirect is
+    /// never followed, so no credential leaves the gateway's origin.
+    private func deliver(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        var request = request
+        request.attachProxyCookies(account.proxyCookies, now: now())
+        let (data, response) = try await transport.perform(request)
+        if let url = request.url,
+           ProxyChallenge.detect(response, data: data, requestURL: url, htmlSuccessIsChallenge: account.isBehindSignInProxy) != nil {
+            throw expire()
+        }
+        return (data, response)
     }
 
     /// Single-flight refresh. `staleAccessToken` is the token that just failed (or is about to expire): when the
@@ -320,7 +340,7 @@ public actor DashboardClient: DashboardServicing {
         var body: [String: Any] = ["refresh_token": refreshToken]
         if let provider = current.provider { body["provider"] = provider }
         let request = URLRequest.make(.post, account.server.url("/auth/native/refresh"), json: body)
-        let (data, response) = try await transport.perform(request)
+        let (data, response) = try await deliver(request)
         switch response.statusCode {
         case 200..<300:
             let tokens = try decodeJSON(NativeTokenResponse.self, from: data).tokenSet(fallback: current)

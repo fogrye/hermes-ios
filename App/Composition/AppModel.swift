@@ -38,6 +38,7 @@ final class AppModel {
     @ObservationIgnored private let auth: any AuthServicing
     @ObservationIgnored private let store: any AccountStoring
     @ObservationIgnored private let presenter: any BrowserAuthPresenting
+    @ObservationIgnored private let proxyPresenter: any ProxyAuthPresenting
     @ObservationIgnored private let options: LaunchOptions
     @ObservationIgnored private let makeSession: SessionFactory
     @ObservationIgnored private let loginDebounce: Duration
@@ -50,6 +51,7 @@ final class AppModel {
         auth: any AuthServicing,
         store: any AccountStoring,
         presenter: any BrowserAuthPresenting,
+        proxyPresenter: any ProxyAuthPresenting,
         options: LaunchOptions = .current,
         loginDebounce: Duration = .milliseconds(600),
         makeSession: @escaping SessionFactory
@@ -57,6 +59,7 @@ final class AppModel {
         self.auth = auth
         self.store = store
         self.presenter = presenter
+        self.proxyPresenter = proxyPresenter
         self.options = options
         self.loginDebounce = loginDebounce
         self.makeSession = makeSession
@@ -92,6 +95,7 @@ final class AppModel {
         LoginViewModel(
             auth: auth,
             presenter: presenter,
+            proxyPresenter: proxyPresenter,
             initialURL: initialURL,
             notice: notice,
             debounce: loginDebounce

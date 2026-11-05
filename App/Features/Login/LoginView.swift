@@ -126,11 +126,49 @@ struct LoginView: View {
         case let .methods(discovery):
             methods(discovery)
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
+
+        case let .proxy(discovery):
+            proxySection(discovery)
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
         }
+    }
+
+    private func proxySection(_ discovery: AuthDiscovery) -> some View {
+        VStack(spacing: Theme.Spacing.m) {
+            Label("This gateway is behind a sign-in proxy", systemImage: "lock.shield")
+                .font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text("Sign in to \(discovery.proxyLoginURL?.host ?? "the proxy") first, second factor included. Then Hermes continues with its own sign-in.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+            Button {
+                focus = nil
+                Task { await model.signInThroughProxy() }
+            } label: {
+                busyLabel("Sign in to proxy", busy: model.activity == .proxy).onAccentLabel()
+            }
+            .buttonStyle(.glassProminent)
+            .controlSize(.large)
+            .disabled(model.isBusy)
+            .accessibilityIdentifier("login.proxy")
+        }
+        .padding(Theme.Spacing.l)
+        .background(Theme.cardBackground, in: .rect(cornerRadius: Theme.Radius.large))
+    }
+
+    private var proxySignedInNote: some View {
+        Label("Signed in to the sign-in proxy", systemImage: "checkmark.shield")
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("login.proxySignedIn")
     }
 
     private func methods(_ discovery: AuthDiscovery) -> some View {
         VStack(spacing: Theme.Spacing.l) {
+            if model.isSignedInToProxy { proxySignedInNote }
             if !discovery.requiresSignIn {
                 connectSection(discovery)
             }

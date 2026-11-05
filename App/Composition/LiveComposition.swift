@@ -13,10 +13,11 @@ enum LiveComposition {
             auth: AuthService(),
             store: store,
             presenter: WebAuthPresenter(),
+            proxyPresenter: ProxyAuthPresenter(),
             options: options
         ) { account, hooks in
             let dashboard = DashboardClient(account: account, store: hooks.store, onSessionExpired: hooks.onSessionExpired)
-            let gateway = GatewayClient(connectionURL: { try await dashboard.gatewayConnectionURL() })
+            let gateway = GatewayClient(connectionRequest: { try await dashboard.gatewayConnectionRequest() })
             return AppSession(
                 account: account,
                 dashboard: dashboard,

@@ -9,6 +9,8 @@ final class FakeHTTPTransport: HTTPTransport {
         var status: Int
         var headers: [String: String] = [:]
         var body = Data()
+        /// The URL the response claims to come from (a followed redirect ends somewhere else).
+        var finalURL: URL?
 
         static func json(_ text: String, headers: [String: String] = [:]) -> Self {
             json(200, text, headers: headers)
@@ -18,8 +20,10 @@ final class FakeHTTPTransport: HTTPTransport {
             Self(status: status, headers: headers.merging(["Content-Type": "application/json"]) { $1 }, body: Data(text.utf8))
         }
 
-        static func html(_ text: String) -> Self {
-            Self(status: 200, headers: ["Content-Type": "text/html"], body: Data(text.utf8))
+        static func html(_ text: String, status: Int = 200, headers: [String: String] = [:]) -> Self {
+            Self(
+                status: status, headers: headers.merging(["Content-Type": "text/html"]) { $1 }, body: Data(text.utf8)
+            )
         }
 
         static func empty(_ status: Int, headers: [String: String] = [:]) -> Self {
@@ -59,7 +63,7 @@ final class FakeHTTPTransport: HTTPTransport {
         log.withLock { $0.append(recorded) }
         let reply = try await handler(recorded)
         let response = HTTPURLResponse(
-            url: request.url!, statusCode: reply.status, httpVersion: "HTTP/1.1", headerFields: reply.headers
+            url: reply.finalURL ?? request.url!, statusCode: reply.status, httpVersion: "HTTP/1.1", headerFields: reply.headers
         )!
         return (reply.body, response)
     }

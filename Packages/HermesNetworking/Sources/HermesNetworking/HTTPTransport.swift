@@ -1,4 +1,5 @@
 import Foundation
+import HermesCore
 
 /// One HTTP exchange. Abstracted so the sign-in flows and the dashboard client can be driven by a scripted fake in tests.
 public protocol HTTPTransport: Sendable {
@@ -31,6 +32,7 @@ public struct URLSessionHTTPTransport: HTTPTransport {
 }
 
 /// Per-task delegate deciding whether a redirect is followed. Returning `nil` completes the task with the 3xx response.
+/// A followed redirect to another origin (a sign-in proxy, an identity provider) never carries cookies or tokens along.
 private final class RedirectPolicy: NSObject, URLSessionTaskDelegate, Sendable {
     private let follow: Bool
 
@@ -44,6 +46,10 @@ private final class RedirectPolicy: NSObject, URLSessionTaskDelegate, Sendable {
         willPerformHTTPRedirection response: HTTPURLResponse,
         newRequest request: URLRequest
     ) async -> URLRequest? {
-        follow ? request : nil
+        guard follow else { return nil }
+        guard let from = response.url, let to = request.url, !to.isSameOrigin(as: from) else { return request }
+        var stripped = request
+        for name in URLRequest.credentialHeaders { stripped.setValue(nil, forHTTPHeaderField: name) }
+        return stripped
     }
 }

@@ -29,7 +29,8 @@ struct AppModelTests {
             let hooks = hooks
             let preferences = Preferences(defaults: UserDefaults(suiteName: "AppModelTests-\(UUID().uuidString)")!)
             model = AppModel(
-                auth: auth, store: store, presenter: FakePresenter(), options: options, loginDebounce: .zero
+                auth: auth, store: store, presenter: FakePresenter(), proxyPresenter: FakeProxyPresenter(),
+                options: options, loginDebounce: .zero
             ) { account, sessionHooks in
                 hooks.withLock { $0.append(sessionHooks) }
                 return AppSession(
@@ -109,6 +110,28 @@ struct AppModelTests {
         #expect(h.login?.urlText == "http://127.0.0.1:9119")
         #expect(h.store.account == nil)
         #expect(h.gateway.calls.last == "stop", "the gateway of the dead session is shut down")
+    }
+
+    /// A proxy session that ran out looks like any other expiry to the dashboard client; the login screen then offers
+    /// the proxy sign-in again with the URL prefilled.
+    @Test func anExpiredProxySessionOffersTheProxySignInAgain() async {
+        let proxied = Account(
+            server: FakeAuth.server, credential: .sessionToken("t"), displayName: "Tester", proxyCookies: [FakeAuth.proxyCookie]
+        )
+        let auth = FakeAuth()
+        auth.update { $0.discoverResult = .success(FakeAuth.proxyDiscovery()) }
+        let h = Harness(storedAccount: proxied, auth: auth)
+        h.dashboard.update { $0.meResult = .failure(AuthError.sessionExpired) }
+        await h.model.launch()
+
+        let login = h.login
+        #expect(login?.urlText == "http://127.0.0.1:9119")
+        #expect(login?.errorMessage == "Your session expired. Sign in again.")
+        #expect(h.store.account == nil, "the dead proxy cookies are not kept")
+        login?.start()
+        #expect(await eventually { login?.proxyDiscovery != nil })
+        #expect(login?.errorMessage == "Your session expired. Sign in again.", "the notice stays above the proxy card")
+        #expect(auth.calls == ["discover(http://127.0.0.1:9119)"], "discovery runs without the dead cookies")
     }
 
     @Test func beingOfflineAtLaunchDoesNotSignAnyoneOut() async {

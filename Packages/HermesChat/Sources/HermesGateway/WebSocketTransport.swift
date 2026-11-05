@@ -15,19 +15,33 @@ public protocol WebSocketTransport: Sendable {
 /// a failed upgrade surfaces from the first `receive()`).
 public typealias WebSocketTransportFactory = @Sendable (URL) async throws -> any WebSocketTransport
 
+/// Like `WebSocketTransportFactory`, for connections that need request headers (a sign-in proxy's `Cookie`).
+public typealias WebSocketRequestTransportFactory = @Sendable (URLRequest) async throws -> any WebSocketTransport
+
 public final class URLSessionWebSocketTransport: WebSocketTransport {
     private let session: URLSession
     private let task: URLSessionWebSocketTask
 
     /// Default factory: a new ephemeral `URLSession` per connection (no shared cookies; invalidated on close).
     public static let factory: WebSocketTransportFactory = { url in URLSessionWebSocketTransport(url: url) }
+    /// Default request factory: the same, sending the request's headers with the upgrade.
+    public static let requestFactory: WebSocketRequestTransportFactory = { request in URLSessionWebSocketTransport(request: request) }
 
-    public init(url: URL) {
+    public convenience init(url: URL) {
+        self.init(request: URLRequest(url: url))
+    }
+
+    /// `request`'s headers (notably `Cookie`) go out with the HTTP upgrade. The session keeps no cookie jar of its own,
+    /// so nothing is added to or taken from the header behind the caller's back.
+    public init(request: URLRequest) {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.waitsForConnectivity = false
         configuration.timeoutIntervalForRequest = 20
+        configuration.httpShouldSetCookies = false
+        configuration.httpCookieAcceptPolicy = .never
+        configuration.httpCookieStorage = nil
         session = URLSession(configuration: configuration)
-        task = session.webSocketTask(with: url)
+        task = session.webSocketTask(with: request)
         // Server frames (transcripts, avatars) can exceed the 1 MiB default.
         task.maximumMessageSize = 32 * 1024 * 1024
         task.resume()

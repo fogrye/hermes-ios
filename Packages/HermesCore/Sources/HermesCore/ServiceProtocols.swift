@@ -8,11 +8,35 @@ public struct AuthDiscovery: Hashable, Sendable {
     public var server: ServerAddress
     public var status: ServerStatus
     public var providers: [AuthProviderInfo]
+    /// Set when the gateway answered `/api/status` with a redirect to another origin (or HTML instead of JSON): a
+    /// sign-in proxy in front of it wants the user signed in first. `status` and `providers` are then placeholders.
+    /// The value is the proxy's redirect target when it gave one.
+    public var proxyLoginURL: URL?
+    public var isBehindSignInProxy: Bool
 
-    public init(server: ServerAddress, status: ServerStatus, providers: [AuthProviderInfo]) {
+    public init(
+        server: ServerAddress,
+        status: ServerStatus,
+        providers: [AuthProviderInfo],
+        proxyLoginURL: URL? = nil,
+        isBehindSignInProxy: Bool = false
+    ) {
         self.server = server
         self.status = status
         self.providers = providers
+        self.proxyLoginURL = proxyLoginURL
+        self.isBehindSignInProxy = isBehindSignInProxy || proxyLoginURL != nil
+    }
+
+    /// A gateway that only a sign-in proxy answered. Nothing is known about Hermes' own authentication yet.
+    public static func behindProxy(server: ServerAddress, loginURL: URL?) -> Self {
+        Self(
+            server: server,
+            status: ServerStatus(version: nil, authRequired: false, authProviders: [], authFlows: [], gatewayRunning: nil),
+            providers: [],
+            proxyLoginURL: loginURL,
+            isBehindSignInProxy: true
+        )
     }
 
     /// Loopback dashboard with the auth gate off: connect without credentials.
@@ -29,8 +53,15 @@ public protocol BrowserAuthPresenting: Sendable {
 }
 
 /// Sign-in flows. Every successful call returns a ready-to-use `Account` (already validated with `/api/auth/me`).
+/// Behind a sign-in proxy: `signInThroughProxy` first, then `behindProxy(_:)` for the rest, which sends the proxy cookies on
+/// every request and stores them in the returned `Account`.
 public protocol AuthServicing: Sendable {
     func discover(_ server: ServerAddress) async throws -> AuthDiscovery
+    /// Presents the proxy's sign-in page, then verifies the cookies it issued with `/api/status` (must answer JSON).
+    /// Throws `AuthError.proxySignInFailed` when the proxy still redirects, `AuthError.cancelled` when the user gives up.
+    func signInThroughProxy(server: ServerAddress, presenter: any ProxyAuthPresenting) async throws -> [ProxyCookie]
+    /// The same service with `cookies` sent on every request; an empty list returns an unchanged service.
+    func behindProxy(_ cookies: [ProxyCookie]) -> any AuthServicing
     /// Native broker flow: `/auth/native/authorize` → `/auth/password-login` → `/auth/native/token`.
     func signInWithPassword(server: ServerAddress, provider: String, username: String, password: String) async throws -> Account
     /// RFC 8252 loopback flow through the system browser (OIDC / OAuth providers). `provider == nil` lets the server choose.
@@ -78,6 +109,16 @@ public protocol DashboardServicing: Sendable {
     /// A fresh `/api/ws` URL for one connection attempt: `?ticket=` minted via `/api/auth/ws-ticket` for bearer
     /// credentials, `?token=` for session tokens, no query for loopback dashboards. Tickets are single use.
     func gatewayConnectionURL() async throws -> URL
+
+    /// `gatewayConnectionURL()` as a request for the WebSocket upgrade, carrying the account's proxy cookies.
+    func gatewayConnectionRequest() async throws -> URLRequest
+}
+
+extension DashboardServicing {
+    /// For services without a sign-in proxy: the URL alone is the whole request.
+    public func gatewayConnectionRequest() async throws -> URLRequest {
+        URLRequest(url: try await gatewayConnectionURL())
+    }
 }
 
 public enum AuthError: Error, Equatable, Sendable {
@@ -88,7 +129,10 @@ public enum AuthError: Error, Equatable, Sendable {
     case cancelled
     case stateMismatch
     case insecureServer
+    /// The Hermes session ended, or the sign-in proxy in front of the gateway no longer accepts the account's cookies.
     case sessionExpired
+    /// The web view finished the proxy sign-in but the gateway still does not answer JSON with those cookies.
+    case proxySignInFailed
     case unexpected(String)
 }
 

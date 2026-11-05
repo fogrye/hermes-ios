@@ -12,6 +12,8 @@ final class LoginViewModel {
         /// Asking the gateway which sign-in methods it supports.
         case detecting
         case methods(AuthDiscovery)
+        /// A sign-in proxy answers for the gateway: the user signs in to it first.
+        case proxy(AuthDiscovery)
     }
 
     /// Which control is busy, so only that button shows a spinner while the others disable.
@@ -20,6 +22,7 @@ final class LoginViewModel {
         case browser(provider: String)
         case token
         case connect
+        case proxy
     }
 
     nonisolated enum Message {
@@ -34,6 +37,8 @@ final class LoginViewModel {
         static let providerUnavailable = "The sign-in provider is unavailable right now. Try again shortly."
         static let signInFailed = "Sign-in failed"
         static let sessionExpired = "Your session expired. Sign in again."
+        static let proxyRejected = "The sign-in proxy didn't accept the sign-in. Try again."
+        static let proxyExpired = "Your sign-in proxy session expired. Sign in to the proxy again."
     }
 
     // MARK: Fields
@@ -56,15 +61,19 @@ final class LoginViewModel {
 
     @ObservationIgnored private let auth: any AuthServicing
     @ObservationIgnored private let presenter: any BrowserAuthPresenting
+    @ObservationIgnored private let proxyPresenter: any ProxyAuthPresenting
     @ObservationIgnored private let onSignedIn: (Account) async -> Void
     @ObservationIgnored private let debounce: Duration
     @ObservationIgnored private let sleep: Sleep
     @ObservationIgnored private var discoveryTask: Task<Void, Never>?
     @ObservationIgnored private var discoveryGeneration = 0
+    /// Cookies of the sign-in proxy once the user got through it; sent on every request of the sign-in flows.
+    @ObservationIgnored private var proxyCookies: [ProxyCookie] = []
 
     init(
         auth: any AuthServicing,
         presenter: any BrowserAuthPresenting,
+        proxyPresenter: any ProxyAuthPresenting,
         initialURL: String = "",
         notice: String? = nil,
         debounce: Duration = .milliseconds(600),
@@ -73,6 +82,7 @@ final class LoginViewModel {
     ) {
         self.auth = auth
         self.presenter = presenter
+        self.proxyPresenter = proxyPresenter
         self.onSignedIn = onSignedIn
         self.debounce = debounce
         self.sleep = sleep
@@ -89,6 +99,18 @@ final class LoginViewModel {
         if case let .methods(discovery) = stage { return discovery }
         return nil
     }
+
+    /// Set while the gateway waits for the user to sign in to its proxy.
+    var proxyDiscovery: AuthDiscovery? {
+        if case let .proxy(discovery) = stage { return discovery }
+        return nil
+    }
+
+    /// The proxy session was established in this flow (Hermes' own sign-in comes next).
+    var isSignedInToProxy: Bool { !proxyCookies.isEmpty }
+
+    /// `auth` sending the proxy cookies (when there are any) on every request.
+    private var signInService: any AuthServicing { auth.behindProxy(proxyCookies) }
 
     var address: ServerAddress? { try? ServerAddress.parse(urlText) }
 
@@ -142,6 +164,7 @@ final class LoginViewModel {
     private func urlTextDidChange() {
         invalidateDiscovery()
         stage = .address
+        proxyCookies = []
         if activity == nil { errorMessage = nil }
         guard let address, Self.looksComplete(address) else { return }
         scheduleDiscovery(after: debounce)
@@ -193,14 +216,51 @@ final class LoginViewModel {
         do {
             let discovery = try await auth.discover(address)
             guard generation == discoveryGeneration else { return }
-            errorMessage = nil
-            stage = .methods(discovery)
-            if tokenEntryIsOnlyMethod { showsTokenEntry = true }
+            if discovery.isBehindSignInProxy {
+                // A "session expired" notice stays up: the proxy card is how the user signs in again.
+                stage = .proxy(discovery)
+            } else {
+                errorMessage = nil
+                stage = .methods(discovery)
+                if tokenEntryIsOnlyMethod { showsTokenEntry = true }
+            }
         } catch {
             guard generation == discoveryGeneration else { return }
             stage = .address
             if reportFailure { errorMessage = Self.discoveryMessage(for: error) }
         }
+    }
+
+    // MARK: Sign-in proxy
+
+    /// Signs in to the proxy in front of the gateway, then continues with normal Hermes discovery through it.
+    func signInThroughProxy() async {
+        guard case let .proxy(proxied) = stage, !isBusy else { return }
+        let generation = discoveryGeneration
+        activity = .proxy
+        errorMessage = nil
+        defer { activity = nil }
+        do {
+            let cookies = try await auth.signInThroughProxy(server: proxied.server, presenter: proxyPresenter)
+            let discovery = try await auth.behindProxy(cookies).discover(proxied.server)
+            guard generation == discoveryGeneration else { return }
+            guard !discovery.isBehindSignInProxy else { throw AuthError.proxySignInFailed }
+            proxyCookies = cookies
+            stage = .methods(discovery)
+            if tokenEntryIsOnlyMethod { showsTokenEntry = true }
+        } catch is CancellationError {
+            return
+        } catch {
+            guard generation == discoveryGeneration else { return }
+            errorMessage = Self.message(for: error)
+        }
+    }
+
+    /// The proxy stopped accepting the cookies mid-flow: back to its sign-in step.
+    private func proxySessionLost(server: ServerAddress) {
+        proxyCookies = []
+        stage = .proxy(.behindProxy(server: server, loginURL: nil))
+        errorMessage = Message.proxyExpired
     }
 
     // MARK: Sign-in
@@ -209,31 +269,35 @@ final class LoginViewModel {
         guard let discovery, let provider = discovery.passwordProviders.first, canSignInWithPassword else { return }
         let username = username.trimmingCharacters(in: .whitespaces)
         let password = password
-        await signIn(.password) { [auth] in
-            try await auth.signInWithPassword(server: discovery.server, provider: provider.name, username: username, password: password)
+        let service = signInService
+        await signIn(.password) {
+            try await service.signInWithPassword(server: discovery.server, provider: provider.name, username: username, password: password)
         }
     }
 
     func signInWithBrowser(provider: AuthProviderInfo) async {
         guard let discovery, !isBusy else { return }
-        await signIn(.browser(provider: provider.name)) { [auth, presenter] in
-            try await auth.signInWithBrowser(server: discovery.server, provider: provider.name, presenter: presenter)
+        let service = signInService
+        await signIn(.browser(provider: provider.name)) { [presenter] in
+            try await service.signInWithBrowser(server: discovery.server, provider: provider.name, presenter: presenter)
         }
     }
 
     func signInWithToken() async {
         guard let discovery, canSignInWithToken else { return }
         let token = sessionToken.trimmingCharacters(in: .whitespacesAndNewlines)
-        await signIn(.token) { [auth] in
-            try await auth.signInWithSessionToken(server: discovery.server, token: token)
+        let service = signInService
+        await signIn(.token) {
+            try await service.signInWithSessionToken(server: discovery.server, token: token)
         }
     }
 
     /// Loopback gateway with the auth gate off.
     func connect() async {
         guard let discovery, !isBusy else { return }
-        await signIn(.connect) { [auth] in
-            try await auth.connectWithoutSignIn(server: discovery.server)
+        let service = signInService
+        await signIn(.connect) {
+            try await service.connectWithoutSignIn(server: discovery.server)
         }
     }
 
@@ -241,11 +305,15 @@ final class LoginViewModel {
         self.activity = activity
         errorMessage = nil
         defer { self.activity = nil }
+        let server = discovery?.server
         do {
             let account = try await operation()
             await onSignedIn(account)
         } catch is CancellationError {
             return
+        } catch AuthError.sessionExpired where !proxyCookies.isEmpty {
+            // The proxy stopped accepting the cookies between sign-in steps.
+            if let server { proxySessionLost(server: server) }
         } catch {
             errorMessage = Self.message(for: error)
         }
@@ -274,6 +342,7 @@ final class LoginViewModel {
             case .insecureServer: return Message.insecure
             case .providerUnavailable: return Message.providerUnavailable
             case .sessionExpired: return Message.sessionExpired
+            case .proxySignInFailed: return Message.proxyRejected
             case .unknownProvider, .stateMismatch, .unexpected: return Message.signInFailed
             }
         }

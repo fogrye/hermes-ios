@@ -166,6 +166,20 @@ final class FakeSocketFactory: Sendable {
             return socket
         }
     }
+
+    private let requestLog = Mutex<[URLRequest]>([])
+
+    /// Upgrade requests in connection order, for the request-based factory.
+    var requests: [URLRequest] { requestLog.withLock { $0 } }
+
+    /// `factory` for clients built with `connectionRequest:`; also records the full upgrade request (headers included).
+    var requestFactory: WebSocketRequestTransportFactory {
+        { [self] request in
+            requestLog.withLock { $0.append(request) }
+            guard let url = request.url else { throw URLError(.badURL) }
+            return try await factory(url)
+        }
+    }
 }
 
 // MARK: - Manual sleeper

@@ -116,3 +116,53 @@ struct NativeTokenResponse: Decodable {
 extension String {
     var nonEmpty: String? { isEmpty ? nil : self }
 }
+
+/// A sign-in proxy (Authelia, Cloudflare Access, oauth2-proxy, …) answering in place of the gateway.
+struct ProxyChallenge: Equatable {
+    /// The proxy's redirect target, when it redirected.
+    var location: URL?
+
+    /// Classifies a response to a JSON API request. Never follows or trusts the response: it only recognises it.
+    /// - A redirect to another origin is a proxy sending the browser to its login page (Hermes only redirects within itself).
+    /// - An HTML body on 401/403 is a proxy refusing an XHR-style request (Hermes answers those with JSON).
+    /// - An HTML body on a success status is a proxy page or SPA shell where JSON was expected; it counts only when
+    ///   `htmlSuccessIsChallenge` (always for discovery, only for proxied accounts afterwards: a plain dashboard's
+    ///   catch-all route must not sign anyone out).
+    static func detect(
+        _ response: HTTPURLResponse, data: Data, requestURL: URL, htmlSuccessIsChallenge: Bool
+    ) -> Self? {
+        switch response.statusCode {
+        case 300..<400:
+            guard let target = foreignLocation(of: response, requestURL: requestURL) else { return nil }
+            return Self(location: target)
+        case 401, 403:
+            // Authelia answers `Accept: application/json` requests with 401, HTML and the same `Location` it would redirect to.
+            guard looksLikeHTML(response, data) else { return nil }
+            return Self(location: foreignLocation(of: response, requestURL: requestURL))
+        case 200..<300:
+            guard htmlSuccessIsChallenge, looksLikeHTML(response, data) else { return nil }
+            return Self(location: nil)
+        default:
+            return nil
+        }
+    }
+
+    /// The response's `Location` resolved against the request, when it points at another origin.
+    private static func foreignLocation(of response: HTTPURLResponse, requestURL: URL) -> URL? {
+        guard let header = response.value(forHTTPHeaderField: "Location"),
+              let target = URL(string: header, relativeTo: requestURL)?.absoluteURL,
+              !target.isSameOrigin(as: requestURL)
+        else { return nil }
+        return target
+    }
+
+    private static func looksLikeHTML(_ response: HTTPURLResponse, _ data: Data) -> Bool {
+        if let type = response.value(forHTTPHeaderField: "Content-Type")?.lowercased(), type.contains("html") { return true }
+        return data.first { $0 != 0x20 && $0 != 0x09 && $0 != 0x0A && $0 != 0x0D } == UInt8(ascii: "<")
+    }
+}
+
+extension URLRequest {
+    /// Headers that must never travel to another origin.
+    static let credentialHeaders = ["Cookie", "Authorization", "X-Hermes-Session-Token"]
+}

@@ -26,8 +26,8 @@ public actor GatewayClient: GatewayServicing {
 
     // MARK: Dependencies
 
-    private let connectionURL: @Sendable () async throws -> URL
-    private let transportFactory: WebSocketTransportFactory
+    private let connectionRequest: @Sendable () async throws -> URLRequest
+    private let transportFactory: WebSocketRequestTransportFactory
     private let sleep: @Sendable (Duration) async throws -> Void
     private let now: @Sendable () -> Date
     private let jitter: @Sendable () -> Double
@@ -88,8 +88,28 @@ public actor GatewayClient: GatewayServicing {
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         jitter: @escaping @Sendable () -> Double = { Double.random(in: 0..<1) }
     ) {
-        self.connectionURL = connectionURL
-        self.transportFactory = transportFactory
+        self.init(
+            connectionRequest: { URLRequest(url: try await connectionURL()) },
+            requestTransportFactory: { request in
+                guard let url = request.url else { throw URLError(.badURL) }
+                return try await transportFactory(url)
+            },
+            timing: timing, now: now, sleep: sleep, jitter: jitter
+        )
+    }
+
+    /// Like `init(connectionURL:…)`, for gateways that need request headers on the WebSocket upgrade (a sign-in proxy's
+    /// `Cookie`): `connectionRequest` returns the complete upgrade request for every attempt.
+    public init(
+        connectionRequest: @escaping @Sendable () async throws -> URLRequest,
+        requestTransportFactory: @escaping WebSocketRequestTransportFactory = URLSessionWebSocketTransport.requestFactory,
+        timing: Timing = Timing(),
+        now: @escaping @Sendable () -> Date = Date.init,
+        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+        jitter: @escaping @Sendable () -> Double = { Double.random(in: 0..<1) }
+    ) {
+        self.connectionRequest = connectionRequest
+        self.transportFactory = requestTransportFactory
         self.timing = timing
         self.now = now
         self.sleep = sleep
@@ -173,9 +193,9 @@ public actor GatewayClient: GatewayServicing {
         var result = AttemptResult()
         let socket: any WebSocketTransport
         do {
-            let url = try await connectionURL()
+            let request = try await connectionRequest()
             try Task.checkCancellation()
-            socket = try await transportFactory(url)
+            socket = try await transportFactory(request)
         } catch {
             result.rejection = Self.rejectionReason(for: error)
             return result

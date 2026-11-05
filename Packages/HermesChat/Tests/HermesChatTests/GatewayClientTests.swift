@@ -388,6 +388,34 @@ struct GatewayClientTests {
         await h.client.stop()
     }
 
+    @Test("connectionRequest: the upgrade request, proxy Cookie header included, reaches the socket factory on every attempt")
+    func upgradeRequestCarriesHeaders() async throws {
+        let sockets = FakeSocketFactory()
+        let sleeper = ManualSleeper()
+        sleeper.setAutoRelease { $0 < .seconds(100) }
+        var timing = Harness.defaultTiming()
+        timing.heartbeatInterval = nil
+        let client = GatewayClient(
+            connectionRequest: {
+                var request = URLRequest(url: URL(string: "wss://hermes.example.com/api/ws?ticket=T")!)
+                request.setValue("authelia_session=abc", forHTTPHeaderField: "Cookie")
+                return request
+            },
+            requestTransportFactory: sockets.requestFactory,
+            timing: timing,
+            sleep: { try await sleeper.sleep($0) },
+            jitter: { 0 }
+        )
+        await client.start()
+        try await eventually("first socket") { sockets.sockets.count == 1 }
+        sockets.sockets[0].close()
+        try await eventually("second socket") { sockets.sockets.count == 2 }
+
+        #expect(sockets.requests.map { $0.value(forHTTPHeaderField: "Cookie") } == ["authelia_session=abc", "authelia_session=abc"])
+        #expect(sockets.requests.allSatisfy { $0.url?.absoluteString == "wss://hermes.example.com/api/ws?ticket=T" })
+        await client.stop()
+    }
+
     @Test("backoff doubles, adds jitter and caps at 30 s; a successful handshake resets it")
     func backoffSchedule() async throws {
         let h = Harness(jitter: 0.5)

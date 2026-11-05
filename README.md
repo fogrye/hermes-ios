@@ -3,7 +3,7 @@
 A native iPhone client for a self-hosted [Hermes Agent](https://github.com/NousResearch/hermes-agent) dashboard. It signs in to your own Hermes dashboard and uses the same sessions, profiles and tools as Hermes Desktop. There is no Hermes-for-iOS backend and no telemetry. iPad is not supported yet (iPhone only, portrait).
 
 MVP scope:
-- **Sign-in:** username and password, browser sign-in for OIDC/OAuth providers (RFC 8252 loopback redirect), a deployment session token, or no sign-in for a loopback dashboard with the auth gate off.
+- **Sign-in:** username and password, browser sign-in for OIDC/OAuth providers (RFC 8252 loopback redirect), a deployment session token, or no sign-in for a loopback dashboard with the auth gate off. Gateways behind an auth proxy (Authelia, Cloudflare Access, …) get a proxy sign-in step first (see [Gateways behind a sign-in proxy](#gateways-behind-a-sign-in-proxy)).
 - **Chats:** your sessions with a Pinned section and date groups, search, pin, rename, archive, mark read or unread, delete.
 - **Chat:** streaming replies with Markdown (code with highlighting, tables, lists, task lists), reasoning, tool calls with arguments and results, approval and clarify cards, stop, retry, image and file attachments, voice notes transcribed into the composer.
 - **Bots:** your Hermes profiles; tapping one opens its "Bot Chat".
@@ -24,6 +24,8 @@ open Hermes.xcodeproj        # scheme "Hermes"
 ```
 
 Simulator builds need no signing. Device builds sign with the team in `Config/Signing.xcconfig`. The project file is generated; edit `project.yml`, not `Hermes.xcodeproj`.
+
+App icon: SVG sources live in `Design/`; `scripts/render-icon.sh` renders the three 1024 px PNGs into `AppIcon.appiconset` (needs `rsvg-convert`, `brew install librsvg`).
 
 ## Architecture
 
@@ -55,6 +57,16 @@ How the app talks to Hermes (all verified against a live 0.22.7 dashboard):
 - REST with `Authorization: Bearer` from `/auth/native/token`. Password sign-in uses the native broker flow, so no browser is involved.
 - One WebSocket per account at `/api/ws?ticket=…` (ticket from `/api/auth/ws-ticket`), JSON-RPC with newline-delimited frames. Chats call `session.resume` / `session.create`, `prompt.submit`, `session.interrupt`, `image.attach_bytes`, `file.attach`; bots come from `profiles.list`.
 - Pin, rename, archive and delete are fenced: `mutation-snapshot` first, then `PATCH`/`DELETE` with `request_id` and the expected revision.
+
+## Gateways behind a sign-in proxy
+
+Many self-hosted setups put an auth proxy (Authelia, Cloudflare Access, oauth2-proxy, …) in front of the dashboard: every unauthenticated request, `/api/status` included, is answered with a redirect (or a 401 with an HTML body) pointing at the proxy's login page. Hermes handles this as a first step before its own sign-in:
+
+1. **Detection.** Discovery treats a redirect to another origin, a 401/403 with an HTML body, or HTML where JSON belongs as "behind a sign-in proxy" (`AuthDiscovery.isBehindSignInProxy`, `proxyLoginURL`). The redirect is never followed with credentials: followed redirects to another origin drop `Cookie`, `Authorization` and `X-Hermes-Session-Token`.
+2. **Sign-in to the proxy.** The login screen offers **Sign in to proxy**. It opens a sheet with a `WKWebView` on the gateway URL, backed by a throw-away `WKWebsiteDataStore.nonPersistent()` per attempt, so nothing from Safari leaks in and nothing outlives the attempt. The user signs in (second factor included); when the web view lands back on the gateway's origin, the cookies that apply to the gateway host (including parent-domain ones such as `.example.com` `authelia_session`) are read from the web view's cookie store. They are verified with a real `GET /api/status` through `URLSession` (must answer JSON) before they are accepted. Passkeys/WebAuthn are not available in an embedded web view; use a password + TOTP/push on the proxy.
+3. **Hermes sign-in.** Discovery then continues through the proxy and the usual methods appear (password, browser, session token, or connect for a gate-off dashboard). The browser (OIDC) method opens the system browser, which has no access to the proxy cookies, so the proxy may ask you to sign in there once more; the token exchange itself carries the cookies.
+4. **Every request carries the cookies.** The cookies are stored with the account in the Keychain (`Account.proxyCookies`) and sent as a `Cookie` header on all REST calls, token refresh, the WebSocket ticket request and the `/api/ws` upgrade. They never appear in URLs or logs, and the HTTP transport itself keeps no cookie jar.
+5. **Expiry.** A later redirect to the proxy (or an HTML 401) on any request means the proxy session ended: the account is signed out through the normal session-expired path and the login screen comes back with the URL prefilled and the proxy sign-in offered again.
 
 ## Tests
 

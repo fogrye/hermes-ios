@@ -39,10 +39,29 @@ public struct Account: Hashable, Codable, Sendable {
     public var credential: Credential
     /// Shown in Settings; from `/api/auth/me`.
     public var displayName: String?
+    /// Session cookies of the sign-in proxy in front of the gateway (empty when there is none). Sent as a `Cookie`
+    /// header on every request to the gateway, WebSocket upgrade included.
+    public var proxyCookies: [ProxyCookie]
 
-    public init(server: ServerAddress, credential: Credential, displayName: String? = nil) {
+    public init(server: ServerAddress, credential: Credential, displayName: String? = nil, proxyCookies: [ProxyCookie] = []) {
         self.server = server
         self.credential = credential
         self.displayName = displayName
+        self.proxyCookies = proxyCookies
     }
+
+    enum CodingKeys: String, CodingKey {
+        case server, credential, displayName, proxyCookies
+    }
+
+    /// Accounts stored before proxy support have no `proxyCookies` key.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        server = try container.decode(ServerAddress.self, forKey: .server)
+        credential = try container.decode(Credential.self, forKey: .credential)
+        displayName = try container.decodeIfPresent(String.self, forKey: .displayName)
+        proxyCookies = try container.decodeIfPresent([ProxyCookie].self, forKey: .proxyCookies) ?? []
+    }
+
+    public var isBehindSignInProxy: Bool { !proxyCookies.isEmpty }
 }

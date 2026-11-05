@@ -5,19 +5,46 @@ import HermesCore
 /// Sign-in flows against a Hermes dashboard (see the backend contract §1–§3).
 public struct AuthService: AuthServicing {
     private let transport: any HTTPTransport
+    /// Cookies of the sign-in proxy in front of the gateway; sent on every request. Empty when there is none.
+    private let proxyCookies: [ProxyCookie]
 
     /// Loopback redirect URI sent in the password flow. Nothing listens on it: the broker only echoes it back in `next`.
     private static let passwordFlowRedirect = "http://127.0.0.1:53111/callback"
 
     public init(transport: any HTTPTransport = URLSessionHTTPTransport()) {
+        self.init(transport: transport, proxyCookies: [])
+    }
+
+    private init(transport: any HTTPTransport, proxyCookies: [ProxyCookie]) {
         self.transport = transport
+        self.proxyCookies = proxyCookies
+    }
+
+    public func behindProxy(_ cookies: [ProxyCookie]) -> any AuthServicing {
+        cookies.isEmpty ? self : Self(transport: transport, proxyCookies: cookies)
+    }
+
+    // MARK: Sign-in proxy
+
+    public func signInThroughProxy(server: ServerAddress, presenter: any ProxyAuthPresenting) async throws -> [ProxyCookie] {
+        try requireSecure(server)
+        let cookies = try await presenter.signIn(at: server.baseURL)
+        // The web view saying "done" proves nothing: only a JSON `/api/status` through URLSession does.
+        let probe = Self(transport: transport, proxyCookies: cookies)
+        let (data, response, challenge) = try await probe.exchange(.make(.get, server.url("/api/status")), htmlSuccessIsChallenge: true)
+        guard challenge == nil, (200..<300).contains(response.statusCode), (try? JSONDecoder().decode(ServerStatus.self, from: data)) != nil
+        else { throw AuthError.proxySignInFailed }
+        return cookies
     }
 
     // MARK: Discovery
 
     public func discover(_ server: ServerAddress) async throws -> AuthDiscovery {
         try requireSecure(server)
-        let (statusData, statusResponse) = try await transport.perform(.make(.get, server.url("/api/status")))
+        let (statusData, statusResponse, statusChallenge) = try await exchange(
+            .make(.get, server.url("/api/status")), htmlSuccessIsChallenge: true
+        )
+        if let statusChallenge { return .behindProxy(server: server, loginURL: statusChallenge.location) }
         guard (200..<300).contains(statusResponse.statusCode) else {
             throw DashboardError.http(status: statusResponse.statusCode, detail: errorDetail(in: statusData))
         }
@@ -28,7 +55,10 @@ public struct AuthService: AuthServicing {
         var providers: [AuthProviderInfo] = []
         guard status.authRequired else { return AuthDiscovery(server: server, status: status, providers: providers) }
 
-        let (providerData, providerResponse) = try await transport.perform(.make(.get, server.url("/api/auth/providers")))
+        let (providerData, providerResponse, providerChallenge) = try await exchange(
+            .make(.get, server.url("/api/auth/providers")), htmlSuccessIsChallenge: true
+        )
+        if let providerChallenge { return .behindProxy(server: server, loginURL: providerChallenge.location) }
         switch providerResponse.statusCode {
         case 200..<300:
             struct Envelope: Decodable { var providers: [AuthProviderInfo] }
@@ -55,7 +85,7 @@ public struct AuthService: AuthServicing {
             URLQueryItem(name: "redirect_uri", value: Self.passwordFlowRedirect),
             URLQueryItem(name: "state", value: state),
         ])
-        let (authorizeData, authorizeResponse) = try await transport.perform(.make(.get, authorizeURL), followRedirects: false)
+        let (authorizeData, authorizeResponse) = try await perform(.make(.get, authorizeURL))
         guard authorizeResponse.statusCode < 400 else { throw Self.failure(authorizeResponse, authorizeData) }
 
         let cookieHeader = Self.cookieHeader(from: authorizeResponse, url: authorizeURL)
@@ -67,7 +97,7 @@ public struct AuthService: AuthServicing {
             .post, server.url("/auth/password-login"), headers: ["Cookie": cookieHeader],
             json: ["provider": provider, "username": username, "password": password, "next": ""]
         )
-        let (loginData, loginResponse) = try await transport.perform(loginRequest)
+        let (loginData, loginResponse) = try await perform(loginRequest)
         guard (200..<300).contains(loginResponse.statusCode) else { throw Self.failure(loginResponse, loginData) }
 
         struct LoginResult: Decodable { var next: String? }
@@ -114,7 +144,7 @@ public struct AuthService: AuthServicing {
     public func connectWithoutSignIn(server: ServerAddress) async throws -> Account {
         try requireSecure(server)
         let request = URLRequest.make(.get, server.url("/"), headers: ["Accept": "text/html"])
-        let (data, response) = try await transport.perform(request, followRedirects: true)
+        let (data, response) = try await perform(request, followRedirects: true, expectsHTML: true)
         guard (200..<300).contains(response.statusCode) else {
             throw DashboardError.http(status: response.statusCode, detail: errorDetail(in: data))
         }
@@ -122,6 +152,34 @@ public struct AuthService: AuthServicing {
             throw AuthError.unexpected("The dashboard did not provide a session token.")
         }
         return try await validated(server: server, credential: .sessionToken(token))
+    }
+
+    // MARK: Transport
+
+    /// One request with the proxy cookies attached, classified. Nothing is thrown for a proxy challenge: callers decide.
+    private func exchange(
+        _ request: URLRequest, followRedirects: Bool = false, htmlSuccessIsChallenge: Bool = false
+    ) async throws -> (Data, HTTPURLResponse, ProxyChallenge?) {
+        var request = request
+        request.attachProxyCookies(proxyCookies)
+        let (data, response) = try await transport.perform(request, followRedirects: followRedirects)
+        let challenge = request.url.flatMap {
+            ProxyChallenge.detect(response, data: data, requestURL: $0, htmlSuccessIsChallenge: htmlSuccessIsChallenge)
+        }
+        return (data, response, challenge)
+    }
+
+    /// `exchange` for the sign-in steps behind discovery: the proxy turning up there means its session is gone.
+    private func perform(
+        _ request: URLRequest, followRedirects: Bool = false, expectsHTML: Bool = false
+    ) async throws -> (Data, HTTPURLResponse) {
+        let (data, response, challenge) = try await exchange(
+            request, followRedirects: followRedirects, htmlSuccessIsChallenge: !expectsHTML && !proxyCookies.isEmpty
+        )
+        // A followed redirect (`GET /`) that ended on another origin is the proxy's login page.
+        let leftOrigin = followRedirects && request.url.flatMap { url in response.url.map { !$0.isSameOrigin(as: url) } } == true
+        if challenge != nil || leftOrigin { throw AuthError.sessionExpired }
+        return (data, response)
     }
 
     // MARK: Pieces
@@ -135,7 +193,7 @@ public struct AuthService: AuthServicing {
 
     private func finishBrokerSignIn(server: ServerAddress, code: String, verifier: String) async throws -> Account {
         let request = URLRequest.make(.post, server.url("/auth/native/token"), json: ["code": code, "code_verifier": verifier])
-        let (data, response) = try await transport.perform(request)
+        let (data, response) = try await perform(request)
         guard (200..<300).contains(response.statusCode) else {
             if response.statusCode == 400 || response.statusCode == 401 || response.statusCode == 404 {
                 throw AuthError.unexpected(errorDetail(in: data) ?? "The sign-in code was rejected or expired.")
@@ -149,7 +207,7 @@ public struct AuthService: AuthServicing {
     /// `/api/auth/me` with the new credential; the account is only returned once the server accepts it.
     private func validated(server: ServerAddress, credential: Credential) async throws -> Account {
         let request = URLRequest.make(.get, server.url("/api/auth/me"), headers: credential.authorizationHeaders)
-        let (data, response) = try await transport.perform(request)
+        let (data, response) = try await perform(request)
         switch response.statusCode {
         case 200..<300:
             break
@@ -160,7 +218,7 @@ public struct AuthService: AuthServicing {
         }
         let identity = try decodeJSON(UserIdentity.self, from: data)
         let name = identity.displayName?.nonEmpty ?? identity.email?.nonEmpty ?? identity.userID.nonEmpty
-        return Account(server: server, credential: credential, displayName: name)
+        return Account(server: server, credential: credential, displayName: name, proxyCookies: proxyCookies)
     }
 
     /// Maps a failed broker response (authorize / password-login) to the user-facing error.
