@@ -20,6 +20,14 @@ struct NewAgentAction {
 
 extension EnvironmentValues {
     @Entry var newAgent = NewAgentAction { _ in }
+    @Entry var openAgent = OpenAgentAction { _ in }
+}
+
+/// Opens an agent's page from inside a chat (a Bot Chat's header), pushed onto the stack the chat sits in.
+struct OpenAgentAction {
+    var perform: @MainActor (_ name: String) -> Void
+
+    @MainActor func callAsFunction(_ name: String) { perform(name) }
 }
 
 extension View {
@@ -28,6 +36,6 @@ extension View {
         navigationDestination(for: AgentRoute.self) { route in
             AgentPageView(model: session.agentPage(named: route.name))
         }
+        .memoryDestinations(session: session)
     }
 }
-        .memoryDestinations(session: session)

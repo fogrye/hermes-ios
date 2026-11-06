@@ -22,6 +22,7 @@ struct MainTabView: View {
                     ChatListView(model: session.chatList, bots: session.bots, open: { chatsPath.append($0) })
                         .connectionStatusTitle(session.status)
                         .chatDestinations(session: session)
+                        .agentDestinations(session: session)
                 }
             }
             .badge(session.awaitingInput.count)
@@ -47,6 +48,7 @@ struct MainTabView: View {
                     CronView(model: session.cron, bots: session.bots, makeEditor: session.makeCronEditor)
                         .connectionStatusTitle(session.status)
                         .chatDestinations(session: session)
+                        .agentDestinations(session: session)
                 }
             }
             .accessibilityIdentifier("tab.scheduled")
@@ -67,6 +69,8 @@ struct MainTabView: View {
         .environment(\.awaitingInput, session.awaitingInput)
         .environment(\.openChat, OpenChatAction { target, replacing in openChat(target, replacing: replacing) })
         .environment(\.newAgent, NewAgentAction { cloneFrom in newAgentSeed = NewAgentSeed(cloneFrom: cloneFrom) })
+        .environment(\.botsDirectory, session.bots)
+        .environment(\.openAgent, OpenAgentAction { name in openAgent(name) })
         .sheet(item: $newAgentSeed) { seed in
             NewAgentView(model: session.makeNewAgentModel(cloneFrom: seed.cloneFrom)) { agent, notice in
                 newAgentSeed = nil
@@ -101,6 +105,16 @@ struct MainTabView: View {
         let profile = ProfileScope.normalized(link.profile)
         let known = session.chatList.sessions.first { $0.id == id && ProfileScope.normalized($0.profile) == profile }
         chatsPath.append(ChatTarget.session(known ?? SessionSummary(id: id, profile: link.profile)))
+    }
+
+    /// Pushes an agent's page onto the selected tab's stack (from a Bot Chat's header).
+    private func openAgent(_ name: String) {
+        switch selection {
+        case .chats: chatsPath.append(AgentRoute(name: name))
+        case .bots: botsPath.append(AgentRoute(name: name))
+        case .scheduled: scheduledPath.append(AgentRoute(name: name))
+        case .settings: break
+        }
     }
 }
 

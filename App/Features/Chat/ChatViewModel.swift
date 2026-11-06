@@ -156,7 +156,7 @@ final class ChatViewModel {
             isPinned = false
             model = bot.model
             provider = bot.provider
-            stored = bot.canonicalSession?.id
+            stored = bot.canonicalSession?.openID
         }
         storedSessionID = stored
         if let stored, let cached = context.transcripts.history(for: SessionKey(id: stored, profile: target.profile)) {
@@ -184,7 +184,8 @@ final class ChatViewModel {
         composer.modelControls = modelControls
         composer.suggestions = ComposerSuggestionsModel(
             service: gateway,
-            scope: { [weak self] in .init(runtimeID: self?.runtime?.runtimeID, profile: self?.target.profile) }
+            scope: { [weak self] in .init(runtimeID: self?.runtime?.runtimeID, profile: self?.target.profile) },
+            agents: { [context] in context.roster() }
         )
         if let key = draftKey, let draft = context.drafts.draft(for: key) { composer.draft = draft }
     }

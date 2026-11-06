@@ -9,6 +9,7 @@ struct ChatView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.connectionStatus) private var connectionStatus
     @Environment(\.openChat) private var openChat
+    @Environment(\.openAgent) private var openAgent
     @State private var viewing: MessageAttachment?
     @State private var selecting: SelectableText?
     @State private var toast: ToastMessage?
@@ -99,24 +100,28 @@ struct ChatView: View {
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .principal) {
-            VStack(spacing: 0) {
-                Text(model.title)
-                    .font(.headline)
-                    .lineLimit(1)
-                    .contentTransition(.interpolate)
-                // The subtitle line is always laid out (a blank one while the model is unknown): the title never
-                // moves when the model name arrives.
-                Text(connectionStatus?.display?.text ?? model.modelSubtitle ?? " ")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .contentTransition(.opacity)
+            if case let .bot(bot) = model.target {
+                BotChatHeader(model: model, bot: bot)
+            } else {
+                VStack(spacing: 0) {
+                    Text(model.title)
+                        .font(.headline)
+                        .lineLimit(1)
+                        .contentTransition(.interpolate)
+                    // The subtitle line is always laid out (a blank one while the model is unknown): the title never
+                    // moves when the model name arrives.
+                    Text(connectionStatus?.display?.text ?? model.modelSubtitle ?? " ")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .contentTransition(.opacity)
+                }
+                .animation(.smooth(duration: 0.3), value: model.title)
+                .animation(.smooth(duration: 0.3), value: model.modelSubtitle)
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("chat.title")
             }
-            .animation(.smooth(duration: 0.3), value: model.title)
-            .animation(.smooth(duration: 0.3), value: model.modelSubtitle)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
-            .accessibilityIdentifier("chat.title")
         }
         if model.controls.meter != nil || model.hasSession {
             ToolbarItem(placement: .topBarTrailing) {
@@ -129,6 +134,11 @@ struct ChatView: View {
         if model.hasSession {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
+                    if case let .bot(bot) = model.target {
+                        Button("Agent Settings", systemImage: "slider.horizontal.3") { openAgent(bot.name) }
+                            .accessibilityIdentifier("chat.menu.agent")
+                        Divider()
+                    }
                     Button("Context Usage", systemImage: "gauge.with.dots.needle.33percent") { showsContext = true }
                         .accessibilityIdentifier("chat.menu.context")
                     Button("Goal…", systemImage: "target") { Task { await model.showGoal() } }

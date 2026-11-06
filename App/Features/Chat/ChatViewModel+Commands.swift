@@ -9,6 +9,14 @@ extension ChatViewModel {
     func runCommand(_ line: SlashCommandLine) async {
         switch line.canonicalName {
         case "new":
+            if case .bot = target {
+                // A Bot Chat is one conversation that never resets (Desktop reroutes /new to /compact): fresh working
+                // context, same conversation.
+                guard !isRunning else { return notify("Stop the current reply first, then run /new.") }
+                await compress(focus: nil)
+                if errorMessage == nil { notify("This chat never resets, so it was compacted instead.") }
+                return
+            }
             controls.navigation = .replaceWithNewChat
         case "stop":
             stop()

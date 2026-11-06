@@ -121,6 +121,7 @@ private struct SuggestionRow: View {
         case .file: "doc"
         case .folder: "folder"
         case .reference: "at"
+        case .agent: "person.crop.circle"
         }
     }
 }

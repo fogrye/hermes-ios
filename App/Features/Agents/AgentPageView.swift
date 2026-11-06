@@ -22,8 +22,11 @@ struct AgentPageView: View {
     @State private var titleDraft = ""
     @State private var descriptionDraft = ""
     @State private var photoItem: PhotosPickerItem?
+    @State private var emojiDraft = ""
+    @State private var isNamingSection = false
+    @State private var newSectionName = ""
 
-    private enum Field: Hashable { case title, description }
+    private enum Field: Hashable { case title, description, emoji }
 
     var body: some View {
         Form {
@@ -48,6 +51,7 @@ struct AgentPageView: View {
             switch old {
             case .title: Task { await model.commitTitle(titleDraft) }
             case .description: Task { await model.commitDescription(descriptionDraft) }
+            case .emoji: Task { await model.setEmoji(emojiDraft) }
             case nil: break
             }
         }
@@ -96,6 +100,11 @@ struct AgentPageView: View {
         } message: {
             Text(model.deleteError ?? "")
         }
+        .alert("New Section", isPresented: $isNamingSection) {
+            TextField("Name", text: $newSectionName)
+            Button("Cancel", role: .cancel) {}
+            Button("Create") { Task { await model.createSectionAndFile(named: newSectionName) } }
+        }
         .accessibilityIdentifier("agent.page")
     }
 
@@ -105,9 +114,7 @@ struct AgentPageView: View {
         Section {
             HStack {
                 Spacer()
-                AvatarView(
-                    name: model.title, image: model.avatar, color: model.colorHex.flatMap(Color.init(hex:)), size: 80
-                )
+                AvatarView(name: model.title, image: model.avatar, look: model.look, size: 80)
                 Spacer()
             }
             .listRowBackground(Color.clear)
@@ -197,6 +204,10 @@ struct AgentPageView: View {
                 }
             }
             .accessibilityIdentifier("agent.instructions")
+            NavigationLink(value: MemoryRoute(name: model.name)) {
+                Text("Memory")
+            }
+            .accessibilityIdentifier("agent.memory")
             NavigationLink {
                 AgentSkillsView(model: model)
             } label: {
@@ -204,10 +215,6 @@ struct AgentPageView: View {
             }
             .accessibilityIdentifier("agent.skills")
             NavigationLink {
-            NavigationLink(value: MemoryRoute(name: model.name)) {
-                Text("Memory")
-            }
-            .accessibilityIdentifier("agent.memory")
                 AgentToolsView(model: model)
             } label: {
                 LabeledContent("Tools") { count(model.enabledToolsetCount, of: model.toolsets?.count, placeholder: "12 of 19 on") }
@@ -231,7 +238,22 @@ struct AgentPageView: View {
     private var lookSection: some View {
         let hasPhoto = model.hasPhoto
         return Section {
+            shapes
+            if model.shape.isFace {
+                Button { Task { await model.setShape(.face(seed: AvatarFaceSeed.random(), kind: nil)) } } label: {
+                    Label("New Face", systemImage: "dice")
+                }
+                .accessibilityIdentifier("agent.face.shuffle")
+            }
             swatches
+            LabeledContent("Emoji") {
+                TextField("Initials", text: $emojiDraft)
+                    .multilineTextAlignment(.trailing)
+                    .focused($focus, equals: .emoji)
+                    .submitLabel(.done)
+                    .onSubmit { focus = nil }
+                    .accessibilityIdentifier("agent.emoji")
+            }
             PhotosPicker(selection: $photoItem, matching: .images) {
                 Label(hasPhoto ? "Change Photo" : "Choose Photo", systemImage: "photo")
             }
@@ -242,6 +264,7 @@ struct AgentPageView: View {
                     .disabled(model.isUpdatingAvatar)
                     .accessibilityIdentifier("agent.photo.remove")
             }
+            sectionMenu
             Toggle("Pinned", isOn: Binding(get: { model.isPinned }, set: { value in Task { await model.setPinned(value) } }))
                 .accessibilityIdentifier("agent.pinned")
             Toggle("Hidden", isOn: Binding(get: { model.isHidden }, set: { value in Task { await model.setHidden(value) } }))
@@ -249,8 +272,62 @@ struct AgentPageView: View {
         } header: {
             Text("In Bots")
         } footer: {
-            Text("Pinned agents come first. Hidden agents leave the Bots tab; they stay here.")
+            Text("Shape, color and emoji are how this agent looks in every list. A photo replaces them. Pinned agents come first; hidden agents leave the Bots tab but stay here.")
         }
+    }
+
+    /// The shapes an agent can take (Desktop's, plus a generated face), drawn in its own color.
+    private var shapes: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: Theme.Spacing.m) {
+                ForEach(AvatarShape.pickerShapes, id: \.wire) { shape in
+                    let selected = model.shape.sameFamily(as: shape)
+                    Button {
+                        Task { await model.setShape(shape) }
+                    } label: {
+                        AvatarView(
+                            name: model.title, image: nil, color: model.look.color, size: 40, shape: shape,
+                            emoji: model.emoji, seed: model.name
+                        )
+                        .overlay(
+                            AvatarOutline(shape: shape, seed: model.name).stroke(Color.primary, lineWidth: selected ? 2.5 : 0).padding(-4)
+                        )
+                        .padding(6)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(shape.title)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .accessibilityIdentifier("agent.shape.\(shape.isFace ? "face" : shape.wire)")
+                }
+            }
+            .padding(.vertical, Theme.Spacing.xs)
+        }
+        .accessibilityIdentifier("agent.shapes")
+    }
+
+    private var sectionMenu: some View {
+        Menu {
+            Button { Task { await model.setSection(nil) } } label: {
+                model.section == nil ? Label("None", systemImage: "checkmark") : Label("None", systemImage: "tray")
+            }
+            ForEach(model.sections) { section in
+                Button { Task { await model.setSection(section) } } label: {
+                    model.section?.id == section.id ? Label(section.name, systemImage: "checkmark") : Label(section.name, systemImage: "folder")
+                }
+            }
+            Divider()
+            Button { newSectionName = ""; isNamingSection = true } label: { Label("New Section…", systemImage: "folder.badge.plus") }
+        } label: {
+            LabeledContent("Section") {
+                HStack(spacing: Theme.Spacing.xs) {
+                    Text(model.section?.name ?? "None")
+                    Image(systemName: "chevron.up.chevron.down").font(.caption)
+                }
+                .foregroundStyle(.secondary)
+            }
+            .contentShape(.rect)
+        }
+        .accessibilityIdentifier("agent.section")
     }
 
     private var swatches: some View {
@@ -311,6 +388,7 @@ struct AgentPageView: View {
     private func syncDrafts() {
         if focus != .title { titleDraft = model.bot?.meta?.title ?? "" }
         if focus != .description { descriptionDraft = model.agentDescription }
+        if focus != .emoji { emojiDraft = model.emoji ?? "" }
     }
 
     private func choosePhoto(_ item: PhotosPickerItem) async {

@@ -34,7 +34,7 @@ nonisolated enum ComposerTrigger: Equatable {
 /// One row of the suggestion list.
 nonisolated struct ComposerSuggestion: Identifiable, Hashable {
     enum Kind: Hashable {
-        case command, skill, option, file, folder, reference
+        case command, skill, option, file, folder, reference, agent
     }
 
     var title: String
@@ -53,6 +53,7 @@ nonisolated struct ComposerSuggestion: Identifiable, Hashable {
         case .command: "Commands"
         case .skill: "Skills"
         case .option: "Options"
+        case .agent: "Agents"
         case .file, .folder, .reference: "References"
         }
     }
@@ -160,6 +161,8 @@ final class ComposerSuggestionsModel {
 
     @ObservationIgnored private let service: any ChatControlServicing
     @ObservationIgnored private let scope: () -> Scope
+    /// The agents an `@` can name (the Bots list); mentions of them are identified for the model, see `BotMentions`.
+    @ObservationIgnored private let agents: @MainActor () -> [BotProfile]
     @ObservationIgnored private let sleep: Sleep
     @ObservationIgnored private let debounce: Duration
     @ObservationIgnored private var catalog: CommandCatalog?
@@ -173,11 +176,13 @@ final class ComposerSuggestionsModel {
     init(
         service: any ChatControlServicing,
         scope: @escaping () -> Scope,
+        agents: @escaping @MainActor () -> [BotProfile] = { [] },
         sleep: @escaping Sleep = Sleeper.real,
         debounce: Duration = .milliseconds(120)
     ) {
         self.service = service
         self.scope = scope
+        self.agents = agents
         self.sleep = sleep
         self.debounce = debounce
     }
@@ -205,6 +210,9 @@ final class ComposerSuggestionsModel {
         case let .slash(text):
             updateSlash(text: text, generation: mine)
         case let .mention(word):
+            // Agents are known locally: they show at once, the server's references follow.
+            let local = agentSuggestions(for: word)
+            if !local.isEmpty { publish(local) }
             task = Task { [weak self] in await self?.loadMention(word: word, generation: mine) }
         }
     }
@@ -296,7 +304,17 @@ final class ComposerSuggestionsModel {
 
     // MARK: Mentions
 
+    private func agentSuggestions(for word: String) -> [ComposerSuggestion] {
+        BotMentions.suggestions(for: word, in: agents(), active: scope().profile).map { bot in
+            ComposerSuggestion(
+                title: "@\(BotMentions.tag(for: bot))", detail: bot.meta?.description?.nonEmpty ?? bot.description ?? bot.title,
+                kind: .agent, insertion: "@\(BotMentions.tag(for: bot))", continuesWithSpace: true
+            )
+        }
+    }
+
     private func loadMention(word: String, generation mine: Int) async {
+        let local = agentSuggestions(for: word)
         try? await sleep(debounce)
         guard mine == generation, !Task.isCancelled else { return }
         let current = scope()
@@ -304,10 +322,10 @@ final class ComposerSuggestionsModel {
         do {
             let found = try await service.completePath(word: word, runtimeID: current.runtimeID, profile: current.profile)
             guard mine == generation else { return }
-            publish(found.prefix(30).map(Self.suggestion(for:)))
+            publish(local + found.prefix(30).map(Self.suggestion(for:)))
         } catch {
             guard mine == generation else { return }
-            publish([])
+            publish(local)
         }
     }
 
@@ -337,7 +355,7 @@ final class ComposerSuggestionsModel {
             let replaceFrom = lastSlash?.replaceFrom ?? 1
             let prefix = String(draft.prefix(replaceFrom))
             return prefix + suggestion.insertion
-        case .file, .folder, .reference:
+        case .file, .folder, .reference, .agent:
             guard case let .mention(word)? = trigger ?? ComposerTrigger.detect(in: draft) else { return draft }
             let head = draft.dropLast(word.count)
             return head + suggestion.insertion + (suggestion.continuesWithSpace ? " " : "")

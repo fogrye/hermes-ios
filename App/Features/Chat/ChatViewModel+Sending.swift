@@ -97,7 +97,7 @@ extension ChatViewModel {
                 }
                 refs.append(contentsOf: plan.fileRefs)
             }
-            var text = ([message.text] + refs).filter { !$0.isEmpty }.joined(separator: "\n\n")
+            var text = ([promptText(for: message)] + refs).filter { !$0.isEmpty }.joined(separator: "\n\n")
             if text.isEmpty, !stagedImages.isEmpty { text = Self.imageOnlyPrompt }
             let eventsBefore = eventCount
             let receipt = try await submit(message, text: text, runtimeID: live.runtimeID)

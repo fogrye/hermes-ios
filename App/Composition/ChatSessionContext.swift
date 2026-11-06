@@ -1,3 +1,5 @@
+import HermesCore
+
 /// The account-level stores one chat screen reads and writes. `AppSession.makeChatViewModel(for:)` builds it, so the
 /// chat model needs no post-init callbacks and no optional stores.
 struct ChatSessionContext {
@@ -15,4 +17,6 @@ struct ChatSessionContext {
     let modelSnapshots: ModelSnapshotStore
     /// This chat created its stored session (new chat / first bot message): the chat list refetches.
     let sessionCreated: () -> Void
+    /// The agents of the Bots list (what an `@agent` mention in a message resolves against).
+    var roster: @MainActor () -> [BotProfile] = { [] }
 }

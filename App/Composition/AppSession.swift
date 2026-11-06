@@ -21,6 +21,9 @@ final class AppSession {
     /// Shows running turns as Live Activities and answers approvals tapped on the Lock Screen.
     let liveActivity: LiveActivityCoordinator
     let bots: BotsViewModel
+    /// Group chats (rooms) of the gateway, when it can host them; `nil` for a gateway that is not a `RoomServicing`.
+    let roomsEnvironment: RoomsEnvironment?
+    let rooms: RoomsViewModel?
     /// The scheduled jobs (Scheduled tab).
     let cron: CronViewModel
     let settings: SettingsViewModel
@@ -39,11 +42,11 @@ final class AppSession {
     @ObservationIgnored private var connectionTask: Task<Void, Never>?
     /// Agent pages by profile name, kept for the session so reopening one shows what it last knew at once.
     @ObservationIgnored private var agentPages: [String: AgentPageViewModel] = [:]
-    @ObservationIgnored private var warmUpTask: Task<Void, Never>?
-    /// The gateway start; exposed so callers (and tests) can wait for it.
     /// Memory screens by profile name (same idea as the agent pages).
     @ObservationIgnored private var memoryModels: [String: MemoryViewModel] = [:]
     @ObservationIgnored private let memory: any MemoryServicing
+    @ObservationIgnored private var warmUpTask: Task<Void, Never>?
+    /// The gateway start; exposed so callers (and tests) can wait for it.
     @ObservationIgnored private(set) var startTask: Task<Void, Never>?
 
     /// `defaults` holds this device's per-server state (pins, model choices and list preferences).
@@ -52,9 +55,9 @@ final class AppSession {
         dashboard: any DashboardServicing,
         gateway: any GatewayServicing,
         cron: any CronServicing,
+        memory: any MemoryServicing,
         preferences: Preferences,
         media: MediaFactory,
-        memory: any MemoryServicing,
         defaults: UserDefaults,
         sleep: @escaping Sleep = Sleeper.real,
         signOut: @escaping () async -> Void
@@ -64,13 +67,13 @@ final class AppSession {
         self.gateway = gateway
         self.preferences = preferences
         self.media = media
+        self.memory = memory
         let server = account.server.description
         chatList = ChatListViewModel(
-        self.memory = memory
             dashboard: dashboard, gateway: gateway, pins: LocalPinStore(server: server, defaults: defaults), sleep: sleep
         )
         awaitingInput = AwaitingInput(gateway: gateway)
-        bots = BotsViewModel(gateway: gateway, sleep: sleep)
+        bots = BotsViewModel(gateway: gateway, sections: BotSectionStore(server: server, defaults: defaults), sleep: sleep)
         self.cron = CronViewModel(cron: cron, gateway: gateway, sleep: sleep)
         let models = ModelCatalog(dashboard: dashboard)
         self.models = models
@@ -91,6 +94,8 @@ final class AppSession {
             storedIDLookup: { awaitingInput.storedID(forRuntime: $0) },
             identity: { identities.identity(storedID: $0, title: $1) }
         )
+        roomsEnvironment = (gateway as? any RoomServicing).map { RoomsEnvironment(service: $0, bots: bots, sleep: sleep) }
+        rooms = roomsEnvironment?.makeRoomsViewModel()
     }
 
     /// Opens the gateway and starts the long-lived subscriptions, then warms everything the tabs show (chat list,
@@ -119,6 +124,7 @@ final class AppSession {
         awaitingInput.start()
         bots.start()
         cron.start()
+        rooms?.start()
         let gateway = gateway
         let start = Task { await gateway.start() }
         startTask = start
@@ -127,6 +133,7 @@ final class AppSession {
         let settings = settings
         let models = models
         let cron = cron
+        let rooms = rooms
         warmUpTask = Task {
             await start.value  // gateway requests (bots) need the socket to have been started
             async let list: Void = chatList.loadIfNeeded()
@@ -135,6 +142,7 @@ final class AppSession {
             async let modelOptions: Void = models.load(profile: nil)
             async let jobs: Void = cron.loadIfNeeded()
             _ = await (list, botList, facts, modelOptions, jobs)
+            await rooms?.loadIfNeeded()
         }
     }
 
@@ -170,6 +178,7 @@ final class AppSession {
         awaitingInput.stop()
         bots.stop()
         cron.stop()
+        rooms?.stop()
         agentPages.values.forEach { $0.stop() }
         await startTask?.value
         startTask = nil
@@ -201,9 +210,19 @@ final class AppSession {
         return page
     }
 
+    /// The memory screen of agent `name` (created on first use).
+    func memoryModel(for name: String) -> MemoryViewModel {
+        if let model = memoryModels[name] { return model }
+        let model = MemoryViewModel(name: name, memory: memory)
+        memoryModels[name] = model
+        return model
+    }
+
     /// Nothing about a deleted agent stays: its page, row, cached chats and model catalog go, the lists refetch.
     private func agentWasDeleted(_ name: String) {
         agentPages[name] = nil
+        memoryModels[name]?.stop()
+        memoryModels[name] = nil
         bots.forget(name)
         transcripts.remove(profile: name)
         models.forget(profile: name)
@@ -213,13 +232,3 @@ final class AppSession {
         }
     }
 }
-    /// The memory screen of agent `name` (created on first use).
-    func memoryModel(for name: String) -> MemoryViewModel {
-        if let model = memoryModels[name] { return model }
-        let model = MemoryViewModel(name: name, memory: memory)
-        memoryModels[name] = model
-        return model
-    }
-
-        memoryModels[name]?.stop()
-        memoryModels[name] = nil

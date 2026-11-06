@@ -16,7 +16,8 @@ extension AppSession {
             catalog: models,
             modelFilter: modelFilter,
             modelSnapshots: modelSnapshots,
-            sessionCreated: { [weak chatList] in chatList?.requestRefresh() }
+            sessionCreated: { [weak chatList] in chatList?.requestRefresh() },
+            roster: { [weak bots] in bots?.bots ?? [] }
         )
         return ChatViewModel(
             target: target,
@@ -38,7 +39,7 @@ extension ChatTarget {
         switch self {
         case let .session(summary): summary.id
         case .newChat: nil
-        case let .bot(bot): bot.canonicalSession?.id
+        case let .bot(bot): bot.canonicalSession?.openID
         }
     }
 }
