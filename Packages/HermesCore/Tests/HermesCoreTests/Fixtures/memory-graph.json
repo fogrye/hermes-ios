@@ -1,0 +1,141 @@
+{
+ "nodes": [
+  {
+   "id": "memory:memory:0:0ceb977d5260",
+   "label": "The user's home server is called \"atlas\" and runs Debian 12.",
+   "kind": "memory",
+   "memorySource": "memory",
+   "timestamp": 1794003176,
+   "category": "memory",
+   "useCount": 0,
+   "state": "active",
+   "createdBy": "memory",
+   "pinned": false
+  },
+  {
+   "id": "memory:memory:1:7f2e47bef0d1",
+   "label": "User prefers metric units and 24-hour time.",
+   "kind": "memory",
+   "memorySource": "memory",
+   "timestamp": 1794003177,
+   "category": "memory",
+   "useCount": 0,
+   "state": "active",
+   "createdBy": "memory",
+   "pinned": false
+  },
+  {
+   "id": "memory:memory:2:530e321068e6",
+   "label": "Project Conduit: a native iOS client for Hermes dashboards. Repo lives in ~/Proj…",
+   "kind": "memory",
+   "memorySource": "memory",
+   "timestamp": 1794003178,
+   "category": "memory",
+   "useCount": 0,
+   "state": "active",
+   "createdBy": "memory",
+   "pinned": false
+  },
+  {
+   "id": "memory:memory:3:32504ad83b87",
+   "label": "Deploy checklist:",
+   "kind": "memory",
+   "memorySource": "memory",
+   "timestamp": 1794003179,
+   "category": "memory",
+   "useCount": 0,
+   "state": "active",
+   "createdBy": "memory",
+   "pinned": false
+  },
+  {
+   "id": "memory:profile:4:da0fccd79441",
+   "label": "Name: Yurii. Timezone: Europe/Prague.",
+   "kind": "memory",
+   "memorySource": "profile",
+   "timestamp": 1794003176,
+   "category": "memory",
+   "useCount": 0,
+   "state": "active",
+   "createdBy": "memory",
+   "pinned": false
+  },
+  {
+   "id": "memory:profile:5:8ed50adf35fb",
+   "label": "Communicates in short, direct sentences; dislikes filler.",
+   "kind": "memory",
+   "memorySource": "profile",
+   "timestamp": 1794003177,
+   "category": "memory",
+   "useCount": 0,
+   "state": "active",
+   "createdBy": "memory",
+   "pinned": false
+  }
+ ],
+ "edges": [],
+ "clusters": [
+  {
+   "category": "memory",
+   "count": 6
+  }
+ ],
+ "memory": [
+  {
+   "source": "memory",
+   "timestamp": 1794003176,
+   "title": "The user's home server is called \"atlas\" and runs Debian 12.",
+   "body": "The user's home server is called \"atlas\" and runs Debian 12.",
+   "fingerprint": "0ceb977d5260"
+  },
+  {
+   "source": "memory",
+   "timestamp": 1794003177,
+   "title": "User prefers metric units and 24-hour time.",
+   "body": "User prefers metric units and 24-hour time.",
+   "fingerprint": "7f2e47bef0d1"
+  },
+  {
+   "source": "memory",
+   "timestamp": 1794003178,
+   "title": "Project Conduit: a native iOS client for Hermes dashboards. Repo lives in ~/Proj…",
+   "body": "Project Conduit: a native iOS client for Hermes dashboards. Repo lives in ~/Projects/forks/conduit.",
+   "fingerprint": "530e321068e6"
+  },
+  {
+   "source": "memory",
+   "timestamp": 1794003179,
+   "title": "Deploy checklist:",
+   "body": "Deploy checklist:\n1. Run scripts/test.sh packages\n2. Run scripts/lint.sh\n3. Tag the release",
+   "fingerprint": "32504ad83b87"
+  },
+  {
+   "source": "profile",
+   "timestamp": 1794003176,
+   "title": "Name: Yurii. Timezone: Europe/Prague.",
+   "body": "Name: Yurii. Timezone: Europe/Prague.",
+   "fingerprint": "da0fccd79441"
+  },
+  {
+   "source": "profile",
+   "timestamp": 1794003177,
+   "title": "Communicates in short, direct sentences; dislikes filler.",
+   "body": "Communicates in short, direct sentences; dislikes filler.",
+   "fingerprint": "8ed50adf35fb"
+  }
+ ],
+ "stats": {
+  "nodes": 0,
+  "related_edges": 0,
+  "edges_per_node": 0.0,
+  "linked_nodes": 0,
+  "isolated_pct": 100.0,
+  "categories": 0,
+  "agent_created": 0,
+  "used": 0,
+  "top_categories": [],
+  "memory_nodes": 6,
+  "memory_skill_edges": 0,
+  "learned_skills": 0
+ }
+}
