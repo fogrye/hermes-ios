@@ -14,7 +14,7 @@ struct LoadingPolishTests {
         dashboard: FakeDashboard = FakeDashboard(), gateway: FakeGateway = FakeGateway()
     ) -> AppSession {
         AppSession(
-            account: FakeAuth.account, dashboard: dashboard, gateway: gateway, cron: FakeCron(),
+            account: FakeAuth.account, dashboard: dashboard, gateway: gateway, cron: FakeCron(), memory: FakeMemory(),
             preferences: Preferences(defaults: TestDefaults.make()),
             media: MediaFactory(
                 makeRecorder: { FakeVoiceRecorder() }, makeTranscriber: { _, _, _ in FakeTranscriber(result: .success("")) }

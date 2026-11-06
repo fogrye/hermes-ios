@@ -23,6 +23,7 @@ enum LiveComposition {
                 dashboard: dashboard,
                 gateway: gateway,
                 cron: dashboard,
+                memory: dashboard,
                 preferences: preferences,
                 media: .live,
                 defaults: .standard,

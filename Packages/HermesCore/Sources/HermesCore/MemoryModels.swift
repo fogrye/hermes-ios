@@ -184,9 +184,12 @@ public struct MemorySettings: Hashable, Sendable, Decodable {
     public var provider: String
 
     public init(
-        memoryEnabled: Bool = true, userProfileEnabled: Bool = true, writeApproval: Bool = false,
+        memoryEnabled: Bool = true,
+        userProfileEnabled: Bool = true,
+        writeApproval: Bool = false,
         memoryCharacterLimit: Int = MemoryFile.memory.defaultCharacterLimit,
-        userCharacterLimit: Int = MemoryFile.user.defaultCharacterLimit, provider: String = ""
+        userCharacterLimit: Int = MemoryFile.user.defaultCharacterLimit,
+        provider: String = ""
     ) {
         self.memoryEnabled = memoryEnabled
         self.userProfileEnabled = userProfileEnabled
@@ -267,7 +270,10 @@ public struct MemoryProviderStatus: Identifiable, Hashable, Sendable, Decodable 
     public var id: String { name }
 
     public init(
-        name: String, description: String = "", readiness: Readiness = .ready, requiredEnvironment: [String] = [],
+        name: String,
+        description: String = "",
+        readiness: Readiness = .ready,
+        requiredEnvironment: [String] = [],
         externalDependencies: [String] = []
     ) {
         self.name = name
@@ -340,6 +346,11 @@ public struct MemoryProviderField: Identifiable, Hashable, Sendable, Decodable {
     public struct Option: Hashable, Sendable, Decodable {
         public var value: String
         public var label: String
+
+        public init(value: String, label: String) {
+            self.value = value
+            self.label = label
+        }
     }
 
     public var key: String
@@ -361,9 +372,18 @@ public struct MemoryProviderField: Identifiable, Hashable, Sendable, Decodable {
     public var id: String { key }
 
     public init(
-        key: String, label: String, kind: Kind = .text, description: String = "", placeholder: String = "",
-        isRequired: Bool = false, value: String = "", isSet: Bool = false, options: [Option] = [],
-        condition: [String: String] = [:], minimum: Double? = nil, maximum: Double? = nil
+        key: String,
+        label: String,
+        kind: Kind = .text,
+        description: String = "",
+        placeholder: String = "",
+        isRequired: Bool = false,
+        value: String = "",
+        isSet: Bool = false,
+        options: [Option] = [],
+        condition: [String: String] = [:],
+        minimum: Double? = nil,
+        maximum: Double? = nil
     ) {
         self.key = key
         self.label = label
@@ -407,7 +427,7 @@ public struct MemoryProviderField: Identifiable, Hashable, Sendable, Decodable {
         switch value {
         case let .string(text): text
         case let .bool(flag): flag ? "true" : "false"
-        case let .number(number): number == number.rounded() && abs(number) < 1e15 ? String(Int(number)) : String(number)
+        case let .number(number): number == number.rounded() && abs(number) < 1e15 ? "\(Int(number))" : "\(number)"
         default: ""
         }
     }

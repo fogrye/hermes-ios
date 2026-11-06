@@ -30,3 +30,4 @@ extension View {
         }
     }
 }
+        .memoryDestinations(session: session)

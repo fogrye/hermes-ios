@@ -101,7 +101,7 @@ struct MemoryModelsTests {
         #expect(!settings.writeApproval)
         #expect(settings.memoryCharacterLimit == 2200)
         #expect(settings.userCharacterLimit == 1375)
-        #expect(settings.provider == "")
+        #expect(settings.provider.isEmpty)
         #expect(settings.limit(of: .user) == 1375)
 
         let bare = try JSONDecoder().decode(MemorySettings.self, from: Data("{}".utf8))
@@ -127,7 +127,7 @@ struct MemoryModelsTests {
     @Test("memory status: the active provider, each provider's readiness and what it needs, and the file sizes")
     func status() throws {
         let status = try Fixture.decode(MemoryStatus.self, from: "memory-status")
-        #expect(status.active == "")
+        #expect(status.active.isEmpty)
         #expect(status.activeProvider == nil)
         #expect(status.fileSizes == [.memory: 306, .user: 99])
         let byterover = try #require(status.providers.first { $0.name == "byterover" })
@@ -141,7 +141,8 @@ struct MemoryModelsTests {
 
     @Test("a status with no providers, no files and an unknown readiness still decodes")
     func lenientStatus() throws {
-        let status = try JSONDecoder().decode(MemoryStatus.self, from: Data(#"{"active":"x","providers":[{"name":"x","status":"weird"}]}"#.utf8))
+        let json = #"{"active":"x","providers":[{"name":"x","status":"weird"}]}"#
+        let status = try JSONDecoder().decode(MemoryStatus.self, from: Data(json.utf8))
         #expect(status.activeProvider?.readiness == .unknown)
         #expect(status.fileSizes == [.memory: 0, .user: 0])
     }
@@ -162,7 +163,8 @@ struct MemoryModelsTests {
     func fieldValues() throws {
         let json = """
         {"name":"p","label":"P","fields":[
-          {"key":"mode","label":"Mode","kind":"select","value":"cloud","options":[{"value":"cloud","label":"Cloud"},{"value":"local","label":"Local"}]},
+          {"key":"mode","label":"Mode","kind":"select","value":"cloud",
+           "options":[{"value":"cloud","label":"Cloud"},{"value":"local","label":"Local"}]},
           {"key":"url","label":"URL","kind":"text","value":"http://x","when":{"mode":"local"}},
           {"key":"on","label":"On","kind":"boolean","value":true},
           {"key":"n","label":"N","kind":"integer","value":5,"minimum":1,"maximum":9},

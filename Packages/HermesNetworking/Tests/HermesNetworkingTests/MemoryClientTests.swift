@@ -23,9 +23,26 @@ private let graphJSON = #"""
  {"id":"memory:profile:1:da0fccd79441","label":"Name: Yurii.","kind":"memory","memorySource":"profile","timestamp":1794003176}],
  "edges":[],"clusters":[{"category":"memory","count":2}],
  "memory":[
-  {"source":"memory","timestamp":1794003201,"title":"Scout watches the RSS feeds","body":"Scout watches the RSS feeds for Swift evolution proposals.","fingerprint":"dfde61f91164"},
-  {"source":"profile","timestamp":1794003176,"title":"Name: Yurii.","body":"Name: Yurii. Timezone: Europe/Prague.","fingerprint":"da0fccd79441"}],
+  {"source":"memory","timestamp":1794003201,"title":"Scout watches the RSS feeds",
+   "body":"Scout watches the RSS feeds for Swift evolution proposals.","fingerprint":"dfde61f91164"},
+  {"source":"profile","timestamp":1794003176,"title":"Name: Yurii.",
+   "body":"Name: Yurii. Timezone: Europe/Prague.","fingerprint":"da0fccd79441"}],
  "stats":{"nodes":0}}
+"""#
+
+private let configJSON = #"""
+{"model":"x","memory":{"memory_enabled":true,"user_profile_enabled":false,"write_approval":true,
+ "memory_char_limit":2200,"user_char_limit":1375,"provider":""}}
+"""#
+
+private let statusJSON = #"""
+{"active":"","providers":[{"name":"retaindb","description":"d","available":false,"configured":false,
+ "status":"needs_config","setup":{"required_env":["RETAINDB_API_KEY"]}}],"builtin_files":{"memory":306,"user":99}}
+"""#
+
+private let providerFormJSON = #"""
+{"name":"retaindb","label":"Retaindb","fields":[
+ {"key":"api_key","label":"Api Key","kind":"secret","required":true,"value":"","is_set":false}]}
 """#
 
 @Suite("DashboardClient – memory")
@@ -121,7 +138,7 @@ struct MemoryClientTests {
 
     @Test func settingsReadTheConfigsMemorySection() async throws {
         let transport = FakeHTTPTransport { _ in
-            .json(#"{"model":"x","memory":{"memory_enabled":true,"user_profile_enabled":false,"write_approval":true,"memory_char_limit":2200,"user_char_limit":1375,"provider":""}}"#)
+            .json(configJSON)
         }
         let settings = try await makeClient(transport: transport).memorySettings(profile: "scout")
         #expect(transport.requests[0].path == "/api/config")
@@ -143,7 +160,7 @@ struct MemoryClientTests {
     @Test func statusAndProviderSelection() async throws {
         let transport = FakeHTTPTransport { request in
             request.method == "GET"
-                ? .json(#"{"active":"","providers":[{"name":"retaindb","description":"d","available":false,"configured":false,"status":"needs_config","setup":{"required_env":["RETAINDB_API_KEY"]}}],"builtin_files":{"memory":306,"user":99}}"#)
+                ? .json(statusJSON)
                 : .json(#"{"ok":true,"active":""}"#)
         }
         let client = makeClient(transport: transport)
@@ -162,7 +179,7 @@ struct MemoryClientTests {
     @Test func providerFormIsReadAndSavedThroughTheConfigRoute() async throws {
         let transport = FakeHTTPTransport { request in
             request.method == "GET"
-                ? .json(#"{"name":"retaindb","label":"Retaindb","fields":[{"key":"api_key","label":"Api Key","kind":"secret","required":true,"value":"","is_set":false}]}"#)
+                ? .json(providerFormJSON)
                 : .json(#"{"ok":true,"active":"retaindb"}"#)
         }
         let client = makeClient(transport: transport)
@@ -177,12 +194,16 @@ struct MemoryClientTests {
 
     @Test func resetNamesTheTargetAndReturnsWhatWasDeleted() async throws {
         let transport = FakeHTTPTransport { _ in .json(#"{"ok":true,"deleted":["USER.md"]}"#) }
-        let deleted = try await makeClient(transport: transport).resetMemory(.user, profile: "scout")
+        let client = makeClient(transport: transport)
+        let deleted = try await client.resetMemory(.user, profile: "scout")
         let request = try #require(transport.requests.first)
         #expect(request.method == "POST")
         #expect(request.path == "/api/memory/reset")
         #expect(request.query == ["profile": "scout"])
         #expect(request.json == .object(["target": .string("user")]))
         #expect(deleted == ["USER.md"])
+
+        _ = try await client.resetMemory(.all, profile: nil)
+        #expect(transport.requests[1].query == ["profile": "default"], "a backend with several agents refuses an unnamed reset")
     }
 }

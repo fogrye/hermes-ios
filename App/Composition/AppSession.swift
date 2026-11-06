@@ -39,6 +39,9 @@ final class AppSession {
     @ObservationIgnored private var agentPages: [String: AgentPageViewModel] = [:]
     @ObservationIgnored private var warmUpTask: Task<Void, Never>?
     /// The gateway start; exposed so callers (and tests) can wait for it.
+    /// Memory screens by profile name (same idea as the agent pages).
+    @ObservationIgnored private var memoryModels: [String: MemoryViewModel] = [:]
+    @ObservationIgnored private let memory: any MemoryServicing
     @ObservationIgnored private(set) var startTask: Task<Void, Never>?
 
     /// `defaults` holds this device's per-server state (pins, model choices and list preferences).
@@ -49,6 +52,7 @@ final class AppSession {
         cron: any CronServicing,
         preferences: Preferences,
         media: MediaFactory,
+        memory: any MemoryServicing,
         defaults: UserDefaults,
         sleep: @escaping Sleep = Sleeper.real,
         signOut: @escaping () async -> Void
@@ -60,6 +64,7 @@ final class AppSession {
         self.media = media
         let server = account.server.description
         chatList = ChatListViewModel(
+        self.memory = memory
             dashboard: dashboard, gateway: gateway, pins: LocalPinStore(server: server, defaults: defaults), sleep: sleep
         )
         awaitingInput = AwaitingInput(gateway: gateway)
@@ -190,3 +195,13 @@ final class AppSession {
         }
     }
 }
+    /// The memory screen of agent `name` (created on first use).
+    func memoryModel(for name: String) -> MemoryViewModel {
+        if let model = memoryModels[name] { return model }
+        let model = MemoryViewModel(name: name, memory: memory)
+        memoryModels[name] = model
+        return model
+    }
+
+        memoryModels[name]?.stop()
+        memoryModels[name] = nil

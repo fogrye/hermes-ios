@@ -35,7 +35,8 @@ struct AppModelTests {
             ) { account, sessionHooks in
                 hooks.withLock { $0.append(sessionHooks) }
                 return AppSession(
-                    account: account, dashboard: dashboard, gateway: gateway, cron: FakeCron(), preferences: preferences,
+                    account: account, dashboard: dashboard, gateway: gateway, cron: FakeCron(), memory: FakeMemory(),
+                    preferences: preferences,
                     media: MediaFactory(
                         makeRecorder: { FakeVoiceRecorder() },
                         makeTranscriber: { _, _, _ in FakeTranscriber(result: .success("")) }

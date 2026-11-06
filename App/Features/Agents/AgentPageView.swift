@@ -204,6 +204,10 @@ struct AgentPageView: View {
             }
             .accessibilityIdentifier("agent.skills")
             NavigationLink {
+            NavigationLink(value: MemoryRoute(name: model.name)) {
+                Text("Memory")
+            }
+            .accessibilityIdentifier("agent.memory")
                 AgentToolsView(model: model)
             } label: {
                 LabeledContent("Tools") { count(model.enabledToolsetCount, of: model.toolsets?.count, placeholder: "12 of 19 on") }
