@@ -9,7 +9,7 @@ enum LiveComposition {
     static func makeAppModel(options: LaunchOptions = .current) -> AppModel {
         let store = KeychainAccountStore()
         let preferences = Preferences()
-        return AppModel(
+        let model = AppModel(
             auth: AuthService(),
             store: store,
             presenter: WebAuthPresenter(),
@@ -30,6 +30,9 @@ enum LiveComposition {
                 signOut: hooks.signOut
             )
         }
+        // The Lock Screen's Allow Once / Deny buttons run in this process and answer through the session.
+        LiveActivityIntentBridge.install(model: model)
+        return model
     }
 }
 

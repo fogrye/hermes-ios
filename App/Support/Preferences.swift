@@ -25,6 +25,7 @@ final class Preferences {
         static let showReasoning = "preferences.showReasoning"
         static let showToolActivity = "preferences.showToolActivity"
         static let dictationEngine = "preferences.dictationEngine"
+        static let liveActivitiesEnabled = "preferences.liveActivitiesEnabled"
     }
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -37,6 +38,11 @@ final class Preferences {
         didSet { defaults.set(showToolActivity, forKey: Key.showToolActivity) }
     }
 
+    /// Shows running turns as Live Activities on the Lock Screen and in the Dynamic Island.
+    var liveActivitiesEnabled: Bool {
+        didSet { defaults.set(liveActivitiesEnabled, forKey: Key.liveActivitiesEnabled) }
+    }
+
     var dictationEngine: DictationEngine {
         didSet { defaults.set(dictationEngine.rawValue, forKey: Key.dictationEngine) }
     }
@@ -46,5 +52,6 @@ final class Preferences {
         showReasoning = defaults.object(forKey: Key.showReasoning) as? Bool ?? true
         showToolActivity = defaults.object(forKey: Key.showToolActivity) as? Bool ?? true
         dictationEngine = defaults.string(forKey: Key.dictationEngine).flatMap(DictationEngine.init(rawValue:)) ?? .onDevice
+        liveActivitiesEnabled = defaults.object(forKey: Key.liveActivitiesEnabled) as? Bool ?? true
     }
 }

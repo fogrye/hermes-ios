@@ -6,5 +6,9 @@
 	<array>
 		<string>webcredentials:auth.kuvsh.pro</string>
 	</array>
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.xyz.kuvshynov.hermes</string>
+	</array>
 </dict>
 </plist>

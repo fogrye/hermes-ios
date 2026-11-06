@@ -62,6 +62,7 @@ struct MainTabView: View {
         }
         .tabBarMinimizeBehavior(.never)
         .onChange(of: scenePhase) { _, phase in session.scenePhaseChanged(isActive: phase == .active) }
+        .onOpenURL { openLink($0) }
         .environment(\.connectionStatus, session.status)
         .environment(\.awaitingInput, session.awaitingInput)
         .environment(\.openChat, OpenChatAction { target, replacing in openChat(target, replacing: replacing) })
@@ -89,6 +90,17 @@ struct MainTabView: View {
         case .scheduled: push(&scheduledPath)
         case .settings: break
         }
+    }
+
+    /// A tap on a Live Activity (`hermes://chat?session=…&profile=…`) opens that chat on top of the Chats tab.
+    private func openLink(_ url: URL) {
+        guard let link = LiveActivityShared.parseChatURL(url) else { return }
+        selection = .chats
+        chatsPath = NavigationPath()
+        guard let id = link.storedSessionID else { return }
+        let profile = ProfileScope.normalized(link.profile)
+        let known = session.chatList.sessions.first { $0.id == id && ProfileScope.normalized($0.profile) == profile }
+        chatsPath.append(ChatTarget.session(known ?? SessionSummary(id: id, profile: link.profile)))
     }
 }
 

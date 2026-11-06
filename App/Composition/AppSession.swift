@@ -18,6 +18,8 @@ final class AppSession {
     let chatList: ChatListViewModel
     /// Chats that wait for the user's answer to an approval or clarify request (row marker and Chats tab badge).
     let awaitingInput: AwaitingInput
+    /// Shows running turns as Live Activities and answers approvals tapped on the Lock Screen.
+    let liveActivity: LiveActivityCoordinator
     let bots: BotsViewModel
     /// The scheduled jobs (Scheduled tab).
     let cron: CronViewModel
@@ -82,6 +84,13 @@ final class AppSession {
         let transcripts = TranscriptCache()
         self.transcripts = transcripts
         prefetcher = HistoryPrefetcher(dashboard: dashboard, cache: transcripts)
+        let identities = LiveActivityIdentityResolver(chatList: chatList, bots: bots)
+        let awaitingInput = awaitingInput
+        liveActivity = LiveActivityCoordinator(
+            gateway: gateway, host: ActivityKitHost(), preferences: preferences,
+            storedIDLookup: { awaitingInput.storedID(forRuntime: $0) },
+            identity: { identities.identity(storedID: $0, title: $1) }
+        )
     }
 
     /// Opens the gateway and starts the long-lived subscriptions, then warms everything the tabs show (chat list,
@@ -102,6 +111,11 @@ final class AppSession {
             prefetcher.prefetch(HistoryPrefetcher.candidates(in: sessions))
         }
         chatList.start()
+        awaitingInput.onRequestResolved = { [weak self] in self?.liveActivity.requestResolved(id: $0) }
+        awaitingInput.onRequestsReplaced = { [weak self] runtime, stored, open in
+            self?.liveActivity.requestsReplaced(runtimeID: runtime, storedID: stored, with: open)
+        }
+        liveActivity.start()
         awaitingInput.start()
         bots.start()
         cron.start()
@@ -129,6 +143,7 @@ final class AppSession {
     /// the slow poll for chats that wait for an answer runs only while the app is active.
     func scenePhaseChanged(isActive: Bool) {
         awaitingInput.setForeground(isActive)
+        liveActivity.scenePhaseChanged(isActive: isActive)
         guard isActive, startTask != nil else { return }
         let gateway = gateway
         Task { await gateway.reconnectNow() }
@@ -146,6 +161,9 @@ final class AppSession {
         warmUpTask?.cancel()
         warmUpTask = nil
         prefetcher.cancelAll()
+        awaitingInput.onRequestResolved = nil
+        awaitingInput.onRequestsReplaced = nil
+        await liveActivity.stop()
         chatList.onSessionsLoaded = nil
         transcripts.removeAll()
         chatList.stop()

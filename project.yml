@@ -58,6 +58,9 @@ targets:
       properties:
         com.apple.developer.associated-domains:
           - webcredentials:auth.kuvsh.pro
+        # Avatars for the Live Activity: the app writes them, the widget extension reads them.
+        com.apple.security.application-groups:
+          - group.xyz.kuvshynov.hermes
     info:
       path: App/Supporting/Info.plist
       properties:
@@ -83,6 +86,13 @@ targets:
             ts.net:
               NSIncludesSubdomains: true
               NSExceptionAllowsInsecureHTTPLoads: true
+        # Live Activities for running turns; the app's own (local) updates only, no push.
+        NSSupportsLiveActivities: true
+        # hermes://chat?session=…: what a tap on a Live Activity opens.
+        CFBundleURLTypes:
+          - CFBundleURLName: xyz.kuvshynov.hermes
+            CFBundleURLSchemes:
+              - hermes
     dependencies:
       - package: HermesCore
       - package: HermesNetworking
@@ -95,6 +105,39 @@ targets:
       - package: HermesMarkdown
         product: HermesMarkdownUI
       - package: HermesMedia
+      - target: HermesWidgets
+        embed: true
+
+  # Live Activity (Lock Screen, Dynamic Island) of a running turn, with the Allow Once / Deny buttons.
+  HermesWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widgets
+        type: group
+      # Shared with the app: the activity's attributes, the approval intents, the deep link and the avatar folder.
+      - path: App/Features/LiveActivity/Shared
+        type: group
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: xyz.kuvshynov.hermes.widgets
+        PRODUCT_NAME: HermesWidgets
+        TARGETED_DEVICE_FAMILY: "1"
+        INFOPLIST_KEY_CFBundleDisplayName: Hermes
+        SKIP_INSTALL: "YES"
+    entitlements:
+      path: Widgets/Supporting/HermesWidgets.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.xyz.kuvshynov.hermes
+    info:
+      path: Widgets/Supporting/Info.plist
+      properties:
+        CFBundleDisplayName: $(INFOPLIST_KEY_CFBundleDisplayName)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
 
   HermesTests:
     type: bundle.unit-test

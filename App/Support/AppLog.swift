@@ -7,4 +7,6 @@ nonisolated enum AppLog {
     /// Sign-in, Keychain and session lifecycle.
     static let auth = Logger(subsystem: subsystem, category: "auth")
     static let pins = Logger(subsystem: subsystem, category: "pins")
+    /// Live Activities (start, update, end, answers from the Lock Screen).
+    static let liveActivity = Logger(subsystem: subsystem, category: "liveActivity")
 }
