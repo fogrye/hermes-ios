@@ -29,6 +29,7 @@ struct RoomView: View {
         .navigationTitle(model.title)
         .navigationSubtitle(model.statusLine)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarVisibility(.hidden, for: .tabBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Details", systemImage: "info.circle") { showsDetails = true }
@@ -72,7 +73,7 @@ struct RoomView: View {
         .defaultScrollAnchor(.bottom)
         .scrollDismissesKeyboard(.interactively)
         .accessibilityIdentifier("room.transcript")
-        .safeAreaInset(edge: .bottom, spacing: 0) { composer }
+        .safeAreaInset(edge: .bottom, spacing: 0) { RoomComposer(model: model, focused: $composerFocused) }
     }
 
     /// An empty room opens on its members.
@@ -159,14 +160,19 @@ struct RoomView: View {
         }
     }
 
-    // MARK: Composer
+}
 
-    private var composer: some View {
+/// The composer apart from the transcript: typing invalidates only this view, never the list.
+private struct RoomComposer: View {
+    @Bindable var model: RoomViewModel
+    var focused: FocusState<Bool>.Binding
+
+    var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
             if let asking = model.askingMember {
                 Button {
                     model.replyTo(asking)
-                    composerFocused = true
+                    focused.wrappedValue = true
                 } label: {
                     Label("\(model.title(for: asking)) is waiting for your answer", systemImage: "bubble.left.and.exclamationmark.bubble.right")
                         .font(.footnote.weight(.medium))
@@ -194,7 +200,7 @@ struct RoomView: View {
             HStack(alignment: .bottom, spacing: Theme.Spacing.s) {
                 TextField("Message the group", text: $model.draft, axis: .vertical)
                     .lineLimit(1...6)
-                    .focused($composerFocused)
+                    .focused(focused)
                     .padding(.horizontal, Theme.Spacing.m)
                     .padding(.vertical, Theme.Spacing.s)
                     .background(

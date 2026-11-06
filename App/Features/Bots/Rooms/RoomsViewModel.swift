@@ -39,13 +39,15 @@ final class RoomsViewModel {
 
     nonisolated static let busyInterval: Duration = .seconds(4)
     nonisolated static let idleInterval: Duration = .seconds(20)
-    /// How many events behind the newest one are read to build a row's preview.
-    nonisolated static let previewWindow = 30
+    /// How many events behind the newest one are read per room: the room screen's first window, so opening a room paints
+    /// at once from `RoomLogCache`.
+    nonisolated static let previewWindow = RoomViewModel.initialWindow
 
     @ObservationIgnored private let service: any RoomServicing
     @ObservationIgnored private let resolver: RoomMemberResolver
     @ObservationIgnored private let sleep: Sleep
     @ObservationIgnored private let now: @Sendable () -> Date
+    @ObservationIgnored private let cache: RoomLogCache?
     @ObservationIgnored private var pollTask: Task<Void, Never>?
     @ObservationIgnored private var fetchesStarted = 0
     @ObservationIgnored private var fetchesApplied = 0
@@ -55,18 +57,22 @@ final class RoomsViewModel {
     private struct Summary {
         var latestSeq: Int
         var transcript: RoomTranscript
+        var events: [RoomEvent] = []
+        var cursor: Int?
     }
 
     init(
         service: any RoomServicing,
         resolver: RoomMemberResolver = RoomMemberResolver(bots: nil),
         sleep: @escaping Sleep = Sleeper.real,
-        now: @escaping @Sendable () -> Date = Date.init
+        now: @escaping @Sendable () -> Date = Date.init,
+        cache: RoomLogCache? = nil
     ) {
         self.service = service
         self.resolver = resolver
         self.sleep = sleep
         self.now = now
+        self.cache = cache
     }
 
     // MARK: Loading
@@ -161,7 +167,10 @@ final class RoomsViewModel {
                     guard let page = try? await service.roomLog(id: room.roomID, since: since, limit: nil) else {
                         return (current, state, known[room.roomID])
                     }
-                    return (current, state, Summary(latestSeq: latest, transcript: RoomTranscript(events: page.events)))
+                    let cursor = max(since, page.cursor, page.events.last?.seq ?? 0)
+                    return (current, state, Summary(
+                        latestSeq: latest, transcript: RoomTranscript(events: page.events), events: page.events, cursor: cursor
+                    ))
                 }
             }
             var all: [(HostedRoom, RoomState?, Summary?)] = []
@@ -170,7 +179,12 @@ final class RoomsViewModel {
         }
         var rows: [Row] = []
         for (room, state, summary) in results {
-            if let summary { summaries[room.roomID] = summary }
+            if let summary {
+                summaries[room.roomID] = summary
+                if let cursor = summary.cursor, cursor > (cache?.entry(for: room.roomID)?.cursor ?? -1) {
+                    cache?.store(summary.events, cursor: cursor, for: room.roomID)
+                }
+            }
             let transcript = summary?.transcript
             let driver = state?.driver
             rows.append(Row(
@@ -204,6 +218,7 @@ final class RoomsViewModel {
     func remove(roomID: String) {
         rooms.removeAll { $0.id == roomID }
         summaries[roomID] = nil
+        cache?.remove(roomID: roomID)
     }
 
     /// A room was renamed.

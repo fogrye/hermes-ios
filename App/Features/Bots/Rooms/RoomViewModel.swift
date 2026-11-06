@@ -95,6 +95,7 @@ final class RoomViewModel {
     @ObservationIgnored private let now: @Sendable () -> Date
     @ObservationIgnored private let onDisbanded: @MainActor () -> Void
     @ObservationIgnored private var events: [RoomEvent] = []
+    @ObservationIgnored private let cache: RoomLogCache?
     /// The newest seq read; the next `groups.log` asks for what follows.
     @ObservationIgnored private var cursor: Int?
     @ObservationIgnored private var pollTask: Task<Void, Never>?
@@ -115,6 +116,7 @@ final class RoomViewModel {
         resolver: RoomMemberResolver = RoomMemberResolver(bots: nil),
         sleep: @escaping Sleep = Sleeper.real,
         now: @escaping @Sendable () -> Date = Date.init,
+        cache: RoomLogCache? = nil,
         onDisbanded: @escaping @MainActor () -> Void = {}
     ) {
         self.room = room
@@ -123,6 +125,13 @@ final class RoomViewModel {
         self.sleep = sleep
         self.now = now
         self.onDisbanded = onDisbanded
+        self.cache = cache
+        if let entry = cache?.entry(for: room.roomID) {
+            events = entry.events
+            cursor = entry.cursor
+            loadState = .loaded
+            rebuild()
+        }
     }
 
     // MARK: Derived state
@@ -268,6 +277,7 @@ final class RoomViewModel {
             cursor = since
             if !page.hasMore || page.events.isEmpty { break }
         }
+        cache?.store(events, cursor: cursor, for: room.roomID)
     }
 
     /// The room no longer exists (disbanded here or elsewhere): polling ends, unsent messages go, the owner is told once.

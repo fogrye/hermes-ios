@@ -14,6 +14,8 @@ struct BotsView: View {
     var newRoom: () -> Void = {}
     @Environment(\.newAgent) private var newAgent
     @Environment(\.awaitingInput) private var awaitingInput
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var isOnScreen = false
     /// Row ages ("1h") refresh every minute.
     @State private var now = Date()
     @State private var sectionDialog: SectionDialog?
@@ -39,6 +41,12 @@ struct BotsView: View {
             .navigationBarTitleDisplayMode(.large)
             // The session loaded the bots when it started; this retries a failed load and refreshes stale data silently.
             .task { await model.revalidate() }
+            // The group-chat list is polled only while this list is on screen (an open room polls its own log).
+            .onAppear { isOnScreen = true; if scenePhase == .active { rooms?.start() } }
+            .onDisappear { isOnScreen = false; rooms?.stop() }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active, isOnScreen { rooms?.start() } else { rooms?.stop() }
+            }
             .minuteClock($now)
             .toast($model.toast)
             .safeAreaInset(edge: .bottom) { undoBanner }

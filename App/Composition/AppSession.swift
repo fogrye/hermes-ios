@@ -126,7 +126,6 @@ final class AppSession {
         awaitingInput.start()
         bots.start()
         cron.start()
-        rooms?.start()
         let gateway = gateway
         let start = Task { await gateway.start() }
         startTask = start
