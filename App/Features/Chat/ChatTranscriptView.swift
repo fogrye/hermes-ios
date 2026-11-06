@@ -101,10 +101,12 @@ struct ChatTranscriptView: View {
             .coordinateSpace(.named(Self.contentSpace))
         }
         .contentMargins(.bottom, Self.endMargin, for: .scrollContent)
-        // Short transcripts sit at the bottom. Nothing else is anchored: a default anchor at the bottom keeps the view
-        // at the end by itself while the user has not scrolled, which carried a send past the message at the top. Opening
-        // at the end and following are the rule's (`ChatFollowRule`), through explicit offsets.
+        // Short transcripts sit at the bottom, and the first layout starts at the end: without the initial-offset anchor
+        // the lazy stack lays out (and measures) the top rows first and only then jumps to the end, doubling the work of
+        // opening a long chat. Staying at the end while following is not the anchor's job (a sticky anchor carried a send
+        // past the message at the top): that is the rule's (`ChatFollowRule`), through explicit offsets.
         .defaultScrollAnchor(.bottom, for: .alignment)
+        .defaultScrollAnchor(.bottom, for: .initialOffset)
         .scrollPosition($scrollPosition)
         .scrollDismissesKeyboard(.interactively)
         // The navigation bar's height, measured from the layout itself.

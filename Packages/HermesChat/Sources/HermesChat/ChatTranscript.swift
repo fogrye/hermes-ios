@@ -52,13 +52,23 @@ public struct ChatTranscript: Sendable, Equatable {
         replaceHistory(history)
     }
 
+    public init(history: ProjectedHistory) {
+        replaceHistory(history)
+    }
+
     // MARK: - History
 
     /// Replaces everything with the projection of `rows`; local user messages that are still `.sending`, `.queued`
     /// or `.failed` stay at the end unless the fetched rows already contain them (same text, not older than the local
     /// message minus a clock-skew allowance). Resets the event sequence watermark and any in-flight turn bookkeeping.
     public mutating func replaceHistory(_ rows: [RawMessage]) {
-        let projected = HistoryProjection.project(rows)
+        replaceHistory(ProjectedHistory(rows: rows))
+    }
+
+    /// `replaceHistory(_:)` for rows that were projected earlier, off the main actor (see `ProjectedHistory`): only the
+    /// merge with the local messages is left to do.
+    public mutating func replaceHistory(_ history: ProjectedHistory) {
+        let projected = history.items
         var historyUsers: [(text: String, timestamp: Date?)] = projected.compactMap { item in
             if case let .user(message) = item { return (message.text, message.timestamp) }
             return nil

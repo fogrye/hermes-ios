@@ -4,6 +4,13 @@ import HermesCore
 import Testing
 @testable import Hermes
 
+extension TranscriptCache {
+    /// Stores `rows` the way the app does: together with their projection.
+    func store(_ rows: [RawMessage], for key: SessionKey) {
+        store(rows, projection: ProjectedHistory(rows: rows), for: key)
+    }
+}
+
 extension ChatSessionContext {
     /// A context of fresh in-memory stores (own `UserDefaults` suite) for one test.
     @MainActor

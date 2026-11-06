@@ -1,3 +1,4 @@
+import HermesChat
 import HermesCore
 
 /// Fills the `TranscriptCache` in the background: after the chat list loads, the pinned chats and the newest few are
@@ -65,10 +66,12 @@ final class HistoryPrefetcher {
             let key = queue.removeFirst()
             inflight.insert(key)
             let rows = try? await dashboard.messages(sessionID: key.id, profile: ProfileScope.normalized(key.profile))
+            var projection: ProjectedHistory?
+            if let rows { projection = await HistoryProjector.project(rows) }
             // Cancelled (sign-out): the answer belongs to a session that is gone.
             guard !Task.isCancelled else { return }
             inflight.remove(key)
-            if let rows { cache.store(rows, for: key) }
+            if let rows, let projection { cache.store(rows, projection: projection, for: key) }
         }
         if !Task.isCancelled { workers[workerID] = nil }
     }

@@ -1,5 +1,13 @@
 import Foundation
+import HermesChat
 import HermesCore
+
+/// A cached chat: the rows as the server sent them and their transcript items, projected off the main actor when the
+/// copy was fetched, so that opening the chat only merges them.
+nonisolated struct StoredTranscript: Sendable {
+    var rows: [RawMessage]
+    var projection: ProjectedHistory
+}
 
 /// Stored transcripts of recently seen chats, kept in memory for the signed-in session so that re-opening a chat shows
 /// its history in the first frame while the server copy is fetched again in the background (stale-while-revalidate).
@@ -15,7 +23,7 @@ final class TranscriptCache {
 
     let capacity: Int
     let rowBudget: Int
-    private var entries: [SessionKey: [RawMessage]] = [:]
+    private var entries: [SessionKey: StoredTranscript] = [:]
     /// Keys, least recently used first.
     private var order: [SessionKey] = []
     private var stamps: [SessionKey: Stamp] = [:]
@@ -27,20 +35,20 @@ final class TranscriptCache {
 
     func contains(_ key: SessionKey) -> Bool { entries[key] != nil }
 
-    /// The cached rows of `key`; counts as a use.
-    func history(for key: SessionKey) -> [RawMessage]? {
-        guard let rows = entries[key] else { return nil }
+    /// The cached copy of `key`; counts as a use.
+    func history(for key: SessionKey) -> StoredTranscript? {
+        guard let stored = entries[key] else { return nil }
         touch(key)
-        return rows
+        return stored
     }
 
-    func store(_ rows: [RawMessage], for key: SessionKey) {
-        entries[key] = rows
+    func store(_ rows: [RawMessage], projection: ProjectedHistory, for key: SessionKey) {
+        entries[key] = StoredTranscript(rows: rows, projection: projection)
         touch(key)
-        var total = entries.values.reduce(0) { $0 + $1.count }
+        var total = entries.values.reduce(0) { $0 + $1.rows.count }
         while order.count > 1, order.count > capacity || total > rowBudget {
             let evicted = order.removeFirst()
-            total -= entries.removeValue(forKey: evicted)?.count ?? 0
+            total -= entries.removeValue(forKey: evicted)?.rows.count ?? 0
         }
     }
 

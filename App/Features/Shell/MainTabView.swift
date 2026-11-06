@@ -60,7 +60,7 @@ struct MainTabView: View {
             }
             .accessibilityIdentifier("tab.settings")
         }
-        .tabBarMinimizeBehavior(.onScrollDown)
+        .tabBarMinimizeBehavior(.never)
         .onChange(of: scenePhase) { _, phase in session.scenePhaseChanged(isActive: phase == .active) }
         .environment(\.connectionStatus, session.status)
         .environment(\.awaitingInput, session.awaitingInput)

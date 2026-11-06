@@ -5,6 +5,16 @@ import Testing
 
 @Suite("ChatTranscript – history projection")
 struct HistoryProjectionTests {
+    @Test("a transcript built from a projection made earlier equals one built from the rows")
+    func projectedHistoryEqualsRows() throws {
+        let rows = try Fixture.rawMessages()
+        let projected = ProjectedHistory(rows: rows)
+        #expect(ChatTranscript(history: projected) == ChatTranscript(history: rows))
+        var replaced = ChatTranscript()
+        replaced.replaceHistory(projected)
+        #expect(replaced == ChatTranscript(history: rows))
+    }
+
     @Test("real session-messages.json: ids, tool results, reasoning and attachment parsing")
     func realSession() throws {
         let transcript = ChatTranscript(history: try Fixture.rawMessages())

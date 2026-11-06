@@ -159,10 +159,10 @@ final class ChatViewModel {
             stored = bot.canonicalSession?.id
         }
         storedSessionID = stored
-        if let stored, let cachedHistory = context.transcripts.history(for: SessionKey(id: stored, profile: target.profile)) {
+        if let stored, let cached = context.transcripts.history(for: SessionKey(id: stored, profile: target.profile)) {
             // Seen before: the stored transcript is shown in the first frame and refreshed once the chat attaches.
             // Neither it nor the first server copy fades in: whatever the refresh changes just appears.
-            transcript = ChatTranscript(history: cachedHistory)
+            transcript = ChatTranscript(history: cached.projection)
             hasLoadedHistory = true
             phase = .ready
             transcriptDidChange()
@@ -353,10 +353,15 @@ final class ChatViewModel {
             if live.running || !Self.isSettled(rows) {
                 rows = try await dashboard.messages(sessionID: live.storedID, profile: target.profile)
             }
-            context.transcripts.store(rows, for: SessionKey(id: live.storedID, profile: target.profile))
+            let key = SessionKey(id: live.storedID, profile: target.profile)
+            // Parsing the rows (a long chat has thousands) happens off the main actor; a copy equal to the cached one
+            // reuses the cached projection. Events arriving meanwhile are held, as during the fetch.
+            let projection = await HistoryProjector.project(rows, reusing: context.transcripts.history(for: key))
+            try Task.checkCancellation()
+            context.transcripts.store(rows, projection: projection, for: key)
             eventsAtLoad = eventCount
             // `replaceHistory` keeps local messages that are still unsent and the pending request cards.
-            transcript.replaceHistory(rows)
+            transcript.replaceHistory(projection)
             let sentMeanwhile = reinstateMessagesSentDuringAttach()
             transcript.setRunning(live.running || sentMeanwhile, at: now())
             phase = .ready

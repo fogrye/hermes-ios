@@ -182,7 +182,7 @@ struct LoadingPolishTests {
         defer { task.cancel() }
         #expect(await eventually { model.transcript.userTexts.count == 2 })
         #expect(model.phase == .ready, "never went back to loading")
-        #expect(context.transcripts.history(for: SessionKey(id: "s1", profile: nil))?.count == 4, "the cache holds the fresh copy")
+        #expect(context.transcripts.history(for: SessionKey(id: "s1", profile: nil))?.rows.count == 4, "the cache holds the fresh copy")
     }
 
     @Test("an uncached chat fetches its history while the socket resumes the session (one latency, not two)")
@@ -259,7 +259,7 @@ struct LoadingPolishTests {
         dashboard.update { $0.messagesResult = .success(Fixture.history() + Fixture.history()) }
         let task = Task { await warm.run() }
         defer { task.cancel() }
-        #expect(await eventually { session.transcripts.history(for: key)?.count == 4 })
+        #expect(await eventually { session.transcripts.history(for: key)?.rows.count == 4 })
 
         // The same stored id in another agent's profile is another chat.
         let other = session.makeChatViewModel(for: .session(Fixture.summary(id: "cached", profile: "scout")))

@@ -329,8 +329,10 @@ extension ChatViewModel {
     func reloadHistory() async {
         guard let stored = storedSessionID else { return }
         guard let rows = try? await dashboard.messages(sessionID: stored, profile: target.profile) else { return }
-        context.transcripts.store(rows, for: SessionKey(id: stored, profile: target.profile))
-        updateTranscript { $0.replaceHistory(rows) }
+        let key = SessionKey(id: stored, profile: target.profile)
+        let projection = await HistoryProjector.project(rows, reusing: context.transcripts.history(for: key))
+        context.transcripts.store(rows, projection: projection, for: key)
+        updateTranscript { $0.replaceHistory(projection) }
         transcriptDidChange()
     }
 
