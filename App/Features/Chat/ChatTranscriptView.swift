@@ -21,7 +21,7 @@ struct ChatTranscriptView: View {
     @Binding var selecting: SelectableText?
 
     @Environment(\.displayScale) private var displayScale
-    @State private var scrollPosition = ScrollPosition(edge: .bottom)
+    @State private var scrollPosition = ScrollPosition()
     /// True while the transcript follows its end (new content scrolls into view). Starts true so that opening a chat
     /// lands at the end and stays there while the layout settles; a send and the jump button start it too. Only the
     /// user's own scrolling, the sent message reaching the top, or the end of the opening grace period stop it. Layout
@@ -101,8 +101,9 @@ struct ChatTranscriptView: View {
             .coordinateSpace(.named(Self.contentSpace))
         }
         .contentMargins(.bottom, Self.endMargin, for: .scrollContent)
-        // Start at the end, and keep short transcripts at the bottom. Size changes are handled explicitly below.
-        .defaultScrollAnchor(.bottom, for: .initialOffset)
+        // Short transcripts sit at the bottom. Nothing else is anchored: a default anchor at the bottom keeps the view
+        // at the end by itself while the user has not scrolled, which carried a send past the message at the top. Opening
+        // at the end and following are the rule's (`ChatFollowRule`), through explicit offsets.
         .defaultScrollAnchor(.bottom, for: .alignment)
         .scrollPosition($scrollPosition)
         .scrollDismissesKeyboard(.interactively)
@@ -111,18 +112,20 @@ struct ChatTranscriptView: View {
             tracker.topInset = ScrollExtent.snap(top, displayScale)
         }
         .onScrollPhaseChange { _, newPhase in
-            if newPhase == .interacting {
-                tracker.hasScrolled = true
+            if newPhase == .interacting { tracker.hasScrolled = true }
+            // The user's own drag or fling: nothing follows or lands from here on, wherever the view is.
+            if ChatFollowRule.isUserScrolling(newPhase) {
                 anchorRowID = nil
+                apply(.userScrolled)
             }
             scrollPhase = newPhase
             if newPhase == .idle { loadEarlierIfNeeded(hasEarlier: hasEarlier) }
             // A programmatic scroll that ended short of a still-growing end is finished off once the view is at rest.
-            if ChatFollowRule.shouldRepin(phase: newPhase, isFollowing: isFollowing, distance: tracker.distance) { scrollToEnd() }
+            repinIfFollowing()
         }
         // Every change of the scrollable extent (a taller or shorter row, a composer that grew or shrank, the keyboard)
-        // and every scroll lands here: the user's own scrolling decides whether the end is followed, and while following
-        // at rest the view re-pins to the end without animation. Not following, nothing here moves the view.
+        // lands here: while following at rest the view re-pins to the end without animation. Not following, nothing here
+        // moves the view.
         .onScrollGeometryChange(for: ScrollExtent.self) { [displayScale] in
             ScrollExtent($0, scale: displayScale)
         } action: { _, extent in
@@ -131,15 +134,12 @@ struct ChatTranscriptView: View {
             compensatePrepend(extent)
             landIfReached(extent)
             tracker.extent = extent
-            let below = refreshBelow()
-            apply(.scrolled(phase: scrollPhase, distance: below))
+            refreshBelow()
             // Re-pin when the scrollable size changed, never merely because the distance is not zero: pinning itself
             // changes the distance, and acting on that would loop.
             let resized = tracker.size != extent.size
             tracker.size = extent.size
-            if resized, ChatFollowRule.shouldRepin(phase: scrollPhase, isFollowing: isFollowing, distance: below) {
-                scrollToEnd()
-            }
+            if resized { repinIfFollowing() }
         }
         .task {
             try? await Task.sleep(for: Self.openSettle)
@@ -231,9 +231,9 @@ struct ChatTranscriptView: View {
     }
 
     /// Content offset at which the landing message sits at the top, below the navigation bar.
-    private var anchorLimit: CGFloat? {
+    private var landingOffset: CGFloat? {
         guard anchorRowID != nil, let top = tracker.anchorTop else { return nil }
-        return top - Self.anchorGap - tracker.topInset
+        return ChatFollowRule.landingOffset(messageTop: top, gap: Self.anchorGap, topInset: tracker.topInset)
     }
 
     // MARK: Geometry
@@ -244,40 +244,46 @@ struct ChatTranscriptView: View {
         scrollPosition.scrollTo(y: offset + tracker.topInset)
     }
 
-    /// Scrolls to the end of the content by offset: the scroll position plus how far the content still extends below
-    /// it. Not by the identity of the last row: a row taller than the viewport lands on its top, not its bottom. While a
-    /// sent message is landing, the end is only followed as far as that message at the top.
+    /// Scrolls to the end of the content by offset (see `ChatFollowRule.endTarget`), not by the identity of the last row:
+    /// a row taller than the viewport lands on its top, not its bottom. While a sent message is landing, the end is only
+    /// followed as far as that message at the top.
     private func scrollToEnd() {
-        guard let extent = tracker.extent else {
-            scrollPosition.scrollTo(edge: .bottom)
-            return
-        }
-        guard tracker.distance > 0 else { return }
-        var target = extent.offset + tracker.distance
-        // Rows far from the viewport only have estimated heights: the end may be farther than it really is, and a scroll
-        // past the real end is clamped. So the message only counts as landed once the offset has really reached it
-        // (see `landIfReached`); until then the end keeps being followed.
-        if let limit = anchorLimit { target = min(target, limit) }
-        if abs(target - extent.offset) > ChatFollowRule.settled { scrollTo(offset: target) }
+        guard let extent = tracker.extent,
+              let target = ChatFollowRule.endTarget(
+                  offset: extent.offset, distance: extent.distance, landingOffset: landingOffset
+              )
+        else { return }
+        scrollTo(offset: target)
     }
 
-    /// The sent message sits at the top: stop following, the reply streams below it without moving the view. Only
-    /// counts when the content really reaches that far (`distance` not negative): a scroll past the real end (estimated
-    /// row heights) reports the target for a moment and is then clamped back.
+    /// Puts the view back at the end while following, at rest, and short of it (see `ChatFollowRule.repinTarget`).
+    private func repinIfFollowing() {
+        guard let extent = tracker.extent,
+              let target = ChatFollowRule.repinTarget(
+                  isFollowing: isFollowing, phase: scrollPhase, offset: extent.offset, distance: extent.distance,
+                  landingOffset: landingOffset
+              )
+        else { return }
+        scrollTo(offset: target)
+    }
+
+    /// The sent message sits at the top: stop following, the reply streams below it without moving the view. Rows far
+    /// from the viewport only have estimated heights, so the message only counts as landed once the content really
+    /// reaches that far (`ChatFollowRule.hasLanded`).
     private func landIfReached(_ extent: ScrollExtent) {
-        guard let limit = anchorLimit, extent.offset >= limit - ChatFollowRule.settled, extent.distance >= 0 else { return }
+        guard let limit = landingOffset,
+              ChatFollowRule.hasLanded(offset: extent.offset, distance: extent.distance, landingOffset: limit)
+        else { return }
+        if let hold = ChatFollowRule.landingHold(offset: extent.offset, landingOffset: limit) { scrollTo(offset: hold) }
         anchorRowID = nil
         apply(.anchorLanded)
     }
 
-    /// How far (pt) content extends below the visible bottom edge. Also updates whether the jump button is offered.
-    @discardableResult
-    private func refreshBelow() -> CGFloat {
-        guard let extent = tracker.extent else { return tracker.distance }
-        tracker.distance = extent.distance
+    /// Updates whether the jump button is offered: real content extends below the visible bottom edge.
+    private func refreshBelow() {
+        guard let extent = tracker.extent else { return }
         let extends = ChatFollowRule.extendsBelow(distance: extent.distance)
         if extends != hasContentBelow { withAnimation(.snappy(duration: 0.2)) { hasContentBelow = extends } }
-        return extent.distance
     }
 
     // MARK: Paging in older rows

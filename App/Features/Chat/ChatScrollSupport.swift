@@ -38,8 +38,6 @@ nonisolated struct ScrollExtent: Equatable {
 
 /// Mutable scroll measurements that do not drive rendering.
 final class ScrollTracker {
-    /// How far (pt) content extends below the visible bottom edge.
-    var distance: CGFloat = 0
     var size: ScrollSize?
     var extent: ScrollExtent?
     var offset: CGFloat = 0

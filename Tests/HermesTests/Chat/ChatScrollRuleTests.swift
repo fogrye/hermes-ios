@@ -3,8 +3,9 @@ import SwiftUI
 import Testing
 @testable import Hermes
 
-/// The transcript's scroll model: a send anchors the user message at the top, streaming never moves the view, the jump
-/// button offers (and, on tap, follows) the end, and the user's own scrolling cancels following.
+/// The transcript's scroll model: a send follows the reply only until the new user message reaches the top of the
+/// visible area, from then on nothing moves the view by itself (keyboard up or down, streaming, the composer growing),
+/// the user's own drag cancels following at any time, and the jump button offers (and on tap follows) the end.
 @Suite("Chat scroll rules")
 struct ChatScrollRuleTests {
     /// Folds events over the follow state, as the view does.
@@ -20,15 +21,13 @@ struct ChatScrollRuleTests {
         .assistant(AssistantMessage(id: id, text: id))
     }
 
-    // MARK: Send lands the user message at the top
+    // MARK: Events
 
-    @Test("a send follows the end until the message reaches the top, then stops: the reply streams without moving the view")
+    @Test("a send follows the end until the message reaches the top, then stops")
     func sendFollowsUntilLanded() {
         #expect(follow(false, [.sent]))
-        #expect(follow(true, [.sent, .scrolled(phase: .idle, distance: 300)]), "growth while the reply starts keeps following")
         #expect(!follow(true, [.sent, .anchorLanded]))
-        let updates = (0..<20).map { ChatFollowRule.Event.scrolled(phase: .idle, distance: CGFloat($0) * 40) }
-        #expect(!follow(true, [.sent, .anchorLanded] + updates), "streaming below the landed message never follows")
+        #expect(!follow(true, [.sent, .anchorLanded, .anchorLanded]), "landing twice changes nothing")
     }
 
     @Test("a send lands the newest user message, whatever follows it")
@@ -39,30 +38,90 @@ struct ChatScrollRuleTests {
         #expect([user("u0"), answer("a0"), user("u1"), answer("a1"), answer("a2")].newestUserRowID == "u1")
     }
 
-    // MARK: Streaming never moves the view
-
-    @Test("once nothing follows, streaming growth, layout and idle scroll updates leave it off")
-    func streamingNeverFollows() {
-        let updates = (0..<20).map { ChatFollowRule.Event.scrolled(phase: .idle, distance: CGFloat($0) * 40) }
-        #expect(!follow(false, updates))
-        #expect(!follow(false, [.scrolled(phase: .animating, distance: 0), .scrolled(phase: .tracking, distance: 900)]))
-        // Even a drag back to the very end does not start following: only the button (or a send) does.
-        #expect(!follow(false, [.scrolled(phase: .interacting, distance: 0), .scrolled(phase: .decelerating, distance: 0)]))
-        // And nothing re-pins while not following.
-        #expect(!ChatFollowRule.shouldRepin(phase: .idle, isFollowing: false, distance: 400))
+    @Test("any drag or fling of the user cancels following, at any distance and in any direction")
+    func dragCancels() {
+        #expect(!follow(true, [.userScrolled]))
+        #expect(!follow(true, [.sent, .userScrolled]), "a drag before the message landed")
+        // Once cancelled, nothing but a send or the button resumes it.
+        #expect(!follow(true, [.userScrolled, .userScrolled, .openSettled, .pagedEarlier]))
+        #expect(follow(false, [.userScrolled, .jumpTapped]))
+        #expect(follow(false, [.userScrolled, .sent]))
+        #expect(!follow(false, [.jumpTapped, .userScrolled]), "a drag after the button stops the following again")
     }
 
-    @Test("the view re-pins only while following, at rest, and short of the end")
-    func repinRule() {
-        #expect(ChatFollowRule.shouldRepin(phase: .idle, isFollowing: true, distance: 34))
-        #expect(!ChatFollowRule.shouldRepin(phase: .idle, isFollowing: true, distance: 0.2), "already at the end")
-        #expect(!ChatFollowRule.shouldRepin(phase: .idle, isFollowing: false, distance: 34))
-        for phase in [ScrollPhase.tracking, .interacting, .decelerating, .animating] {
-            #expect(!ChatFollowRule.shouldRepin(phase: phase, isFollowing: true, distance: 34), "never fight a drag or an animation")
+    @Test("only the finger and its momentum are the user's scrolling; programmatic scrolls and layout are not")
+    func userScrollPhases() {
+        #expect(ChatFollowRule.isUserScrolling(.interacting))
+        #expect(ChatFollowRule.isUserScrolling(.decelerating))
+        for phase in [ScrollPhase.idle, .tracking, .animating] {
+            #expect(!ChatFollowRule.isUserScrolling(phase), "\(phase) must never cancel following")
         }
     }
 
-    // MARK: The jump button
+    @Test("tapping the button follows the end until the user scrolls away or a send lands")
+    func jumpTapFollows() {
+        #expect(follow(false, [.sent, .jumpTapped]))
+        #expect(!follow(false, [.jumpTapped, .anchorLanded]))
+    }
+
+    @Test("opening lands at the end and follows it while the rows settle; the grace period ends it")
+    func openingSettles() {
+        #expect(!follow(true, [.openSettled]))
+        #expect(!follow(true, [.userScrolled]), "reading from the start of the chat cancels")
+        #expect(!follow(true, [.pagedEarlier]))
+    }
+
+    // MARK: Pure rules
+
+    @Test("the landing offset puts the message below the navigation bar, whatever the keyboard does")
+    func landingOffset() {
+        // Content y 5016, a nav bar 116 pt high, 8 pt of air.
+        #expect(ChatFollowRule.landingOffset(messageTop: 5016, gap: 8, topInset: 116) == 4892)
+        // A message at the very start of the chat: the content origin.
+        #expect(ChatFollowRule.landingOffset(messageTop: 8, gap: 8, topInset: 116) == -116)
+    }
+
+    @Test("a message has landed when the view is at its offset and real content reaches that far")
+    func landing() {
+        #expect(ChatFollowRule.hasLanded(offset: 4892, distance: 700, landingOffset: 4892))
+        #expect(ChatFollowRule.hasLanded(offset: 4892 - ChatFollowRule.settled, distance: 0, landingOffset: 4892), "rounding")
+        #expect(ChatFollowRule.hasLanded(offset: 5100, distance: 12, landingOffset: 4892), "past it")
+        #expect(!ChatFollowRule.hasLanded(offset: 4800, distance: 700, landingOffset: 4892), "not there yet")
+        #expect(
+            !ChatFollowRule.hasLanded(offset: 4892, distance: -30, landingOffset: 4892),
+            "estimated rows: content does not reach that far"
+        )
+    }
+
+    @Test("a landed message that the platform carried past its offset is held there; one in place is left alone")
+    func landingHold() {
+        #expect(ChatFollowRule.landingHold(offset: 4904, landingOffset: 4892) == 4892, "bottom-aligned content outgrowing the viewport")
+        #expect(ChatFollowRule.landingHold(offset: 4892.2, landingOffset: 4892) == nil, "rounding")
+        #expect(ChatFollowRule.landingHold(offset: 4892, landingOffset: 4892) == nil)
+    }
+
+    @Test("the end is a target only when content extends below, never past the landing offset")
+    func endTarget() {
+        #expect(ChatFollowRule.endTarget(offset: 100, distance: 34, landingOffset: nil) == 134)
+        #expect(ChatFollowRule.endTarget(offset: 100, distance: 34, landingOffset: 120) == 120, "stops at the message")
+        #expect(ChatFollowRule.endTarget(offset: 100, distance: 34, landingOffset: 500) == 134)
+        #expect(ChatFollowRule.endTarget(offset: 100, distance: 0.2, landingOffset: nil) == nil, "already at the end")
+        #expect(ChatFollowRule.endTarget(offset: 100, distance: -40, landingOffset: nil) == nil, "blank space is not content")
+        #expect(ChatFollowRule.endTarget(offset: 120, distance: 400, landingOffset: 120) == nil, "already at the landing offset")
+        #expect(ChatFollowRule.endTarget(offset: 150, distance: 400, landingOffset: 120) == nil, "never scrolls back to land")
+    }
+
+    @Test("the view re-pins only while following and at rest; a drag or an animation in flight is never fought")
+    func repinRule() {
+        #expect(ChatFollowRule.repinTarget(isFollowing: true, phase: .idle, offset: 10, distance: 34, landingOffset: nil) == 44)
+        #expect(ChatFollowRule.repinTarget(isFollowing: false, phase: .idle, offset: 10, distance: 34, landingOffset: nil) == nil)
+        for phase in [ScrollPhase.tracking, .interacting, .decelerating, .animating] {
+            #expect(
+                ChatFollowRule.repinTarget(isFollowing: true, phase: phase, offset: 10, distance: 34, landingOffset: nil) == nil,
+                "\(phase)"
+            )
+        }
+    }
 
     @Test("the button shows whenever real content extends below the viewport, and not while following")
     func jumpButtonVisibility() {
@@ -76,35 +135,273 @@ struct ChatScrollRuleTests {
         #expect(!ChatFollowRule.showsJumpButton(hasContentBelow: false, isFollowing: false))
     }
 
-    @Test("tapping the button follows the end until the user scrolls away")
-    func jumpTapFollows() {
-        #expect(follow(false, [.sent, .jumpTapped]))
-        // The animated scroll to the end, the growth that comes with it and a resting finger keep it…
-        #expect(follow(false, [.jumpTapped, .scrolled(phase: .animating, distance: 300), .scrolled(phase: .idle, distance: 40)]))
-        // …a finger on the end (overscroll bounce included) does too…
-        #expect(follow(false, [.jumpTapped, .scrolled(phase: .interacting, distance: 0), .scrolled(phase: .decelerating, distance: -12)]))
-        // …and landing a sent message ends it.
-        #expect(!follow(false, [.jumpTapped, .anchorLanded]))
+    // MARK: A whole send, keyboard up and down
+
+    /// The viewport height with the keyboard lowered and raised on the test phone (screen 874, navigation bar 116, the
+    /// composer and the keyboard or the home indicator below).
+    nonisolated private static let keyboardDown: CGFloat = 606
+    nonisolated private static let keyboardUp: CGFloat = 312
+
+    /// A chat of `previous` pt of content (the reader at its end) that sends a message and streams a reply.
+    private func sentChat(visible: CGFloat, previous: CGFloat = 5000) -> ScrollSimulator {
+        var chat = ScrollSimulator(visibleHeight: visible, content: previous)
+        chat.offset = chat.maxOffset
+        chat.send(messageHeight: 40)
+        return chat
     }
 
-    // MARK: The user's drag cancels
-
-    @Test("dragging or flinging away from the end cancels following at once")
-    func dragCancels() {
-        #expect(!follow(true, [.scrolled(phase: .interacting, distance: 5)]))
-        #expect(!follow(true, [.scrolled(phase: .decelerating, distance: ChatFollowRule.breakaway + 0.5)]))
-        // Once cancelled, returning to the end by hand does not resume it.
-        #expect(!follow(true, [.scrolled(phase: .interacting, distance: 200), .scrolled(phase: .interacting, distance: 0)]))
-        #expect(!follow(true, [.scrolled(phase: .interacting, distance: 200), .jumpTapped, .scrolled(phase: .interacting, distance: 3)]))
+    @Test("a long reply follows until the message is at the top, then never moves the view", arguments: [keyboardDown, keyboardUp])
+    func longReplyLandsAndStays(visible: CGFloat) {
+        var chat = sentChat(visible: visible)
+        #expect(chat.isFollowing)
+        var landedAt: CGFloat?
+        for _ in 0..<200 {
+            chat.grow(by: 22)
+            if landedAt == nil, !chat.isFollowing { landedAt = chat.offset }
+        }
+        #expect(chat.landedOffset == landedAt, "the view stopped at the landing offset and never moved again")
+        #expect(chat.offset == chat.expectedLandingOffset)
+        #expect(!chat.isFollowing)
+        #expect(chat.showsJumpButton, "the reply runs past the bottom edge")
+        #expect(chat.moves.allSatisfy { $0 <= chat.expectedLandingOffset }, "never scrolled past the message at the top")
     }
 
-    // MARK: Opening a chat
+    @Test("keyboard up and down land the message at the very same place")
+    func keyboardDoesNotChangeTheLanding() {
+        var up = sentChat(visible: Self.keyboardUp)
+        var down = sentChat(visible: Self.keyboardDown)
+        for _ in 0..<200 {
+            up.grow(by: 22)
+            down.grow(by: 22)
+        }
+        #expect(up.offset == down.offset)
+        #expect(up.isFollowing == down.isFollowing)
+    }
 
-    @Test("opening lands at the end and follows it while the rows settle; the grace period ends it")
-    func openingSettles() {
-        #expect(follow(true, [.scrolled(phase: .idle, distance: 120)]), "layout settling keeps the end pinned")
-        #expect(!follow(true, [.openSettled]))
-        #expect(!follow(true, [.openSettled, .scrolled(phase: .idle, distance: 120)]))
-        #expect(!follow(true, [.scrolled(phase: .interacting, distance: 60)]), "reading from the start of the chat cancels")
+    @Test("a short reply stays within the content: it never scrolls past it and keeps following", arguments: [keyboardDown, keyboardUp])
+    func shortReply(visible: CGFloat) {
+        var chat = sentChat(visible: visible)
+        for _ in 0..<3 { chat.grow(by: 22) }
+        #expect(chat.isFollowing, "the message has not reached the top")
+        #expect(chat.offset <= chat.maxOffset, "never past the content")
+        #expect(chat.distance <= ChatFollowRule.settled)
+        #expect(chat.offset < chat.expectedLandingOffset)
+        #expect(!chat.showsJumpButton)
+    }
+
+    @Test("a chat shorter than the screen fills up and never scrolls while the content fits", arguments: [keyboardDown, keyboardUp])
+    func shortChat(visible: CGFloat) {
+        var chat = ScrollSimulator(visibleHeight: visible, content: 8)
+        chat.offset = chat.maxOffset
+        chat.send(messageHeight: 40)
+        for _ in 0..<5 { chat.grow(by: 22) }
+        #expect(chat.moves.isEmpty, "content that fits the viewport needs no scrolling")
+    }
+
+    @Test("a chat of one message lands that message at the top of the view, then holds still", arguments: [keyboardDown, keyboardUp])
+    func newChatLands(visible: CGFloat) {
+        var chat = ScrollSimulator(visibleHeight: visible, content: 8)
+        chat.offset = chat.maxOffset
+        chat.send(messageHeight: 40)
+        for _ in 0..<300 { chat.grow(by: 22) }
+        #expect(!chat.isFollowing)
+        #expect(chat.offset == chat.expectedLandingOffset)
+        #expect(chat.offset == -chat.topInset + 16, "the message sits right below the navigation bar, where the content starts")
+    }
+
+    // MARK: The keyboard and the composer change mid-stream
+
+    @Test("the keyboard raised before the message has landed: the send still lands, nothing gets stuck", arguments: [
+        (keyboardDown, keyboardUp), (keyboardUp, keyboardDown),
+    ])
+    func keyboardChangesBeforeLanding(start: CGFloat, then: CGFloat) {
+        var chat = sentChat(visible: start)
+        for _ in 0..<4 { chat.grow(by: 22) }
+        #expect(chat.isFollowing)
+        chat.setVisibleHeight(then)
+        for _ in 0..<200 { chat.grow(by: 22) }
+        #expect(!chat.isFollowing)
+        #expect(chat.offset == chat.expectedLandingOffset)
+    }
+
+    @Test("the keyboard rising or leaving after the message landed never moves the reading position", arguments: [
+        (keyboardDown, keyboardUp), (keyboardUp, keyboardDown),
+    ])
+    func keyboardChangesAfterLanding(start: CGFloat, then: CGFloat) {
+        var chat = sentChat(visible: start)
+        for _ in 0..<100 { chat.grow(by: 22) }
+        let reading = chat.offset
+        let moved = chat.moves.count
+        chat.setVisibleHeight(then)
+        for _ in 0..<20 { chat.grow(by: 22) }
+        chat.setVisibleHeight(start)
+        chat.setVisibleHeight(then)
+        #expect(chat.offset == reading)
+        #expect(chat.moves.count == moved, "no scroll at all")
+        #expect(!chat.isFollowing)
+    }
+
+    @Test("a composer that grows or shrinks mid-stream is the keyboard's case: nothing moves", arguments: [keyboardDown, keyboardUp])
+    func composerResizes(visible: CGFloat) {
+        var chat = sentChat(visible: visible)
+        for _ in 0..<100 { chat.grow(by: 22) }
+        let reading = chat.offset
+        for height in [visible - 40, visible - 80, visible] {
+            chat.setVisibleHeight(height)
+            chat.grow(by: 22)
+        }
+        #expect(chat.offset == reading)
+    }
+
+    // MARK: The user's drag
+
+    @Test("a drag before the message landed stops following at once; the reply keeps streaming", arguments: [keyboardDown, keyboardUp])
+    func dragBeforeLanding(visible: CGFloat) {
+        var chat = sentChat(visible: visible)
+        for _ in 0..<4 { chat.grow(by: 22) }
+        chat.drag(by: -60)
+        #expect(!chat.isFollowing)
+        let reading = chat.offset
+        for _ in 0..<100 { chat.grow(by: 22) }
+        #expect(chat.offset == reading, "nothing moves the view after the user touched it")
+        #expect(chat.showsJumpButton)
+    }
+
+    @Test("after the message landed the user scrolls freely, in both directions, at any time", arguments: [keyboardDown, keyboardUp])
+    func dragAfterLanding(visible: CGFloat) {
+        var chat = sentChat(visible: visible)
+        for _ in 0..<100 { chat.grow(by: 22) }
+        let landed = chat.offset
+        chat.drag(by: 300)
+        #expect(chat.offset == landed + 300)
+        chat.grow(by: 22)
+        chat.drag(by: -500)
+        #expect(chat.offset == landed - 200)
+        chat.grow(by: 22)
+        #expect(chat.offset == landed - 200, "growth never pulls the reader back")
+    }
+
+    @Test("the jump button follows the end, a keyboard change keeps following, a drag stops it", arguments: [keyboardDown, keyboardUp])
+    func jumpThenKeyboardThenDrag(visible: CGFloat) {
+        var chat = sentChat(visible: visible)
+        for _ in 0..<100 { chat.grow(by: 22) }
+        chat.tapJump()
+        #expect(chat.isFollowing)
+        #expect(chat.distance <= ChatFollowRule.settled)
+        chat.grow(by: 22)
+        #expect(chat.distance <= ChatFollowRule.settled, "the end is followed")
+        chat.setVisibleHeight(visible == Self.keyboardUp ? Self.keyboardDown : Self.keyboardUp)
+        chat.grow(by: 22)
+        #expect(chat.distance <= ChatFollowRule.settled, "still at the end after the keyboard changed")
+        #expect(chat.isFollowing)
+        chat.drag(by: -10)
+        #expect(!chat.isFollowing)
+        let reading = chat.offset
+        chat.grow(by: 22)
+        #expect(chat.offset == reading)
+    }
+}
+
+/// The scroll view and the transcript view's wiring around `ChatFollowRule`, reduced to numbers: what the view does on
+/// every layout change (land the message, re-pin while following), what the user does (drag, tap the button) and what
+/// the platform does (clamp the offset to the content). `distance` is measured like the view measures it: how far
+/// content extends below the visible bottom edge.
+private struct ScrollSimulator {
+    var topInset: CGFloat = 116
+    var visibleHeight: CGFloat
+    var content: CGFloat
+    var offset: CGFloat = 0
+    var isFollowing = true
+    var phase = ScrollPhase.idle
+    private var messageTop: CGFloat?
+    private let gap: CGFloat = 8
+    /// Every offset the view was scrolled to programmatically.
+    private(set) var moves: [CGFloat] = []
+    private(set) var landedOffset: CGFloat?
+
+    init(visibleHeight: CGFloat, content: CGFloat) {
+        self.visibleHeight = visibleHeight
+        self.content = content
+    }
+
+    var maxOffset: CGFloat { max(content - visibleHeight - topInset, -topInset) }
+    var distance: CGFloat { content - (offset + topInset + visibleHeight) }
+    var showsJumpButton: Bool {
+        ChatFollowRule.showsJumpButton(hasContentBelow: ChatFollowRule.extendsBelow(distance: distance), isFollowing: isFollowing)
+    }
+
+    /// Where the sent message lands, as the view derives it.
+    var expectedLandingOffset: CGFloat {
+        ChatFollowRule.landingOffset(messageTop: sentTop, gap: gap, topInset: topInset)
+    }
+
+    private var sentTop: CGFloat = 0
+    private var isLanding = false
+
+    private var landingOffset: CGFloat? {
+        guard isLanding, let top = messageTop else { return nil }
+        return ChatFollowRule.landingOffset(messageTop: top, gap: gap, topInset: topInset)
+    }
+
+    /// The user sends: the message and the status line appear at the end of the content.
+    mutating func send(messageHeight: CGFloat) {
+        let top = content + 16
+        sentTop = top
+        messageTop = top
+        isLanding = true
+        isFollowing = ChatFollowRule.following(isFollowing, after: .sent)
+        content = top + messageHeight + 30
+        layout()
+    }
+
+    /// The reply (or anything below the message) grows.
+    mutating func grow(by height: CGFloat) {
+        content += height
+        layout()
+    }
+
+    /// The keyboard (or the composer) changes the viewport height: the offset stays, the visible region changes.
+    mutating func setVisibleHeight(_ height: CGFloat) {
+        visibleHeight = height
+        offset = min(offset, maxOffset) // a taller viewport cannot show more than the end
+        layout()
+    }
+
+    /// The finger drags the content by `delta` (positive reveals later content), at rest before and after.
+    mutating func drag(by delta: CGFloat) {
+        phase = .interacting
+        isLanding = false
+        isFollowing = ChatFollowRule.following(isFollowing, after: .userScrolled)
+        offset = min(max(offset + delta, -topInset), maxOffset)
+        phase = .idle
+        layout()
+    }
+
+    mutating func tapJump() {
+        isLanding = false
+        isFollowing = ChatFollowRule.following(isFollowing, after: .jumpTapped)
+        if let target = ChatFollowRule.endTarget(offset: offset, distance: distance, landingOffset: nil) { scroll(to: target) }
+        layout()
+    }
+
+    private mutating func scroll(to target: CGFloat) {
+        moves.append(target)
+        offset = min(max(target, -topInset), maxOffset)
+    }
+
+    /// What the view does with a geometry change, until the layout settles.
+    private mutating func layout() {
+        for _ in 0..<8 {
+            if let limit = landingOffset, ChatFollowRule.hasLanded(offset: offset, distance: distance, landingOffset: limit) {
+                if let hold = ChatFollowRule.landingHold(offset: offset, landingOffset: limit) { scroll(to: hold) }
+                isLanding = false
+                landedOffset = offset
+                isFollowing = ChatFollowRule.following(isFollowing, after: .anchorLanded)
+            }
+            guard let target = ChatFollowRule.repinTarget(
+                isFollowing: isFollowing, phase: phase, offset: offset, distance: distance, landingOffset: landingOffset
+            ) else { return }
+            scroll(to: target)
+        }
     }
 }

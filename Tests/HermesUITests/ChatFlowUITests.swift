@@ -36,15 +36,16 @@ class ChatFlowUITests: LiveUITestCase {
 
         let message = app.element("chat.message.user")
         XCTAssertTrue(message.waitForExistence(timeout: 20), "the sent message should appear")
-        // The message rises as the reply fills in below it and lands near the top; wait until it holds still there
-        // (the frame is the same across two samples).
-        var lastY = message.frame.minY
-        let settled = UITestSupport.waitUntil(timeout: 90) {
-            defer { lastY = message.frame.minY }
-            return message.frame.minY == lastY && message.frame.minY < app.frame.height * 0.3
-        }
-        XCTAssertTrue(settled, "the sent message should land near the top of the screen as the reply fills in")
+        // The message rises as the reply fills in below it and lands right under the navigation bar. The jump button is
+        // the sign that it has landed (it is only offered once nothing follows the reply any more): from there the
+        // message must hold still. (Not "the frame is the same across two samples": the message rises in line-sized
+        // steps, so two samples can fall on the same step.)
+        XCTAssertTrue(
+            app.buttons["chat.scrollToBottom"].waitForExistence(timeout: 90),
+            "the sent message should land near the top of the screen as the reply fills in"
+        )
         let anchoredY = message.frame.minY
+        XCTAssertLessThan(anchoredY, app.frame.height * 0.3, "the landed message sits near the top of the screen")
 
         // Follow the reply until the turn ends (the composer goes back to dictation): the message must not move.
         var sawJumpButton = false
