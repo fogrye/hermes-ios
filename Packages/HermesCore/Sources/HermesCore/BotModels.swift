@@ -2,14 +2,25 @@ import Foundation
 
 /// A session reference embedded in a profile row (`last_session`, `canonical_session`).
 public struct BotSessionRef: Hashable, Sendable, Decodable {
+    /// The durable registry id (the identity of the session).
     public var id: String
+    /// The compression-lineage tip: the live session the durable id currently maps to (equal to `id` until the conversation
+    /// is compacted). Desktop opens this one.
+    public var resolvedID: String?
     public var title: String?
     public var preview: String?
     public var lastActive: Date?
     public var messageCount: Int?
 
-    public init(id: String, title: String? = nil, preview: String? = nil, lastActive: Date? = nil, messageCount: Int? = nil) {
+    /// The session to open for this reference.
+    public var openID: String { resolvedID ?? id }
+
+    public init(
+        id: String, resolvedID: String? = nil, title: String? = nil, preview: String? = nil, lastActive: Date? = nil,
+        messageCount: Int? = nil
+    ) {
         self.id = id
+        self.resolvedID = resolvedID
         self.title = title
         self.preview = preview
         self.lastActive = lastActive
@@ -18,6 +29,7 @@ public struct BotSessionRef: Hashable, Sendable, Decodable {
 
     enum CodingKeys: String, CodingKey {
         case id, title, preview
+        case resolvedID = "resolved_id"
         case lastActive = "last_active"
         case startedAt = "started_at"
         case messageCount = "message_count"
@@ -26,6 +38,7 @@ public struct BotSessionRef: Hashable, Sendable, Decodable {
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
+        resolvedID = (try? c.decodeIfPresent(String.self, forKey: .resolvedID)).flatMap { $0.isEmpty ? nil : $0 }
         title = try? c.decodeIfPresent(String.self, forKey: .title)
         preview = try? c.decodeIfPresent(String.self, forKey: .preview)
         lastActive = c.unixDate(.lastActive) ?? c.unixDate(.startedAt)
@@ -43,6 +56,21 @@ public struct BotMeta: Hashable, Sendable, Decodable {
     public var description: String?
     public var pinned: Bool
     public var hidden: Bool
+    /// Avatar shape: one of Desktop's flat shapes (`circle`, `squircle`, `pill`, `triangle`, `hexagon`, `cloud`, `drop`) or a
+    /// generated face (`blobatar`, `blobatar:<seed>`, `blobatar:<seed>:<kind>`). Free-form on the wire; anything else draws a circle.
+    public var shape: String?
+    /// Set by Desktop when the look was customised by hand.
+    public var custom: Bool
+    /// The user-made section the bot is filed under (Desktop's "sections"); the name rides along so a client that never
+    /// made the section can rebuild its heading.
+    public var sectionID: String?
+    public var sectionName: String?
+    /// Group names the bot belongs to (Desktop-driven group chats; read-only here).
+    public var groups: [String]
+    /// Creation time (ms since 1970) written by Desktop; a new bot tops the list until another one is used.
+    public var created: Double?
+    /// A short emoji shown instead of the initials. Not a Desktop field: Desktop keeps unknown keys and ignores them.
+    public var emoji: String?
 
     public init(
         color: String? = nil,
@@ -51,7 +79,14 @@ public struct BotMeta: Hashable, Sendable, Decodable {
         title: String? = nil,
         description: String? = nil,
         pinned: Bool = false,
-        hidden: Bool = false
+        hidden: Bool = false,
+        shape: String? = nil,
+        custom: Bool = false,
+        sectionID: String? = nil,
+        sectionName: String? = nil,
+        groups: [String] = [],
+        created: Double? = nil,
+        emoji: String? = nil
     ) {
         self.color = color
         self.image = image
@@ -60,11 +95,20 @@ public struct BotMeta: Hashable, Sendable, Decodable {
         self.description = description
         self.pinned = pinned
         self.hidden = hidden
+        self.shape = shape
+        self.custom = custom
+        self.sectionID = sectionID
+        self.sectionName = sectionName
+        self.groups = groups
+        self.created = created
+        self.emoji = emoji
     }
 
     enum CodingKeys: String, CodingKey {
-        case color, image, title, description, pinned, hidden
+        case color, image, title, description, pinned, hidden, shape, custom, groups, created, emoji
         case imageKind
+        case sectionID = "sectionId"
+        case sectionName
     }
 
     public init(from decoder: any Decoder) throws {
@@ -76,6 +120,13 @@ public struct BotMeta: Hashable, Sendable, Decodable {
         description = try? c.decodeIfPresent(String.self, forKey: .description)
         pinned = c.flexibleBool(.pinned)
         hidden = c.flexibleBool(.hidden)
+        shape = (try? c.decodeIfPresent(String.self, forKey: .shape)).flatMap { $0.isEmpty ? nil : $0 }
+        custom = c.flexibleBool(.custom)
+        sectionID = (try? c.decodeIfPresent(String.self, forKey: .sectionID)).flatMap { $0.isEmpty ? nil : $0 }
+        sectionName = (try? c.decodeIfPresent(String.self, forKey: .sectionName)).flatMap { $0.isEmpty ? nil : $0 }
+        groups = (try? c.decodeIfPresent([String].self, forKey: .groups)) ?? []
+        created = try? c.decodeIfPresent(Double.self, forKey: .created)
+        emoji = (try? c.decodeIfPresent(String.self, forKey: .emoji)).flatMap { $0.isEmpty ? nil : $0 }
     }
 }
 
@@ -112,6 +163,13 @@ public struct BotProfile: Hashable, Sendable, Decodable, Identifiable {
     /// Most recent activity across the bot chat and its last session.
     public var lastActive: Date? {
         [canonicalSession?.lastActive, lastSession?.lastActive].compactMap { $0 }.max()
+    }
+
+    /// What orders the Bots list, as in Desktop: the newest of the bot's creation and its last message, so a freshly
+    /// created bot tops the list until another one is used.
+    public var activity: Date? {
+        let created = meta?.created.map { Date(timeIntervalSince1970: $0 / 1000) }
+        return [created, lastActive].compactMap { $0 }.max()
     }
 
     public init(

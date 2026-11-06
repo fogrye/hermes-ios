@@ -14,7 +14,7 @@ struct NewAgentView: View {
     @State private var showsAdvanced = false
     @FocusState private var focus: Field?
 
-    private enum Field: Hashable { case title, handle, details, instructions }
+    private enum Field: Hashable { case title, handle, details, instructions, emoji }
 
     var body: some View {
         NavigationStack {
@@ -83,7 +83,14 @@ struct NewAgentView: View {
         Section {
             VStack(spacing: Theme.Spacing.m) {
                 preview
+                shapePicker
                 swatches
+                TextField("Emoji (optional)", text: $model.emoji)
+                    .multilineTextAlignment(.center)
+                    .focused($focus, equals: .emoji)
+                    .onChange(of: model.emoji) { model.emoji = String(model.emoji.prefix(1)) }
+                    .frame(maxWidth: 200)
+                    .accessibilityIdentifier("newAgent.emoji")
                 HStack(spacing: Theme.Spacing.l) {
                     let photoTitle = model.photo == nil ? "Choose Photo" : "Change Photo"
                     PhotosPicker(selection: $photoItem, matching: .images) {
@@ -102,11 +109,40 @@ struct NewAgentView: View {
         }
     }
 
+    private var previewName: String { model.title.nonEmpty ?? model.name.nonEmpty ?? "?" }
+
     private var preview: some View {
         AvatarView(
-            name: model.title.nonEmpty ?? model.name.nonEmpty ?? "?", image: model.photo.flatMap(UIImage.init(data:)),
-            color: model.colorHex.flatMap(Color.init(hex:)), size: 72
+            name: previewName, image: model.photo.flatMap(UIImage.init(data:)),
+            color: model.colorHex.flatMap(Color.init(css:)), size: 72,
+            shape: model.shape ?? AvatarShape.defaultShape(for: model.name), emoji: model.emoji.nonEmpty, seed: model.name
         )
+    }
+
+    private var shapePicker: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: Theme.Spacing.m) {
+                ForEach(AvatarShape.pickerShapes, id: \.wire) { shape in
+                    let selected = (model.shape ?? AvatarShape.defaultShape(for: model.name)).sameFamily(as: shape)
+                    Button {
+                        model.shape = shape.isFace ? .face(seed: AvatarFaceSeed.random(), kind: nil) : shape
+                    } label: {
+                        AvatarView(
+                            name: previewName, image: nil, color: model.colorHex.flatMap(Color.init(css:)), size: 34, shape: shape,
+                            emoji: model.emoji.nonEmpty, seed: model.name
+                        )
+                        .overlay(AvatarOutline(shape: shape, seed: model.name).stroke(.primary, lineWidth: selected ? 2.5 : 0).padding(-4))
+                        .frame(width: 44, height: 44)
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(shape.title)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .accessibilityIdentifier("newAgent.shape.\(shape.isFace ? "face" : shape.wire)")
+                }
+            }
+            .padding(.horizontal, Theme.Spacing.xs)
+        }
     }
 
     private var swatches: some View {

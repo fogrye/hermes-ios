@@ -23,6 +23,10 @@ final class NewAgentViewModel {
     var title = ""
     var details = ""
     var colorHex: String?
+    /// The chosen shape; `nil` leaves it to Desktop's default for the handle.
+    var shape: AvatarShape?
+    /// An emoji shown instead of the initials.
+    var emoji = ""
     /// A chosen photo, already a downscaled JPEG.
     var photo: Data?
 
@@ -45,6 +49,7 @@ final class NewAgentViewModel {
 
     @ObservationIgnored private let gateway: any GatewayServicing
     @ObservationIgnored private let bots: BotsViewModel
+    @ObservationIgnored private let now: () -> Date
     let catalog: ModelCatalog
     let filter: ModelFilterStore
 
@@ -53,8 +58,10 @@ final class NewAgentViewModel {
         bots: BotsViewModel,
         catalog: ModelCatalog,
         filter: ModelFilterStore,
-        cloneFrom: String? = nil
+        cloneFrom: String? = nil,
+        now: @escaping () -> Date = Date.init
     ) {
+        self.now = now
         self.gateway = gateway
         self.bots = bots
         self.catalog = catalog
@@ -65,6 +72,8 @@ final class NewAgentViewModel {
             handle = AgentHandle.duplicateName(of: cloneFrom, existing: bots.bots.map(\.name)) ?? ""
             handleWasEdited = true
             colorHex = source.meta?.color
+            shape = source.meta?.shape.map { AvatarShape(wire: $0, name: source.name) }
+            emoji = source.meta?.emoji ?? ""
             details = source.description ?? ""
         }
     }
@@ -177,6 +186,11 @@ final class NewAgentViewModel {
         var look: [String: JSONValue] = [:]
         if let title = title.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty { look["title"] = .string(title) }
         if let colorHex { look["color"] = .string(colorHex) }
+        if let shape { look["shape"] = .string(shape.wire) }
+        if let emoji = String(emoji.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1)).nonEmpty { look["emoji"] = .string(emoji) }
+        if colorHex != nil || shape != nil || !emoji.isEmpty { look["custom"] = .bool(true) }
+        // Desktop orders the roster by the newer of creation and last message: a new agent tops the list.
+        look["created"] = .number((now().timeIntervalSince1970 * 1000).rounded())
         if hasPhoto { look["imageKind"] = .string("photo") }
         return look
     }

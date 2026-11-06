@@ -86,7 +86,7 @@ struct CronRow: View {
                 .foregroundStyle(job.isPaused ? .secondary : .primary)
                 .lineLimit(lineLimit)
             if let agent {
-                AvatarView(name: agent.name, image: agent.image, color: agent.color, size: badgeSize)
+                AvatarView(badge: agent, size: badgeSize)
                     .accessibilityIdentifier("cron.row.agent")
             }
         }

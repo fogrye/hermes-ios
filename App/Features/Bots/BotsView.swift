@@ -1,7 +1,7 @@
 import HermesCore
 import SwiftUI
 
-/// Root of the Bots tab: Hermes profiles; tapping one opens its "Bot Chat".
+/// Root of the Bots tab: Hermes profiles in the user's sections (pinned first); tapping one opens its "Bot Chat".
 struct BotsView: View {
     @Bindable var model: BotsViewModel
     /// Opens the agent's settings page.
@@ -12,6 +12,21 @@ struct BotsView: View {
     @Environment(\.awaitingInput) private var awaitingInput
     /// Row ages ("1h") refresh every minute.
     @State private var now = Date()
+    @State private var sectionDialog: SectionDialog?
+    @State private var sectionName = ""
+
+    /// The one name dialog: a new section (filing an agent into it when it came from that agent's menu) or a rename.
+    private enum SectionDialog: Identifiable {
+        case create(filing: String?)
+        case rename(id: String, name: String)
+
+        var id: String {
+            switch self {
+            case let .create(filing): "create:\(filing ?? "")"
+            case let .rename(id, _): "rename:\(id)"
+            }
+        }
+    }
 
     var body: some View {
         content
@@ -22,21 +37,39 @@ struct BotsView: View {
             .task { await model.revalidate() }
             .minuteClock($now)
             .toast($model.toast)
+            .safeAreaInset(edge: .bottom) { undoBanner }
+            .animation(.snappy, value: model.deletedSection)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
-                    Button { newAgent() } label: { Image(systemName: "plus") }
-                        .accessibilityLabel("New Agent")
-                        .accessibilityIdentifier("bots.new")
+                    Menu {
+                        Button { newAgent() } label: { Label("New Agent", systemImage: "person.badge.plus") }
+                            .accessibilityIdentifier("bots.new.agent")
+                        Button { present(.create(filing: nil)) } label: { Label("New Section", systemImage: "folder.badge.plus") }
+                            .accessibilityIdentifier("bots.new.section")
+                    } label: {
+                        Image(systemName: "plus")
+                    } primaryAction: {
+                        newAgent()
+                    }
+                    .accessibilityLabel("New Agent")
+                    .accessibilityIdentifier("bots.new")
                 }
+            }
+            .alert(dialogTitle, isPresented: isShowingDialog) {
+                TextField("Name", text: $sectionName)
+                    .accessibilityIdentifier("bots.section.name")
+                Button("Cancel", role: .cancel) {}
+                Button(dialogConfirm) { commitDialog() }
+                    .accessibilityIdentifier("bots.section.confirm")
             }
     }
 
     /// Which screen the tab shows; a change crossfades (skeleton → rows), the first appearance never animates.
     private var stateKey: Int {
         let bots = model.visibleBots
-        if bots.isEmpty, model.loadState == .idle || model.loadState == .loading { return 0 }
+        if model.bots.isEmpty, model.loadState == .idle || model.loadState == .loading { return 0 }
         if case .failed = model.loadState, model.bots.isEmpty { return 1 }
-        if bots.isEmpty { return 2 }
+        if bots.isEmpty, model.hiddenBots.isEmpty { return 2 }
         return 3
     }
 
@@ -68,28 +101,226 @@ struct BotsView: View {
             ContentUnavailableView("No bots yet.", systemImage: "person.2")
                 .transition(.opacity)
         default:
-            let bots = model.visibleBots
-            List(bots) { bot in
-                NavigationLink(value: ChatTarget.bot(bot)) {
-                    BotRow(
-                        bot: bot, avatar: model.avatar(for: bot), now: now,
-                        awaitingInput: bot.canonicalSession.map { awaitingInput?.isAwaiting($0.id) ?? false } ?? false
-                    )
-                }
-                .accessibilityIdentifier("bot.row.\(bot.name)")
-                .contextMenu {
-                    Button { openAgent(bot.name) } label: { Label("Agent Settings", systemImage: "slider.horizontal.3") }
-                    Button { setPinned(bot, !(bot.meta?.pinned ?? false)) } label: {
-                        (bot.meta?.pinned ?? false)
-                            ? Label("Unpin", systemImage: "pin.slash") : Label("Pin", systemImage: "pin")
+            list
+                .transition(.opacity)
+        }
+    }
+
+    // MARK: List
+
+    private var list: some View {
+        let blocks = model.blocks
+        let sectioned = !model.sections.sections.isEmpty
+        return List {
+            ForEach(blocks) { block in
+                if sectioned {
+                    if block.section != nil || !block.bots.isEmpty {
+                        Section {
+                            if !model.sections.isCollapsed(block.id) {
+                                rows(of: block)
+                            }
+                        } header: {
+                            header(of: block)
+                        }
                     }
-                    Button { setHidden(bot, true) } label: { Label("Hide from Bots", systemImage: "eye.slash") }
+                } else {
+                    Section { rows(of: block) }
                 }
             }
-            .refreshable { await model.refresh() }
-            .animation(.snappy, value: bots.map(\.name))
-            .accessibilityIdentifier("bots.list")
-            .transition(.opacity)
+            hiddenSection
         }
+        .refreshable { await model.refresh() }
+        .animation(.snappy, value: blocks.flatMap { [$0.id] + $0.bots.map(\.name) })
+        .animation(.snappy, value: model.sections.collapsed)
+        .accessibilityIdentifier("bots.list")
+    }
+
+    @ViewBuilder private func rows(of block: BotSectionBlock) -> some View {
+        if block.bots.isEmpty, block.section != nil {
+            Text("No agents here. Use “Move to Section” on an agent.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("bots.section.empty")
+        }
+        ForEach(block.bots) { bot in row(bot) }
+    }
+
+    private func row(_ bot: BotProfile, dimmed: Bool = false) -> some View {
+        NavigationLink(value: ChatTarget.bot(bot)) {
+            BotRow(
+                bot: bot, avatar: model.avatar(for: bot), now: now,
+                awaitingInput: bot.canonicalSession.map { awaitingInput?.isAwaiting($0.id) ?? false } ?? false
+            )
+            .opacity(dimmed ? 0.55 : 1)
+        }
+        .accessibilityIdentifier("bot.row.\(bot.name)")
+        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+            let pinned = bot.meta?.pinned ?? false
+            Button { setPinned(bot, !pinned) } label: {
+                pinned ? Label("Unpin", systemImage: "pin.slash") : Label("Pin", systemImage: "pin")
+            }
+            .tint(.orange)
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            let hidden = bot.meta?.hidden ?? false
+            Button { setHidden(bot, !hidden) } label: {
+                hidden ? Label("Show", systemImage: "eye") : Label("Hide", systemImage: "eye.slash")
+            }
+            .tint(.gray)
+        }
+        .contextMenu { menu(for: bot) }
+    }
+
+    @ViewBuilder private func menu(for bot: BotProfile) -> some View {
+        Button { openAgent(bot.name) } label: { Label("Agent Settings", systemImage: "slider.horizontal.3") }
+        let pinned = bot.meta?.pinned ?? false
+        Button { setPinned(bot, !pinned) } label: {
+            pinned ? Label("Unpin", systemImage: "pin.slash") : Label("Pin", systemImage: "pin")
+        }
+        Menu {
+            ForEach(model.sections.sections) { section in
+                Button {
+                    Task { await model.file([bot.name], under: section) }
+                } label: {
+                    if bot.meta?.sectionID == section.id {
+                        Label(section.name, systemImage: "checkmark")
+                    } else {
+                        Text(section.name)
+                    }
+                }
+            }
+            if bot.meta?.sectionID != nil {
+                Button { Task { await model.file([bot.name], under: nil) } } label: {
+                    Label("Remove from Section", systemImage: "tray")
+                }
+            }
+            Button { present(.create(filing: bot.name)) } label: { Label("New Section…", systemImage: "folder.badge.plus") }
+        } label: {
+            Label("Move to Section", systemImage: "folder")
+        }
+        let hidden = bot.meta?.hidden ?? false
+        Button { setHidden(bot, !hidden) } label: {
+            hidden ? Label("Show in Bots", systemImage: "eye") : Label("Hide from Bots", systemImage: "eye.slash")
+        }
+    }
+
+    // MARK: Section headers
+
+    private func header(of block: BotSectionBlock) -> some View {
+        let collapsed = model.sections.isCollapsed(block.id)
+        return Button {
+            model.sections.toggleCollapsed(block.id)
+        } label: {
+            HStack(spacing: Theme.Spacing.xs) {
+                Image(systemName: "chevron.right")
+                    .font(.caption2.weight(.bold))
+                    .rotationEffect(.degrees(collapsed ? 0 : 90))
+                Text(block.section?.name ?? "Unassigned")
+                Text("\(block.bots.count)")
+                    .foregroundStyle(.tertiary)
+                    .monospacedDigit()
+                Spacer(minLength: 0)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(block.section?.name ?? "Unassigned"), \(block.bots.count) agents")
+        .accessibilityHint(collapsed ? "Collapsed. Double tap to expand." : "Expanded. Double tap to collapse.")
+        .accessibilityIdentifier("bots.section.\(block.section?.name ?? "unassigned")")
+        .contextMenu {
+            if let section = block.section { sectionMenu(section) }
+        }
+    }
+
+    @ViewBuilder private func sectionMenu(_ section: BotSection) -> some View {
+        Button { present(.rename(id: section.id, name: section.name)) } label: { Label("Rename", systemImage: "pencil") }
+        Button { model.moveSection(section.id, by: -1) } label: { Label("Move Up", systemImage: "arrow.up") }
+            .disabled(model.sections.sections.first?.id == section.id)
+        Button { model.moveSection(section.id, by: 1) } label: { Label("Move Down", systemImage: "arrow.down") }
+            .disabled(model.sections.sections.last?.id == section.id)
+        Button(role: .destructive) { Task { await model.deleteSection(section.id) } } label: {
+            Label("Delete Section", systemImage: "trash")
+        }
+    }
+
+    // MARK: Hidden
+
+    @ViewBuilder private var hiddenSection: some View {
+        let hidden = model.hiddenBots
+        if !hidden.isEmpty {
+            Section {
+                if model.showsHidden {
+                    ForEach(hidden) { bot in row(bot, dimmed: true) }
+                }
+            } header: {
+                Button {
+                    model.showsHidden.toggle()
+                } label: {
+                    HStack(spacing: Theme.Spacing.xs) {
+                        Image(systemName: "chevron.right")
+                            .font(.caption2.weight(.bold))
+                            .rotationEffect(.degrees(model.showsHidden ? 90 : 0))
+                        Text("Hidden")
+                        Text("\(hidden.count)").foregroundStyle(.tertiary).monospacedDigit()
+                        Spacer(minLength: 0)
+                    }
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("bots.hidden")
+            }
+        }
+    }
+
+    // MARK: Undo
+
+    @ViewBuilder private var undoBanner: some View {
+        if let deleted = model.deletedSection {
+            HStack(spacing: Theme.Spacing.m) {
+                Text("Deleted “\(deleted.section.name)”")
+                    .font(.subheadline)
+                    .lineLimit(1)
+                Button("Undo") { Task { await model.undoDeleteSection() } }
+                    .font(.subheadline.weight(.semibold))
+                    .accessibilityIdentifier("bots.section.undo")
+            }
+            .padding(.horizontal, Theme.Spacing.l)
+            .padding(.vertical, Theme.Spacing.m)
+            .glassEffect(.regular, in: .capsule)
+            .padding(.bottom, Theme.Spacing.s)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+    }
+
+    // MARK: Name dialog
+
+    private func present(_ dialog: SectionDialog) {
+        switch dialog {
+        case .create: sectionName = ""
+        case let .rename(_, name): sectionName = name
+        }
+        sectionDialog = dialog
+    }
+
+    private var isShowingDialog: Binding<Bool> {
+        Binding(get: { sectionDialog != nil }, set: { if !$0 { sectionDialog = nil } })
+    }
+
+    private var dialogTitle: String {
+        if case .rename = sectionDialog { "Rename Section" } else { "New Section" }
+    }
+
+    private var dialogConfirm: String {
+        if case .rename = sectionDialog { "Rename" } else { "Create" }
+    }
+
+    private func commitDialog() {
+        let name = sectionName
+        switch sectionDialog {
+        case let .create(filing): Task { await model.createSection(named: name, filing: filing.map { [$0] } ?? []) }
+        case let .rename(id, _): Task { await model.renameSection(id, to: name) }
+        case nil: break
+        }
+        sectionDialog = nil
     }
 }

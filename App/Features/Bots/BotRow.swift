@@ -40,7 +40,7 @@ struct BotRow: View {
     }
 
     private var avatarView: some View {
-        AvatarView(name: bot.title, image: avatar, color: bot.meta?.color.flatMap(Color.init(hex:)), size: min(avatarSize, 64))
+        AvatarView(name: bot.title, image: avatar, look: AvatarLook(bot), size: min(avatarSize, 64))
     }
 
     private var details: some View {
@@ -65,7 +65,13 @@ struct BotRow: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(isLargeText ? 4 : 1)
             }
-            if let model = bot.model, !model.isEmpty {
+            if let preview = bot.canonicalSession?.preview?.trimmingCharacters(in: .whitespacesAndNewlines), !preview.isEmpty {
+                Text(preview)
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(isLargeText ? 3 : 1)
+                    .accessibilityIdentifier("bot.preview")
+            } else if let model = bot.model, !model.isEmpty {
                 Text(model)
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -76,11 +82,19 @@ struct BotRow: View {
 
     private var status: some View {
         VStack(alignment: isLargeText ? .leading : .trailing, spacing: Theme.Spacing.xs) {
-            if let lastActive = bot.lastActive {
-                Text(formatter.string(for: lastActive, now: now))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
+            HStack(spacing: Theme.Spacing.xs) {
+                if bot.meta?.pinned == true {
+                    Image(systemName: "pin.fill")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("Pinned")
+                }
+                if let lastActive = bot.lastActive {
+                    Text(formatter.string(for: lastActive, now: now))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
             }
             if awaitingInput {
                 HStack(spacing: Theme.Spacing.xs) {

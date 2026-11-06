@@ -46,11 +46,9 @@ extension Color {
         )
     }
 
-    /// A stable, pleasant color for `name` (avatars without an explicit color).
+    /// A stable color for `name` (avatars without an explicit color): the hue Desktop derives from the name.
     static func avatarColor(for name: String) -> Color {
-        // Sum of scalars: stable across launches, unlike `hashValue`.
-        let seed = name.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) % 360 }
-        return Color(hue: Double(seed) / 360, saturation: 0.5, brightness: 0.78)
+        profileColor(for: name)
     }
 }
 

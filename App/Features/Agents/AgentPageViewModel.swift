@@ -222,7 +222,58 @@ final class AgentPageViewModel {
 
     func setColor(_ hex: String?) async {
         guard hex != colorHex else { return }
-        await saveLook(["color": hex.map { .string($0) } ?? .null], failure: "Couldn't change the color", edit: { $0.color = hex })
+        await saveLook(
+            ["color": hex.map { .string($0) } ?? .null, "custom": .bool(true)], failure: "Couldn't change the color",
+            edit: { meta in
+                meta.color = hex
+                meta.custom = true
+            }
+        )
+    }
+
+    /// Every section of the Bots tab, in order.
+    var sections: [BotSection] { bots.sections.sections }
+
+    func createSectionAndFile(named name: String) async {
+        await bots.createSection(named: name, filing: [self.name])
+    }
+
+    /// The agent's look as every list draws it.
+    var look: AvatarLook { bot.map { AvatarLook($0) } ?? AvatarLook(shape: .circle, color: nil, seed: name) }
+    /// The shape stored in the agent's metadata (`nil`: Desktop's default for the name).
+    var shape: AvatarShape { AvatarShape(wire: bot?.meta?.shape, name: name) }
+    var emoji: String? { bot?.meta?.emoji }
+    /// The section the agent is filed under, when it still exists.
+    var section: BotSection? { bot?.meta?.sectionID.flatMap { bots.sections.section(id: $0) } }
+
+    func setShape(_ shape: AvatarShape) async {
+        let wire = shape.wire
+        guard wire != bot?.meta?.shape else { return }
+        await saveLook(
+            ["shape": .string(wire), "custom": .bool(true)], failure: "Couldn't change the shape",
+            edit: { meta in
+                meta.shape = wire
+                meta.custom = true
+            }
+        )
+    }
+
+    /// A short emoji instead of the initials (`nil` or blank: back to the initials).
+    func setEmoji(_ text: String?) async {
+        let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let value = trimmed.flatMap { $0.isEmpty ? nil : String($0.prefix(1)) }
+        guard value != emoji else { return }
+        await saveLook(
+            ["emoji": value.map { .string($0) } ?? .null, "custom": .bool(true)], failure: "Couldn't change the emoji",
+            edit: { meta in
+                meta.emoji = value
+                meta.custom = true
+            }
+        )
+    }
+
+    func setSection(_ section: BotSection?) async {
+        await bots.file([name], under: section)
     }
 
     func setPinned(_ pinned: Bool) async {

@@ -7,14 +7,20 @@ nonisolated struct AgentBadge: Equatable {
     var name: String
     var image: UIImage?
     var color: Color?
+    var shape: AvatarShape = .circle
+    var emoji: String?
+    var seed = ""
 }
 
 extension BotsViewModel {
     /// The badge of a chat or job that belongs to an agent other than the default one (`nil` for the default agent).
     func badge(forProfile profile: String?) -> AgentBadge? {
         guard let name = ProfileScope.normalized(profile) else { return nil }
-        let bot = bot(named: name)
-        return AgentBadge(name: bot?.title ?? name, image: avatarImage(named: name), color: bot?.meta?.color.flatMap(Color.init(hex:)))
+        guard let bot = bot(named: name) else { return AgentBadge(name: name, image: avatarImage(named: name), color: nil) }
+        let look = AvatarLook(bot)
+        return AgentBadge(
+            name: bot.title, image: avatarImage(named: name), color: look.color, shape: look.shape, emoji: look.emoji, seed: look.seed
+        )
     }
 }
 
@@ -71,7 +77,7 @@ struct SessionRow: View, Equatable {
                 .foregroundStyle(session.title == nil ? .secondary : .primary)
                 .lineLimit(lineLimit)
             if let agent {
-                AvatarView(name: agent.name, image: agent.image, color: agent.color, size: badgeSize)
+                AvatarView(badge: agent, size: badgeSize)
                     .accessibilityIdentifier("chat.row.agent")
             }
         }

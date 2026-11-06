@@ -12,6 +12,19 @@ final class BotsViewModel {
     /// Decoded, downsampled avatar thumbnails by profile name, ready for the rows.
     private(set) var avatarImages: [String: UIImage] = [:]
     var toast: ToastMessage?
+    /// The sections of the Bots tab (kept on this device; membership travels in each agent's metadata).
+    let sections: BotSectionStore
+    /// The section deleted last, offered back for a few seconds.
+    private(set) var deletedSection: DeletedSection?
+    /// Whether the dimmed "Hidden" group at the bottom of the list is open.
+    var showsHidden = false
+
+    /// A deleted section and where it stood; its members are filed under it again by `undoDeleteSection()`.
+    struct DeletedSection: Equatable {
+        var section: BotSection
+        var index: Int
+        var members: [String]
+    }
 
     @ObservationIgnored private let gateway: any GatewayServicing
     @ObservationIgnored private let live: LiveRefresh
@@ -21,15 +34,27 @@ final class BotsViewModel {
     @ObservationIgnored private var avatarQueue: [String] = []
     /// The bytes each `avatarImages` entry was (or is being) decoded from.
     @ObservationIgnored private var decodedSources: [String: Data] = [:]
+    @ObservationIgnored private let sleep: Sleep
+    @ObservationIgnored private let undoWindow: Duration
+    /// Sections whose delete is still clearing their members: they must not be adopted back from the agents' metadata.
+    @ObservationIgnored private var pendingSectionDeletes: Set<String> = []
+    @ObservationIgnored private var undoTask: Task<Void, Never>?
+    /// Filing writes run one after the other (each reads the revision the previous one left).
+    @ObservationIgnored private var writeChain: Task<Void, Never> = Task {}
 
     init(
         gateway: any GatewayServicing,
+        sections: BotSectionStore = BotSectionStore(),
         refreshCoalescing: Duration = .seconds(1),
         sleep: @escaping Sleep = Sleeper.real,
         now: @escaping () -> Date = Date.init,
-        staleAfter: TimeInterval = 30
+        staleAfter: TimeInterval = 30,
+        undoWindow: Duration = .seconds(8)
     ) {
         self.gateway = gateway
+        self.sections = sections
+        self.sleep = sleep
+        self.undoWindow = undoWindow
         live = LiveRefresh(
             gateway: gateway, configuration: .init(coalescing: refreshCoalescing, staleAfter: staleAfter),
             sleep: sleep, now: now,
@@ -40,24 +65,23 @@ final class BotsViewModel {
 
     // MARK: Derived
 
-    /// Visible bots in display order: pinned first, then most recent activity, then name.
+    /// Visible bots in display order: pinned first, then most recent activity (a new bot counts from its creation), then name.
     var visibleBots: [BotProfile] {
-        Self.sorted(bots.filter { !($0.meta?.hidden ?? false) })
+        BotSections.sorted(bots.filter { !($0.meta?.hidden ?? false) })
     }
 
-    nonisolated static func sorted(_ bots: [BotProfile]) -> [BotProfile] {
-        bots.sorted { lhs, rhs in
-            let lp = lhs.meta?.pinned ?? false, rp = rhs.meta?.pinned ?? false
-            if lp != rp { return lp }
-            let ld = lhs.lastActive, rd = rhs.lastActive
-            if ld != rd {
-                guard let ld else { return false }
-                guard let rd else { return true }
-                return ld > rd
-            }
-            return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
-        }
+    /// Agents hidden from the list (they stay reachable from their page and under "Hidden"), by name.
+    var hiddenBots: [BotProfile] {
+        bots.filter { $0.meta?.hidden ?? false }.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
     }
+
+    /// The headings of the list: the user's sections in order and Unassigned last; one block holding everyone when there are
+    /// no sections.
+    var blocks: [BotSectionBlock] {
+        BotSections.blocks(of: visibleBots, sections: sections.sections)
+    }
+
+    nonisolated static func sorted(_ bots: [BotProfile]) -> [BotProfile] { BotSections.sorted(bots) }
 
     func avatar(for bot: BotProfile) -> UIImage? { avatarImages[bot.name] }
     func avatarImage(named name: String) -> UIImage? { avatarImages[name] }
@@ -89,12 +113,103 @@ final class BotsViewModel {
         requestedAvatars.remove(name)
     }
 
+    // MARK: Sections
+
+    /// Adds a section (and files `names` under it). Blank or duplicate names add nothing.
+    @discardableResult
+    func createSection(named name: String, filing names: [String] = []) async -> BotSection? {
+        guard let section = sections.create(name: name) else { return nil }
+        if !names.isEmpty { await file(names, under: section) }
+        return section
+    }
+
+    /// Files agents under `section` (`nil`: back to Unassigned). Shown at once, written one profile at a time: the section's
+    /// id and name go into each agent's metadata, which is how every other client sees the same folders.
+    func file(_ names: [String], under section: BotSection?) async {
+        let changes: [String: JSONValue] = [
+            "sectionId": section.map { .string($0.id) } ?? .null,
+            "sectionName": section.map { .string($0.name) } ?? .null,
+        ]
+        var pending: [String] = []
+        for name in names {
+            guard let bot = bot(named: name) else { continue }
+            if bot.meta?.sectionID == section?.id, bot.meta?.sectionName == section?.name { continue }
+            pending.append(name)
+            applyLocally(name) { bot in
+                var meta = bot.meta ?? BotMeta()
+                meta.sectionID = section?.id
+                meta.sectionName = section?.name
+                bot.meta = meta
+            }
+        }
+        guard !pending.isEmpty else { return }
+        await enqueue { [self] in
+            var failed = false
+            for name in pending {
+                do {
+                    if try await BotMetaWriter(gateway: gateway).write(profile: name, changes: changes) != .saved { failed = true }
+                } catch {
+                    failed = true
+                }
+            }
+            if failed { toast = .error("Couldn't file every agent. Hermes did not store the change.") }
+            await refresh()
+        }
+    }
+
+    /// Renames a section and stamps the new name onto its members, so other clients follow.
+    func renameSection(_ id: String, to name: String) async {
+        guard let renamed = sections.rename(id: id, to: name) else { return }
+        let members = bots.filter { $0.meta?.sectionID == id }.map(\.name)
+        await file(members, under: renamed)
+    }
+
+    /// Deleting a section never deletes its agents: they return to Unassigned, and the delete can be undone for a moment.
+    func deleteSection(_ id: String) async {
+        let members = bots.filter { $0.meta?.sectionID == id }.map(\.name)
+        guard let removed = sections.delete(id: id) else { return }
+        pendingSectionDeletes.insert(id)
+        deletedSection = DeletedSection(section: removed.section, index: removed.index, members: members)
+        undoTask?.cancel()
+        undoTask = Task { [weak self, sleep, undoWindow] in
+            try? await sleep(undoWindow)
+            guard !Task.isCancelled else { return }
+            self?.deletedSection = nil
+        }
+        await file(members, under: nil)
+        pendingSectionDeletes.remove(id)
+    }
+
+    func undoDeleteSection() async {
+        guard let deleted = deletedSection else { return }
+        deletedSection = nil
+        undoTask?.cancel()
+        undoTask = nil
+        pendingSectionDeletes.remove(deleted.section.id)
+        sections.restore(deleted.section, at: deleted.index)
+        await file(deleted.members, under: deleted.section)
+    }
+
+    func moveSection(_ id: String, by delta: Int) { sections.move(id: id, by: delta) }
+
+    private func enqueue(_ body: @escaping @MainActor () async -> Void) async {
+        let previous = writeChain
+        let task = Task { @MainActor in
+            await previous.value
+            await body()
+        }
+        writeChain = task
+        await task.value
+    }
+
     // MARK: Loading
 
     func start() { live.start() }
 
     func stop() {
         live.stop()
+        undoTask?.cancel()
+        undoTask = nil
         avatarTask?.cancel()
         avatarTask = nil
         // Names that never got an answer are asked for again after the next start.
@@ -122,6 +237,7 @@ final class BotsViewModel {
             // A newer fetch already landed: this answer is older data.
             guard live.accept(ticket) else { return }
             bots = profiles
+            sections.adopt(from: profiles, excluding: pendingSectionDeletes)
             fetchAvatars(for: profiles)
             for bot in profiles {
                 if let data = Self.embeddedImage(bot) { await decode(data, for: bot.name) }

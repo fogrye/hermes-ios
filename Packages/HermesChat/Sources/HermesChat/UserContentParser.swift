@@ -57,7 +57,7 @@ public enum UserContentParser {
             }
         }
 
-        let text = kept.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = MentionNote.strip(kept.joined(separator: "\n")).trimmingCharacters(in: .whitespacesAndNewlines)
         return (text, attachments)
     }
 
@@ -69,6 +69,21 @@ public enum UserContentParser {
     private static func stripTokenSuffix(_ text: String) -> String {
         guard let open = text.range(of: " (", options: .backwards), text.hasSuffix(" tokens)") else { return text }
         return String(text[..<open.lowerBound])
+    }
+}
+
+/// The identification note the phone appends to a prompt that `@mentions` agents (Hermes Desktop's Bot Mode wording). The
+/// server stores it with the message, so a stored message is shown without it.
+public enum MentionNote {
+    /// Where the note starts (it follows the user's text after a blank line).
+    public static let prefix = "\n\n[@mentions resolved from the Bot Mode roster"
+    /// The last words of the note.
+    public static let suffix = "say so.]"
+
+    /// `text` without the note; unchanged when it carries none.
+    public static func strip(_ text: String) -> String {
+        guard let start = text.range(of: prefix), let end = text[start.lowerBound...].range(of: suffix) else { return text }
+        return String(text[..<start.lowerBound]) + String(text[end.upperBound...])
     }
 }
 

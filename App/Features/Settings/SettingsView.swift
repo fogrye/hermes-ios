@@ -47,6 +47,8 @@ struct SettingsView: View {
                 }
             }
 
+            LiveActivitySettingsSection(preferences: preferences)
+
             Section {
                 editModelsRow
             } header: {
@@ -225,7 +227,7 @@ private struct AgentSettingsRow: View {
 
     var body: some View {
         HStack(spacing: Theme.Spacing.m) {
-            AvatarView(name: bot.title, image: avatar, color: bot.meta?.color.flatMap(Color.init(hex:)), size: size)
+            AvatarView(name: bot.title, image: avatar, look: AvatarLook(bot), size: size)
             VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                 Text(bot.isDefault ? "\(bot.title) (Default)" : bot.title).font(.headline).lineLimit(1)
                 Text(subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
