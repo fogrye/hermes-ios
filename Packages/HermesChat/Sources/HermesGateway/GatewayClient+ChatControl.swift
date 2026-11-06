@@ -26,9 +26,12 @@ extension GatewayClient {
     }
 
     public func submit(runtimeID: String, text: String, truncating truncation: Truncation) async throws -> SubmitReceipt {
+        // Like Desktop's row-id rewind: `confirm_empty_truncate` is always sent (the gateway only looks at it when the cut
+        // would leave nothing, i.e. when the first user turn is regenerated or edited, and ignores it otherwise).
         var params: [String: JSONValue] = [
             "session_id": .string(runtimeID), "text": .string(text),
             "truncate_before_row_id": .number(Double(truncation.rowID)), "confirm_truncate": .bool(true),
+            "confirm_empty_truncate": .bool(true),
         ]
         if truncation.confirmedDeep { params["confirm_deep_truncate"] = .bool(true) }
         let result: JSONValue

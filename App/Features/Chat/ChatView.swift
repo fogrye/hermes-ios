@@ -43,7 +43,9 @@ struct ChatView: View {
                 guard let navigation else { return }
                 model.controls.navigation = nil
                 switch navigation {
-                case .replaceWithNewChat: openChat(.newChat(profile: model.target.profile), replacingCurrent: true)
+                case .replaceWithNewChat:
+                    let instance = (model.target.newChatInstance ?? 0) + 1
+                    openChat(.newChat(profile: model.target.profile, instance: instance), replacingCurrent: true)
                 case let .push(target): openChat(target)
                 }
             }
@@ -167,7 +169,7 @@ struct ChatView: View {
     private var isConfirmingControl: Binding<Bool> {
         Binding(
             get: { model.controls.confirmation != nil },
-            set: { if !$0 { model.controls.confirmation = nil } }
+            set: { if !$0 { model.cancelConfirmation() } }
         )
     }
 

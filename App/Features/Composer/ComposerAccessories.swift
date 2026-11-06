@@ -113,7 +113,7 @@ private struct SuggestionRow: View {
 
     static func symbol(for kind: ComposerSuggestion.Kind) -> String {
         switch kind {
-        case .command: "slash.circle"
+        case .command: "command"
         case .skill: "sparkles"
         case .option: "arrow.turn.down.right"
         case .file: "doc"

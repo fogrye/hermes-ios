@@ -89,7 +89,7 @@ struct ChatAttachTests {
 
         #expect(harness.gateway.calls.filter { $0.hasPrefix("resume(") }.count == 1, "attach and send share one resume")
         #expect(harness.model.transcript.userTexts == ["List two fruits", "hello while loading"])
-        #expect(harness.gateway.calls.last == "submit(rt-s1,hello while loading)")
+        #expect(harness.sendCalls.last == "submit(rt-s1,hello while loading)")
         #expect(harness.model.composer.draft.isEmpty)
     }
 

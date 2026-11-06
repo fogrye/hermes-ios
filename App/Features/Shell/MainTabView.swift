@@ -125,7 +125,9 @@ extension View {
     /// Registers `ChatTarget` navigation for the enclosing stack.
     func chatDestinations(session: AppSession) -> some View {
         navigationDestination(for: ChatTarget.self) { target in
+            // The id gives a chat that replaces another at the same stack position (`/new`) its own view model.
             ChatScreen(target: target, session: session)
+                .id(target.id)
         }
     }
 }

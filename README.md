@@ -95,7 +95,7 @@ Live tests talk to a real dashboard and are off unless asked for. Two kinds of d
 | Variable | Meaning | Used by |
 | --- | --- | --- |
 | `HERMES_LIVE_URL`, `HERMES_LIVE_USERNAME`, `HERMES_LIVE_PASSWORD` | A dashboard whose data may be read, never written | `scripts/test.sh live` (read-only package tests), `scripts/test.sh ui` (read-only classes: `LoginAndNavigationUITests`, `AgentPageUITests`) |
-| `HERMES_UITEST_MUTATE_URL` | A **throwaway** dashboard (own data root, same username and password) | the classes that create, edit or delete data or run model turns: `AgentFlowUITests`, `CronFlowUITests`, `ChatFlowUITests`, `ApprovalFlowUITests`, and the package gateway turn in `scripts/test.sh live`; without it they skip |
+| `HERMES_UITEST_MUTATE_URL` | A **throwaway** dashboard (own data root, same username and password) | the classes that create, edit or delete data or run model turns: `AgentFlowUITests`, `CronFlowUITests`, `ChatFlowUITests`, `ChatPowerUITests` (busy-turn queue and steer, regenerate, edit, undo, compress, branch, context, slash and `@` autocomplete; needs `HERMES_UITEST_MANUAL_APPROVALS=1` too), `ApprovalFlowUITests`, and the package gateway turn in `scripts/test.sh live`; without it they skip |
 | `HERMES_UITEST_MANUAL_APPROVALS=1` | The throwaway dashboard runs `approvals.mode: manual` (Allow once really runs `chmod -R 777 /tmp/hermes-approve-probe-dir` there) | `ApprovalFlowUITests` |
 | `HERMES_UITEST_SCREENS` | Host directory for step screenshots (default `/tmp/hermes-ios/screens`) | UI flows |
 | `HERMES_LIVE_NEGATIVE=1` | Also run the wrong-password test (counts against the sign-in rate limit) | `scripts/test.sh live` |

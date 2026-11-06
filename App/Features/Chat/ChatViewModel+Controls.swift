@@ -241,6 +241,19 @@ extension ChatViewModel {
         }
     }
 
+    /// The confirmation was dismissed without a choice: nothing happens, and an edit that was waiting for it is back in
+    /// the composer (it was taken out when it was sent), still an edit of the same message.
+    func cancelConfirmation() {
+        guard let confirmation = controls.confirmation else { return }
+        controls.confirmation = nil
+        guard case let .rewind(request, _) = confirmation, request.kind == .edit else { return }
+        controls.editing = EditTarget(
+            itemID: request.itemID, rowID: request.rowID, originalText: request.text, keptAttachments: request.keptAttachments
+        )
+        composer.draft = request.text
+        composer.requestFocus()
+    }
+
     func confirm(_ confirmation: ControlConfirmation) {
         controls.confirmation = nil
         switch confirmation {

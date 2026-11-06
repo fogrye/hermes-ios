@@ -1,0 +1,319 @@
+import XCTest
+
+/// The chat's power features against the throwaway mutation dashboard (real turns): sending while a turn runs, the local
+/// queue, regenerate, edit & resend, undo, compress, branch, the context meter and slash / `@` autocomplete.
+///
+/// The busy-turn tests park the turn on an approval request (`approvals.mode: manual`, like `ApprovalFlowUITests`): a
+/// turn that waits for an answer is "running" for as long as the test needs, whatever the model's speed.
+@MainActor
+class ChatPowerUITests: LiveUITestCase {
+    override nonisolated class var mutates: Bool { true }
+    override nonisolated class var needsManualApprovals: Bool { true }
+    override nonisolated class var screenPrefix: String { "chatpower-ui" }
+
+    private static let dangerousPrompt =
+        "Use the terminal tool to run exactly this command and nothing else: chmod -R 777 /tmp/hermes-approve-probe-dir"
+
+    // MARK: Helpers
+
+    private var composer: XCUIElement { app.element("composer.text") }
+
+    /// The composer's text (empty when it shows its placeholder).
+    private var draft: String {
+        let value = composer.value as? String ?? ""
+        return value == composer.placeholderValue ? "" : value
+    }
+
+    private func type(_ text: String) {
+        composer.tap()
+        composer.typeText(text)
+    }
+
+    private func clearDraft() {
+        composer.tap()
+        for _ in 0..<draft.count { composer.typeText(XCUIKeyboardKey.delete.rawValue) }
+    }
+
+    /// Types `text` and taps the send button.
+    private func send(_ text: String) {
+        type(text)
+        let send = app.buttons["composer.send"]
+        XCTAssertTrue(send.waitForExistence(timeout: 5), "typing swaps the idle button for send")
+        send.tap()
+    }
+
+    /// The composer is idle again: the turn ended.
+    private func waitUntilIdle(timeout: TimeInterval = 120, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(app.buttons["composer.dictate"].waitForExistence(timeout: timeout), "the turn should finish", file: file, line: line)
+    }
+
+    private var userMessages: XCUIElementQuery {
+        app.descendants(matching: .any).matching(identifier: "chat.message.user")
+    }
+
+    private var hasNoUserMessages: Bool {
+        // swiftlint:disable:next empty_count - XCUIElementQuery has no isEmpty
+        userMessages.count == 0
+    }
+
+    private var assistantMessages: XCUIElementQuery {
+        app.descendants(matching: .any).matching(identifier: "chat.message.assistant")
+    }
+
+    private func hasUserMessage(containing text: String) -> Bool {
+        app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", text)).firstMatch.exists
+    }
+
+    private func openChatMenu(_ item: String) {
+        let menu = app.element("chat.menu")
+        XCTAssertTrue(menu.waitForExistence(timeout: 10), "the chat menu")
+        menu.tap()
+        let entry = app.buttons[item]
+        XCTAssertTrue(entry.waitForExistence(timeout: 5), "\(item) in the chat menu")
+        entry.tap()
+    }
+
+    private func confirm(file: StaticString = #filePath, line: UInt = #line) {
+        let button = app.element("chat.confirm")
+        XCTAssertTrue(button.waitForExistence(timeout: 5), "a confirmation", file: file, line: line)
+        button.tap()
+    }
+
+    /// Starts a chat whose turn waits for an approval; returns once the card is up.
+    private func startParkedTurn() {
+        startChat(sending: Self.dangerousPrompt)
+        XCTAssertTrue(app.element("chat.approval").waitForExistence(timeout: 120), "the turn parks on an approval card")
+    }
+
+    // MARK: Busy turn: queue, send menu, steer now
+
+    func testSendsDuringATurnAreQueuedLocallyWithEditDeleteAndDrainAfterTheTurn() throws {
+        try launchOnTestServer()
+        startParkedTurn()
+
+        send("queued alpha")
+        XCTAssertTrue(app.element("composer.queue").waitForExistence(timeout: 10), "an approval-blocked turn queues the send here")
+        XCTAssertTrue(app.staticTexts["1 Queued"].exists)
+        send("queued beta")
+        XCTAssertTrue(app.staticTexts["2 Queued"].waitForExistence(timeout: 5))
+        shot("queue-two")
+
+        // Edit takes the last one back into the composer.
+        app.buttons.matching(identifier: "composer.queue.edit").element(boundBy: 1).tap()
+        XCTAssertTrue(app.staticTexts["1 Queued"].waitForExistence(timeout: 5))
+        XCTAssertEqual(draft, "queued beta")
+
+        // The long press on send offers the three routes; Queue puts it back.
+        app.buttons["composer.send"].press(forDuration: 1.2)
+        let queue = app.buttons["Queue for Next Turn"]
+        XCTAssertTrue(queue.waitForExistence(timeout: 5), "the send button's menu")
+        XCTAssertTrue(app.buttons["Steer After Next Tool Call"].exists)
+        XCTAssertTrue(app.buttons["Stop and Send Now"].exists)
+        shot("send-menu")
+        queue.tap()
+        XCTAssertTrue(app.staticTexts["2 Queued"].waitForExistence(timeout: 5))
+        XCTAssertEqual(draft, "")
+
+        // Delete the second one.
+        app.buttons.matching(identifier: "composer.queue.delete").element(boundBy: 1).tap()
+        XCTAssertTrue(app.staticTexts["1 Queued"].waitForExistence(timeout: 5))
+
+        // The turn ends: the queued message is sent on its own (never earlier).
+        XCTAssertEqual(userMessages.count, 1, "nothing queued has been sent yet")
+        app.buttons["approval.deny"].tap()
+        let alpha = app.staticTexts.matching(NSPredicate(format: "label == 'queued alpha'")).firstMatch
+        XCTAssertTrue(alpha.waitForExistence(timeout: 120), "the queued message is sent after the turn")
+        XCTAssertTrue(app.element("composer.queue").waitForNonExistence(timeout: 10), "and leaves the queue")
+        waitUntilIdle()
+        XCTAssertFalse(hasUserMessage(containing: "queued beta"), "a deleted message is never sent")
+    }
+
+    func testSteerNowRedirectsTheRunningTurnWithTheQueuedMessage() throws {
+        try launchOnTestServer()
+        startParkedTurn()
+
+        send("go another way")
+        XCTAssertTrue(app.element("composer.queue").waitForExistence(timeout: 10))
+        app.buttons["composer.queue.steer"].tap()
+
+        let row = app.element("chat.delivery.redirected")
+        let steered = app.element("chat.delivery.steered")
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 30) { row.exists || steered.exists },
+            "the message joins the running turn and its row says how the server took it"
+        )
+        XCTAssertTrue(app.element("composer.queue").waitForNonExistence(timeout: 10))
+        shot("steered-now")
+        if app.buttons["approval.deny"].exists { app.buttons["approval.deny"].tap() }
+        waitUntilIdle()
+    }
+
+    // MARK: Regenerate, edit, undo, compress, branch, context
+
+    func testRegenerateAndEditResend() throws {
+        try launchOnTestServer()
+        startChat(sending: "Reply with exactly: one")
+        waitUntilIdle()
+        send("Reply with exactly: two")
+        waitUntilIdle()
+        XCTAssertEqual(userMessages.count, 2)
+
+        // Regenerate the last reply: the turn runs again, nothing is duplicated.
+        assistantMessages.element(boundBy: 1).press(forDuration: 1.2)
+        let regenerate = app.buttons["chat.message.regenerate"]
+        XCTAssertTrue(regenerate.waitForExistence(timeout: 5), "an assistant message offers Regenerate")
+        shot("assistant-menu")
+        regenerate.tap()
+        waitUntilIdle()
+        XCTAssertEqual(userMessages.count, 2, "regenerate replaces the turn")
+        XCTAssertEqual(assistantMessages.count, 2)
+
+        // Edit & Resend: the banner, cancel, then the real edit with the older-turns confirmation.
+        userMessages.element(boundBy: 0).press(forDuration: 1.2)
+        let edit = app.buttons["chat.message.edit"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 5), "a user message offers Edit & Resend")
+        edit.tap()
+        XCTAssertTrue(app.element("composer.edit").waitForExistence(timeout: 5), "the Editing message banner")
+        XCTAssertTrue(draft.hasPrefix("Reply with exactly: one"))
+        shot("editing")
+        app.buttons["composer.edit.cancel"].tap()
+        XCTAssertTrue(app.element("composer.edit").waitForNonExistence(timeout: 5))
+        XCTAssertEqual(draft, "")
+
+        userMessages.element(boundBy: 0).press(forDuration: 1.2)
+        XCTAssertTrue(edit.waitForExistence(timeout: 5))
+        edit.tap()
+        XCTAssertTrue(app.element("composer.edit").waitForExistence(timeout: 5))
+        composer.tap()
+        composer.typeText(" please")
+        app.buttons["composer.send"].tap()
+        let sheet = app.element("chat.confirm")
+        XCTAssertTrue(sheet.waitForExistence(timeout: 5), "an edit that drops later turns asks first")
+        shot("edit-confirm")
+        // Dismissing it sends nothing and gives the edit back.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55)).tap()
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.element("composer.edit").waitForExistence(timeout: 5), "dismissing the confirmation keeps the edit")
+        XCTAssertTrue(draft.hasSuffix(" please"))
+        XCTAssertEqual(userMessages.count, 2)
+        app.buttons["composer.send"].tap()
+        confirm()
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 60) { self.userMessages.count == 1 },
+            "the edited message replaces itself and the later turn"
+        )
+        waitUntilIdle()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'please'")).firstMatch.exists)
+    }
+
+    func testUndoContextCompressAndBranch() throws {
+        try launchOnTestServer()
+        startChat(sending: "Reply with exactly: one")
+        waitUntilIdle()
+        send("Reply with exactly: three")
+        waitUntilIdle()
+        XCTAssertEqual(userMessages.count, 2)
+        openChatMenu("chat.menu.undo")
+        confirm()
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { self.userMessages.count == 1 }, "undo removes the last turn")
+        XCTAssertEqual(draft, "Reply with exactly: three", "and puts its text back in the composer")
+        shot("after-undo")
+
+        // The context meter and its sheet.
+        let gauge = app.element("chat.context")
+        XCTAssertTrue(gauge.waitForExistence(timeout: 30), "the toolbar gauge")
+        gauge.tap()
+        XCTAssertTrue(app.element("context.sheet").waitForExistence(timeout: 10), "Context Usage")
+        XCTAssertTrue(app.element("context.meter").exists)
+        shot("context-sheet")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.element("context.sheet").waitForNonExistence(timeout: 5))
+
+        // Compress asks first, then runs.
+        openChatMenu("chat.menu.compress")
+        confirm()
+        XCTAssertTrue(app.element("chat.menu").waitForExistence(timeout: 120))
+        XCTAssertEqual(userMessages.count, 1, "a compression that changed nothing leaves the chat as it was")
+
+        // Branch opens a new chat on top with the same history.
+        let title = app.element("chat.title").label
+        openChatMenu("chat.menu.branch")
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 30) { app.element("chat.title").exists && app.element("chat.title").label != title },
+            "the branch opens as a new chat"
+        )
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { self.userMessages.count == 1 }, "it carries the history")
+        shot("branch")
+    }
+
+    // MARK: Slash and @ autocomplete, typed commands
+
+    func testSlashAutocompleteFiltersCompletesArgumentsAndRunsTypedCommands() throws {
+        try launchOnTestServer()
+        startChat(sending: "Reply with exactly: pong")
+        waitUntilIdle()
+
+        type("/")
+        let list = app.element("composer.suggestions")
+        XCTAssertTrue(list.waitForExistence(timeout: 15), "typing / lists the commands")
+        XCTAssertTrue(app.element("composer.suggestion./new").exists)
+        shot("slash-list")
+
+        composer.typeText("re")
+        XCTAssertTrue(app.element("composer.suggestion./retry").waitForExistence(timeout: 5), "the list filters as you type")
+        XCTAssertFalse(app.element("composer.suggestion./new").exists)
+        shot("slash-filtered")
+        app.element("composer.suggestion./reasoning").tap()
+        XCTAssertTrue(draft.hasPrefix("/reasoning "), "picking a command that takes an argument leaves the caret after a space")
+        XCTAssertTrue(app.element("composer.suggestion.high").waitForExistence(timeout: 10), "the argument stage offers the levels")
+        shot("slash-arguments")
+        app.element("composer.suggestion.high").tap()
+        XCTAssertEqual(draft.trimmingCharacters(in: .whitespaces), "/reasoning high")
+
+        // `@` references.
+        clearDraft()
+        composer.typeText("look at @")
+        XCTAssertTrue(app.element("composer.suggestions").waitForExistence(timeout: 15), "typing @ lists the references")
+        shot("at-list")
+        clearDraft()
+        XCTAssertTrue(app.element("composer.suggestions").waitForNonExistence(timeout: 5), "no trigger, no list")
+
+        // Typed commands: /help shows the list, a server command's answer opens in a sheet.
+        send("/help")
+        XCTAssertTrue(app.element("composer.suggestions").waitForExistence(timeout: 10), "/help opens the command list")
+        clearDraft()
+        send("/usage")
+        XCTAssertTrue(app.element("command.output").waitForExistence(timeout: 15), "a server command's answer opens in a sheet")
+        shot("command-output")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.element("command.output").waitForNonExistence(timeout: 5))
+        XCTAssertEqual(draft, "", "the command line is consumed")
+        XCTAssertEqual(userMessages.count, 1, "a command is not a message")
+
+        // Titles are unique on the server: the name carries the run's time.
+        let newTitle = "Autocomplete \(Int(Date().timeIntervalSince1970))"
+        send("/title \(newTitle)")
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 30) { self.app.element("chat.title").label.contains(newTitle) },
+            "/title renames the chat"
+        )
+
+        send("/undo")
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { self.hasNoUserMessages }, "/undo drops the last turn")
+        XCTAssertEqual(draft, "Reply with exactly: pong", "and puts its text back")
+
+        clearDraft()
+        send("/new")
+        let fresh = app.element("composer.text")
+        _ = fresh.waitForExistence(timeout: 5)
+        RunLoop.current.run(until: Date().addingTimeInterval(4))
+        shot("after-new-send")
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 30) {
+                self.hasNoUserMessages && fresh.exists && self.app.element("chat.title").label.hasPrefix("New chat")
+            },
+            "/new opens a new chat"
+        )
+        shot("after-new")
+    }
+}

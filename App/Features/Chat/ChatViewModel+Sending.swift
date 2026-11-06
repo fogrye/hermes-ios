@@ -195,7 +195,7 @@ extension ChatViewModel {
             try await gateway.createSession(
                 profile: bot.name, title: Self.botChatTitle, hidden: true, overrides: modelControls.overrides
             )
-        case let .newChat(profile):
+        case let .newChat(profile, _):
             try await gateway.createSession(profile: profile, title: nil, hidden: false, overrides: modelControls.overrides)
         case let .session(summary):
             try await gateway.resumeSession(storedID: summary.id, profile: summary.profile)

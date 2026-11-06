@@ -74,7 +74,7 @@ struct GatewayClientChatControlTests {
 
     // MARK: Rewind
 
-    @Test("a truncating submit sends the row id with confirm_truncate and reads the survivors")
+    @Test("a truncating submit sends the row id, confirm_truncate and confirm_empty_truncate, and reads the survivors")
     func truncatingSubmit() async throws {
         let h = Harness()
         let socket = try await h.connect()
@@ -82,7 +82,7 @@ struct GatewayClientChatControlTests {
         let sent = try await nextFrame(socket, method: "prompt.submit")
         #expect(sent.params == .object([
             "session_id": .string("rt1"), "text": .string("three"),
-            "truncate_before_row_id": .number(36), "confirm_truncate": .bool(true),
+            "truncate_before_row_id": .number(36), "confirm_truncate": .bool(true), "confirm_empty_truncate": .bool(true),
         ]))
         reply(socket, id: sent.id, result: try fixture("submit-truncate"))
         let result = try await receipt

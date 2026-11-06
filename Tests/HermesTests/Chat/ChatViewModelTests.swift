@@ -62,7 +62,7 @@ struct ChatViewModelTests {
         #expect(await harness.waitForCall("submit("))
 
         #expect(harness.gateway.calls.contains("create(default,nil,false)"))
-        #expect(harness.gateway.calls.last == "submit(rt1,Reply with exactly: pong)")
+        #expect(harness.sendCalls.last == "submit(rt1,Reply with exactly: pong)")
         #expect(harness.sessionsCreated == 1)
         #expect(harness.model.storedSessionID == "stored1")
         #expect(harness.model.composer.draft.isEmpty)
@@ -119,7 +119,7 @@ struct ChatViewModelTests {
         harness.model.send()
         #expect(await harness.waitForCall("submit("))
 
-        let calls = harness.gateway.calls.filter { !$0.hasPrefix("create") }
+        let calls = harness.sendCalls.filter { !$0.hasPrefix("create") }
         #expect(calls == [
             "attachImage(rt1,a.jpg)",
             "attachFile(rt1,note.txt)",
@@ -140,7 +140,7 @@ struct ChatViewModelTests {
         harness.model.composer.add(Fixture.image())
         harness.model.send()
         #expect(await harness.waitForCall("submit("))
-        #expect(harness.gateway.calls.last == "submit(rt1,\(ChatViewModel.imageOnlyPrompt))")
+        #expect(harness.sendCalls.last == "submit(rt1,\(ChatViewModel.imageOnlyPrompt))")
     }
 
     @Test("a failed submit marks the message failed, restores the draft and un-stages images")
@@ -326,8 +326,8 @@ struct ChatViewModelTests {
         #expect(await eventually { harness.model.modelSubtitle == "GPT-5" })
     }
 
-    @Test("an error completion adds a notice and offers retry of the last message")
-    func errorNoticeAndRetry() async {
+    @Test("an error completion adds a notice; its retry regenerates the last turn (drops the failed one) like Desktop")
+    func errorNoticeAndRetry() async throws {
         let harness = ChatHarness(target: .session(Fixture.summary()), history: Fixture.history())
         await harness.start()
         defer { harness.stop() }
@@ -339,8 +339,11 @@ struct ChatViewModelTests {
         })
 
         harness.model.retryLastTurn()
-        #expect(await harness.waitForCall("submit(rt-s1,List two fruits)"))
-        #expect(harness.model.transcript.userTexts == ["List two fruits", "List two fruits"])
+        #expect(await harness.waitForCall("rewind("))
+        #expect(harness.sendCalls.last == "rewind(rt-s1,1,false,List two fruits)", "truncates from the user row 1, text unchanged")
+        #expect(harness.gateway.chat.state.withLock { $0.truncations } == [Truncation(rowID: 1, confirmedDeep: false)])
+        #expect(harness.model.transcript.userTexts == ["List two fruits"], "the turn is replaced, not duplicated")
+        #expect(!harness.model.rows.contains { if case .notice = $0 { true } else { false } }, "the error goes with the dropped turn")
     }
 
     // MARK: Reconnect
