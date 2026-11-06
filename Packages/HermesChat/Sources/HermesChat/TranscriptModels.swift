@@ -103,6 +103,18 @@ public struct ReasoningBlock: Identifiable, Hashable, Sendable {
     }
 }
 
+/// How the approval that gated a tool call was answered ("Allowed once"): shown on the tool's row, so the outcome
+/// stays with the call instead of floating as a separate line. Set by the presentation, never by the reducer.
+public struct ToolAnswer: Hashable, Sendable {
+    public var symbol: String
+    public var text: String
+
+    public init(symbol: String, text: String) {
+        self.symbol = symbol
+        self.text = text
+    }
+}
+
 public struct ToolActivity: Identifiable, Hashable, Sendable {
     public enum Status: Hashable, Sendable {
         case running
@@ -120,6 +132,7 @@ public struct ToolActivity: Identifiable, Hashable, Sendable {
     public var status: Status
     public var startedAt: Date?
     public var duration: TimeInterval?
+    public var answer: ToolAnswer?
 
     public init(
         id: String,
@@ -129,7 +142,8 @@ public struct ToolActivity: Identifiable, Hashable, Sendable {
         result: JSONValue? = nil,
         status: Status,
         startedAt: Date? = nil,
-        duration: TimeInterval? = nil
+        duration: TimeInterval? = nil,
+        answer: ToolAnswer? = nil
     ) {
         self.id = id
         self.name = name
@@ -139,6 +153,7 @@ public struct ToolActivity: Identifiable, Hashable, Sendable {
         self.status = status
         self.startedAt = startedAt
         self.duration = duration
+        self.answer = answer
     }
 }
 

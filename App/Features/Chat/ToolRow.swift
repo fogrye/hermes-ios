@@ -80,6 +80,14 @@ struct ToolRow: View, Equatable {
             .accessibilityHint(isExpanded ? "Hides details" : "Shows arguments and result")
             .accessibilityIdentifier("chat.tool")
 
+            if let answer = tool.answer {
+                Label(answer.text, systemImage: answer.symbol)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, glyphWidth + Theme.Spacing.s)
+                    .accessibilityIdentifier("chat.tool.answer")
+            }
+
             if isExpanded {
                 VStack(alignment: .leading, spacing: Theme.Spacing.s) {
                     if let detail = description.detail, arguments == nil {
@@ -159,7 +167,8 @@ struct PayloadSection: View {
     }
 }
 
-/// More than two consecutive tool calls fold behind a one-line summary.
+/// More than two consecutive tool calls fold behind a one-line summary (a call waiting for its approval never joins the
+/// fold, see `ChatRow`).
 struct ToolGroupRow: View, Equatable {
     let rowID: String
     let tools: [ToolActivity]

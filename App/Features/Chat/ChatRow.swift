@@ -1,17 +1,21 @@
 import HermesChat
 import HermesCore
 
-/// A one-line note left behind when an approval/clarify card was answered.
+/// One-line trace of an answered approval/clarify card. When the request gated a tool call that is in the transcript
+/// (`toolID`), the note rides on that tool's row (`ToolActivity.answer`) instead of becoming a row of its own.
 nonisolated struct AnsweredRequest: Identifiable, Hashable {
     var id: String
-    /// Transcript item the note follows (`nil` = start of the transcript).
+    /// Transcript item the note follows (`nil` = start of the transcript); only used when it has no tool row.
     var afterItemID: String?
     var symbol: String
     var text: String
+    /// The tool call the request gated, when known.
+    var toolID: String?
 }
 
-/// One visual row of the transcript. Consecutive tool items are folded into one `.tools` row so the
-/// list identity stays stable when a run grows past the grouping threshold.
+/// One visual row of the transcript. A run of consecutive tool items is folded into one `.tools` row (more than two
+/// fold behind a summary) so the list identity stays stable when a run grows. A tool call waiting for an approval is
+/// left out of the fold: it gets a row of its own with the card right under it, so neither can hide in a collapsed group.
 nonisolated enum ChatRow: Identifiable, Hashable {
     case user(UserMessage)
     case reasoning(ReasoningBlock)
@@ -33,33 +37,39 @@ nonisolated enum ChatRow: Identifiable, Hashable {
         }
     }
 
-    /// Folds a transcript into rows. `answered` notes are placed right after the item they followed. `aliases` maps a
-    /// reasoning/assistant item's current id to the id its row was first shown with, so a re-keyed item keeps its view.
+    /// Folds a transcript into rows. `aliases` maps a reasoning/assistant item's current id to the id its row was first
+    /// shown with, so a re-keyed item keeps its view. `gated` is `ApprovalPairing.gatedTools` (computed when `nil`):
+    /// each pending request sits under the call it gates, the rest close the list. Answered requests that gated a call
+    /// ride on that call's row; the others become one-line notes right after the item they followed.
     static func build(
-        items: [TranscriptItem], answered: [AnsweredRequest], requests: [ServerRequest], aliases: [String: String] = [:]
+        items: [TranscriptItem],
+        answered: [AnsweredRequest],
+        requests: [ServerRequest],
+        gated: [String: String]? = nil,
+        aliases: [String: String] = [:]
     ) -> [Self] {
+        let layout = ApprovalLayout(items: items, answered: answered, requests: requests, gated: gated)
         var rows: [Self] = []
         rows.reserveCapacity(items.count + answered.count + requests.count)
         var tools: [ToolActivity] = []
-        var notes: [AnsweredRequest] = []
+        var pendingNotes: [AnsweredRequest] = []
 
         func appendNotes(after itemID: String?) {
-            for note in answered where note.afterItemID == itemID { notes.append(note) }
+            for note in layout.notes where note.afterItemID == itemID { pendingNotes.append(note) }
         }
 
         func flushTools() {
-            if let first = tools.first {
-                rows.append(.tools(id: "tools-\(first.id)", tools))
-                tools = []
-            }
-            rows.append(contentsOf: notes.map(Self.answered))
-            notes = []
+            rows.append(contentsOf: Self.fold(tools, layout))
+            tools = []
+            rows.append(contentsOf: pendingNotes.map(Self.answered))
+            pendingNotes = []
         }
 
         appendNotes(after: nil)
         flushTools()
         for item in items {
-            if case let .tool(tool) = item {
+            if case var .tool(tool) = item {
+                tool.answer = layout.answers[tool.id]
                 tools.append(tool)
                 appendNotes(after: tool.id)
                 continue
@@ -82,7 +92,29 @@ nonisolated enum ChatRow: Identifiable, Hashable {
             flushTools()
         }
         flushTools()
-        rows.append(contentsOf: requests.map(Self.request))
+        rows.append(contentsOf: layout.unpaired.map(Self.request))
+        return rows
+    }
+
+    /// A run of tool calls as rows, in order. A call waiting for its approval stands alone with its card, and the calls
+    /// around it fold on their own side (one fragment per side, only while a card is open).
+    private static func fold(_ tools: [ToolActivity], _ layout: ApprovalLayout) -> [Self] {
+        var rows: [Self] = []
+        var segment: [ToolActivity] = []
+        func flushSegment() {
+            if let first = segment.first { rows.append(.tools(id: "tools-\(first.id)", segment)) }
+            segment = []
+        }
+        for tool in tools {
+            guard layout.awaiting.contains(tool.id) else {
+                segment.append(tool)
+                continue
+            }
+            flushSegment()
+            rows.append(.tools(id: "tools-\(tool.id)", [tool]))
+            rows.append(contentsOf: layout.requestsByTool[tool.id, default: []].map(Self.request))
+        }
+        flushSegment()
         return rows
     }
 }
@@ -155,6 +187,9 @@ nonisolated struct RowPresentation {
     private var aliases: [String: String] = [:]
     private var identity = RowIdentity()
     private var knownIDs: Set<String> = []
+    /// `request id → tool id` of the pending requests (see `ApprovalPairing`), kept between updates so a card stays with
+    /// its call.
+    private var gated: [String: String] = [:]
     /// The window under `display`, computed once per update (the preferences rarely change while a chat is open).
     private var display = Display()
     private var windowRows: [ChatRow] = []
@@ -170,12 +205,20 @@ nonisolated struct RowPresentation {
         display == self.display ? windowHasEarlier : Self.window(of: allRows, anchorID: windowAnchorID, display: display).hasEarlier
     }
 
+    /// The tool call a pending request gates, as the transcript last showed it.
+    func gatedToolID(of requestID: String) -> String? {
+        gated[requestID]
+    }
+
     /// Rebuilds the rows from `items`. `pinsWindow`: the history is in, so the window may be fixed (never to a partial load).
     mutating func update(
         items: [TranscriptItem], answered: [AnsweredRequest], requests: [ServerRequest], display: Display, pinsWindow: Bool
     ) {
         updateIdentity(items)
-        let built = ChatRow.build(items: items, answered: answered, requests: requests, aliases: aliases)
+        gated = ApprovalPairing.gatedTools(
+            items: items, requests: requests, claimed: Set(answered.compactMap(\.toolID)), pinned: gated
+        )
+        let built = ChatRow.build(items: items, answered: answered, requests: requests, gated: gated, aliases: aliases)
         for row in built where knownIDs.insert(row.id).inserted && animatesNewRows {
             freshIDs.insert(row.id)
         }

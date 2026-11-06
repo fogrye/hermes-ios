@@ -6,11 +6,13 @@ import HermesCore
 extension ChatViewModel {
     func answer(_ request: ApprovalRequest, choice: ApprovalChoice) {
         guard answeringRequestIDs.insert(request.id).inserted else { return }
+        // The call the card sits under now: it may finish before the answer's reply arrives.
+        let toolID = presentation.gatedToolID(of: request.id)
         Task { [weak self, gateway] in
             do {
                 try await gateway.answer(request, choice: choice)
                 let symbol = choice == .deny ? "xmark.circle" : "checkmark.circle"
-                self?.finishAnswering(request.id, symbol: symbol, text: Self.summary(of: choice))
+                self?.finishAnswering(request.id, toolID: toolID, symbol: symbol, text: Self.summary(of: choice))
             } catch {
                 self?.failAnswering(request.id, error)
             }
@@ -19,12 +21,14 @@ extension ChatViewModel {
 
     func answer(_ request: ClarifyRequest, answers: [String: String]?) {
         guard answeringRequestIDs.insert(request.id).inserted else { return }
+        let toolID = presentation.gatedToolID(of: request.id)
         Task { [weak self, gateway] in
             do {
                 try await gateway.answer(request, answers: answers)
                 let skipped = answers == nil
                 self?.finishAnswering(
-                    request.id, symbol: skipped ? "forward.circle" : "checkmark.circle", text: skipped ? "Skipped" : "Answered"
+                    request.id, toolID: toolID, symbol: skipped ? "forward.circle" : "checkmark.circle",
+                    text: skipped ? "Skipped" : "Answered"
                 )
             } catch {
                 self?.failAnswering(request.id, error)
@@ -32,10 +36,12 @@ extension ChatViewModel {
         }
     }
 
-    private func finishAnswering(_ id: String, symbol: String, text: String) {
+    private func finishAnswering(_ id: String, toolID: String?, symbol: String, text: String) {
         answeringRequestIDs.remove(id)
         context.awaitingInput.resolve(requestID: id)
-        answered.append(AnsweredRequest(id: id, afterItemID: transcript.items.last?.id, symbol: symbol, text: text))
+        answered.append(AnsweredRequest(
+            id: id, afterItemID: transcript.items.last?.id, symbol: symbol, text: text, toolID: toolID
+        ))
         updateTranscript { $0.resolveRequest(id: id) }
         transcriptDidChange()
     }
