@@ -101,10 +101,22 @@ final class ModelControls {
     /// Fast mode as shown: only on a model that has it (a switch away from one drops it).
     var showsFast: Bool { fast && (capabilities?.fast ?? true) }
 
+    /// The model's friendly name, with its provider's name while another model the picker lists shares that name
+    /// ("Sonnet 4.6 · OpenRouter"); `nil` while no model is known. The header subtitle and the accessibility label.
+    var title: String? {
+        guard let model, !model.isEmpty else { return nil }
+        return ModelPickerContent.qualified(ModelDisplayName.displayName(model), by: providerQualifier)
+    }
+
     /// The text of the model pill; `nil` while no model is known.
     var pillLabel: String? {
         guard let model, !model.isEmpty else { return nil }
-        return ModelDisplayName.pillLabel(model, fastMode: showsFast)
+        return ModelPickerContent.qualified(ModelDisplayName.pillLabel(model, fastMode: showsFast), by: providerQualifier)
+    }
+
+    private var providerQualifier: String? {
+        guard let options = catalog.options(for: profile) else { return nil }
+        return ModelPickerContent.qualifier(for: current, in: options, preferences: filter.preferences)
     }
 
     /// Picks the user made before the chat had a session: what `session.create` should start with.
@@ -125,13 +137,21 @@ final class ModelControls {
         apply(model: model, provider: provider, reasoning: reasoningEffort, fast: fast)
     }
 
+    /// What the server reports replaces the pair, except where it proves nothing: a missing or `auto` provider never erases
+    /// the one we know, and the same model spelled differently (`4.6` for `4-6`) keeps the provider and the id we hold. Any
+    /// other model invalidates the provider, which belonged to the old one.
     private func apply(model: String?, provider: String?, reasoning: String?, fast: Bool?) {
+        let reported = ModelIdentity.specificProvider(provider)
         if let model, !model.isEmpty {
-            // A provider belongs to its model: a different model invalidates what was known.
-            if model != self.model { self.provider = nil }
-            self.model = model
+            let sameModel = self.model.map { ModelIdentity.sameModel($0, model) } == true
+            if sameModel, reported == nil, self.provider != nil {
+                // A silent report of the model we hold: the pair stands as it is.
+            } else {
+                if !sameModel { self.provider = nil }
+                self.model = model
+            }
         }
-        if let provider, !provider.isEmpty { self.provider = provider }
+        if let reported, !(Self.isBareCustom(reported) && self.provider.map(Self.isNamedCustom) == true) { self.provider = reported }
         if let reasoning {
             self.reasoning = ReasoningEffort(serverValue: reasoning)
             isReasoningKnown = true
@@ -139,6 +159,10 @@ final class ModelControls {
         if let fast { self.fast = fast }
         onChange?(remembered)
     }
+
+    /// `custom` names no provider of the catalog; `custom:<name>` does.
+    private static func isBareCustom(_ provider: String) -> Bool { provider.lowercased() == "custom" }
+    private static func isNamedCustom(_ provider: String) -> Bool { provider.lowercased().hasPrefix("custom:") }
 
     /// What the chat last showed, for the first frame of its next opening.
     struct Remembered: Codable, Equatable {
@@ -157,7 +181,7 @@ final class ModelControls {
     func seed(_ remembered: Remembered) {
         if let model = remembered.model, !model.isEmpty {
             self.model = model
-            provider = remembered.provider
+            provider = ModelIdentity.specificProvider(remembered.provider)
         }
         if let level = remembered.reasoning {
             reasoning = ReasoningEffort(serverValue: level)
@@ -175,7 +199,7 @@ final class ModelControls {
         let mine = modelGeneration
         let before = snapshot
         model = selection.model
-        provider = selection.provider.isEmpty ? nil : selection.provider
+        provider = ModelIdentity.specificProvider(selection.provider)
         message = nil
         inFlight += 1
         defer { inFlight -= 1 }
@@ -192,7 +216,7 @@ final class ModelControls {
             case let .applied(_, deferred):
                 onChange?(remembered)
                 if deferred {
-                    let name = ModelDisplayName.displayName(selection.model)
+                    let name = title ?? ModelDisplayName.displayName(selection.model)
                     message = Message(text: "\(name) applies from the next turn.", isInfo: true)
                 }
             case let .confirmationRequired(text):

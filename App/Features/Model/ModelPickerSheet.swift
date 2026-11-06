@@ -115,7 +115,7 @@ struct ModelPickerSheet: View {
                                 )
                             }
                         }
-                        .accessibilityIdentifier("model.row.\(row.model)")
+                        .accessibilityIdentifier("model.row.\(row.providerSlug)/\(row.model)")
                     }
                 } header: {
                     Text(section.title)
@@ -151,7 +151,7 @@ private struct ModelRow: View {
     var body: some View {
         HStack(spacing: Theme.Spacing.m) {
             VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                Text(row.title).font(.body).foregroundStyle(.primary)
+                Text(row.displayTitle).font(.body).foregroundStyle(.primary)
                 Text(row.model).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             }
             Spacer(minLength: Theme.Spacing.s)

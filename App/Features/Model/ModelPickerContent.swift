@@ -1,7 +1,8 @@
 import Foundation
 import HermesCore
 
-/// The model a picker marks as current. Either part may be unknown (`provider: "auto"` on a profile default).
+/// The model a picker marks as current: a (provider, model) pair whose provider may be unknown (`provider: "auto"` on a
+/// profile default).
 nonisolated struct CurrentModel: Equatable {
     var provider: String?
     var model: String?
@@ -20,11 +21,16 @@ nonisolated struct ModelPickerRow: Identifiable, Equatable {
     var capabilities: ModelCapabilities
     var isCurrent: Bool
     var isFavorite = false
+    /// The provider's name while another model the picker lists shares this row's display name ("Sonnet 4.6" of
+    /// OpenRouter and of Anthropic); `nil` when the name is unique.
+    var qualifier: String?
     /// Which section shows the row (a starred model appears once, under Favorites).
     var sectionID = ""
 
     var id: String { "\(sectionID)/\(providerSlug)/\(model)" }
     var selection: ModelSelection { ModelSelection(provider: providerSlug, model: model) }
+    /// The title with its provider when the name alone would not tell two models apart.
+    var displayTitle: String { ModelPickerContent.qualified(title, by: qualifier) }
 }
 
 nonisolated struct ModelPickerSection: Identifiable, Equatable {
@@ -66,41 +72,28 @@ nonisolated struct ModelManageSection: Identifiable, Equatable {
 }
 
 /// What the picker lists: Favorites first, then the authenticated providers' visible models, filtered by the search text,
-/// the current model always shown and marked.
+/// the current model always shown and marked. A model is the pair (provider, id): only the row of the provider that serves
+/// the current model is checked, and a title two providers share carries its provider's name.
 nonisolated enum ModelPickerContent {
     static func sections(
         options: ModelOptions, current: CurrentModel, query: String, preferences: ModelPreferences = ModelPreferences()
     ) -> [ModelPickerSection] {
         let tokens = query.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
-        let known = Set(options.providers.map(\.slug))
-        let pinnedProvider = current.provider.flatMap { known.contains($0) ? $0 : nil }
         let providers = preferences.catalog(options.authenticatedProviders)
-        let visibleKeys = preferences.visibleKeys(providers)
-        var marked = false
+        let shown = entries(providers, current: resolve(current, in: options, preferences: preferences), preferences: preferences)
 
         var rowsByProvider: [(provider: ModelProviderOption, rows: [ModelPickerRow])] = []
         for provider in providers {
             let providerText = "\(provider.slug) \(provider.name)".lowercased()
-            let families = ModelVisibility.collapseFamilies(provider.models)
-            let familyIDs = Set(families.map(\.id))
-            var rows: [ModelPickerRow] = []
-            for model in provider.models {
-                let title = ModelDisplayName.displayName(model)
-                let providerFits = pinnedProvider.map { $0 == provider.slug } ?? true
-                // Without a known provider the same model may appear under several: only the first is marked.
-                let isCurrent = current.model.map { matches(model, $0) } == true && providerFits && !marked
-                if isCurrent { marked = true }
-                // A `-fast` sibling follows its base's visibility; a snapshot folded into its alias shows only when current.
-                let baseID = familyIDs.contains(model) ? model : (families.first { $0.fastID == model }?.id)
-                let isShown = baseID.map { visibleKeys.contains(ModelVisibility.key(provider.slug, $0)) } ?? false
-                let isFavorite = preferences.isFavorite(provider: provider.slug, model: model)
-                guard isShown || isCurrent || isFavorite else { continue }
-                let haystack = "\(model) \(title) \(providerText)".lowercased()
-                guard tokens.allSatisfy(haystack.contains) else { continue }
-                rows.append(ModelPickerRow(
-                    providerSlug: provider.slug, model: model, title: title,
-                    capabilities: provider.capabilities(of: model), isCurrent: isCurrent, isFavorite: isFavorite
-                ))
+            let rows = shown.filter { $0.provider.slug == provider.slug }.compactMap { entry -> ModelPickerRow? in
+                let haystack = "\(entry.model) \(entry.title) \(providerText)".lowercased()
+                guard tokens.allSatisfy(haystack.contains) else { return nil }
+                let rivals = shown.filter { $0.title == entry.title && $0.provider.slug != provider.slug }.map(\.provider)
+                return ModelPickerRow(
+                    providerSlug: provider.slug, model: entry.model, title: entry.title,
+                    capabilities: provider.capabilities(of: entry.model), isCurrent: entry.isCurrent, isFavorite: entry.isFavorite,
+                    qualifier: rivals.isEmpty ? nil : name(of: provider, among: rivals)
+                )
             }
             rowsByProvider.append((provider, rows))
         }
@@ -164,22 +157,81 @@ nonisolated enum ModelPickerContent {
         }
     }
 
-    /// Capabilities of `model` from the catalog: under `provider` when it names a catalog provider, else wherever it is listed.
+    /// Capabilities of the model the pair names. Never borrowed from another provider: the pair resolves
+    /// (`ModelIdentity.resolve`) or the catalog says nothing.
     static func capabilities(in options: ModelOptions, provider: String?, model: String) -> ModelCapabilities? {
-        let rows = provider.flatMap { slug in options.providers.first { $0.slug == slug } }.map { [$0] } ?? options.providers
-        for row in rows {
-            if let exact = row.capabilities[model] { return exact }
-            if let key = row.capabilities.keys.first(where: { matches($0, model) }) { return row.capabilities[key] }
+        guard let selection = resolve(CurrentModel(provider: provider, model: model), in: options),
+              let row = options.providers.first(where: { $0.slug == selection.provider }) else { return nil }
+        return row.capabilities[selection.model]
+    }
+
+    /// The catalog's (provider, id) for the current model. Unauthenticated providers only count when the provider is named:
+    /// their lists are not offered, so they cannot make an unnamed model ambiguous.
+    static func resolve(
+        _ current: CurrentModel, in options: ModelOptions, preferences: ModelPreferences = ModelPreferences()
+    ) -> ModelSelection? {
+        guard let model = current.model else { return nil }
+        let named = ModelIdentity.specificProvider(current.provider) != nil
+        return ModelIdentity.resolve(
+            provider: current.provider, model: model,
+            in: preferences.catalog(named ? options.providers : options.authenticatedProviders)
+        )
+    }
+
+    /// "Sonnet 4.6 · OpenRouter": a title with the provider's name (`nil` leaves the title alone).
+    static func qualified(_ title: String, by qualifier: String?) -> String {
+        qualifier.map { "\(title) · \($0)" } ?? title
+    }
+
+    /// The provider to name beside the current model's title, when another model the picker lists under a different
+    /// provider has the same display name; `nil` when the name is unique or the provider is not known.
+    static func qualifier(for current: CurrentModel, in options: ModelOptions, preferences: ModelPreferences) -> String? {
+        guard let model = current.model, !model.isEmpty else { return nil }
+        let providers = preferences.catalog(options.authenticatedProviders)
+        let resolved = resolve(current, in: options, preferences: preferences)
+        guard let own = providers.first(where: { $0.slug == resolved?.provider })
+            ?? ModelIdentity.provider(matching: current.provider, in: options.providers) else { return nil }
+        let title = ModelDisplayName.displayName(model)
+        let rivals = entries(providers, current: resolved, preferences: preferences)
+            .filter { $0.title == title && $0.provider.slug != own.slug }.map(\.provider)
+        return rivals.isEmpty ? nil : name(of: own, among: rivals)
+    }
+
+    // MARK: Shown models
+
+    /// A model the picker lists: visible, starred, or the current one.
+    private struct Entry {
+        var provider: ModelProviderOption
+        var model: String
+        var title: String
+        var isCurrent: Bool
+        var isFavorite: Bool
+    }
+
+    private static func entries(
+        _ providers: [ModelProviderOption], current: ModelSelection?, preferences: ModelPreferences
+    ) -> [Entry] {
+        let visibleKeys = preferences.visibleKeys(providers)
+        return providers.flatMap { provider -> [Entry] in
+            let families = ModelVisibility.collapseFamilies(provider.models)
+            let familyIDs = Set(families.map(\.id))
+            return provider.models.compactMap { model in
+                let isCurrent = current == ModelSelection(provider: provider.slug, model: model)
+                // A `-fast` sibling follows its base's visibility; a snapshot folded into its alias shows only when current.
+                let baseID = familyIDs.contains(model) ? model : (families.first { $0.fastID == model }?.id)
+                let isShown = baseID.map { visibleKeys.contains(ModelVisibility.key(provider.slug, $0)) } ?? false
+                let isFavorite = preferences.isFavorite(provider: provider.slug, model: model)
+                guard isShown || isCurrent || isFavorite else { return nil }
+                return Entry(
+                    provider: provider, model: model, title: ModelDisplayName.displayName(model),
+                    isCurrent: isCurrent, isFavorite: isFavorite
+                )
+            }
         }
-        return nil
     }
 
-    /// Same model under the spellings the server mixes: provider prefix, case, `4.6` vs `4-6`.
-    static func matches(_ lhs: String, _ rhs: String) -> Bool {
-        normalized(lhs) == normalized(rhs)
-    }
-
-    private static func normalized(_ model: String) -> String {
-        ModelDisplayName.baseID(model).lowercased().replacingOccurrences(of: ".", with: "-")
+    /// The provider's display name; its slug when another provider offering the same title carries the same name.
+    private static func name(of provider: ModelProviderOption, among rivals: [ModelProviderOption]) -> String {
+        rivals.contains { $0.name == provider.name } ? provider.slug : provider.name
     }
 }

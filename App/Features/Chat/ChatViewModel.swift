@@ -86,6 +86,7 @@ final class ChatViewModel {
         makeRecorder: @escaping () -> any VoiceRecording,
         makeTranscriber: @escaping () -> any SpeechTranscribing,
         fallbackModel: String? = nil,
+        fallbackProvider: String? = nil,
         haptics: ComposerHaptics = .live,
         sleep: @escaping Sleep = Sleeper.real,
         coalescingInterval: Duration = .milliseconds(33),
@@ -108,24 +109,28 @@ final class ChatViewModel {
 
         let stored: String?
         let model: String?
+        let provider: String?
         switch target {
         case let .session(summary):
             untitled = SessionSummary.untitledTitle
             title = summary.title ?? untitled
             isPinned = summary.pinned
             model = summary.model
+            provider = nil  // a stored row names no provider: the snapshot or the resumed session tells
             stored = summary.id
         case .newChat:
             untitled = "New chat"
             title = untitled
             isPinned = false
             model = fallbackModel
+            provider = fallbackProvider
             stored = nil
         case let .bot(bot):
             untitled = bot.title
             title = bot.title
             isPinned = false
             model = bot.model
+            provider = bot.provider
             stored = bot.canonicalSession?.id
         }
         storedSessionID = stored
@@ -141,7 +146,7 @@ final class ChatViewModel {
             phase = stored == nil ? .ready : .loading
             presentation.animatesNewRows = stored == nil
         }
-        modelControls.adopt(model: model, provider: nil, reasoningEffort: nil, fast: nil)
+        modelControls.adopt(model: model, provider: provider, reasoningEffort: nil, fast: nil)
         modelControls.resolveRuntime = { [weak self] in try await self?.runtimeIDForModelChange() }
         // An existing chat opens showing what it showed last time (else its list row's model), not a default that flips.
         if let stored, let remembered = context.modelSnapshots.snapshot(for: SessionKey(id: stored, profile: target.profile)) {
@@ -186,11 +191,9 @@ final class ChatViewModel {
         return text.isEmpty ? "Thinking" : text
     }
 
-    /// The model's friendly name for the header ("claude-opus-4-6" → "Opus 4.6"); follows picks made on this screen.
-    var modelSubtitle: String? {
-        guard let model = modelControls.model, !model.isEmpty else { return nil }
-        return ModelDisplayName.displayName(model)
-    }
+    /// The model's friendly name for the header ("claude-opus-4-6" → "Opus 4.6", "Sonnet 4.6 · OpenRouter" while another
+    /// provider offers the same name); follows picks made on this screen.
+    var modelSubtitle: String? { modelControls.title }
 
     var isReconnecting: Bool {
         switch connection {

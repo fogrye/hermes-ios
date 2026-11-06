@@ -51,9 +51,9 @@ struct ModelPickerContentTests {
         let b = ModelPickerContent.sections(options: twice, current: CurrentModel(provider: "b", model: "shared"), query: "")
         #expect(b.map(\.slug) == ["b", "a"])
         #expect(b[0].rows[0].isCurrent && !b[1].rows[0].isCurrent)
-        // Provider unknown: the first listing wins, never two checkmarks.
+        // Provider unknown and two providers list it: no checkmark rather than a guess.
         let unknown = ModelPickerContent.sections(options: twice, current: CurrentModel(provider: nil, model: "shared"), query: "")
-        #expect(unknown.flatMap(\.rows).filter(\.isCurrent).count == 1)
+        #expect(!unknown.flatMap(\.rows).contains { $0.isCurrent })
     }
 
     @Test func capabilitiesComeFromTheNamedProviderOrAnywhere() {
@@ -63,12 +63,6 @@ struct ModelPickerContentTests {
         // The session reports its own spelling: prefix and dots resolve to the catalog's id.
         #expect(ModelPickerContent.capabilities(in: options, provider: "anthropic", model: "anthropic/claude-opus-5") != nil)
         #expect(ModelPickerContent.capabilities(in: options, provider: "nous", model: "nous/welcome")?.canDisableReasoning == true)
-        #expect(ModelPickerContent.capabilities(in: options, provider: "unknown-slug", model: "claude-opus-5")?.fast == true)
-    }
-
-    @Test func matchingToleratesPrefixCaseAndDots() {
-        #expect(ModelPickerContent.matches("anthropic/claude-opus-4.6", "claude-opus-4-6"))
-        #expect(ModelPickerContent.matches("Claude-Opus-5", "claude-opus-5"))
-        #expect(!ModelPickerContent.matches("claude-opus-5", "claude-opus-4-5"))
+        #expect(ModelPickerContent.capabilities(in: options, provider: "unknown-slug", model: "claude-opus-5") == nil, "no borrowing")
     }
 }

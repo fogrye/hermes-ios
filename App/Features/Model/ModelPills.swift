@@ -43,8 +43,8 @@ struct ModelPills: View {
     }
 
     private var accessibilityLabel: String {
-        guard let model = controls.model else { return "Model" }
-        return "Model: \(ModelDisplayName.displayName(model))"
+        guard let title = controls.title else { return "Model" }
+        return "Model: \(title)"
     }
 }
 

@@ -59,6 +59,8 @@ final class ChatHarness {
         transcriber: SpeechTranscribing = FakeTranscriber(result: .success("")),
         drafts: ChatDraftStore = ChatDraftStore(),
         modelSnapshots: ModelSnapshotStore? = nil,
+        fallbackModel: String? = nil,
+        fallbackProvider: String? = nil,
         configure: (FakeDashboard, FakeGateway) -> Void = { _, _ in },
         sleep: @escaping Sleep = { _ in }
     ) {
@@ -79,7 +81,8 @@ final class ChatHarness {
         )
         model = ChatViewModel(
             target: target, dashboard: dashboard, gateway: gateway, preferences: preferences, context: context,
-            makeRecorder: { recorder }, makeTranscriber: { transcriber }, haptics: .none, sleep: sleep
+            makeRecorder: { recorder }, makeTranscriber: { transcriber }, fallbackModel: fallbackModel,
+            fallbackProvider: fallbackProvider, haptics: .none, sleep: sleep
         )
     }
 

@@ -39,6 +39,8 @@ public struct ModelProviderOption: Hashable, Sendable, Decodable, Identifiable {
     public var isCurrent: Bool
     public var capabilities: [String: ModelCapabilities]
     public var featuredModels: [String]
+    /// Other spellings a session reports for this provider (`custom:<name>` for a provider the user defined).
+    public var aliases: [String]
 
     public var id: String { slug }
 
@@ -50,7 +52,8 @@ public struct ModelProviderOption: Hashable, Sendable, Decodable, Identifiable {
         authenticated: Bool = true,
         isCurrent: Bool = false,
         capabilities: [String: ModelCapabilities] = [:],
-        featuredModels: [String] = []
+        featuredModels: [String] = [],
+        aliases: [String] = []
     ) {
         self.slug = slug
         self.name = name ?? slug
@@ -60,6 +63,7 @@ public struct ModelProviderOption: Hashable, Sendable, Decodable, Identifiable {
         self.isCurrent = isCurrent
         self.capabilities = capabilities
         self.featuredModels = featuredModels
+        self.aliases = aliases
     }
 
     enum CodingKeys: String, CodingKey {
@@ -67,6 +71,7 @@ public struct ModelProviderOption: Hashable, Sendable, Decodable, Identifiable {
         case totalModels = "total_models"
         case isCurrent = "is_current"
         case featuredModels = "featured_models"
+        case aliases
     }
 
     public init(from decoder: any Decoder) throws {
@@ -79,6 +84,7 @@ public struct ModelProviderOption: Hashable, Sendable, Decodable, Identifiable {
         isCurrent = try c.decodeIfPresent(Bool.self, forKey: .isCurrent) ?? false
         capabilities = try c.decodeIfPresent([String: ModelCapabilities].self, forKey: .capabilities) ?? [:]
         featuredModels = try c.decodeIfPresent([String].self, forKey: .featuredModels) ?? []
+        aliases = (try? c.decodeIfPresent([String].self, forKey: .aliases)) ?? []
     }
 
     public func capabilities(of model: String) -> ModelCapabilities {

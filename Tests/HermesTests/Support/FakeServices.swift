@@ -63,6 +63,8 @@ final class FakeDashboard: DashboardServicing {
         var modelOptionsResult: Result<ModelOptions, any Error> = .success(FakeDashboard.sampleModelOptions)
         /// Held (after the call was recorded) until the gate opens.
         var modelOptionsGate: AsyncGate?
+        /// `profile` of every `modelOptions` call, in order.
+        var modelOptionsProfiles: [String?] = []
         var skillsResult: Result<[SkillInfo], any Error> = .success([])
         var soulResult: Result<String, any Error> = .success("")
         var deleteProfileResult: Result<ProfileDeletion, any Error> = .success(ProfileDeletion())
@@ -131,6 +133,7 @@ final class FakeDashboard: DashboardServicing {
     func modelOptions(profile: String?) async throws -> ModelOptions {
         let (gate, outcome) = state.withLock { state -> (AsyncGate?, Result<ModelOptions, any Error>) in
             state.calls.append("modelOptions")
+            state.modelOptionsProfiles.append(profile)
             return (state.modelOptionsGate, state.modelOptionsResult)
         }
         await gate?.wait()
@@ -219,7 +222,8 @@ final class FakeGateway: GatewayServicing {
         var clarifyAnswers: [(id: String, answers: [String: String]?)] = []
         /// Overrides of every `createSession` call.
         var createOverrides: [SessionOverrides] = []
-        /// What `resumeSession` reports about the session's provider, reasoning level and speed.
+        /// What `resumeSession` reports about the session's model (default "test-model"), provider, reasoning level and speed.
+        var resumeModel: String?
         var resumeProvider: String?
         var resumeReasoning: String?
         var resumeFast: Bool?
@@ -362,7 +366,7 @@ final class FakeGateway: GatewayServicing {
             state.calls.append("resume(\(storedID))")
             if let error = state.resumeError { return (state.resumeGate, .failure(error)) }
             let live = LiveSession(
-                runtimeID: "rt-\(storedID)", storedID: storedID, running: state.resumeRunning, model: "test-model",
+                runtimeID: "rt-\(storedID)", storedID: storedID, running: state.resumeRunning, model: state.resumeModel ?? "test-model",
                 provider: state.resumeProvider, reasoningEffort: state.resumeReasoning, fast: state.resumeFast,
                 openRequests: state.resumeOpenRequests
             )

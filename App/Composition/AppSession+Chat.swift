@@ -26,7 +26,8 @@ extension AppSession {
             context: context,
             makeRecorder: { media.makeRecorder() },
             makeTranscriber: { media.makeTranscriber(preferences.dictationEngine, dashboard, profile) },
-            fallbackModel: profile == nil ? settings.modelName : bots.bot(named: profile ?? "")?.model
+            fallbackModel: profile == nil ? settings.modelName : bots.bot(named: profile ?? "")?.model,
+            fallbackProvider: profile == nil ? settings.modelInfo?.provider : bots.bot(named: profile ?? "")?.provider
         )
     }
 }
