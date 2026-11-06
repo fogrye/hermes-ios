@@ -2,15 +2,14 @@ import SwiftUI
 
 /// Small filled dot; `pulsing` adds an expanding halo. Colors carry meaning app-wide: `Theme.working` (blue) while an
 /// agent does something, `Theme.needsInput` (yellow) while it waits for the user.
-/// The halo is a repeating linear animation the render server runs on its own, so a pulsing dot costs the main thread
-/// nothing per frame (a per-frame `TimelineView` kept the whole view graph updating at the display rate).
+/// The halo is a Core Animation animation on a layer (`HaloView`), so the render server runs it and a pulsing dot costs
+/// the app nothing per frame (SwiftUI's `repeatForever` keeps a display link busy in the app: about 2.5 % of a core).
 struct StatusDot: View {
     var color: Color
     var pulsing = false
     var size: CGFloat = 9
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var expanded = false
 
     private static let period: TimeInterval = 1.3
 
@@ -20,12 +19,9 @@ struct StatusDot: View {
             .frame(width: size, height: size)
             .overlay {
                 if pulsing && !reduceMotion {
-                    Circle()
-                        .stroke(color.opacity(0.6), lineWidth: 2)
-                        .scaleEffect(expanded ? 2.2 : 1)
-                        .opacity(expanded ? 0 : 0.9)
-                        .animation(.linear(duration: Self.period).repeatForever(autoreverses: false), value: expanded)
-                        .onAppear { expanded = true }
+                    HaloView(color: color, diameter: size, period: Self.period)
+                        .frame(width: size * 2.2, height: size * 2.2)
+                        .allowsHitTesting(false)
                 }
             }
             .frame(width: size * 2.2, height: size * 2.2)

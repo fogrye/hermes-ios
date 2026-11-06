@@ -49,7 +49,9 @@ struct ReasoningRow: View, Equatable {
                     }
                 }
                 .padding(.leading, Theme.Spacing.l + Theme.Spacing.xs)
-                .disclosureTransition()
+                // The live preview leaves when the reasoning ends, not by a tap: the answer below takes its place at
+                // once (a row animates its own content, not the rows around it), so it must not fade out under it.
+                .disclosureTransition(animatesRemoval: !(block.isStreaming && !isExpanded))
             }
         }
         .animation(.smooth(duration: 0.25), value: showsBody)

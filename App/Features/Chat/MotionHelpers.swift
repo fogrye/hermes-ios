@@ -2,16 +2,20 @@ import SwiftUI
 
 /// Disclosure content fades in and out; it scales slightly from its top edge unless Reduce Motion is on.
 private struct DisclosureTransition: ViewModifier {
+    var animatesRemoval: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
-        content.transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
+        let shown: AnyTransition = reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.98, anchor: .top))
+        content.transition(.asymmetric(insertion: shown, removal: animatesRemoval ? shown : .identity))
     }
 }
 
 extension View {
-    func disclosureTransition() -> some View {
-        modifier(DisclosureTransition())
+    /// `animatesRemoval: false` for content that leaves without the rows below moving with it (see `ReasoningRow`): a
+    /// fading ghost would sit over the rows that already took its place.
+    func disclosureTransition(animatesRemoval: Bool = true) -> some View {
+        modifier(DisclosureTransition(animatesRemoval: animatesRemoval))
     }
 }
 
@@ -22,17 +26,16 @@ struct PulsingDot: View {
     var isActive = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var dimmed = false
 
     var body: some View {
-        Circle()
-            .fill(color)
-            .frame(width: size, height: size)
-            .opacity(isActive && !reduceMotion && dimmed ? 0.35 : 1)
-            .onAppear {
-                guard isActive, !reduceMotion else { return }
-                withAnimation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true)) { dimmed = true }
+        Group {
+            if isActive && !reduceMotion {
+                BreathingDot(color: color, size: size, dimmedOpacity: 0.35, duration: 0.7)
+            } else {
+                Circle().fill(color).frame(width: size, height: size)
             }
-            .accessibilityHidden(true)
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
     }
 }

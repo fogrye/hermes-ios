@@ -70,6 +70,9 @@ final class ChatViewModel {
     var answeringRequestIDs: Set<String> = []
     /// Bumped on every user send (the view scrolls to the bottom).
     var sendCount = 0
+    /// The transcript holds a user message the server has (Undo needs one). Mirrored in `transcriptDidChange` so the
+    /// "…" menu does not read the whole transcript, which changes with every streamed batch.
+    private(set) var hasSentUserMessage = false
     /// One-shot error text for a toast (set by failed actions).
     var errorMessage: String?
 
@@ -457,6 +460,7 @@ final class ChatViewModel {
         if !composer.hasConversation {
             composer.hasConversation = transcript.items.contains { if case .user = $0 { true } else { false } }
         }
+        hasSentUserMessage = lastSentUserMessage != nil
         drainQueueIfIdle()
     }
 

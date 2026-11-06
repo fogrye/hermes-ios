@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Sweeps a soft highlight across any view while `active` (a "working on it" affordance). Static dimming under Reduce Motion.
-/// Driven by a `TimelineView`, so it restarts cleanly whenever `active` flips or the view re-enters the screen.
+/// The sweep is a layer animation on a mask (`ShimmerSweep`), run by the render server: nothing is evaluated per frame.
 struct ShimmerModifier: ViewModifier {
     var active: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -13,18 +13,7 @@ struct ShimmerModifier: ViewModifier {
             if reduceMotion {
                 content.opacity(0.6)
             } else {
-                TimelineView(.animation) { timeline in
-                    let elapsed = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: Self.period)
-                    // The highlight's centre travels from just left of the view to just right of it, so something is always lit.
-                    let center = -0.3 + 1.6 * elapsed / Self.period
-                    content.mask {
-                        LinearGradient(
-                            colors: [.black.opacity(0.5), .black, .black.opacity(0.5)],
-                            startPoint: UnitPoint(x: center - 0.5, y: 0.5),
-                            endPoint: UnitPoint(x: center + 0.5, y: 0.5)
-                        )
-                    }
-                }
+                content.mask { ShimmerSweep(period: Self.period) }
             }
         } else {
             content

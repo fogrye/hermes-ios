@@ -7,9 +7,7 @@ struct ChatView: View {
     let model: ChatViewModel
 
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.connectionStatus) private var connectionStatus
     @Environment(\.openChat) private var openChat
-    @Environment(\.openAgent) private var openAgent
     @State private var viewing: MessageAttachment?
     @State private var selecting: SelectableText?
     @State private var toast: ToastMessage?
@@ -100,28 +98,7 @@ struct ChatView: View {
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .principal) {
-            if case let .bot(bot) = model.target {
-                BotChatHeader(model: model, bot: bot)
-            } else {
-                VStack(spacing: 0) {
-                    Text(model.title)
-                        .font(.headline)
-                        .lineLimit(1)
-                        .contentTransition(.interpolate)
-                    // The subtitle line is always laid out (a blank one while the model is unknown): the title never
-                    // moves when the model name arrives.
-                    Text(connectionStatus?.display?.text ?? model.modelSubtitle ?? " ")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .contentTransition(.opacity)
-                }
-                .animation(.smooth(duration: 0.3), value: model.title)
-                .animation(.smooth(duration: 0.3), value: model.modelSubtitle)
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("chat.title")
-            }
+            ChatToolbarTitle(model: model)
         }
         if model.controls.meter != nil || model.hasSession {
             ToolbarItem(placement: .topBarTrailing) {
@@ -133,41 +110,15 @@ struct ChatView: View {
         }
         if model.hasSession {
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    if case let .bot(bot) = model.target {
-                        Button("Agent Settings", systemImage: "slider.horizontal.3") { openAgent(bot.name) }
-                            .accessibilityIdentifier("chat.menu.agent")
-                        Divider()
-                    }
-                    Button("Context Usage", systemImage: "gauge.with.dots.needle.33percent") { showsContext = true }
-                        .accessibilityIdentifier("chat.menu.context")
-                    Button("Goal…", systemImage: "target") { Task { await model.showGoal() } }
-                        .accessibilityIdentifier("chat.menu.goal")
-                    Button("Compress Context…", systemImage: "arrow.down.right.and.arrow.up.left") { model.requestCompress() }
-                        .disabled(model.isRunning || model.controls.isCompressing)
-                        .accessibilityIdentifier("chat.menu.compress")
-                    Button("Undo Last Turn…", systemImage: "arrow.uturn.backward") { model.requestUndo() }
-                        .disabled(!model.canRewind || model.lastSentUserMessage == nil)
-                        .accessibilityIdentifier("chat.menu.undo")
-                    Button("Branch Chat", systemImage: "arrow.triangle.branch") { Task { await model.branchChat() } }
-                        .accessibilityIdentifier("chat.menu.branch")
-                    if model.canManageSession {
-                        Divider()
-                        Button("Rename", systemImage: "pencil") {
-                            renameText = model.title == SessionSummary.untitledTitle ? "" : model.title
-                            isRenaming = true
-                        }
-                        Button(model.isPinned ? "Unpin" : "Pin", systemImage: model.isPinned ? "pin.slash" : "pin") {
-                            Task { await model.togglePinned() }
-                        }
-                        Divider()
-                        Button("Delete", systemImage: "trash", role: .destructive) { isConfirmingDelete = true }
-                    }
-                } label: {
-                    Image(systemName: "ellipsis")
-                }
-                .accessibilityLabel("Chat options")
-                .accessibilityIdentifier("chat.menu")
+                ChatOptionsMenu(
+                    model: model,
+                    showContext: { showsContext = true },
+                    rename: {
+                        renameText = model.title == SessionSummary.untitledTitle ? "" : model.title
+                        isRenaming = true
+                    },
+                    confirmDelete: { isConfirmingDelete = true }
+                )
             }
         }
     }
@@ -219,5 +170,83 @@ struct ChatView: View {
         case let .rewind(_, laterTurns):
             "This also removes the \(laterTurns) newer message\(laterTurns == 1 ? "" : "s") you sent after it, with their replies."
         }
+    }
+}
+
+/// The title and subtitle (or the Bot Chat header) in the navigation bar. A view of its own: it reads the title, the
+/// model and the connection status, so a streamed batch (which changes none of them) does not re-evaluate the screen.
+private struct ChatToolbarTitle: View {
+    let model: ChatViewModel
+    @Environment(\.connectionStatus) private var connectionStatus
+
+    var body: some View {
+        if case let .bot(bot) = model.target {
+            BotChatHeader(model: model, bot: bot)
+        } else {
+            VStack(spacing: 0) {
+                Text(model.title)
+                    .font(.headline)
+                    .lineLimit(1)
+                    .contentTransition(.interpolate)
+                // The subtitle line is always laid out (a blank one while the model is unknown): the title never
+                // moves when the model name arrives.
+                Text(connectionStatus?.display?.text ?? model.modelSubtitle ?? " ")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .contentTransition(.opacity)
+            }
+            .animation(.smooth(duration: 0.3), value: model.title)
+            .animation(.smooth(duration: 0.3), value: model.modelSubtitle)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("chat.title")
+        }
+    }
+}
+
+/// The "…" menu. A view of its own on purpose: Undo's enabled state reads the transcript (`canRewind`,
+/// `lastSentUserMessage`, `isRunning`), and read from the screen's body that made the whole chrome and the composer
+/// re-evaluate with every streamed batch. It reads the mirrors (`isRunningMirror`, `canUndoFromMenu`) instead.
+private struct ChatOptionsMenu: View {
+    let model: ChatViewModel
+    let showContext: () -> Void
+    let rename: () -> Void
+    let confirmDelete: () -> Void
+    @Environment(\.openAgent) private var openAgent
+
+    var body: some View {
+        Menu {
+            if case let .bot(bot) = model.target {
+                Button("Agent Settings", systemImage: "slider.horizontal.3") { openAgent(bot.name) }
+                    .accessibilityIdentifier("chat.menu.agent")
+                Divider()
+            }
+            Button("Context Usage", systemImage: "gauge.with.dots.needle.33percent", action: showContext)
+                .accessibilityIdentifier("chat.menu.context")
+            Button("Goal…", systemImage: "target") { Task { await model.showGoal() } }
+                .accessibilityIdentifier("chat.menu.goal")
+            Button("Compress Context…", systemImage: "arrow.down.right.and.arrow.up.left") { model.requestCompress() }
+                .disabled(model.isRunningMirror || model.controls.isCompressing)
+                .accessibilityIdentifier("chat.menu.compress")
+            Button("Undo Last Turn…", systemImage: "arrow.uturn.backward") { model.requestUndo() }
+                .disabled(!model.canUndoFromMenu)
+                .accessibilityIdentifier("chat.menu.undo")
+            Button("Branch Chat", systemImage: "arrow.triangle.branch") { Task { await model.branchChat() } }
+                .accessibilityIdentifier("chat.menu.branch")
+            if model.canManageSession {
+                Divider()
+                Button("Rename", systemImage: "pencil", action: rename)
+                Button(model.isPinned ? "Unpin" : "Pin", systemImage: model.isPinned ? "pin.slash" : "pin") {
+                    Task { await model.togglePinned() }
+                }
+                Divider()
+                Button("Delete", systemImage: "trash", role: .destructive, action: confirmDelete)
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+        }
+        .accessibilityLabel("Chat options")
+        .accessibilityIdentifier("chat.menu")
     }
 }

@@ -174,6 +174,13 @@ extension ChatViewModel {
     /// A rewind needs an idle chat with a loaded transcript.
     var canRewind: Bool { !isRunning && phase == .ready && !controls.isRewinding && controls.editing == nil }
 
+    /// What the "…" menu reads instead of the transcript (`isRunning`, `lastSentUserMessage`): both come from mirrors
+    /// `transcriptDidChange` keeps, so a streamed batch does not re-evaluate the menu.
+    var isRunningMirror: Bool { composer.isTurnRunning }
+    var canUndoFromMenu: Bool {
+        !composer.isTurnRunning && phase == .ready && !controls.isRewinding && controls.editing == nil && hasSentUserMessage
+    }
+
     /// Menu "Regenerate" on a reply (or Retry on an error): runs the user turn before `itemID` again.
     func requestRegenerate(fromItem itemID: String) {
         guard canRewind, let message = userMessage(before: itemID) else { return }
