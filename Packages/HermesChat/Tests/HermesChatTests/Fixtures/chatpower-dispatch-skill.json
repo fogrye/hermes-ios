@@ -1,0 +1,6 @@
+{
+ "type": "skill",
+ "message": "[IMPORTANT: The user has invoked the \"apple-notes\" skill, indicating they want you to follow its instructions. The full skill content is loaded below.]\n\n---\nname: apple-notes\ndescription: \"Manage Apple Notes via memo CLI: create, search, edit.\"\nversion: 1.0.1\nauthor: Hermes Agent\nlicense: MIT\nplatforms: [macos]\nmetadata:\n  hermes:\n    tags: [Notes, Apple, macOS, note-taking]\n    related_skills: [obsidian]\nprerequisites:\n  commands: [memo]\n---\n\n# Apple Notes\n\nUse `memo` to manage Apple Notes directly from the terminal. Notes sync across all Apple devices via iCloud.\n\n## Prerequisites\n\n- **macOS",
+ "name": "apple-notes",
+ "display": "/apple-notes list my notes"
+}

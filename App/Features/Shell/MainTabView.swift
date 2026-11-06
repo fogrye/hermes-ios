@@ -64,6 +64,7 @@ struct MainTabView: View {
         .onChange(of: scenePhase) { _, phase in session.scenePhaseChanged(isActive: phase == .active) }
         .environment(\.connectionStatus, session.status)
         .environment(\.awaitingInput, session.awaitingInput)
+        .environment(\.openChat, OpenChatAction { target, replacing in openChat(target, replacing: replacing) })
         .environment(\.newAgent, NewAgentAction { cloneFrom in newAgentSeed = NewAgentSeed(cloneFrom: cloneFrom) })
         .sheet(item: $newAgentSeed) { seed in
             NewAgentView(model: session.makeNewAgentModel(cloneFrom: seed.cloneFrom)) { agent, notice in
@@ -73,6 +74,20 @@ struct MainTabView: View {
                 botsPath.append(ChatTarget.bot(agent))
                 if let notice { session.bots.toast = .error(notice) }
             }
+        }
+    }
+
+    /// Pushes `target` onto the selected tab's stack; `replacing` swaps the chat that asked for it.
+    private func openChat(_ target: ChatTarget, replacing: Bool) {
+        func push(_ path: inout NavigationPath) {
+            if replacing, !path.isEmpty { path.removeLast() }
+            path.append(target)
+        }
+        switch selection {
+        case .chats: push(&chatsPath)
+        case .bots: push(&botsPath)
+        case .scheduled: push(&scheduledPath)
+        case .settings: break
         }
     }
 }

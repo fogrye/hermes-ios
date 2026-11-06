@@ -8,17 +8,19 @@ struct ChatView: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.connectionStatus) private var connectionStatus
+    @Environment(\.openChat) private var openChat
     @State private var viewing: MessageAttachment?
     @State private var selecting: SelectableText?
     @State private var toast: ToastMessage?
     @State private var isRenaming = false
     @State private var renameText = ""
     @State private var isConfirmingDelete = false
+    @State private var showsContext = false
 
     var body: some View {
         ChatTranscriptView(model: model, viewing: $viewing, selecting: $selecting)
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                ComposerView(model: model.composer, onSend: model.send, onStop: model.stop)
+                ComposerView(model: model.composer, controls: model.controls, actions: composerActions)
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbarVisibility(.hidden, for: .tabBar)
@@ -31,6 +33,29 @@ struct ChatView: View {
                 guard let message else { return }
                 toast = .error(message)
                 model.errorMessage = nil
+            }
+            .onChange(of: model.controls.notice) { _, notice in
+                guard let notice else { return }
+                toast = .info(notice)
+                model.controls.notice = nil
+            }
+            .onChange(of: model.controls.navigation) { _, navigation in
+                guard let navigation else { return }
+                model.controls.navigation = nil
+                switch navigation {
+                case .replaceWithNewChat: openChat(.newChat(profile: model.target.profile), replacingCurrent: true)
+                case let .push(target): openChat(target)
+                }
+            }
+            .sheet(isPresented: $showsContext) { ContextSheet(model: model) }
+            .sheet(item: commandOutput) { CommandOutputSheet(output: $0) }
+            .confirmationDialog(
+                confirmationTitle, isPresented: isConfirmingControl, titleVisibility: .visible, presenting: model.controls.confirmation
+            ) { confirmation in
+                Button(confirmationButton(for: confirmation), role: .destructive) { model.confirm(confirmation) }
+                    .accessibilityIdentifier("chat.confirm")
+            } message: { confirmation in
+                Text(confirmationMessage(for: confirmation))
             }
             .background { DraftPersistence(composer: model.composer, save: model.saveDraft) }
             .toolbarVisibility(viewing == nil ? .automatic : .hidden, for: .navigationBar)
@@ -83,24 +108,94 @@ struct ChatView: View {
             .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier("chat.title")
         }
-        if model.canManageSession {
+        if model.controls.meter != nil || model.hasSession {
+            ToolbarItem(placement: .topBarTrailing) {
+                if let meter = model.controls.meter {
+                    Button { showsContext = true } label: { ContextGauge(meter: meter) }
+                        .accessibilityIdentifier("chat.context")
+                }
+            }
+        }
+        if model.hasSession {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Button("Rename", systemImage: "pencil") {
-                        renameText = model.title == SessionSummary.untitledTitle ? "" : model.title
-                        isRenaming = true
+                    Button("Context Usage", systemImage: "gauge.with.dots.needle.33percent") { showsContext = true }
+                        .accessibilityIdentifier("chat.menu.context")
+                    Button("Compress Context…", systemImage: "arrow.down.right.and.arrow.up.left") { model.requestCompress() }
+                        .disabled(model.isRunning || model.controls.isCompressing)
+                        .accessibilityIdentifier("chat.menu.compress")
+                    Button("Undo Last Turn…", systemImage: "arrow.uturn.backward") { model.requestUndo() }
+                        .disabled(!model.canRewind || model.lastSentUserMessage == nil)
+                        .accessibilityIdentifier("chat.menu.undo")
+                    Button("Branch Chat", systemImage: "arrow.triangle.branch") { Task { await model.branchChat() } }
+                        .accessibilityIdentifier("chat.menu.branch")
+                    if model.canManageSession {
+                        Divider()
+                        Button("Rename", systemImage: "pencil") {
+                            renameText = model.title == SessionSummary.untitledTitle ? "" : model.title
+                            isRenaming = true
+                        }
+                        Button(model.isPinned ? "Unpin" : "Pin", systemImage: model.isPinned ? "pin.slash" : "pin") {
+                            Task { await model.togglePinned() }
+                        }
+                        Divider()
+                        Button("Delete", systemImage: "trash", role: .destructive) { isConfirmingDelete = true }
                     }
-                    Button(model.isPinned ? "Unpin" : "Pin", systemImage: model.isPinned ? "pin.slash" : "pin") {
-                        Task { await model.togglePinned() }
-                    }
-                    Divider()
-                    Button("Delete", systemImage: "trash", role: .destructive) { isConfirmingDelete = true }
                 } label: {
                     Image(systemName: "ellipsis")
                 }
                 .accessibilityLabel("Chat options")
                 .accessibilityIdentifier("chat.menu")
             }
+        }
+    }
+
+    // MARK: Composer and confirmations
+
+    private var composerActions: ComposerActions {
+        ComposerActions(
+            send: model.send, stop: model.stop, sendVia: { model.sendWhileBusy($0) }, cancelEdit: model.cancelEdit,
+            editQueued: model.editQueued, deleteQueued: model.deleteQueued, steerQueued: model.steerQueued,
+            resumeQueue: model.resumeQueue
+        )
+    }
+
+    private var commandOutput: Binding<CommandOutput?> {
+        Binding(get: { model.controls.commandOutput }, set: { model.controls.commandOutput = $0 })
+    }
+
+    private var isConfirmingControl: Binding<Bool> {
+        Binding(
+            get: { model.controls.confirmation != nil },
+            set: { if !$0 { model.controls.confirmation = nil } }
+        )
+    }
+
+    private var confirmationTitle: String {
+        switch model.controls.confirmation {
+        case .undo?: "Undo last turn?"
+        case .compress?: "Compress context?"
+        case let .rewind(request, _)?: request.kind == .edit ? "Edit and resend?" : "Regenerate from here?"
+        case nil: ""
+        }
+    }
+
+    private func confirmationButton(for confirmation: ControlConfirmation) -> String {
+        switch confirmation {
+        case .undo: "Undo"
+        case .compress: "Compress"
+        case let .rewind(request, _): request.kind == .edit ? "Edit & Resend" : "Regenerate"
+        }
+    }
+
+    private func confirmationMessage(for confirmation: ControlConfirmation) -> String {
+        switch confirmation {
+        case .undo:
+            "Removes your last message and Hermes's reply. The message goes back into the composer."
+        case .compress:
+            "Older messages are summarized to free up space. This can't be undone."
+        case let .rewind(_, laterTurns):
+            "This also removes the \(laterTurns) newer message\(laterTurns == 1 ? "" : "s") you sent after it, with their replies."
         }
     }
 }

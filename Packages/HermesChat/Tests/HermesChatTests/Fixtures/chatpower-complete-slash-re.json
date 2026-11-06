@@ -1,0 +1,665 @@
+{
+ "items": [
+  {
+   "text": "new",
+   "display": "/new",
+   "meta": "Start a new session (fresh session ID + history) (usage: /new [name])",
+   "kind": "command"
+  },
+  {
+   "text": "reset",
+   "display": "/reset",
+   "meta": "Start a new session (fresh session ID + history) (alias for /new)",
+   "kind": "command"
+  },
+  {
+   "text": "save",
+   "display": "/save",
+   "meta": "Export the current conversation (bare /save shows usage) (usage: /save <json|md|html> [filename] [redact])",
+   "kind": "command"
+  },
+  {
+   "text": "retry",
+   "display": "/retry",
+   "meta": "Retry the last message (resend to agent)",
+   "kind": "command"
+  },
+  {
+   "text": "undo",
+   "display": "/undo",
+   "meta": "Back up N user turns and re-prompt (default 1) (usage: /undo [N])",
+   "kind": "command"
+  },
+  {
+   "text": "title",
+   "display": "/title",
+   "meta": "Set a title for the current session (usage: /title [name])",
+   "kind": "command"
+  },
+  {
+   "text": "branch",
+   "display": "/branch",
+   "meta": "Branch the current session (new thread on Discord/Telegram/Slack/Matrix; --here stays here) (usage: /branch [--here] [name])",
+   "kind": "command"
+  },
+  {
+   "text": "fork",
+   "display": "/fork",
+   "meta": "Branch the current session (new thread on Discord/Telegram/Slack/Matrix; --here stays here) (alias for /branch)",
+   "kind": "command"
+  },
+  {
+   "text": "compress",
+   "display": "/compress",
+   "meta": "Compress conversation context (add 'here [N]' to keep recent N turns; --preview shows what would happen) (usage: /compress [here [N] | focus topic | --preview|--dry-run])",
+   "kind": "command"
+  },
+  {
+   "text": "compact",
+   "display": "/compact",
+   "meta": "Compress conversation context (add 'here [N]' to keep recent N turns; --preview shows what would happen) (alias for /compress)",
+   "kind": "command"
+  },
+  {
+   "text": "rollback",
+   "display": "/rollback",
+   "meta": "List or restore filesystem checkpoints (restores keep your hand-edits; --all overrides) (usage: /rollback [number] [--all])",
+   "kind": "command"
+  },
+  {
+   "text": "stop",
+   "display": "/stop",
+   "meta": "Kill all running background processes",
+   "kind": "command"
+  },
+  {
+   "text": "bg",
+   "display": "/bg",
+   "meta": "Run a prompt in a separate background session (usage: /bg <prompt>)",
+   "kind": "command"
+  },
+  {
+   "text": "btw",
+   "display": "/btw",
+   "meta": "Ask a side question about the current conversation without interrupting it (usage: /btw <question>)",
+   "kind": "command"
+  },
+  {
+   "text": "agents",
+   "display": "/agents",
+   "meta": "Show active agents and running tasks",
+   "kind": "command"
+  },
+  {
+   "text": "tasks",
+   "display": "/tasks",
+   "meta": "Show active agents and running tasks (alias for /agents)",
+   "kind": "command"
+  },
+  {
+   "text": "queue",
+   "display": "/queue",
+   "meta": "Queue a prompt for the next turn, or list/edit/rm/move/clear queued prompts (usage: /queue [<prompt>|list|edit N <prompt>|rm N|move A B|clear])",
+   "kind": "command"
+  },
+  {
+   "text": "q",
+   "display": "/q",
+   "meta": "Queue a prompt for the next turn, or list/edit/rm/move/clear queued prompts (alias for /queue)",
+   "kind": "command"
+  },
+  {
+   "text": "steer",
+   "display": "/steer",
+   "meta": "Inject a message after the next tool call without interrupting (usage: /steer <prompt>)",
+   "kind": "command"
+  },
+  {
+   "text": "s",
+   "display": "/s",
+   "meta": "Inject a message after the next tool call without interrupting (alias for /steer)",
+   "kind": "command"
+  },
+  {
+   "text": "goal",
+   "display": "/goal",
+   "meta": "Set a standing goal Hermes works on across turns until achieved (usage: /goal [text | -- <text> | draft <text> | show | gate add <cmd> | pause | resume | clear | status | wait <pid> | unwait])",
+   "kind": "command"
+  },
+  {
+   "text": "heartbeat",
+   "display": "/heartbeat",
+   "meta": "Set a recurring prompt that re-enters this session when idle (usage: /heartbeat [every <interval> <prompt> | status | pause | resume | clear])",
+   "kind": "command"
+  },
+  {
+   "text": "hb",
+   "display": "/hb",
+   "meta": "Set a recurring prompt that re-enters this session when idle (alias for /heartbeat)",
+   "kind": "command"
+  },
+  {
+   "text": "refine",
+   "display": "/refine",
+   "meta": "Review this conversation now and save lessons to memory/skills (usage: /refine [focus instructions])",
+   "kind": "command"
+  },
+  {
+   "text": "review",
+   "display": "/review",
+   "meta": "Spawn an independent subagent to review the work just discussed (PR, code, docs) (usage: /review [review instructions])",
+   "kind": "command"
+  },
+  {
+   "text": "loop",
+   "display": "/loop",
+   "meta": "Re-run a prompt on a recurring interval in this session (usage: /loop [interval] <prompt> [--times N] [--until <condition>] | status | pause | resume | stop)",
+   "kind": "command"
+  },
+  {
+   "text": "proactive",
+   "display": "/proactive",
+   "meta": "Re-run a prompt on a recurring interval in this session (alias for /loop)",
+   "kind": "command"
+  },
+  {
+   "text": "plan",
+   "display": "/plan",
+   "meta": "Write a markdown implementation plan to .hermes/plans/ without executing anything (usage: /plan [task])",
+   "kind": "command"
+  },
+  {
+   "text": "moa",
+   "display": "/moa",
+   "meta": "Run one prompt through the default Mixture of Agents preset, then restore your model (usage: /moa <prompt>)",
+   "kind": "command"
+  },
+  {
+   "text": "subgoal",
+   "display": "/subgoal",
+   "meta": "Add or manage extra criteria on the active goal (usage: /subgoal [text | remove N | clear])",
+   "kind": "command"
+  },
+  {
+   "text": "status",
+   "display": "/status",
+   "meta": "Show session, model, token, and context info",
+   "kind": "command"
+  },
+  {
+   "text": "egress",
+   "display": "/egress",
+   "meta": "Show Docker egress proxy status (usage: /egress [status])",
+   "kind": "command"
+  },
+  {
+   "text": "context",
+   "display": "/context",
+   "meta": "Show detailed context window view with usage gauge, category breakdown, compression stats, and throughput (usage: /context [all])",
+   "kind": "command"
+  },
+  {
+   "text": "ctx",
+   "display": "/ctx",
+   "meta": "Show detailed context window view with usage gauge, category breakdown, compression stats, and throughput (alias for /context)",
+   "kind": "command"
+  },
+  {
+   "text": "resume",
+   "display": "/resume",
+   "meta": "Resume a previously-named session (usage: /resume [name])",
+   "kind": "command"
+  },
+  {
+   "text": "sessions",
+   "display": "/sessions",
+   "meta": "Browse and resume previous sessions",
+   "kind": "command"
+  },
+  {
+   "text": "model",
+   "display": "/model",
+   "meta": "Switch model (session-scoped; --global to persist) (usage: /model [model|reset] [--provider name] [--reasoning level] [--global|--session] [--refresh])",
+   "kind": "command"
+  },
+  {
+   "text": "codex-runtime",
+   "display": "/codex-runtime",
+   "meta": "Toggle codex app-server runtime for OpenAI/Codex models (usage: /codex-runtime [auto|codex_app_server])",
+   "kind": "command"
+  },
+  {
+   "text": "codex_runtime",
+   "display": "/codex_runtime",
+   "meta": "Toggle codex app-server runtime for OpenAI/Codex models (alias for /codex-runtime)",
+   "kind": "command"
+  },
+  {
+   "text": "personality",
+   "display": "/personality",
+   "meta": "Set a predefined personality (usage: /personality [name])",
+   "kind": "command"
+  },
+  {
+   "text": "verbose",
+   "display": "/verbose",
+   "meta": "Cycle tool progress display: off -> new -> all -> verbose",
+   "kind": "command"
+  },
+  {
+   "text": "footer",
+   "display": "/footer",
+   "meta": "Toggle gateway runtime-metadata footer on final replies (usage: /footer [on|off|status])",
+   "kind": "command"
+  },
+  {
+   "text": "yolo",
+   "display": "/yolo",
+   "meta": "Toggle YOLO mode (skip all dangerous command approvals)",
+   "kind": "command"
+  },
+  {
+   "text": "approvals",
+   "display": "/approvals",
+   "meta": "Show or set the persistent dangerous-command approval mode (usage: /approvals [manual|smart|off])",
+   "kind": "command"
+  },
+  {
+   "text": "reasoning",
+   "display": "/reasoning",
+   "meta": "Manage reasoning effort and display (usage: /reasoning [level|show|hide|full|clamp] [--global])",
+   "kind": "command"
+  },
+  {
+   "text": "fast",
+   "display": "/fast",
+   "meta": "Fast mode — OpenAI Priority Processing / Anthropic Fast Mode (normal/fast/auto/cold/ultrafast) (usage: /fast [normal|fast|auto|cold|ultrafast|status] [--global])",
+   "kind": "command"
+  },
+  {
+   "text": "voice",
+   "display": "/voice",
+   "meta": "Toggle voice mode (usage: /voice [on|off|tts|status])",
+   "kind": "command"
+  },
+  {
+   "text": "busy",
+   "display": "/busy",
+   "meta": "Control how messages behave while Hermes is working (usage: /busy [queue|steer|interrupt|status])",
+   "kind": "command"
+  },
+  {
+   "text": "autoprune",
+   "display": "/autoprune",
+   "meta": "Turn automatic pruning of old sessions on or off (usage: /autoprune [on|off|later|status])",
+   "kind": "command"
+  },
+  {
+   "text": "whoami",
+   "display": "/whoami",
+   "meta": "Show your slash command access (admin / user)",
+   "kind": "command"
+  },
+  {
+   "text": "profile",
+   "display": "/profile",
+   "meta": "Show active profile name and home directory",
+   "kind": "command"
+  },
+  {
+   "text": "diff",
+   "display": "/diff",
+   "meta": "Show git changes in the working directory (usage: /diff [staged|all|session] [--stat] [path...])",
+   "kind": "command"
+  },
+  {
+   "text": "help",
+   "display": "/help",
+   "meta": "Show available commands (/help skills lists skill commands, /help <text> filters) (usage: /help [skills|<filter>])",
+   "kind": "command"
+  },
+  {
+   "text": "usage",
+   "display": "/usage",
+   "meta": "Show token usage and rate limits; `reset` redeems a banked Codex limit reset (usage: /usage [reset [--force]])",
+   "kind": "command"
+  },
+  {
+   "text": "login",
+   "display": "/login",
+   "meta": "Sign in with a Nous account (keeps your connectors)",
+   "kind": "command"
+  },
+  {
+   "text": "topup",
+   "display": "/topup",
+   "meta": "Show your Nous balance and manage billing on the portal",
+   "kind": "command"
+  },
+  {
+   "text": "insights",
+   "display": "/insights",
+   "meta": "Show usage insights and analytics (usage: /insights [days])",
+   "kind": "command"
+  },
+  {
+   "text": "update",
+   "display": "/update",
+   "meta": "Update Hermes Agent to the latest version",
+   "kind": "command"
+  },
+  {
+   "text": "version",
+   "display": "/version",
+   "meta": "Show Hermes Agent version",
+   "kind": "command"
+  },
+  {
+   "text": "v",
+   "display": "/v",
+   "meta": "Show Hermes Agent version (alias for /version)",
+   "kind": "command"
+  },
+  {
+   "text": "debug",
+   "display": "/debug",
+   "meta": "Upload debug report (system info + logs) and get shareable links (usage: /debug [nous|local])",
+   "kind": "command"
+  },
+  {
+   "text": "skills",
+   "display": "/skills",
+   "meta": "Search, install, inspect, or manage skills",
+   "kind": "command"
+  },
+  {
+   "text": "memory",
+   "display": "/memory",
+   "meta": "Review pending memory writes / toggle the approval gate (usage: /memory [pending|approve|reject|approval] [id|on|off])",
+   "kind": "command"
+  },
+  {
+   "text": "bundles",
+   "display": "/bundles",
+   "meta": "List skill bundles (aliases /<name> for multiple skills)",
+   "kind": "command"
+  },
+  {
+   "text": "learn",
+   "display": "/learn",
+   "meta": "Learn a reusable skill from anything you describe (dirs, URLs, this chat, notes) (usage: /learn <what to learn from>)",
+   "kind": "command"
+  },
+  {
+   "text": "init",
+   "display": "/init",
+   "meta": "Generate or update AGENTS.md project instructions from a repo scan (usage: /init [notes])",
+   "kind": "command"
+  },
+  {
+   "text": "suggestions",
+   "display": "/suggestions",
+   "meta": "Review suggested automations (accept/dismiss) (usage: /suggestions [accept|dismiss N | catalog])",
+   "kind": "command"
+  },
+  {
+   "text": "suggest",
+   "display": "/suggest",
+   "meta": "Review suggested automations (accept/dismiss) (alias for /suggestions)",
+   "kind": "command"
+  },
+  {
+   "text": "blueprint",
+   "display": "/blueprint",
+   "meta": "Set up an automation from a blueprint template (usage: /blueprint [name] [slot=value ...])",
+   "kind": "command"
+  },
+  {
+   "text": "bp",
+   "display": "/bp",
+   "meta": "Set up an automation from a blueprint template (alias for /blueprint)",
+   "kind": "command"
+  },
+  {
+   "text": "curator",
+   "display": "/curator",
+   "meta": "Background skill maintenance (status, run, pin, archive, list-archived) (usage: /curator [subcommand])",
+   "kind": "command"
+  },
+  {
+   "text": "kanban",
+   "display": "/kanban",
+   "meta": "Multi-profile collaboration board (tasks, links, comments) (usage: /kanban [subcommand])",
+   "kind": "command"
+  },
+  {
+   "text": "reload-mcp",
+   "display": "/reload-mcp",
+   "meta": "Reload MCP servers from config",
+   "kind": "command"
+  },
+  {
+   "text": "reload_mcp",
+   "display": "/reload_mcp",
+   "meta": "Reload MCP servers from config (alias for /reload-mcp)",
+   "kind": "command"
+  },
+  {
+   "text": "reload-skills",
+   "display": "/reload-skills",
+   "meta": "Re-scan ~/.hermes/skills/ for newly installed or removed skills",
+   "kind": "command"
+  },
+  {
+   "text": "reload_skills",
+   "display": "/reload_skills",
+   "meta": "Re-scan ~/.hermes/skills/ for newly installed or removed skills (alias for /reload-skills)",
+   "kind": "command"
+  },
+  {
+   "text": "clear",
+   "display": "/clear",
+   "meta": "Clear screen and start a new session",
+   "kind": "command"
+  },
+  {
+   "text": "redraw",
+   "display": "/redraw",
+   "meta": "Force a full UI repaint (recovers from terminal drift)",
+   "kind": "command"
+  },
+  {
+   "text": "history",
+   "display": "/history",
+   "meta": "Show conversation history",
+   "kind": "command"
+  },
+  {
+   "text": "prompt",
+   "display": "/prompt",
+   "meta": "Compose your next prompt in $EDITOR (markdown), then send it (usage: /prompt [initial text])",
+   "kind": "command"
+  },
+  {
+   "text": "compose",
+   "display": "/compose",
+   "meta": "Compose your next prompt in $EDITOR (markdown), then send it (alias for /prompt)",
+   "kind": "command"
+  },
+  {
+   "text": "handoff",
+   "display": "/handoff",
+   "meta": "Hand off this session to a messaging platform (Telegram, Discord, etc.) (usage: /handoff <platform>)",
+   "kind": "command"
+  },
+  {
+   "text": "worktree",
+   "display": "/worktree",
+   "meta": "Show, list, create, or prune isolated git worktrees (usage: /worktree [new [name]|list|prune [--dry-run]])",
+   "kind": "command"
+  },
+  {
+   "text": "snapshot",
+   "display": "/snapshot",
+   "meta": "Create or restore state snapshots of Hermes config/state (usage: /snapshot [create|restore <id>|prune])",
+   "kind": "command"
+  },
+  {
+   "text": "snap",
+   "display": "/snap",
+   "meta": "Create or restore state snapshots of Hermes config/state (alias for /snapshot)",
+   "kind": "command"
+  },
+  {
+   "text": "journey",
+   "display": "/journey",
+   "meta": "Open the learning journey timeline (usage: /journey [list|delete <id>|edit <id>])",
+   "kind": "command"
+  },
+  {
+   "text": "learning",
+   "display": "/learning",
+   "meta": "Open the learning journey timeline (alias for /journey)",
+   "kind": "command"
+  },
+  {
+   "text": "memory-graph",
+   "display": "/memory-graph",
+   "meta": "Open the learning journey timeline (alias for /journey)",
+   "kind": "command"
+  },
+  {
+   "text": "export",
+   "display": "/export",
+   "meta": "Export a profile (config, skills, theme) to a shareable archive (usage: /export [profile] [-o output.tar.gz])",
+   "kind": "command"
+  },
+  {
+   "text": "import",
+   "display": "/import",
+   "meta": "Import a shared profile archive as a new profile (usage: /import <archive.tar.gz> [--name <name>])",
+   "kind": "command"
+  },
+  {
+   "text": "config",
+   "display": "/config",
+   "meta": "Show current configuration",
+   "kind": "command"
+  },
+  {
+   "text": "statusbar",
+   "display": "/statusbar",
+   "meta": "Toggle the context/model status bar",
+   "kind": "command"
+  },
+  {
+   "text": "sb",
+   "display": "/sb",
+   "meta": "Toggle the context/model status bar (alias for /statusbar)",
+   "kind": "command"
+  },
+  {
+   "text": "battery",
+   "display": "/battery",
+   "meta": "Toggle a color-coded battery indicator in the status bar (usage: /battery [on|off|status])",
+   "kind": "command"
+  },
+  {
+   "text": "timestamps",
+   "display": "/timestamps",
+   "meta": "Toggle [HH:MM] timestamps on messages and /history (usage: /timestamps [on|off|status])",
+   "kind": "command"
+  },
+  {
+   "text": "ts",
+   "display": "/ts",
+   "meta": "Toggle [HH:MM] timestamps on messages and /history (alias for /timestamps)",
+   "kind": "command"
+  },
+  {
+   "text": "focus",
+   "display": "/focus",
+   "meta": "Toggle focus view — show only your prompt and the final response (usage: /focus [on|off|status])",
+   "kind": "command"
+  },
+  {
+   "text": "skin",
+   "display": "/skin",
+   "meta": "Show or change the display skin/theme (usage: /skin [name])",
+   "kind": "command"
+  },
+  {
+   "text": "indicator",
+   "display": "/indicator",
+   "meta": "Pick the TUI busy-indicator style (usage: /indicator [ascii|emoji|kaomoji|unicode])",
+   "kind": "command"
+  },
+  {
+   "text": "wake",
+   "display": "/wake",
+   "meta": "Toggle the 'Hey Hermes' wake word listener (usage: /wake [on|off|status])",
+   "kind": "command"
+  },
+  {
+   "text": "palette",
+   "display": "/palette",
+   "meta": "Open the fuzzy command palette (also Ctrl+P)",
+   "kind": "command"
+  },
+  {
+   "text": "subscription",
+   "display": "/subscription",
+   "meta": "View your Nous plan and change it in the browser",
+   "kind": "command"
+  },
+  {
+   "text": "upgrade",
+   "display": "/upgrade",
+   "meta": "View your Nous plan and change it in the browser (alias for /subscription)",
+   "kind": "command"
+  },
+  {
+   "text": "platforms",
+   "display": "/platforms",
+   "meta": "Show gateway/messaging platform status",
+   "kind": "command"
+  },
+  {
+   "text": "gateway",
+   "display": "/gateway",
+   "meta": "Show gateway/messaging platform status (alias for /platforms)",
+   "kind": "command"
+  },
+  {
+   "text": "copy",
+   "display": "/copy",
+   "meta": "Copy the last assistant response to clipboard (usage: /copy [number])",
+   "kind": "command"
+  },
+  {
+   "text": "/density",
+   "display": "/density",
+   "meta": "Toggle compact display mode",
+   "kind": "command"
+  },
+  {
+   "text": "/details",
+   "display": "/details",
+   "meta": "Control agent detail visibility",
+   "kind": "command"
+  },
+  {
+   "text": "/logs",
+   "display": "/logs",
+   "meta": "Show recent gateway log lines",
+   "kind": "command"
+  },
+  {
+   "text": "/mouse",
+   "display": "/mouse",
+   "meta": "Set mouse tracking preset [on|off|toggle|wheel|buttons|all]",
+   "kind": "command"
+  }
+ ],
+ "replace_from": 1
+}

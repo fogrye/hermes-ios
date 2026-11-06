@@ -9,9 +9,11 @@ struct UserMessageRow: View, Equatable {
     let onOpenImage: (MessageAttachment) -> Void
     let onRetry: () -> Void
     let onSelectText: (SelectableText) -> Void
+    var canRewind = false
+    var onEdit: () -> Void = {}
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.message == rhs.message
+        lhs.message == rhs.message && lhs.canRewind == rhs.canRewind
     }
 
     private var imageAttachments: [MessageAttachment] { message.attachments.filter { $0.kind == .image } }
@@ -43,7 +45,16 @@ struct UserMessageRow: View, Equatable {
                         .padding(.vertical, 10)
                         .background(Theme.userBubble, in: RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))
                         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))
-                        .messageMenu(text: message.text, title: "Message", style: .user, select: onSelectText)
+                        .messageMenu(
+                            text: message.text, title: "Message", style: .user,
+                            actions: [
+                                MessageMenuAction(
+                                    title: "Edit & Resend", systemImage: "pencil", identifier: "chat.message.edit",
+                                    isEnabled: canRewind && !message.isUnsent, perform: onEdit
+                                ),
+                            ],
+                            select: onSelectText
+                        )
                 }
                 footer
             }
@@ -62,6 +73,19 @@ struct UserMessageRow: View, Equatable {
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .transition(.opacity)
+                .accessibilityIdentifier("chat.delivery.queued")
+        case .steered:
+            Label("Steered", systemImage: "arrow.turn.down.right")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .transition(.opacity)
+                .accessibilityIdentifier("chat.delivery.steered")
+        case .redirected:
+            Label("Redirected", systemImage: "arrow.uturn.right")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .transition(.opacity)
+                .accessibilityIdentifier("chat.delivery.redirected")
         case .failed:
             HStack(spacing: Theme.Spacing.xs) {
                 Image(systemName: "exclamationmark.circle.fill")

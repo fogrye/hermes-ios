@@ -51,6 +51,10 @@ public struct UserMessage: Identifiable, Hashable, Sendable {
         case sending
         case sent
         case queued
+        /// Accepted into the running turn: injected after its next tool call.
+        case steered
+        /// Accepted into the running turn, which was stopped and redirected with it.
+        case redirected
         case failed(String)
     }
 

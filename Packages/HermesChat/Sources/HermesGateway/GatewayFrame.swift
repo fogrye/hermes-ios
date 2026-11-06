@@ -132,8 +132,16 @@ enum GatewayEventDecoder {
         let seq = params["seq"]?.intValue
         return GatewayEvent(
             sessionID: session, seq: seq, kind: kind(type: type, payload: payload),
-            offset: type == "message.delta" ? payload["offset"]?.intValue : nil
+            offset: type == "message.delta" ? payload["offset"]?.intValue : nil,
+            usage: usage(type: type, payload: payload)
         )
+    }
+
+    /// Token counters ride `session.info`, `session.usage` and `message.complete`.
+    private static func usage(type: String, payload: JSONValue) -> SessionUsage? {
+        guard type == "session.info" || type == "session.usage" || type == "message.complete",
+              let usage = payload["usage"], usage.objectValue != nil else { return nil }
+        return SessionUsage(json: usage)
     }
 
     private static func kind(type: String, payload: JSONValue) -> GatewayEvent.Kind {

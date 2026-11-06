@@ -1,0 +1,29 @@
+{
+ "status": "compressed",
+ "removed": 0,
+ "before_messages": 6,
+ "after_messages": 6,
+ "before_tokens": 12071,
+ "after_tokens": 12071,
+ "summary": {
+  "noop": true,
+  "aborted": false,
+  "refused_would_grow": false,
+  "fallback_used": false,
+  "headline": "No changes from compression: 6 messages",
+  "token_line": "Approx request size: ~12,071 tokens (unchanged)",
+  "note": null
+ },
+ "usage": {
+  "model": "mock-1",
+  "input": 0,
+  "output": 0,
+  "reasoning": 0,
+  "prompt": 0,
+  "completion": 0,
+  "total": 0,
+  "calls": 3,
+  "compressions": 0,
+  "active_subagents": 0
+ }
+}

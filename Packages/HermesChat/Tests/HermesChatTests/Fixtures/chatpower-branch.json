@@ -1,0 +1,21 @@
+{
+ "session_id": "d1584133",
+ "stored_session_id": "20261106_010332_656826",
+ "title": "Sea notes #8",
+ "parent": "20261106_010330_4d0bc4",
+ "message_count": 2,
+ "messages": [
+  {
+   "role": "user",
+   "text": "alpha",
+   "timestamp": 1793923411.0159569,
+   "row_id": 54
+  },
+  {
+   "role": "assistant",
+   "text": "pong: alpha",
+   "timestamp": 1793923411.1480892,
+   "row_id": 55
+  }
+ ]
+}

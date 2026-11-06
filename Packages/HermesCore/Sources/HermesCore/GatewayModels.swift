@@ -10,12 +10,15 @@ public struct GatewayEvent: Hashable, Sendable {
     public var kind: Kind
     /// `message.delta` only: UTF-16 offset of the delta inside its `(turn_id, segment)`; used to drop re-sent text.
     public var offset: Int?
+    /// The session's token counters: `session.info` (`payload.usage`), `session.usage` and `message.complete` events.
+    public var usage: SessionUsage?
 
-    public init(sessionID: String?, seq: Int? = nil, kind: Kind, offset: Int? = nil) {
+    public init(sessionID: String?, seq: Int? = nil, kind: Kind, offset: Int? = nil, usage: SessionUsage? = nil) {
         self.sessionID = sessionID
         self.seq = seq
         self.kind = kind
         self.offset = offset
+        self.usage = usage
     }
 
     public enum Kind: Hashable, Sendable {
@@ -258,10 +261,13 @@ public struct SubmitReceipt: Hashable, Sendable {
 
     public var status: Status
     public var userRowID: Int?
+    /// After a truncating submit: the row ids of the user turns that were kept (`nil` entries are gone).
+    public var survivorUserRowIDs: [Int?]
 
-    public init(status: Status, userRowID: Int?) {
+    public init(status: Status, userRowID: Int?, survivorUserRowIDs: [Int?] = []) {
         self.status = status
         self.userRowID = userRowID
+        self.survivorUserRowIDs = survivorUserRowIDs
     }
 }
 
@@ -316,7 +322,7 @@ public enum GatewayError: Error, Equatable, Sendable {
 
 /// Realtime chat API for one account. One WebSocket shared by the whole app; reconnects automatically
 /// (exponential backoff 1·2ⁿ s with jitter, capped at 30 s; fresh ticket each attempt).
-public protocol GatewayServicing: Sendable {
+public protocol GatewayServicing: Sendable, ChatControlServicing {
     func start() async
     func stop() async
     /// The network probably changed (app foregrounded, path update). Connected: pings now and reconnects at once when

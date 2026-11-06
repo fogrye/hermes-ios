@@ -91,6 +91,7 @@ final class ComposerViewModel {
             withMutation(keyPath: \.draft) { storedDraft = newValue }
             let hasText = newValue.unicodeScalars.contains { !CharacterSet.whitespacesAndNewlines.contains($0) }
             if hasText != hasDraftText { hasDraftText = hasText }
+            suggestions?.draftChanged(newValue)
         }
     }
     @ObservationIgnored private var storedDraft = ""
@@ -103,6 +104,10 @@ final class ComposerViewModel {
     @ObservationIgnored var modelControls: ModelControls?
     /// Incremented every time a transcript lands in the draft (the view restores keyboard focus).
     private(set) var insertionCount = 0
+    /// Bumped by `/model`: the composer opens its model picker.
+    private(set) var modelPickerRequests = 0
+    /// The suggestion list above the field (slash commands and `@` references); `nil` in previews.
+    @ObservationIgnored var suggestions: ComposerSuggestionsModel?
     var notice: DictationNotice?
     var attachmentError: String?
 
@@ -343,6 +348,16 @@ final class ComposerViewModel {
     static func notice(for error: any Error) -> DictationNotice {
         if let error = error as? DictationError { return DictationNotice(error) }
         return DictationNotice(.failed(error.localizedDescription))
+    }
+
+    /// Asks the view to put the keyboard focus into the field (an edit or an undo filled the draft).
+    func requestFocus() {
+        insertionCount += 1
+    }
+
+    /// `/model`: asks the view to open the model picker.
+    func requestModelPicker() {
+        modelPickerRequests += 1
     }
 
     /// `transcriber` wired to tell `flag` when its fallback engine took over (other transcribers pass through).

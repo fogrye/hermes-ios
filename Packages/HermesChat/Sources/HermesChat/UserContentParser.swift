@@ -9,6 +9,8 @@ public enum UserContentParser {
     private static let imagePrefix = "@image:"
 
     public static func parse(_ content: String) -> (text: String, attachments: [MessageAttachment]) {
+        // A skill invocation is stored as the skill's whole body: the bubble shows what the user typed.
+        if let invocation = SkillInvocation.text(from: content) { return (invocation, []) }
         let normalized = content.replacingOccurrences(of: "\r\n", with: "\n")
         var head = normalized
         var tail = ""
@@ -67,5 +69,44 @@ public enum UserContentParser {
     private static func stripTokenSuffix(_ text: String) -> String {
         guard let open = text.range(of: " (", options: .backwards), text.hasSuffix(" tokens)") else { return text }
         return String(text[..<open.lowerBound])
+    }
+}
+
+/// A `/skill` expands into a model-facing message that embeds the skill body (`agent/skill_commands.py`); the chat shows the
+/// invocation (`/work fix the leak`). Port of Desktop's `skillInvocationText` (`shared/src/skill-scaffold.ts`).
+public enum SkillInvocation {
+    private static let prefix = "[IMPORTANT: The user has invoked the "
+    private static let singleMarker = "The full skill content is loaded below.]"
+    private static let singleInstruction = "The user has provided the following instruction alongside the skill invocation: "
+    private static let runtimeNote = "\n\n[Runtime note:"
+    private static let bundleMarker = " skill bundle,"
+    private static let bundleInstruction = "\nUser instruction: "
+    private static let bundleSkillBlock = "\n\n[Loaded as part of the "
+
+    /// The invocation a scaffolded turn came from, or `nil` for ordinary text.
+    public static func text(from content: String) -> String? {
+        guard content.hasPrefix(prefix) else { return nil }
+        let afterPrefix = content.dropFirst(prefix.count)
+        guard afterPrefix.first == "\"", let close = afterPrefix.dropFirst().firstIndex(of: "\"") else { return nil }
+        let name = afterPrefix[afterPrefix.index(after: afterPrefix.startIndex)..<close].trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty else { return nil }
+        let label = name.hasPrefix("/") ? name : "/" + name
+        let instruction: String
+        if content.contains(bundleMarker) {
+            instruction = between(content, marker: bundleInstruction, end: bundleSkillBlock, fromEnd: false)
+        } else if content.contains(singleMarker) {
+            instruction = between(content, marker: singleInstruction, end: runtimeNote, fromEnd: true)
+        } else {
+            instruction = ""
+        }
+        guard !instruction.isEmpty else { return label }
+        return label + " " + instruction.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
+    private static func between(_ text: String, marker: String, end: String, fromEnd: Bool) -> String {
+        guard let range = text.range(of: marker, options: fromEnd ? .backwards : []) else { return "" }
+        let tail = text[range.upperBound...]
+        let stop = tail.range(of: end)?.lowerBound ?? tail.endIndex
+        return tail[..<stop].trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

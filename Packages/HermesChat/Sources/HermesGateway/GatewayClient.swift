@@ -425,13 +425,13 @@ public actor GatewayClient: GatewayServicing {
         return nextRequestID
     }
 
-    func call(_ method: String, _ params: JSONValue) async throws -> JSONValue {
+    func call(_ method: String, _ params: JSONValue, timeout: Duration? = nil) async throws -> JSONValue {
         try await awaitConnection()
         guard let outbound else { throw GatewayError.notConnected }
         let id = allocateID()
         let frame = GatewayFrame.encodeRequest(id: id, method: method, params: params)
         let sleep = sleep
-        let duration = timing.requestTimeout
+        let duration = timeout ?? timing.requestTimeout
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 if Task.isCancelled {

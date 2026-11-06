@@ -7,8 +7,8 @@ import UniformTypeIdentifiers
 /// The glass composer at the bottom of a chat: attachments, growing text field, and one primary action.
 struct ComposerView: View {
     @Bindable var model: ComposerViewModel
-    let onSend: () -> Void
-    let onStop: () -> Void
+    let controls: ChatControlState
+    let actions: ComposerActions
 
     @FocusState private var isFocused: Bool
     @State private var showsPhotoPicker = false
@@ -40,9 +40,21 @@ struct ComposerView: View {
                 )
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
+            if !controls.queue.isEmpty {
+                QueueStrip(controls: controls, isTurnRunning: model.isTurnRunning, actions: actions)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            if let edit = controls.editing {
+                EditingBanner(target: edit, onCancel: actions.cancelEdit)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            if let suggestions = model.suggestions, suggestions.isVisible, model.dictationState == .idle {
+                SuggestionList(items: suggestions.items, onPick: accept)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
             VStack(spacing: Theme.Spacing.s) {
-                if let controls = model.modelControls, model.dictationState == .idle {
-                    ModelPills(controls: controls, onOpenPicker: { showsModelPicker = true })
+                if let modelControls = model.modelControls, model.dictationState == .idle {
+                    ModelPills(controls: modelControls, onOpenPicker: { showsModelPicker = true })
                         .padding(.horizontal, Theme.Spacing.xs)
                 }
                 if !model.attachments.isEmpty || model.loadingAttachmentCount > 0 {
@@ -51,6 +63,10 @@ struct ComposerView: View {
                         onRemove: { model.removeAttachment(id: $0) }
                     )
                     .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+                if model.isTurnRunning, model.hasContent, controls.editing == nil, model.dictationState == .idle {
+                    BusyHint(mode: controls.busyMode, hasAttachments: !model.attachments.isEmpty)
+                        .transition(.opacity)
                 }
                 inputRow
             }
@@ -62,6 +78,10 @@ struct ComposerView: View {
         .animation(.smooth(duration: 0.25), value: model.attachments.map(\.id))
         .animation(.smooth(duration: 0.25), value: model.loadingAttachmentCount)
         .animation(.smooth(duration: 0.25), value: model.modelControls?.message)
+        .animation(.smooth(duration: 0.25), value: controls.queue.map(\.id))
+        .animation(.smooth(duration: 0.25), value: controls.editing != nil)
+        .animation(.smooth(duration: 0.2), value: model.suggestions?.items.count ?? 0)
+        .onChange(of: model.modelPickerRequests) { showsModelPicker = true }
         .sheet(isPresented: $showsModelPicker) {
             if let controls = model.modelControls {
                 ModelPickerSheet(
@@ -122,7 +142,7 @@ struct ComposerView: View {
         case .idle:
             HStack(alignment: .bottom, spacing: Theme.Spacing.s) {
                 attachMenu
-                DraftField(model: model, isFocused: $isFocused)
+                DraftField(model: model, isFocused: $isFocused, onTab: acceptFirstSuggestion)
                 primaryButton
             }
             .transition(.opacity)
@@ -158,21 +178,31 @@ struct ComposerView: View {
 
     private var primaryButton: some View {
         let action = model.primaryAction
-        return Button {
-            switch action {
-            case .send: onSend()
-            case .stop: onStop()
-            case .dictate: model.startDictation()
+        // Mid-turn the send button's long press chooses what the message does; a plain tap follows the policy.
+        let offersRoutes = action == .send && model.isTurnRunning && model.attachments.isEmpty && controls.editing == nil
+        return Group {
+            if offersRoutes {
+                Menu {
+                    Button("Queue for Next Turn", systemImage: "text.badge.plus") { actions.sendVia(.queue) }
+                    Button("Steer After Next Tool Call", systemImage: "arrow.turn.down.right") { actions.sendVia(.steer) }
+                    Button("Stop and Send Now", systemImage: "arrow.up.forward") { actions.sendVia(.redirect) }
+                } label: {
+                    primaryGlyph(action)
+                } primaryAction: {
+                    actions.send()
+                }
+                .menuIndicator(.hidden)
+            } else {
+                Button {
+                    switch action {
+                    case .send: actions.send()
+                    case .stop: actions.stop()
+                    case .dictate: model.startDictation()
+                    }
+                } label: {
+                    primaryGlyph(action)
+                }
             }
-        } label: {
-            Image(systemName: Self.symbol(for: action))
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(Self.glyphColor(for: action))
-                .contentTransition(.symbolEffect(.replace))
-                .frame(width: 36, height: 36)
-                .background(background(for: action), in: Circle())
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(action == .send && !model.isSendEnabled)
@@ -180,6 +210,33 @@ struct ComposerView: View {
         .accessibilityLabel(Self.label(for: action))
         .accessibilityIdentifier(Self.identifier(for: action))
         .frame(height: 44)
+    }
+
+    private func primaryGlyph(_ action: ComposerViewModel.PrimaryAction) -> some View {
+        Image(systemName: Self.symbol(for: action))
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(Self.glyphColor(for: action))
+            .contentTransition(.symbolEffect(.replace))
+            .frame(width: 36, height: 36)
+            .background(background(for: action), in: Circle())
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+    }
+
+    // MARK: Suggestions
+
+    /// Writes the suggestion into the draft (which asks for the next suggestions) and keeps typing in the field.
+    private func accept(_ suggestion: ComposerSuggestion) {
+        guard let suggestions = model.suggestions else { return }
+        model.draft = suggestions.accepted(suggestion, in: model.draft)
+        isFocused = true
+    }
+
+    /// Tab on a hardware keyboard takes the top suggestion.
+    private func acceptFirstSuggestion() -> Bool {
+        guard let first = model.suggestions?.items.first else { return false }
+        accept(first)
+        return true
     }
 
     private func background(for action: ComposerViewModel.PrimaryAction) -> AnyShapeStyle {
@@ -237,12 +294,14 @@ struct ComposerView: View {
 private struct DraftField: View {
     @Bindable var model: ComposerViewModel
     var isFocused: FocusState<Bool>.Binding
+    let onTab: () -> Bool
 
     var body: some View {
         TextField(model.placeholder, text: $model.draft, axis: .vertical)
             .lineLimit(1...6)
             .focused(isFocused)
             .padding(.vertical, 8)
+            .onKeyPress(.tab) { onTab() ? .handled : .ignored }
             .accessibilityLabel("Message")
             .accessibilityIdentifier("composer.text")
     }

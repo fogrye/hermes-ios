@@ -156,7 +156,7 @@ struct ChatTranscriptView: View {
             row: row, expansion: model.presentation.expansion(of: row),
             isAnswering: Self.isAnswering(row, in: model.answeringRequestIDs),
             offersRetry: row.id == retryID, animatesIn: model.presentation.freshIDs.contains(row.id),
-            isLanding: row.id == anchorRowID,
+            isLanding: row.id == anchorRowID, canRewind: model.canRewind,
             actions: actions
         )
         .equatable()
@@ -176,6 +176,8 @@ struct ChatTranscriptView: View {
             openImage: { viewing = $0 },
             retryMessage: { model.retry(messageID: $0) },
             retryTurn: { model.retryLastTurn() },
+            editMessage: { model.beginEdit(itemID: $0) },
+            regenerate: { model.requestRegenerate(fromItem: $0) },
             answerApproval: { model.answer($0, choice: $1) },
             answerClarify: { model.answer($0, answers: $1) },
             selectText: { selecting = $0 },

@@ -1,0 +1,17 @@
+{
+ "items": [
+  {
+   "text": "high",
+   "display": "high",
+   "meta": "",
+   "kind": "command"
+  },
+  {
+   "text": "hide",
+   "display": "hide",
+   "meta": "",
+   "kind": "command"
+  }
+ ],
+ "replace_from": 11
+}

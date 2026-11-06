@@ -70,19 +70,25 @@ extension ChatViewModel {
         let batch = pendingEvents
         pendingEvents.removeAll(keepingCapacity: true)
         let date = now()
+        var turnEnded = false
         for event in batch {
+            if let usage = event.usage { controls.apply(usage: usage) }
             switch event.kind {
             case let .sessionTitle(_, newTitle):
                 let trimmed = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !trimmed.isEmpty { title = trimmed }
             case let .sessionInfo(newModel, provider, _, reasoningEffort, fast):
                 modelControls.adopt(model: newModel, provider: provider, reasoningEffort: reasoningEffort, fast: fast)
+            case .messageComplete:
+                turnEnded = true
             default:
                 break
             }
             updateTranscript { $0.apply(event, at: date) }
         }
         transcriptDidChange()
+        // The turn changed the context window: ask the server for the new split.
+        if turnEnded { Task { await refreshMeter() } }
     }
 
     private func resolve(requestID: String) {

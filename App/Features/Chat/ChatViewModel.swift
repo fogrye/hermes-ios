@@ -5,9 +5,32 @@ import Observation
 
 /// A user message on its way to the server (kept so a failed send can be retried without losing anything).
 nonisolated struct OutgoingMessage: Equatable {
+    /// How the server is asked to take it.
+    enum Route: Equatable {
+        /// An ordinary `prompt.submit`.
+        case submit
+        /// Into the running turn after its next tool call.
+        case steer
+        /// Stops the reply and continues the turn with it.
+        case redirect
+        /// Drops a user turn and everything after it first (regenerate, edit).
+        case rewind(RewindPlan)
+    }
+
     var localID: String
     var text: String
+    /// What the row shows when it differs from what is sent (a skill's expanded body is sent, its invocation is shown).
+    var displayText: String?
     var attachments: [PendingAttachment]
+    var route: Route = .submit
+
+    init(localID: String, text: String, displayText: String? = nil, attachments: [PendingAttachment], route: Route = .submit) {
+        self.localID = localID
+        self.text = text
+        self.displayText = displayText
+        self.attachments = attachments
+        self.route = route
+    }
 }
 
 /// State and intents of one chat screen: opens the session, streams the transcript, sends messages.
@@ -33,6 +56,8 @@ final class ChatViewModel {
     let images: MediaImageLoader
     /// Model, reasoning level and speed of this chat (the composer's pills and picker).
     let modelControls: ModelControls
+    /// Context usage, busy-turn policy, the local queue, an edit in progress, command output and confirmations.
+    let controls = ChatControlState()
 
     private(set) var phase: Phase
     private(set) var transcript = ChatTranscript()
@@ -157,6 +182,10 @@ final class ChatViewModel {
             context.modelSnapshots.save(remembered, for: SessionKey(id: stored, profile: target.profile))
         }
         composer.modelControls = modelControls
+        composer.suggestions = ComposerSuggestionsModel(
+            service: gateway,
+            scope: { [weak self] in .init(runtimeID: self?.runtime?.runtimeID, profile: self?.target.profile) }
+        )
         if let key = draftKey, let draft = context.drafts.draft(for: key) { composer.draft = draft }
     }
 
@@ -235,6 +264,7 @@ final class ChatViewModel {
         async let stateLoop: Void = consume(states)
         _ = await (eventLoop, requestLoop, stateLoop)
         flush()
+        restoreQueueToDraft()
         saveDraft()
         // Live events changed the chat: the cached copy is out of date and the next open fetches a fresh one.
         if let key = cacheKey, eventCount > eventsAtLoad { context.transcripts.remove(key) }
@@ -393,6 +423,7 @@ final class ChatViewModel {
         runtime = live
         storedSessionID = live.storedID
         modelControls.adopt(live)
+        Task { await loadControls(runtimeID: live.runtimeID) }
     }
 
     /// The server's open approval/clarify requests are the truth after a resume: drop cards it no longer waits for.
@@ -415,6 +446,7 @@ final class ChatViewModel {
         if !composer.hasConversation {
             composer.hasConversation = transcript.items.contains { if case .user = $0 { true } else { false } }
         }
+        drainQueueIfIdle()
     }
 
     /// Reveals the next page of older rows.

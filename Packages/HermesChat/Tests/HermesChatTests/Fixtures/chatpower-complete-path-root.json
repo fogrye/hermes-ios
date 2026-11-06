@@ -1,0 +1,44 @@
+{
+ "items": [
+  {
+   "text": "@diff",
+   "display": "@diff",
+   "meta": "git diff"
+  },
+  {
+   "text": "@staged",
+   "display": "@staged",
+   "meta": "staged diff"
+  },
+  {
+   "text": "@file:",
+   "display": "@file:",
+   "meta": "attach file"
+  },
+  {
+   "text": "@folder:",
+   "display": "@folder:",
+   "meta": "attach folder"
+  },
+  {
+   "text": "@url:",
+   "display": "@url:",
+   "meta": "fetch url"
+  },
+  {
+   "text": "@git:",
+   "display": "@git:",
+   "meta": "git log"
+  },
+  {
+   "text": "@default",
+   "display": "@default",
+   "meta": "agent profile"
+  },
+  {
+   "text": "@hermes",
+   "display": "@hermes",
+   "meta": "agent profile (primary)"
+  }
+ ]
+}

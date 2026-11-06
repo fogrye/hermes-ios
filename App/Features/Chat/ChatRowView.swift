@@ -8,6 +8,8 @@ struct ChatRowActions {
     var openImage: (MessageAttachment) -> Void
     var retryMessage: (String) -> Void
     var retryTurn: () -> Void
+    var editMessage: (String) -> Void
+    var regenerate: (String) -> Void
     var answerApproval: (ApprovalRequest, ApprovalChoice) -> Void
     var answerClarify: (ClarifyRequest, [String: String]?) -> Void
     var selectText: (SelectableText) -> Void
@@ -29,11 +31,14 @@ struct ChatRowView: View, Equatable {
     let animatesIn: Bool
     /// A send is landing this message at the top of the viewport: it reports its position.
     let isLanding: Bool
+    /// The chat is idle and loaded: Edit & Resend and Regenerate are on offer.
+    let canRewind: Bool
     let actions: ChatRowActions
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.row == rhs.row && lhs.expansion == rhs.expansion && lhs.isAnswering == rhs.isAnswering
             && lhs.offersRetry == rhs.offersRetry && lhs.animatesIn == rhs.animatesIn && lhs.isLanding == rhs.isLanding
+            && lhs.canRewind == rhs.canRewind
     }
 
     @Environment(\.displayScale) private var displayScale
@@ -56,11 +61,16 @@ struct ChatRowView: View, Equatable {
         case let .user(message):
             UserMessageRow(
                 message: message, images: actions.images, onOpenImage: actions.openImage,
-                onRetry: { actions.retryMessage(message.id) }, onSelectText: actions.selectText
+                onRetry: { actions.retryMessage(message.id) }, onSelectText: actions.selectText,
+                canRewind: canRewind, onEdit: { actions.editMessage(message.id) }
             )
             .equatable()
         case let .assistant(message):
-            AssistantMessageRow(message: message, onSelectText: actions.selectText).equatable()
+            AssistantMessageRow(
+                message: message, onSelectText: actions.selectText, canRewind: canRewind,
+                onRegenerate: { actions.regenerate(message.id) }
+            )
+            .equatable()
         case let .reasoning(block):
             ReasoningRow(
                 block: block, isExpanded: expansion.contains(block.id), onToggle: { actions.toggle(block.id) },

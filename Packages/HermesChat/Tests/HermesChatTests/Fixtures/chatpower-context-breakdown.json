@@ -1,0 +1,35 @@
+{
+ "categories": [
+  {
+   "color": "var(--context-usage-system)",
+   "id": "system_prompt",
+   "label": "System prompt",
+   "tokens": 2498
+  },
+  {
+   "color": "var(--context-usage-tools)",
+   "id": "tool_definitions",
+   "label": "Tool definitions",
+   "tokens": 8955
+  },
+  {
+   "color": "var(--context-usage-subagents)",
+   "id": "subagent_definitions",
+   "label": "Subagent definitions",
+   "tokens": 1171
+  },
+  {
+   "color": "var(--context-usage-conversation)",
+   "id": "conversation",
+   "label": "Conversation",
+   "tokens": 435
+  }
+ ],
+ "estimated_total": 13059,
+ "context_max": 256000,
+ "context_percent": 5,
+ "context_used": 13059,
+ "context_source": "local_estimate",
+ "context_estimated": true,
+ "model": "mock-1"
+}

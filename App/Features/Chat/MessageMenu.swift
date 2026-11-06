@@ -22,10 +22,11 @@ private struct MessageMenu: ViewModifier {
     let title: String
     let style: MessagePreviewStyle
     let extraItems: [MessageMenuItem]
+    let actions: [MessageMenuAction]
     let select: (SelectableText) -> Void
 
     func body(content: Content) -> some View {
-        if text.isEmpty, extraItems.isEmpty {
+        if text.isEmpty, extraItems.isEmpty, actions.isEmpty {
             content
         } else {
             content.contextMenu {
@@ -34,6 +35,11 @@ private struct MessageMenu: ViewModifier {
                 }
                 ForEach(extraItems) { item in
                     Button(item.title, systemImage: item.systemImage) { UIPasteboard.general.string = item.text() }
+                }
+                ForEach(actions) { action in
+                    Button(action.title, systemImage: action.systemImage, action: action.perform)
+                        .disabled(!action.isEnabled)
+                        .accessibilityIdentifier(action.identifier)
                 }
                 if !text.isEmpty {
                     Button("Select Text", systemImage: "selection.pin.in.out") {
@@ -58,15 +64,26 @@ struct MessageMenuItem: Identifiable {
     var id: String { title }
 }
 
+/// A chat action in a message's menu (Edit & Resend, Regenerate, …).
+struct MessageMenuAction: Identifiable {
+    var title: String
+    var systemImage: String
+    var identifier: String
+    var isEnabled = true
+    var perform: () -> Void
+    var id: String { title }
+}
+
 extension View {
     func messageMenu(
         text: String,
         title: String,
         style: MessagePreviewStyle = .plain,
         extraItems: [MessageMenuItem] = [],
+        actions: [MessageMenuAction] = [],
         select: @escaping (SelectableText) -> Void
     ) -> some View {
-        modifier(MessageMenu(text: text, title: title, style: style, extraItems: extraItems, select: select))
+        modifier(MessageMenu(text: text, title: title, style: style, extraItems: extraItems, actions: actions, select: select))
     }
 }
 

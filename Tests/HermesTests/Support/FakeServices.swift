@@ -255,6 +255,8 @@ final class FakeGateway: GatewayServicing {
     }
 
     let state = Mutex(State())
+    /// Scripted answers of the chat-control calls (see `FakeGateway+ChatControl.swift`).
+    let chat = FakeChatControl()
 
     var calls: [String] { state.withLock { $0.calls } }
 

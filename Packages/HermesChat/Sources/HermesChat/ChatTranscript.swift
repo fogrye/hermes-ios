@@ -226,6 +226,7 @@ public struct ChatTranscript: Sendable, Equatable {
             return
         }
         sealStreaming(at: now)
+        consumeQueuedMessages()
         startTurn(turnID: turnID)
         if !isRunning { turnStartedAt = now }
         isRunning = true
@@ -569,5 +570,48 @@ extension ChatTranscript {
                 items[index - 1] = .reasoning(block)
             }
         }
+    }
+}
+
+// MARK: - Corrections, rewinding and queued messages
+
+extension ChatTranscript {
+    /// A message sent while the turn ran was taken into it (`steered` / `redirected`): it stands where it arrived, after
+    /// whatever the turn had shown. Output already on screen is sealed above it, the rest streams in a bubble below it.
+    /// Running tools keep running (their rows are updated by id when they finish).
+    public mutating func acceptMidTurnMessage(id: String, as delivery: UserMessage.Delivery, at now: Date) {
+        guard let index = items.firstIndex(where: { $0.id == id }), case var .user(message) = items[index] else { return }
+        message.delivery = delivery
+        items.remove(at: index)
+        sealStreaming(at: now)
+        items.append(.user(message))
+        turn?.serverSealed = true
+    }
+
+    /// Messages the server held for the next turn went into the turn that just started.
+    private mutating func consumeQueuedMessages() {
+        for index in items.indices {
+            guard case var .user(message) = items[index], message.delivery == .queued else { continue }
+            message.delivery = .sent
+            items[index] = .user(message)
+        }
+    }
+
+    /// Drops the user message `id` and everything after it (a rewind: regenerate, edit, undo). Returns the dropped items'
+    /// count. Pending requests, the turn in flight and the running state are the caller's to settle.
+    @discardableResult
+    public mutating func truncate(fromItem id: String) -> Int {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return 0 }
+        let dropped = items.count - index
+        items.removeSubrange(index...)
+        pendingRequests = []
+        turn = nil
+        lastSeq = nil
+        return dropped
+    }
+
+    /// Removes one local user message (a send that was withdrawn).
+    public mutating func removeItem(id: String) {
+        items.removeAll { $0.id == id }
     }
 }
