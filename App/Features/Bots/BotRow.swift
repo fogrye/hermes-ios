@@ -7,6 +7,8 @@ struct BotRow: View {
     var bot: BotProfile
     var avatar: UIImage?
     var now: Date
+    /// The bot's chat waits for the user's approval / clarify answer.
+    var awaitingInput = false
     var formatter = RelativeTimeFormatter()
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -80,9 +82,15 @@ struct BotRow: View {
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
             }
-            if bot.isWorking {
+            if awaitingInput {
                 HStack(spacing: Theme.Spacing.xs) {
-                    StatusDot(pulsing: true, size: 7)
+                    StatusDot(color: Theme.needsInput, size: 7)
+                    Text("Needs your input").font(.caption2).foregroundStyle(.secondary)
+                }
+                .accessibilityIdentifier("bot.awaitingInput")
+            } else if bot.isWorking {
+                HStack(spacing: Theme.Spacing.xs) {
+                    StatusDot(color: Theme.working, pulsing: true, size: 7)
                     Text("Working").font(.caption2).foregroundStyle(.secondary)
                 }
                 .accessibilityIdentifier("bot.working")

@@ -3,7 +3,7 @@ import HermesCore
 import Observation
 import UIKit
 
-/// State of the Bots tab: profiles from the gateway, their avatars, search, ordering.
+/// State of the Bots tab: profiles from the gateway, their avatars, ordering.
 @MainActor
 @Observable
 final class BotsViewModel {
@@ -11,7 +11,6 @@ final class BotsViewModel {
     var loadState: LoadState { live.state }
     /// Decoded, downsampled avatar thumbnails by profile name, ready for the rows.
     private(set) var avatarImages: [String: UIImage] = [:]
-    var searchText = ""
     var toast: ToastMessage?
 
     @ObservationIgnored private let gateway: any GatewayServicing
@@ -43,11 +42,7 @@ final class BotsViewModel {
 
     /// Visible bots in display order: pinned first, then most recent activity, then name.
     var visibleBots: [BotProfile] {
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        return Self.sorted(bots.filter { bot in
-            guard !(bot.meta?.hidden ?? false) else { return false }
-            return query.isEmpty || Self.matches(bot, query: query)
-        })
+        Self.sorted(bots.filter { !($0.meta?.hidden ?? false) })
     }
 
     nonisolated static func sorted(_ bots: [BotProfile]) -> [BotProfile] {
@@ -62,12 +57,6 @@ final class BotsViewModel {
             }
             return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
         }
-    }
-
-    nonisolated static func matches(_ bot: BotProfile, query: String) -> Bool {
-        [bot.title, bot.name, bot.description, bot.model]
-            .compactMap { $0 }
-            .contains { $0.localizedCaseInsensitiveContains(query) }
     }
 
     func avatar(for bot: BotProfile) -> UIImage? { avatarImages[bot.name] }

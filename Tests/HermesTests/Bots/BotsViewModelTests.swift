@@ -49,31 +49,10 @@ struct BotsViewModelTests {
         #expect(model.visibleBots.map(\.name) == ["pinned-old", "recent", "zeta", "alpha", "beta"])
     }
 
-    @Test func hiddenBotsAreExcludedEvenWhenTheyMatchTheSearch() async {
+    @Test func hiddenBotsAreExcluded() async {
         let (model, _, _) = makeModel([bot("shown", display: "Researcher"), bot("secret", display: "Researcher II", hidden: true)])
         await model.loadIfNeeded()
         #expect(model.visibleBots.map(\.name) == ["shown"])
-        model.searchText = "research"
-        #expect(model.visibleBots.map(\.name) == ["shown"])
-    }
-
-    @Test func searchMatchesTitleHandleDescriptionAndModel() async {
-        let (model, _, _) = makeModel([
-            bot("coder", display: "Code Helper", description: "writes Swift", model: "gpt-x"),
-            bot("writer", description: "drafts prose", model: "claude-y"),
-        ])
-        await model.loadIfNeeded()
-
-        model.searchText = "helper"
-        #expect(model.visibleBots.map(\.name) == ["coder"])
-        model.searchText = "WRITER"
-        #expect(model.visibleBots.map(\.name) == ["writer"])
-        model.searchText = "swift"
-        #expect(model.visibleBots.map(\.name) == ["coder"])
-        model.searchText = "claude"
-        #expect(model.visibleBots.map(\.name) == ["writer"])
-        model.searchText = "   "
-        #expect(model.visibleBots.count == 2)
     }
 
     // MARK: Loading and avatars

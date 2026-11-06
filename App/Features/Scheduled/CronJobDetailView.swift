@@ -263,7 +263,7 @@ extension CronRunStatus {
         case .completed: .green
         case .failed: .red
         case .cancelled, .missed: .orange
-        case .running: .accentColor
+        case .running: Theme.working
         case .unknown: .gray
         }
     }

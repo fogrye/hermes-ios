@@ -30,7 +30,7 @@ final class LoginAndNavigationUITests: LiveUITestCase {
         XCTAssertEqual(app.elements(withIdentifierPrefix: "chat.row.").count, 0)
     }
 
-    /// The Chats and Bots tabs keep their search field (under a large title) on first show and when re-selected.
+    /// The Chats tab keeps its search field (under a large title) on first show and when re-selected; Bots has none.
     func testSearchFieldsSurviveTabSwitches() throws {
         try launchOnTestServer()
         XCTAssertTrue(app.element("chats.list").waitForExistence(timeout: 20), "chat list missing")
@@ -41,7 +41,7 @@ final class LoginAndNavigationUITests: LiveUITestCase {
         for _ in 0..<2 {
             app.selectTab("bots")
             XCTAssertTrue(app.element("bots.list").waitForExistence(timeout: 15), "bots list did not load")
-            XCTAssertTrue(hasField("Search profiles..."), "Bots search field missing")
+            XCTAssertFalse(hasField("Search profiles..."), "Bots has no search field")
             XCTAssertFalse(app.navigationBars["Bots"].staticTexts["Bots"].exists && app.navigationBars["Bots"].frame.height < 60,
                            "Bots must keep a large title")
             app.selectTab("chats")

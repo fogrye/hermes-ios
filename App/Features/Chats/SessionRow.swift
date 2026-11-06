@@ -80,7 +80,7 @@ struct SessionRow: View, Equatable {
     private func previewLine(lineLimit: Int) -> some View {
         Text(previewText)
             .font(.subheadline)
-            .foregroundStyle(awaitingInput ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+            .foregroundStyle(awaitingInput ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
             .lineLimit(lineLimit)
     }
 
@@ -88,20 +88,21 @@ struct SessionRow: View, Equatable {
         if let age {
             Text(age)
                 .font(.footnote)
-                .foregroundStyle(session.unread ? Color.accentColor : .secondary)
+                .foregroundStyle(session.unread ? .primary : .secondary)
                 .monospacedDigit()
         }
     }
 
-    /// Running sessions pulse, unread ones get a dot, pinned ones a pin; otherwise the gutter stays empty so titles align.
+    /// Waiting for the user: yellow dot; running: pulsing blue; unread: grey dot; pinned: a pin; otherwise the gutter
+    /// stays empty so titles align.
     private var gutter: some View {
         ZStack {
             if awaitingInput {
-                StatusDot(color: .orange, size: dotSize)
+                StatusDot(color: Theme.needsInput, size: dotSize)
             } else if session.isActive {
-                StatusDot(pulsing: true, size: dotSize)
+                StatusDot(color: Theme.working, pulsing: true, size: dotSize)
             } else if session.unread {
-                StatusDot(size: dotSize)
+                StatusDot(color: Theme.unread, size: dotSize)
             } else if session.pinned {
                 Image(systemName: "pin.fill")
                     .font(.caption.weight(.semibold))

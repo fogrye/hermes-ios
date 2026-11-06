@@ -25,6 +25,12 @@ enum Theme {
     static var cardBackground: Color { Color(.secondarySystemGroupedBackground) }
     static var warningTint: Color { Color.orange.opacity(0.14) }
     static var errorTint: Color { Color.red.opacity(0.12) }
+    /// An agent is doing something (running turn, working bot, running job): blue dots everywhere.
+    static var working: Color { .blue }
+    /// Hermes waits for the user's input (approval / clarify answer): yellow dots everywhere.
+    static var needsInput: Color { .yellow }
+    /// Unread chats: a neutral dot, so it never reads as "working" (blue) or "needs input" (yellow).
+    static var unread: Color { Color(.systemGray) }
 }
 
 extension Color {

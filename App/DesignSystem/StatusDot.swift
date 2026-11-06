@@ -1,10 +1,11 @@
 import SwiftUI
 
-/// Small filled dot; `pulsing` adds an expanding halo (running sessions, working bots).
+/// Small filled dot; `pulsing` adds an expanding halo. Colors carry meaning app-wide: `Theme.working` (blue) while an
+/// agent does something, `Theme.needsInput` (yellow) while it waits for the user.
 /// The halo is a repeating linear animation the render server runs on its own, so a pulsing dot costs the main thread
 /// nothing per frame (a per-frame `TimelineView` kept the whole view graph updating at the display rate).
 struct StatusDot: View {
-    var color: Color = .accentColor
+    var color: Color
     var pulsing = false
     var size: CGFloat = 9
 
@@ -34,8 +35,8 @@ struct StatusDot: View {
 
 #Preview {
     HStack(spacing: 24) {
-        StatusDot(pulsing: true)
-        StatusDot(color: .blue)
+        StatusDot(color: Theme.working, pulsing: true)
+        StatusDot(color: Theme.needsInput)
     }
     .padding()
 }

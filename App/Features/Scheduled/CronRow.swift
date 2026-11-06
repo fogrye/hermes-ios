@@ -26,7 +26,7 @@ extension CronJob.LastStatus {
         case .ok: .green
         case .error: .red
         case .cancelled: .orange
-        case .running: .accentColor
+        case .running: Theme.working
         }
     }
 

@@ -9,6 +9,7 @@ struct BotsView: View {
     var setPinned: (BotProfile, Bool) -> Void = { _, _ in }
     var setHidden: (BotProfile, Bool) -> Void = { _, _ in }
     @Environment(\.newAgent) private var newAgent
+    @Environment(\.awaitingInput) private var awaitingInput
     /// Row ages ("1h") refresh every minute.
     @State private var now = Date()
 
@@ -17,7 +18,6 @@ struct BotsView: View {
             .animation(.easeOut(duration: 0.2), value: stateKey)
             .navigationTitle("Bots")
             .navigationBarTitleDisplayMode(.large)
-            .searchable(text: $model.searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search profiles...")
             // The session loaded the bots when it started; this retries a failed load and refreshes stale data silently.
             .task { await model.revalidate() }
             .minuteClock($now)
@@ -65,19 +65,16 @@ struct BotsView: View {
             }
             .transition(.opacity)
         case 2:
-            Group {
-                if model.searchText.isEmpty {
-                    ContentUnavailableView("No bots yet.", systemImage: "person.2")
-                } else {
-                    ContentUnavailableView.search(text: model.searchText)
-                }
-            }
-            .transition(.opacity)
+            ContentUnavailableView("No bots yet.", systemImage: "person.2")
+                .transition(.opacity)
         default:
             let bots = model.visibleBots
             List(bots) { bot in
                 NavigationLink(value: ChatTarget.bot(bot)) {
-                    BotRow(bot: bot, avatar: model.avatar(for: bot), now: now)
+                    BotRow(
+                        bot: bot, avatar: model.avatar(for: bot), now: now,
+                        awaitingInput: bot.canonicalSession.map { awaitingInput?.isAwaiting($0.id) ?? false } ?? false
+                    )
                 }
                 .accessibilityIdentifier("bot.row.\(bot.name)")
                 .contextMenu {
