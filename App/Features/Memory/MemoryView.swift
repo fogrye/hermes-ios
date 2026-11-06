@@ -32,7 +32,7 @@ struct MemoryView: View {
         .navigationTitle("Memory")
         .navigationSubtitle(agentTitle)
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $model.query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Search memory")
+        .searchable(text: $model.query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search memory")
         .task { await model.revalidate() }
         .refreshable { await model.reload() }
         .animation(.easeOut(duration: 0.2), value: model.hasLoaded)
