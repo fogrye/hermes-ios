@@ -94,8 +94,10 @@ final class AppSession {
             storedIDLookup: { awaitingInput.storedID(forRuntime: $0) },
             identity: { identities.identity(storedID: $0, title: $1) }
         )
-        roomsEnvironment = (gateway as? any RoomServicing).map { RoomsEnvironment(service: $0, bots: bots, sleep: sleep) }
-        rooms = roomsEnvironment?.makeRoomsViewModel()
+        let botsModel = bots
+        let environment = (gateway as? any RoomServicing).map { RoomsEnvironment(service: $0, bots: botsModel, sleep: sleep) }
+        roomsEnvironment = environment
+        rooms = environment?.makeRoomsViewModel()
     }
 
     /// Opens the gateway and starts the long-lived subscriptions, then warms everything the tabs show (chat list,

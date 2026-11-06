@@ -14,6 +14,7 @@ struct MainTabView: View {
     @State private var botsPath = NavigationPath()
     @State private var scheduledPath = NavigationPath()
     @State private var newAgentSeed: NewAgentSeed?
+    @State private var newRoomModel: NewRoomViewModel?
 
     var body: some View {
         TabView(selection: $selection) {
@@ -34,11 +35,22 @@ struct MainTabView: View {
                         model: session.bots,
                         openAgent: { botsPath.append(AgentRoute(name: $0)) },
                         setPinned: { bot, pinned in Task { await session.agentPage(named: bot.name).setPinned(pinned) } },
-                        setHidden: { bot, hidden in Task { await session.agentPage(named: bot.name).setHidden(hidden) } }
+                        setHidden: { bot, hidden in Task { await session.agentPage(named: bot.name).setHidden(hidden) } },
+                        rooms: session.rooms,
+                        roomResolver: session.roomsEnvironment?.resolver ?? RoomMemberResolver(bots: nil),
+                        newRoom: { openNewRoom() }
                     )
                     .connectionStatusTitle(session.status)
                     .chatDestinations(session: session)
                     .agentDestinations(session: session)
+                    .navigationDestination(for: RoomRoute.self) { route in
+                        if let environment = session.roomsEnvironment {
+                            RoomHost(route: route, environment: environment) {
+                                if !botsPath.isEmpty { botsPath.removeLast() }
+                                Task { await session.rooms?.refresh() }
+                            }
+                        }
+                    }
                 }
             }
             .accessibilityIdentifier("tab.bots")
@@ -80,6 +92,9 @@ struct MainTabView: View {
                 if let notice { session.bots.toast = .error(notice) }
             }
         }
+        .sheet(isPresented: Binding(get: { newRoomModel != nil }, set: { if !$0 { newRoomModel = nil } })) {
+            if let model = newRoomModel { NewRoomView(model: model) }
+        }
     }
 
     /// Pushes `target` onto the selected tab's stack; `replacing` swaps the chat that asked for it.
@@ -93,6 +108,18 @@ struct MainTabView: View {
         case .bots: push(&botsPath)
         case .scheduled: push(&scheduledPath)
         case .settings: break
+        }
+    }
+
+    /// "New Group Chat": the sheet picks the bots; the new room opens on the Bots tab.
+    private func openNewRoom() {
+        guard let environment = session.roomsEnvironment else { return }
+        newRoomModel = environment.makeNewRoomViewModel { room in
+            newRoomModel = nil
+            session.rooms?.add(room)
+            selection = .bots
+            botsPath = NavigationPath()
+            botsPath.append(RoomRoute(room: room))
         }
     }
 

@@ -8,6 +8,10 @@ struct BotsView: View {
     var openAgent: (String) -> Void = { _ in }
     var setPinned: (BotProfile, Bool) -> Void = { _, _ in }
     var setHidden: (BotProfile, Bool) -> Void = { _, _ in }
+    /// The gateway's group chats (rooms), when it can host them, and the sheet that creates one.
+    var rooms: RoomsViewModel?
+    var roomResolver = RoomMemberResolver(bots: nil)
+    var newRoom: () -> Void = {}
     @Environment(\.newAgent) private var newAgent
     @Environment(\.awaitingInput) private var awaitingInput
     /// Row ages ("1h") refresh every minute.
@@ -46,6 +50,10 @@ struct BotsView: View {
                             .accessibilityIdentifier("bots.new.agent")
                         Button { present(.create(filing: nil)) } label: { Label("New Section", systemImage: "folder.badge.plus") }
                             .accessibilityIdentifier("bots.new.section")
+                        if rooms?.capabilitiesAvailable == true {
+                            Button { newRoom() } label: { Label("New Group Chat", systemImage: "person.3") }
+                                .accessibilityIdentifier("bots.new.room")
+                        }
                     } label: {
                         Image(systemName: "plus")
                     } primaryAction: {
@@ -112,6 +120,7 @@ struct BotsView: View {
         let blocks = model.blocks
         let sectioned = !model.sections.sections.isEmpty
         return List {
+            roomsSection
             ForEach(blocks) { block in
                 if sectioned {
                     if block.section != nil || !block.bots.isEmpty {
@@ -133,6 +142,20 @@ struct BotsView: View {
         .animation(.snappy, value: blocks.flatMap { [$0.id] + $0.bots.map(\.name) })
         .animation(.snappy, value: model.sections.collapsed)
         .accessibilityIdentifier("bots.list")
+    }
+
+    /// Group chats above the agents, as Desktop lists rooms beside Bot DMs.
+    @ViewBuilder private var roomsSection: some View {
+        if let rooms, rooms.capabilitiesAvailable, !rooms.rooms.isEmpty {
+            Section("Group Chats") {
+                ForEach(rooms.rooms) { row in
+                    NavigationLink(value: RoomRoute(room: row.room)) {
+                        RoomRowView(row: row, resolver: roomResolver, now: now)
+                    }
+                    .accessibilityIdentifier("room.row.\(row.room.id)")
+                }
+            }
+        }
     }
 
     @ViewBuilder private func rows(of block: BotSectionBlock) -> some View {
