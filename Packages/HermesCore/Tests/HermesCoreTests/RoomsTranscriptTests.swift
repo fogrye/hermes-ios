@@ -1,3 +1,4 @@
+// swiftlint:disable line_length - test rows spell out whole log events
 import Foundation
 import Testing
 @testable import HermesCore
@@ -144,7 +145,7 @@ struct RoomsTranscriptTests {
     @Test("the autocomplete follows the word being typed and completes it")
     func autocomplete() {
         #expect(RoomMentions.pendingQuery(in: "hello @sc") == "sc")
-        #expect(RoomMentions.pendingQuery(in: "hello @") == "")
+        #expect(RoomMentions.pendingQuery(in: "hello @")?.isEmpty == true)
         #expect(RoomMentions.pendingQuery(in: "hello @scout ") == nil)
         #expect(RoomMentions.pendingQuery(in: "hello") == nil)
         #expect(RoomMentions.pendingQuery(in: "line\n@sc") == "sc")
@@ -156,3 +157,4 @@ struct RoomsTranscriptTests {
         #expect(RoomMentions.completing("", with: "scout") == "@scout ")
     }
 }
+// swiftlint:enable line_length

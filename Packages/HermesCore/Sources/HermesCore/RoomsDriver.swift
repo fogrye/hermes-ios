@@ -32,8 +32,13 @@ public struct RoomMemberActivity: Hashable, Sendable {
     public var progressAt: Date?
 
     public init(
-        memberID: String, status: Status, threadID: String? = nil, roundIndex: Int? = nil,
-        startedAt: Date? = nil, tool: String? = nil, progressAt: Date? = nil
+        memberID: String,
+        status: Status,
+        threadID: String? = nil,
+        roundIndex: Int? = nil,
+        startedAt: Date? = nil,
+        tool: String? = nil,
+        progressAt: Date? = nil
     ) {
         self.memberID = memberID
         self.status = status
@@ -77,7 +82,13 @@ public struct RoomApprovalPrompt: Hashable, Sendable {
     /// Seconds the gateway waits for the answer.
     public var timeout: Int?
 
-    public init(command: String = "", description: String = "", choices: [RoomApprovalChoice] = [], requestID: String? = nil, timeout: Int? = nil) {
+    public init(
+        command: String = "",
+        description: String = "",
+        choices: [RoomApprovalChoice] = [],
+        requestID: String? = nil,
+        timeout: Int? = nil
+    ) {
         self.command = command
         self.description = description
         self.choices = choices
@@ -125,7 +136,12 @@ public struct RoomPendingAction: Hashable, Sendable, Identifiable {
     public var id: String { "\(taskID)#\(executionGeneration ?? 0)#\(requestID ?? "")" }
 
     public init(
-        kind: Kind, memberID: String, taskID: String, executionGeneration: Int? = nil, requestID: String? = nil, approval: RoomApprovalPrompt? = nil
+        kind: Kind,
+        memberID: String,
+        taskID: String,
+        executionGeneration: Int? = nil,
+        requestID: String? = nil,
+        approval: RoomApprovalPrompt? = nil
     ) {
         self.kind = kind
         self.memberID = memberID
@@ -184,9 +200,15 @@ public struct RoomDriverStatus: Hashable, Sendable {
     public var maxContinues: Int?
 
     public init(
-        running: Bool = true, working: Bool = false, blocked: Bool = false, counts: [String: Int] = [:],
-        pendingActions: [RoomPendingAction] = [], memberActivity: [RoomMemberActivity] = [],
-        lastError: String? = nil, maxRounds: Int? = nil, maxContinues: Int? = nil
+        running: Bool = true,
+        working: Bool = false,
+        blocked: Bool = false,
+        counts: [String: Int] = [:],
+        pendingActions: [RoomPendingAction] = [],
+        memberActivity: [RoomMemberActivity] = [],
+        lastError: String? = nil,
+        maxRounds: Int? = nil,
+        maxContinues: Int? = nil
     ) {
         self.running = running
         self.working = working

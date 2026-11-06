@@ -1,3 +1,4 @@
+// swiftlint:disable line_length - test rows spell out whole payloads
 import Foundation
 import Testing
 @testable import HermesCore
@@ -220,3 +221,4 @@ struct RoomsModelsTests {
         #expect(!RoomFailure.isStale(GatewayError.notConnected))
     }
 }
+// swiftlint:enable line_length

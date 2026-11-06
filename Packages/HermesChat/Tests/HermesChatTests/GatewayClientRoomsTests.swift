@@ -1,3 +1,4 @@
+// swiftlint:disable line_length - test frames spell out whole requests
 import Foundation
 import HermesCore
 import Testing
@@ -295,3 +296,4 @@ struct GatewayClientRoomsTests {
         await h.client.stop()
     }
 }
+// swiftlint:enable line_length

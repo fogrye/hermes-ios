@@ -155,7 +155,9 @@ public struct RoomTranscript: Hashable, Sendable {
             switch event.kind {
             case .messageUser:
                 guard let text = event.text else { continue }
-                items.append(.user(RoomUserMessage(eventID: event.eventID, seq: event.seq, threadID: event.threadID, text: text, date: event.createdAt)))
+                items.append(.user(RoomUserMessage(
+                    eventID: event.eventID, seq: event.seq, threadID: event.threadID, text: text, date: event.createdAt
+                )))
                 lastMessage = RoomMessagePreview(memberID: nil, text: text, date: event.createdAt)
             case .messageMember:
                 guard let text = event.text else { continue }
