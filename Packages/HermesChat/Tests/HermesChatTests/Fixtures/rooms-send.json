@@ -1,0 +1,22 @@
+{
+ "event": {
+  "room_id": "2bdc8931-1706-4541-80ce-3718131c9855",
+  "seq": 1,
+  "event_id": "user:86383de824bb9f5a220de5eb0cc081dd8abda0bc4412826613a0d95f8a05bab2",
+  "kind": "message.user",
+  "actor": {
+   "kind": "user",
+   "id": "desktop"
+  },
+  "authority_epoch": 1,
+  "payload": {
+   "text": "@scout hello there",
+   "thread_id": "b855eec2-2753-4c2e-99eb-b8fd39407957"
+  },
+  "created_at": 1794003594.928844,
+  "idempotent": false
+ },
+ "client_event_id": "b855eec2-2753-4c2e-99eb-b8fd39407957",
+ "accepted": true,
+ "driver_started": true
+}

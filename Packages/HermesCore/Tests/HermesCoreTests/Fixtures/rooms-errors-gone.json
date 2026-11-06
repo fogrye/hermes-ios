@@ -1,0 +1,49 @@
+{
+ "groups.log": {
+  "code": 4112,
+  "message": "hosted room not found"
+ },
+ "groups.state": {
+  "code": 4114,
+  "message": "hosted room not found"
+ },
+ "groups.rename": {
+  "code": 4117,
+  "message": "hosted room not found"
+ },
+ "groups.stop": {
+  "code": 5116,
+  "message": "hosted room not found"
+ },
+ "groups.disband": {
+  "code": 4113,
+  "message": "hosted room not found"
+ },
+ "groups.continue": {
+  "code": 4128,
+  "message": "hosted room not found"
+ },
+ "groups.context": {
+  "code": 4125,
+  "message": "hosted room not found"
+ },
+ "groups.send": {
+  "code": 4111,
+  "message": "hosted room not found",
+  "data": {
+   "admitted": false
+  }
+ },
+ "groups.approve": {
+  "code": 5119,
+  "message": "room approval is no longer pending"
+ },
+ "groups.retry": {
+  "code": 5118,
+  "message": "no retryable room task matches task_id"
+ },
+ "groups.create": {
+  "code": 5111,
+  "message": "members must contain between 2 and 6 entries"
+ }
+}

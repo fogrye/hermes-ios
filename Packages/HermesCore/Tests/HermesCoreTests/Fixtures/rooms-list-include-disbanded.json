@@ -1,0 +1,405 @@
+{
+ "rooms": [
+  {
+   "room_id": "9c2837e0-3584-4621-aae6-f6810e662d19",
+   "name": "Renamed room",
+   "members": [
+    {
+     "handle": "scout",
+     "member_id": "scout",
+     "profile": "scout",
+     "target": {
+      "kind": "local",
+      "profile": "scout"
+     }
+    },
+    {
+     "handle": "scribe",
+     "member_id": "scribe",
+     "profile": "scribe",
+     "target": {
+      "kind": "local",
+      "profile": "scribe"
+     }
+    },
+    {
+     "handle": "ledger",
+     "member_id": "ledger",
+     "profile": "ledger",
+     "target": {
+      "kind": "local",
+      "profile": "ledger"
+     }
+    }
+   ],
+   "authority_gateway_id": "install:d1b2c71092d141529c7550b9178ae1a8",
+   "authority_epoch": 1,
+   "revision": 3,
+   "created_at": 1794003912.541346,
+   "updated_at": 1794003912.850902,
+   "idempotent": false,
+   "disbanded_at": 1794003912.850902,
+   "latest_seq": 5
+  },
+  {
+   "room_id": "f868d8de-6779-434e-b632-9fc879412178",
+   "name": "Renamed room",
+   "members": [
+    {
+     "handle": "scout",
+     "member_id": "scout",
+     "profile": "scout",
+     "target": {
+      "kind": "local",
+      "profile": "scout"
+     }
+    },
+    {
+     "handle": "scribe",
+     "member_id": "scribe",
+     "profile": "scribe",
+     "target": {
+      "kind": "local",
+      "profile": "scribe"
+     }
+    }
+   ],
+   "authority_gateway_id": "install:d1b2c71092d141529c7550b9178ae1a8",
+   "authority_epoch": 1,
+   "revision": 1,
+   "created_at": 1794003912.6664162,
+   "updated_at": 1794003912.6664162,
+   "idempotent": false,
+   "latest_seq": 0
+  },
+  {
+   "room_id": "55f2a125-b374-463e-9975-87d00544d371",
+   "name": "Fail room",
+   "members": [
+    {
+     "handle": "scout",
+     "member_id": "scout",
+     "profile": "scout",
+     "target": {
+      "kind": "local",
+      "profile": "scout"
+     }
+    },
+    {
+     "handle": "scribe",
+     "member_id": "scribe",
+     "profile": "scribe",
+     "target": {
+      "kind": "local",
+      "profile": "scribe"
+     }
+    }
+   ],
+   "authority_gateway_id": "install:d1b2c71092d141529c7550b9178ae1a8",
+   "authority_epoch": 1,
+   "revision": 2,
+   "created_at": 1794003894.376696,
+   "updated_at": 1794003897.676251,
+   "idempotent": false,
+   "disbanded_at": 1794003897.676251,
+   "latest_seq": 5
+  },
+  {
+   "room_id": "f34582b7-acce-4681-ab23-081700327cc3",
+   "name": "Stop room",
+   "members": [
+    {
+     "handle": "scout",
+     "member_id": "scout",
+     "profile": "scout",
+     "target": {
+      "kind": "local",
+      "profile": "scout"
+     }
+    },
+    {
+     "handle": "scribe",
+     "member_id": "scribe",
+     "profile": "scribe",
+     "target": {
+      "kind": "local",
+      "profile": "scribe"
+     }
+    }
+   ],
+   "authority_gateway_id": "install:d1b2c71092d141529c7550b9178ae1a8",
+   "authority_epoch": 1,
+   "revision": 2,
+   "created_at": 1794003783.0259578,
+   "updated_at": 1794003880.292442,
+   "idempotent": false,
+   "disbanded_at": 1794003880.292442,
+   "latest_seq": 7
+  },
+  {
+   "room_id": "6db0032a-0f82-41b5-b6e4-d7ea19dea6cc",
+   "name": "Cap room",
+   "members": [
+    {
+     "handle": "scout",
+     "member_id": "scout",
+     "profile": "scout",
+     "target": {
+      "kind": "local",
+      "profile": "scout"
+     }
+    },
+    {
+     "handle": "scribe",
+     "member_id": "scribe",
+     "profile": "scribe",
+     "target": {
+      "kind": "local",
+      "profile": "scribe"
+     }
+    }
+   ],
+   "authority_gateway_id": "install:d1b2c71092d141529c7550b9178ae1a8",
+   "authority_epoch": 1,
+   "revision": 2,
+   "created_at": 1794003761.0170612,
+   "updated_at": 1794003767.646115,
+   "idempotent": false,
+   "disbanded_at": 1794003767.646115,
+   "latest_seq": 14
+  },
+  {
+   "room_id": "33771dea-f638-49e4-9011-9d42b8d7a636",
+   "name": "Cap room",
+   "members": [
+    {
+     "handle": "scout",
+     "member_id": "scout",
+     "profile": "scout",
+     "target": {
+      "kind": "local",
+      "profile": "scout"
+     }
+    },
+    {
+     "handle": "scribe",
+     "member_id": "scribe",
+     "profile": "scribe",
+     "target": {
+      "kind": "local",
+      "profile": "scribe"
+     }
+    }
+   ],
+   "authority_gateway_id": "install:d1b2c71092d141529c7550b9178ae1a8",
+   "authority_epoch": 1,
+   "revision": 2,
+   "created_at": 1794003739.756594,
+   "updated_at": 1794003743.170313,
+   "idempotent": false,
+   "disbanded_at": 1794003743.170313,
+   "latest_seq": 10
+  },
+  {
+   "room_id": "6af70bbf-ff4c-4b00-993d-7b3a5fed93ce",
+   "name": "Cap room",
+   "members": [
+    {
+     "handle": "scout",
+     "member_id": "scout",
+     "profile": "scout",
+     "target": {
+      "kind": "local",
+      "profile": "scout"
+     }
+    },
+    {
+     "handle": "scribe",
+     "member_id": "scribe",
+     "profile": "scribe",
+     "target": {
+      "kind": "local",
+      "profile": "scribe"
+     }
+    },
+    {
+     "handle": "ledger",
+     "member_id": "ledger",
+     "profile": "ledger",
+     "target": {
+      "kind": "local",
+      "profile": "ledger"
+     }
+    }
+   ],
+   "authority_gateway_id": "install:d1b2c71092d141529c7550b9178ae1a8",
+   "authority_epoch": 1,
+   "revision": 2,
+   "created_at": 1794003718.873802,
+   "updated_at": 1794003722.342308,
+   "idempotent": false,
+   "disbanded_at": 1794003722.342308,
+   "latest_seq": 14
+  },
+  {
+   "room_id": "d7c579d3-62e2-41c6-b721-2a94b5a91f45",
+   "name": "Cap room",
+   "members": [
+    {
+     "handle": "scout",
+     "member_id": "scout",
+     "profile": "scout",
+     "target": {
+      "kind": "local",
+      "profile": "scout"
+     }
+    },
+    {
+     "handle": "scribe",
+     "member_id": "scribe",
+     "profile": "scribe",
+     "target": {
+      "kind": "local",
+      "profile": "scribe"
+     }
+    }
+   ],
+   "authority_gateway_id": "install:d1b2c71092d141529c7550b9178ae1a8",
+   "authority_epoch": 1,
+   "revision": 2,
+   "created_at": 1794003697.1522508,
+   "updated_at": 1794003700.61879,
+   "idempotent": false,
+   "disbanded_at": 1794003700.61879,
+   "latest_seq": 10
+  },
+  {
+   "room_id": "4eccd99d-f24d-477a-a5f9-8d10ac552ace",
+   "name": "Approval room",
+   "members": [
+    {
+     "handle": "scout",
+     "member_id": "scout",
+     "profile": "scout",
+     "target": {
+      "kind": "local",
+      "profile": "scout"
+     }
+    },
+    {
+     "handle": "scribe",
+     "member_id": "scribe",
+     "profile": "scribe",
+     "target": {
+      "kind": "local",
+      "profile": "scribe"
+     }
+    }
+   ],
+   "authority_gateway_id": "install:d1b2c71092d141529c7550b9178ae1a8",
+   "authority_epoch": 1,
+   "revision": 2,
+   "created_at": 1794003676.648627,
+   "updated_at": 1794003681.102742,
+   "idempotent": false,
+   "disbanded_at": 1794003681.102742,
+   "latest_seq": 6
+  },
+  {
+   "room_id": "e7d89613-2619-428f-a47f-969f2b2b1ac4",
+   "name": "Thread room",
+   "members": [
+    {
+     "handle": "scout",
+     "member_id": "scout",
+     "profile": "scout",
+     "target": {
+      "kind": "local",
+      "profile": "scout"
+     }
+    },
+    {
+     "handle": "scribe",
+     "member_id": "scribe",
+     "profile": "scribe",
+     "target": {
+      "kind": "local",
+      "profile": "scribe"
+     }
+    }
+   ],
+   "authority_gateway_id": "install:d1b2c71092d141529c7550b9178ae1a8",
+   "authority_epoch": 1,
+   "revision": 2,
+   "created_at": 1794003656.1287098,
+   "updated_at": 1794003666.211503,
+   "idempotent": false,
+   "disbanded_at": 1794003666.211503,
+   "latest_seq": 18
+  },
+  {
+   "room_id": "22369fec-ef85-42e6-b10a-22d63fefcf25",
+   "name": "Everyone room",
+   "members": [
+    {
+     "handle": "scout",
+     "member_id": "scout",
+     "profile": "scout",
+     "target": {
+      "kind": "local",
+      "profile": "scout"
+     }
+    },
+    {
+     "handle": "scribe",
+     "member_id": "scribe",
+     "profile": "scribe",
+     "target": {
+      "kind": "local",
+      "profile": "scribe"
+     }
+    }
+   ],
+   "authority_gateway_id": "install:d1b2c71092d141529c7550b9178ae1a8",
+   "authority_epoch": 1,
+   "revision": 2,
+   "created_at": 1794003617.175908,
+   "updated_at": 1794003620.58438,
+   "idempotent": false,
+   "disbanded_at": 1794003620.58438,
+   "latest_seq": 8
+  },
+  {
+   "room_id": "2bdc8931-1706-4541-80ce-3718131c9855",
+   "name": "Probe room",
+   "members": [
+    {
+     "handle": "scout",
+     "member_id": "scout",
+     "profile": "scout",
+     "target": {
+      "kind": "local",
+      "profile": "scout"
+     }
+    },
+    {
+     "handle": "scribe",
+     "member_id": "scribe",
+     "profile": "scribe",
+     "target": {
+      "kind": "local",
+      "profile": "scribe"
+     }
+    }
+   ],
+   "authority_gateway_id": "install:d1b2c71092d141529c7550b9178ae1a8",
+   "authority_epoch": 1,
+   "revision": 1,
+   "created_at": 1794003594.8488052,
+   "updated_at": 1794003597.235239,
+   "idempotent": false,
+   "latest_seq": 4
+  }
+ ],
+ "next_offset": null
+}

@@ -1,0 +1,21 @@
+{
+ "continued": true,
+ "event": {
+  "room_id": "6db0032a-0f82-41b5-b6e4-d7ea19dea6cc",
+  "seq": 7,
+  "event_id": "dcontinue:user:7c60ade1fdb9280cdbac824be86bed19c2ef23091416ae0974c0a298407e0964:1",
+  "kind": "room.continued",
+  "actor": {
+   "kind": "gateway",
+   "id": "install:d1b2c71092d141529c7550b9178ae1a8"
+  },
+  "authority_epoch": 1,
+  "payload": {
+   "discussion_event_id": "user:7c60ade1fdb9280cdbac824be86bed19c2ef23091416ae0974c0a298407e0964",
+   "grant": 1,
+   "thread_id": "c043d70e-9b44-4d99-8fff-a9f10f703283"
+  },
+  "created_at": 1794003764.274873,
+  "idempotent": false
+ }
+}

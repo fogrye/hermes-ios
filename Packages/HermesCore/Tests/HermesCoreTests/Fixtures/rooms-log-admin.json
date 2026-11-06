@@ -1,0 +1,65 @@
+{
+ "events": [
+  {
+   "room_id": "9c2837e0-3584-4621-aae6-f6810e662d19",
+   "seq": 1,
+   "event_id": "71c5d455-58e0-49c4-828b-078388127f11",
+   "kind": "room.renamed",
+   "actor": {
+    "id": "room-control",
+    "kind": "system"
+   },
+   "authority_epoch": 1,
+   "payload": {
+    "name": "Renamed room"
+   },
+   "created_at": 1794003912.557096,
+   "idempotent": false
+  },
+  {
+   "room_id": "9c2837e0-3584-4621-aae6-f6810e662d19",
+   "seq": 2,
+   "event_id": "67edbe60-08d7-4b47-9970-6d6bc81a1de8",
+   "kind": "room.context_set",
+   "actor": {
+    "id": "room-control",
+    "kind": "system"
+   },
+   "authority_epoch": 1,
+   "payload": {
+    "lead_member_id": "scout",
+    "notes": "Be brief",
+    "purpose": "Plan the launch",
+    "routing": "lead"
+   },
+   "created_at": 1794003912.56466,
+   "idempotent": false
+  },
+  {
+   "room_id": "9c2837e0-3584-4621-aae6-f6810e662d19",
+   "seq": 3,
+   "event_id": "890122f1-aa2f-469a-828c-0bcef0c07ba9",
+   "kind": "room.context_set",
+   "actor": {
+    "id": "room-control",
+    "kind": "system"
+   },
+   "authority_epoch": 1,
+   "payload": {
+    "lead_member_id": "",
+    "notes": "Be brief",
+    "purpose": "Plan the launch",
+    "routing": "everyone"
+   },
+   "created_at": 1794003912.580244,
+   "idempotent": false
+  }
+ ],
+ "cursor": 3,
+ "latest_seq": 3,
+ "has_more": false,
+ "authority": {
+  "gateway_id": "install:d1b2c71092d141529c7550b9178ae1a8",
+  "epoch": 1
+ }
+}

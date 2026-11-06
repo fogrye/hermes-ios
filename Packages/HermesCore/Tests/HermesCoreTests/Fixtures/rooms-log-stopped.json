@@ -1,0 +1,68 @@
+{
+ "events": [
+  {
+   "room_id": "f34582b7-acce-4681-ab23-081700327cc3",
+   "seq": 1,
+   "event_id": "user:12020b7510500c621b301deb967572d43c75d34b3aea20ae38ec8dae8496eaa4",
+   "kind": "message.user",
+   "actor": {
+    "id": "desktop",
+    "kind": "user"
+   },
+   "authority_epoch": 1,
+   "payload": {
+    "text": "@scout SLOW please think",
+    "thread_id": "29e2b546-4d2c-447e-a9f3-50e1f2ae5925"
+   },
+   "created_at": 1794003783.046099,
+   "idempotent": false
+  },
+  {
+   "room_id": "f34582b7-acce-4681-ab23-081700327cc3",
+   "seq": 2,
+   "event_id": "room-stop:ee6c9ed4dcab005def70d9e98631ea55",
+   "kind": "room.stop_requested",
+   "actor": {
+    "id": "install:d1b2c71092d141529c7550b9178ae1a8",
+    "kind": "gateway"
+   },
+   "authority_epoch": 1,
+   "payload": {
+    "cancel_id": "e73fe3ce7be74b449984204f44ae564e"
+   },
+   "created_at": 1794003785.7070248,
+   "idempotent": false
+  },
+  {
+   "room_id": "f34582b7-acce-4681-ab23-081700327cc3",
+   "seq": 3,
+   "event_id": "dterminal:2e0b7ed2bab01404092e4504f428ad1d579b7527c9db51da",
+   "kind": "turn.cancelled",
+   "actor": {
+    "id": "install:d1b2c71092d141529c7550b9178ae1a8",
+    "kind": "gateway"
+   },
+   "authority_epoch": 1,
+   "payload": {
+    "discussion_event_id": "user:12020b7510500c621b301deb967572d43c75d34b3aea20ae38ec8dae8496eaa4",
+    "member_id": "scout",
+    "member_index": 0,
+    "reason": "member turn cancelled",
+    "round_index": 0,
+    "seen_through_seq": 1,
+    "task_id": "dtask:2e0b7ed2bab01404092e4504f428ad1d579b7527c9db51da",
+    "thread_id": "29e2b546-4d2c-447e-a9f3-50e1f2ae5925",
+    "turn_id": "d1.r0.p0.s1.m1f9243333d65da6eccf01cdb"
+   },
+   "created_at": 1794003786.1646788,
+   "idempotent": false
+  }
+ ],
+ "cursor": 3,
+ "latest_seq": 3,
+ "has_more": false,
+ "authority": {
+  "gateway_id": "install:d1b2c71092d141529c7550b9178ae1a8",
+  "epoch": 1
+ }
+}

@@ -1,0 +1,66 @@
+{
+ "room": {
+  "room_id": "2bdc8931-1706-4541-80ce-3718131c9855",
+  "name": "Probe room",
+  "members": [
+   {
+    "handle": "scout",
+    "member_id": "scout",
+    "profile": "scout",
+    "target": {
+     "kind": "local",
+     "profile": "scout"
+    }
+   },
+   {
+    "handle": "scribe",
+    "member_id": "scribe",
+    "profile": "scribe",
+    "target": {
+     "kind": "local",
+     "profile": "scribe"
+    }
+   }
+  ],
+  "authority_gateway_id": "install:d1b2c71092d141529c7550b9178ae1a8",
+  "authority_epoch": 1,
+  "revision": 1,
+  "created_at": 1794003594.8488052,
+  "updated_at": 1794003594.928844,
+  "idempotent": false,
+  "latest_seq": 1
+ },
+ "context": {
+  "purpose": "",
+  "notes": "",
+  "routing": "everyone",
+  "lead_member_id": ""
+ },
+ "driver_status": {
+  "running": true,
+  "working": true,
+  "blocked": false,
+  "counts": {
+   "running": 1
+  },
+  "pending_actions": [],
+  "member_activity": [
+   {
+    "member_id": "scout",
+    "status": "running",
+    "thread_id": "b855eec2-2753-4c2e-99eb-b8fd39407957",
+    "round_index": 0,
+    "started_at": 1794003595.007943
+   }
+  ],
+  "last_error": null,
+  "max_rounds": 3,
+  "max_continues": 5,
+  "routing_modes": [
+   "everyone",
+   "lead",
+   "auto"
+  ],
+  "peer_routes": []
+ }
+}

@@ -1,0 +1,7 @@
+{
+ "code": 4111,
+ "message": "hosted room not found",
+ "data": {
+  "admitted": false
+ }
+}

@@ -1,0 +1,10 @@
+{
+ "events": [],
+ "cursor": 0,
+ "latest_seq": 0,
+ "has_more": false,
+ "authority": {
+  "gateway_id": "install:d1b2c71092d141529c7550b9178ae1a8",
+  "epoch": 1
+ }
+}

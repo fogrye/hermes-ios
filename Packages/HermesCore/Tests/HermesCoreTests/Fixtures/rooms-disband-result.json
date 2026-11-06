@@ -1,0 +1,23 @@
+{
+ "tombstone": {
+  "room_id": "9c2837e0-3584-4621-aae6-f6810e662d19",
+  "disbanded_at": 1794003912.850902,
+  "idempotent": false,
+  "event": {
+   "room_id": "9c2837e0-3584-4621-aae6-f6810e662d19",
+   "seq": 5,
+   "event_id": "system:room-disbanded",
+   "kind": "room.disbanded",
+   "actor": {
+    "id": "room-control",
+    "kind": "system"
+   },
+   "authority_epoch": 1,
+   "payload": {
+    "room_id": "9c2837e0-3584-4621-aae6-f6810e662d19"
+   },
+   "created_at": 1794003912.850902,
+   "idempotent": false
+  }
+ }
+}

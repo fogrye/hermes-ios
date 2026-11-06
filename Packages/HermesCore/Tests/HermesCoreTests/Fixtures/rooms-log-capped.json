@@ -1,0 +1,145 @@
+{
+ "events": [
+  {
+   "room_id": "6db0032a-0f82-41b5-b6e4-d7ea19dea6cc",
+   "seq": 1,
+   "event_id": "user:7c60ade1fdb9280cdbac824be86bed19c2ef23091416ae0974c0a298407e0964",
+   "kind": "message.user",
+   "actor": {
+    "id": "desktop",
+    "kind": "user"
+   },
+   "authority_epoch": 1,
+   "payload": {
+    "text": "PINGPONG start",
+    "thread_id": "c043d70e-9b44-4d99-8fff-a9f10f703283"
+   },
+   "created_at": 1794003761.049557,
+   "idempotent": false
+  },
+  {
+   "room_id": "6db0032a-0f82-41b5-b6e4-d7ea19dea6cc",
+   "seq": 2,
+   "event_id": "dmessage:fb134cc8657a0a4db5403e9dcf2081503fef58fc46130fbc",
+   "kind": "message.member",
+   "actor": {
+    "id": "scout",
+    "kind": "member",
+    "profile": "scout"
+   },
+   "authority_epoch": 1,
+   "payload": {
+    "discussion_event_id": "user:7c60ade1fdb9280cdbac824be86bed19c2ef23091416ae0974c0a298407e0964",
+    "member_id": "scout",
+    "member_index": 0,
+    "round_index": 0,
+    "task_id": "dtask:fb134cc8657a0a4db5403e9dcf2081503fef58fc46130fbc",
+    "text": "scout: ping @scribe",
+    "thread_id": "c043d70e-9b44-4d99-8fff-a9f10f703283",
+    "turn_id": "d1.r0.p0.s1.m1f9243333d65da6eccf01cdb"
+   },
+   "created_at": 1794003762.6867929,
+   "idempotent": false
+  },
+  {
+   "room_id": "6db0032a-0f82-41b5-b6e4-d7ea19dea6cc",
+   "seq": 3,
+   "event_id": "dterminal:fb134cc8657a0a4db5403e9dcf2081503fef58fc46130fbc",
+   "kind": "turn.settled",
+   "actor": {
+    "id": "install:d1b2c71092d141529c7550b9178ae1a8",
+    "kind": "gateway"
+   },
+   "authority_epoch": 1,
+   "payload": {
+    "discussion_event_id": "user:7c60ade1fdb9280cdbac824be86bed19c2ef23091416ae0974c0a298407e0964",
+    "member_id": "scout",
+    "member_index": 0,
+    "message_event_id": "dmessage:fb134cc8657a0a4db5403e9dcf2081503fef58fc46130fbc",
+    "passed": false,
+    "round_index": 0,
+    "seen_through_seq": 1,
+    "task_id": "dtask:fb134cc8657a0a4db5403e9dcf2081503fef58fc46130fbc",
+    "thread_id": "c043d70e-9b44-4d99-8fff-a9f10f703283",
+    "turn_id": "d1.r0.p0.s1.m1f9243333d65da6eccf01cdb"
+   },
+   "created_at": 1794003762.700145,
+   "idempotent": false
+  },
+  {
+   "room_id": "6db0032a-0f82-41b5-b6e4-d7ea19dea6cc",
+   "seq": 4,
+   "event_id": "dmessage:5b601c41bb92c24564bfd6daf5abfb8bc6a09300472d2164",
+   "kind": "message.member",
+   "actor": {
+    "id": "scribe",
+    "kind": "member",
+    "profile": "scribe"
+   },
+   "authority_epoch": 1,
+   "payload": {
+    "discussion_event_id": "user:7c60ade1fdb9280cdbac824be86bed19c2ef23091416ae0974c0a298407e0964",
+    "member_id": "scribe",
+    "member_index": 1,
+    "round_index": 0,
+    "task_id": "dtask:5b601c41bb92c24564bfd6daf5abfb8bc6a09300472d2164",
+    "text": "scribe: ping @scout",
+    "thread_id": "c043d70e-9b44-4d99-8fff-a9f10f703283",
+    "turn_id": "d1.r0.p1.s2.me9ab37d360836918f589ac50"
+   },
+   "created_at": 1794003763.3190348,
+   "idempotent": false
+  },
+  {
+   "room_id": "6db0032a-0f82-41b5-b6e4-d7ea19dea6cc",
+   "seq": 5,
+   "event_id": "dterminal:5b601c41bb92c24564bfd6daf5abfb8bc6a09300472d2164",
+   "kind": "turn.settled",
+   "actor": {
+    "id": "install:d1b2c71092d141529c7550b9178ae1a8",
+    "kind": "gateway"
+   },
+   "authority_epoch": 1,
+   "payload": {
+    "discussion_event_id": "user:7c60ade1fdb9280cdbac824be86bed19c2ef23091416ae0974c0a298407e0964",
+    "member_id": "scribe",
+    "member_index": 1,
+    "message_event_id": "dmessage:5b601c41bb92c24564bfd6daf5abfb8bc6a09300472d2164",
+    "passed": false,
+    "round_index": 0,
+    "seen_through_seq": 2,
+    "task_id": "dtask:5b601c41bb92c24564bfd6daf5abfb8bc6a09300472d2164",
+    "thread_id": "c043d70e-9b44-4d99-8fff-a9f10f703283",
+    "turn_id": "d1.r0.p1.s2.me9ab37d360836918f589ac50"
+   },
+   "created_at": 1794003763.3330991,
+   "idempotent": false
+  },
+  {
+   "room_id": "6db0032a-0f82-41b5-b6e4-d7ea19dea6cc",
+   "seq": 6,
+   "event_id": "dactivity:user:7c60ade1fdb9280cdbac824be86bed19c2ef23091416ae0974c0a298407e0964:max_messages",
+   "kind": "room.activity",
+   "actor": {
+    "id": "install:d1b2c71092d141529c7550b9178ae1a8",
+    "kind": "gateway"
+   },
+   "authority_epoch": 1,
+   "payload": {
+    "discussion_event_id": "user:7c60ade1fdb9280cdbac824be86bed19c2ef23091416ae0974c0a298407e0964",
+    "reason_code": "max_messages",
+    "status": "bounded",
+    "thread_id": "c043d70e-9b44-4d99-8fff-a9f10f703283"
+   },
+   "created_at": 1794003763.370353,
+   "idempotent": false
+  }
+ ],
+ "cursor": 6,
+ "latest_seq": 6,
+ "has_more": false,
+ "authority": {
+  "gateway_id": "install:d1b2c71092d141529c7550b9178ae1a8",
+  "epoch": 1
+ }
+}

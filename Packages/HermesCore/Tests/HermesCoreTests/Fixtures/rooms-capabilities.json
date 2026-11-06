@@ -1,0 +1,92 @@
+{
+ "protocol_version": 2,
+ "driver": true,
+ "persistent_process": true,
+ "authority_gateway_id": "install:d1b2c71092d141529c7550b9178ae1a8",
+ "room_link": {
+  "enabled": true,
+  "profile": "default",
+  "catalog": {
+   "installation_id": "install:d1b2c71092d141529c7550b9178ae1a8",
+   "protocol_versions": [
+    2
+   ],
+   "link_modes": [
+    "direct"
+   ],
+   "persistent_process": true,
+   "text": true,
+   "attachments": false,
+   "execution_policy": {
+    "version": 1,
+    "target_profile": "default",
+    "enabled_toolsets": [
+     "bot_room",
+     "browser",
+     "code_execution",
+     "connections",
+     "cronjob",
+     "delegation",
+     "file",
+     "image_gen",
+     "memory",
+     "session_search",
+     "skills",
+     "terminal",
+     "todo",
+     "vision",
+     "web"
+    ],
+    "approval_mode": "manual",
+    "max_iterations": 9007199254740991,
+    "policy_digest": "788febe7936c56fb17ce5b6b8d937156784ce44312c3fcb0e55c9a64a3cdf691"
+   },
+   "endpoint": {
+    "available": false,
+    "reason": "not_configured"
+   },
+   "catalog_digest": "ac04c5181ab3578280d9e07639f02817201d04afb764c1bc223a679d724c5f9d"
+  },
+  "endpoint": {
+   "available": false,
+   "reason": "not_configured"
+  }
+ },
+ "features": [
+  "authority_epoch",
+  "coordinator_fencing",
+  "room_identity",
+  "monotonic_log",
+  "idempotent_send",
+  "replayable_disband",
+  "typed_events",
+  "actor_identity",
+  "log_replication",
+  "authority_takeover"
+ ],
+ "methods": [
+  "groups.capabilities",
+  "groups.list",
+  "groups.create",
+  "groups.state",
+  "groups.send",
+  "groups.rename",
+  "groups.context",
+  "groups.log",
+  "groups.disband",
+  "groups.replicate",
+  "groups.replica_state",
+  "groups.promote",
+  "groups.demote",
+  "groups.stop",
+  "groups.continue",
+  "groups.retry",
+  "groups.approve",
+  "groups.peer.invite",
+  "groups.peer.revoke",
+  "groups.peer.register",
+  "groups.attachment.upload",
+  "groups.attachment.download"
+ ],
+ "max_log_limit": 500
+}

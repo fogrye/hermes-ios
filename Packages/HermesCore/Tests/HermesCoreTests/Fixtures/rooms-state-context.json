@@ -1,0 +1,65 @@
+{
+ "room": {
+  "room_id": "9c2837e0-3584-4621-aae6-f6810e662d19",
+  "name": "Renamed room",
+  "members": [
+   {
+    "handle": "scout",
+    "member_id": "scout",
+    "profile": "scout",
+    "target": {
+     "kind": "local",
+     "profile": "scout"
+    }
+   },
+   {
+    "handle": "scribe",
+    "member_id": "scribe",
+    "profile": "scribe",
+    "target": {
+     "kind": "local",
+     "profile": "scribe"
+    }
+   },
+   {
+    "handle": "ledger",
+    "member_id": "ledger",
+    "profile": "ledger",
+    "target": {
+     "kind": "local",
+     "profile": "ledger"
+    }
+   }
+  ],
+  "authority_gateway_id": "install:d1b2c71092d141529c7550b9178ae1a8",
+  "authority_epoch": 1,
+  "revision": 2,
+  "created_at": 1794003912.541346,
+  "updated_at": 1794003912.580244,
+  "idempotent": false,
+  "latest_seq": 3
+ },
+ "context": {
+  "purpose": "Plan the launch",
+  "notes": "Be brief",
+  "routing": "everyone",
+  "lead_member_id": ""
+ },
+ "driver_status": {
+  "running": true,
+  "working": false,
+  "blocked": false,
+  "counts": {},
+  "pending_actions": [],
+  "member_activity": [],
+  "last_error": null,
+  "max_rounds": 3,
+  "max_continues": 5,
+  "routing_modes": [
+   "everyone",
+   "lead",
+   "auto"
+  ],
+  "peer_routes": []
+ }
+}

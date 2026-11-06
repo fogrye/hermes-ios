@@ -1,0 +1,28 @@
+{
+ "events": [
+  {
+   "room_id": "4eccd99d-f24d-477a-a5f9-8d10ac552ace",
+   "seq": 1,
+   "event_id": "user:789afc74467f04ee38c388b65e9cbd279cf97fe79bbf3ee1230b66d57784601d",
+   "kind": "message.user",
+   "actor": {
+    "id": "desktop",
+    "kind": "user"
+   },
+   "authority_epoch": 1,
+   "payload": {
+    "text": "@scout TOOL please run it",
+    "thread_id": "ae592bec-96e9-441a-af1c-44b019bfdb04"
+   },
+   "created_at": 1794003676.665736,
+   "idempotent": false
+  }
+ ],
+ "cursor": 1,
+ "latest_seq": 1,
+ "has_more": false,
+ "authority": {
+  "gateway_id": "install:d1b2c71092d141529c7550b9178ae1a8",
+  "epoch": 1
+ }
+}

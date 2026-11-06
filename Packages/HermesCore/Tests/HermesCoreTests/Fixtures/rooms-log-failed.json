@@ -1,0 +1,72 @@
+{
+ "events": [
+  {
+   "room_id": "55f2a125-b374-463e-9975-87d00544d371",
+   "seq": 1,
+   "event_id": "user:a41b174ce025792c9a4c8c8c27eaa44a06a64a69b3327e254739b7b11ec7104d",
+   "kind": "message.user",
+   "actor": {
+    "id": "desktop",
+    "kind": "user"
+   },
+   "authority_epoch": 1,
+   "payload": {
+    "text": "@scribe FAILME now",
+    "thread_id": "5160fe1a-f330-4910-8e33-6d9c388713ea"
+   },
+   "created_at": 1794003894.394847,
+   "idempotent": false
+  },
+  {
+   "room_id": "55f2a125-b374-463e-9975-87d00544d371",
+   "seq": 2,
+   "event_id": "dterminal:729dc904fcf275d95089b7ae205e2ffc4644d31065fb2294",
+   "kind": "turn.failed",
+   "actor": {
+    "id": "install:d1b2c71092d141529c7550b9178ae1a8",
+    "kind": "gateway"
+   },
+   "authority_epoch": 1,
+   "payload": {
+    "discussion_event_id": "user:a41b174ce025792c9a4c8c8c27eaa44a06a64a69b3327e254739b7b11ec7104d",
+    "error": "HTTP 401: Incorrect API key provided: mock",
+    "member_id": "scribe",
+    "member_index": 0,
+    "reason_code": "provider_auth_or_access",
+    "round_index": 0,
+    "seen_through_seq": 1,
+    "task_id": "dtask:729dc904fcf275d95089b7ae205e2ffc4644d31065fb2294",
+    "thread_id": "5160fe1a-f330-4910-8e33-6d9c388713ea",
+    "turn_id": "d1.r0.p0.s1.me9ab37d360836918f589ac50"
+   },
+   "created_at": 1794003894.918549,
+   "idempotent": false
+  },
+  {
+   "room_id": "55f2a125-b374-463e-9975-87d00544d371",
+   "seq": 3,
+   "event_id": "dactivity:user:a41b174ce025792c9a4c8c8c27eaa44a06a64a69b3327e254739b7b11ec7104d:silent_round",
+   "kind": "room.activity",
+   "actor": {
+    "id": "install:d1b2c71092d141529c7550b9178ae1a8",
+    "kind": "gateway"
+   },
+   "authority_epoch": 1,
+   "payload": {
+    "discussion_event_id": "user:a41b174ce025792c9a4c8c8c27eaa44a06a64a69b3327e254739b7b11ec7104d",
+    "reason_code": "silent_round",
+    "status": "settled",
+    "thread_id": "5160fe1a-f330-4910-8e33-6d9c388713ea"
+   },
+   "created_at": 1794003894.964438,
+   "idempotent": false
+  }
+ ],
+ "cursor": 3,
+ "latest_seq": 3,
+ "has_more": false,
+ "authority": {
+  "gateway_id": "install:d1b2c71092d141529c7550b9178ae1a8",
+  "epoch": 1
+ }
+}

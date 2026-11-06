@@ -1,0 +1,32 @@
+{
+ "room": {
+  "room_id": "2bdc8931-1706-4541-80ce-3718131c9855",
+  "name": "Probe room",
+  "members": [
+   {
+    "member_id": "scout",
+    "profile": "scout",
+    "handle": "scout",
+    "target": {
+     "kind": "local",
+     "profile": "scout"
+    }
+   },
+   {
+    "member_id": "scribe",
+    "profile": "scribe",
+    "handle": "scribe",
+    "target": {
+     "kind": "local",
+     "profile": "scribe"
+    }
+   }
+  ],
+  "authority_gateway_id": "install:d1b2c71092d141529c7550b9178ae1a8",
+  "authority_epoch": 1,
+  "revision": 1,
+  "created_at": 1794003594.8488052,
+  "updated_at": 1794003594.8488052,
+  "idempotent": false
+ }
+}

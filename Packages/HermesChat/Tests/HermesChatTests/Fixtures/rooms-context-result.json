@@ -1,0 +1,27 @@
+{
+ "context": {
+  "purpose": "Plan the launch",
+  "notes": "Be brief",
+  "routing": "lead",
+  "lead_member_id": "scout"
+ },
+ "event": {
+  "room_id": "9c2837e0-3584-4621-aae6-f6810e662d19",
+  "seq": 2,
+  "event_id": "67edbe60-08d7-4b47-9970-6d6bc81a1de8",
+  "kind": "room.context_set",
+  "actor": {
+   "kind": "system",
+   "id": "room-control"
+  },
+  "authority_epoch": 1,
+  "payload": {
+   "lead_member_id": "scout",
+   "notes": "Be brief",
+   "purpose": "Plan the launch",
+   "routing": "lead"
+  },
+  "created_at": 1794003912.56466,
+  "idempotent": false
+ }
+}

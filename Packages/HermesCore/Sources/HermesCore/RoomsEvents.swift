@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 // The room log: an append-only, monotonically numbered event list (`groups.log`). There are no live room events on the
@@ -133,6 +134,12 @@ public struct RoomEvent: Hashable, Sendable, Identifiable {
             payload: json["payload"] ?? .object([:]),
             createdAt: json.roomDate("created_at")
         )
+    }
+
+    /// The id the log gives a user message sent with `groups.send(event_id:)`: `user:` and the SHA-256 of the client's id,
+    /// so a client knows which log row is its own message (and a resend of the id cannot post twice).
+    public static func loggedUserEventID(forClientID clientID: String) -> String {
+        "user:" + SHA256.hash(data: Data(clientID.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
     // MARK: Payload accessors

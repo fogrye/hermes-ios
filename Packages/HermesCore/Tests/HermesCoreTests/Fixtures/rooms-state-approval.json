@@ -1,0 +1,94 @@
+{
+ "room": {
+  "room_id": "4eccd99d-f24d-477a-a5f9-8d10ac552ace",
+  "name": "Approval room",
+  "members": [
+   {
+    "handle": "scout",
+    "member_id": "scout",
+    "profile": "scout",
+    "target": {
+     "kind": "local",
+     "profile": "scout"
+    }
+   },
+   {
+    "handle": "scribe",
+    "member_id": "scribe",
+    "profile": "scribe",
+    "target": {
+     "kind": "local",
+     "profile": "scribe"
+    }
+   }
+  ],
+  "authority_gateway_id": "install:d1b2c71092d141529c7550b9178ae1a8",
+  "authority_epoch": 1,
+  "revision": 1,
+  "created_at": 1794003676.648627,
+  "updated_at": 1794003676.665736,
+  "idempotent": false,
+  "latest_seq": 1
+ },
+ "context": {
+  "purpose": "",
+  "notes": "",
+  "routing": "everyone",
+  "lead_member_id": ""
+ },
+ "driver_status": {
+  "running": true,
+  "working": true,
+  "blocked": false,
+  "counts": {
+   "running": 1
+  },
+  "pending_actions": [
+   {
+    "kind": "approval",
+    "task_id": "dtask:02b328df027e6e91f1bc48d3c38bf1a316329c9b802cf73d",
+    "execution_generation": 1,
+    "run_id": null,
+    "session_id": "1f009ff9",
+    "request_id": "c1ff85eae4f74dffa8ae5968be6cb7b8",
+    "approval": {
+     "command": "chmod -R 777 /tmp/hermes-approve-probe-dir",
+     "pattern_key": "world/other-writable permissions",
+     "pattern_keys": [
+      "world/other-writable permissions"
+     ],
+     "description": "world/other-writable permissions",
+     "allow_permanent": true,
+     "allow_session": true,
+     "request_id": "c1ff85eae4f74dffa8ae5968be6cb7b8",
+     "timeout_s": 300,
+     "choices": [
+      "once",
+      "deny"
+     ]
+    },
+    "member_id": "scout"
+   }
+  ],
+  "member_activity": [
+   {
+    "member_id": "scout",
+    "status": "running",
+    "thread_id": "ae592bec-96e9-441a-af1c-44b019bfdb04",
+    "round_index": 0,
+    "started_at": 1794003676.7943108,
+    "tool": "terminal",
+    "progress_at": 1794003677.064043
+   }
+  ],
+  "last_error": null,
+  "max_rounds": 3,
+  "max_continues": 5,
+  "routing_modes": [
+   "everyone",
+   "lead",
+   "auto"
+  ],
+  "peer_routes": []
+ }
+}

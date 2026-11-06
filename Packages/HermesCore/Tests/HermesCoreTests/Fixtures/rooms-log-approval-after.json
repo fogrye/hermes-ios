@@ -1,0 +1,96 @@
+{
+ "events": [
+  {
+   "room_id": "4eccd99d-f24d-477a-a5f9-8d10ac552ace",
+   "seq": 1,
+   "event_id": "user:789afc74467f04ee38c388b65e9cbd279cf97fe79bbf3ee1230b66d57784601d",
+   "kind": "message.user",
+   "actor": {
+    "id": "desktop",
+    "kind": "user"
+   },
+   "authority_epoch": 1,
+   "payload": {
+    "text": "@scout TOOL please run it",
+    "thread_id": "ae592bec-96e9-441a-af1c-44b019bfdb04"
+   },
+   "created_at": 1794003676.665736,
+   "idempotent": false
+  },
+  {
+   "room_id": "4eccd99d-f24d-477a-a5f9-8d10ac552ace",
+   "seq": 2,
+   "event_id": "dmessage:02b328df027e6e91f1bc48d3c38bf1a316329c9b802cf73d",
+   "kind": "message.member",
+   "actor": {
+    "id": "scout",
+    "kind": "member",
+    "profile": "scout"
+   },
+   "authority_epoch": 1,
+   "payload": {
+    "discussion_event_id": "user:789afc74467f04ee38c388b65e9cbd279cf97fe79bbf3ee1230b66d57784601d",
+    "member_id": "scout",
+    "member_index": 0,
+    "round_index": 0,
+    "task_id": "dtask:02b328df027e6e91f1bc48d3c38bf1a316329c9b802cf73d",
+    "text": "scout: tool done",
+    "thread_id": "ae592bec-96e9-441a-af1c-44b019bfdb04",
+    "turn_id": "d1.r0.p0.s1.m1f9243333d65da6eccf01cdb"
+   },
+   "created_at": 1794003677.920212,
+   "idempotent": false
+  },
+  {
+   "room_id": "4eccd99d-f24d-477a-a5f9-8d10ac552ace",
+   "seq": 3,
+   "event_id": "dterminal:02b328df027e6e91f1bc48d3c38bf1a316329c9b802cf73d",
+   "kind": "turn.settled",
+   "actor": {
+    "id": "install:d1b2c71092d141529c7550b9178ae1a8",
+    "kind": "gateway"
+   },
+   "authority_epoch": 1,
+   "payload": {
+    "discussion_event_id": "user:789afc74467f04ee38c388b65e9cbd279cf97fe79bbf3ee1230b66d57784601d",
+    "member_id": "scout",
+    "member_index": 0,
+    "message_event_id": "dmessage:02b328df027e6e91f1bc48d3c38bf1a316329c9b802cf73d",
+    "passed": false,
+    "round_index": 0,
+    "seen_through_seq": 1,
+    "task_id": "dtask:02b328df027e6e91f1bc48d3c38bf1a316329c9b802cf73d",
+    "thread_id": "ae592bec-96e9-441a-af1c-44b019bfdb04",
+    "turn_id": "d1.r0.p0.s1.m1f9243333d65da6eccf01cdb"
+   },
+   "created_at": 1794003677.9320881,
+   "idempotent": false
+  },
+  {
+   "room_id": "4eccd99d-f24d-477a-a5f9-8d10ac552ace",
+   "seq": 4,
+   "event_id": "dactivity:user:789afc74467f04ee38c388b65e9cbd279cf97fe79bbf3ee1230b66d57784601d:silent_round",
+   "kind": "room.activity",
+   "actor": {
+    "id": "install:d1b2c71092d141529c7550b9178ae1a8",
+    "kind": "gateway"
+   },
+   "authority_epoch": 1,
+   "payload": {
+    "discussion_event_id": "user:789afc74467f04ee38c388b65e9cbd279cf97fe79bbf3ee1230b66d57784601d",
+    "reason_code": "silent_round",
+    "status": "settled",
+    "thread_id": "ae592bec-96e9-441a-af1c-44b019bfdb04"
+   },
+   "created_at": 1794003677.97036,
+   "idempotent": false
+  }
+ ],
+ "cursor": 4,
+ "latest_seq": 4,
+ "has_more": false,
+ "authority": {
+  "gateway_id": "install:d1b2c71092d141529c7550b9178ae1a8",
+  "epoch": 1
+ }
+}
