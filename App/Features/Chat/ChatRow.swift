@@ -26,6 +26,8 @@ nonisolated enum ChatRow: Identifiable, Hashable {
     case answered(AnsweredRequest)
     /// A side question or background task (`SideTaskBoard`), under the item it was asked at.
     case side(SideTask)
+    /// The action row under a finished turn (Branch, Copy, Regenerate, …).
+    case turn(TurnActions)
 
     var id: String {
         switch self {
@@ -37,6 +39,7 @@ nonisolated enum ChatRow: Identifiable, Hashable {
         case let .request(request): "request-\(request.id)"
         case let .answered(note): "answered-\(note.id)"
         case let .side(task): "side-\(task.id)"
+        case let .turn(turn): turn.id
         }
     }
 
@@ -50,9 +53,12 @@ nonisolated enum ChatRow: Identifiable, Hashable {
         sideTasks: [SideTask] = [],
         requests: [ServerRequest],
         gated: [String: String]? = nil,
-        aliases: [String: String] = [:]
+        aliases: [String: String] = [:],
+        isRunning: Bool = true,
+        revealedTurns: Set<String> = []
     ) -> [Self] {
         let layout = ApprovalLayout(items: items, answered: answered, requests: requests, gated: gated)
+        let turns = TurnActions.collect(items: items, isRunning: isRunning, aliases: aliases)
         var rows: [Self] = []
         rows.reserveCapacity(items.count + answered.count + sideTasks.count + requests.count)
         var tools: [ToolActivity] = []
@@ -106,6 +112,7 @@ nonisolated enum ChatRow: Identifiable, Hashable {
             case var .assistant(message):
                 message.id = aliases[message.id] ?? message.id
                 rows.append(.assistant(message))
+                if let turn = turns[item.id], turn.isLast || revealedTurns.contains(turn.id) { rows.append(.turn(turn)) }
             case let .notice(notice): rows.append(.notice(notice))
             case .tool: break
             }
@@ -241,14 +248,16 @@ nonisolated struct RowPresentation {
         sideTasks: [SideTask] = [],
         requests: [ServerRequest],
         display: Display,
-        pinsWindow: Bool
+        pinsWindow: Bool,
+        isRunning: Bool = true
     ) {
         updateIdentity(items)
         gated = ApprovalPairing.gatedTools(
             items: items, requests: requests, claimed: Set(answered.compactMap(\.toolID)), pinned: gated
         )
         let built = ChatRow.build(
-            items: items, answered: answered, sideTasks: sideTasks, requests: requests, gated: gated, aliases: aliases
+            items: items, answered: answered, sideTasks: sideTasks, requests: requests, gated: gated, aliases: aliases,
+            isRunning: isRunning, revealedTurns: expandedIDs
         )
         for row in built where knownIDs.insert(row.id).inserted && animatesNewRows {
             freshIDs.insert(row.id)

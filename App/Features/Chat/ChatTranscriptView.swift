@@ -182,6 +182,7 @@ struct ChatTranscriptView: View {
             regenerate: { model.requestRegenerate(fromItem: $0) },
             answerApproval: { model.answer($0, choice: $1) },
             dismissSide: { model.dismissSideTask(id: $0) },
+            branchTurn: { model.branchTurn($0) },
             retrySide: { model.retrySideTask(id: $0) },
             answerClarify: { model.answer($0, answers: $1) },
             selectText: { selecting = $0 },

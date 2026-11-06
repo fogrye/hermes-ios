@@ -265,7 +265,7 @@ struct ChatViewModelTests {
         harness.emit(.messageComplete(MessageCompletion(text: "Hello", status: .complete)), runtimeID: rt)
 
         #expect(await eventually { !harness.model.isRunning && harness.model.transcript.assistantTexts.last == "Hello" })
-        let kinds = harness.model.rows.map { row -> String in
+        let kinds = harness.model.contentRows.map { row -> String in
             switch row {
             case .user: "user"
             case .reasoning: "reasoning"

@@ -156,7 +156,7 @@ final class ChatViewModel {
             isPinned = false
             model = bot.model
             provider = bot.provider
-            stored = bot.canonicalSession?.openID
+            stored = bot.canonicalSession?.id
         }
         storedSessionID = stored
         if let stored, let cached = context.transcripts.history(for: SessionKey(id: stored, profile: target.profile)) {
@@ -239,6 +239,8 @@ final class ChatViewModel {
 
     func toggleExpanded(_ id: String) {
         presentation.toggleExpanded(id)
+        // A turn's action row appears with its toggle: the rows are rebuilt.
+        if id.hasPrefix("turn-") { transcriptDidChange() }
     }
 
     /// The key of this chat's draft (a new chat has none until its session exists).
@@ -445,13 +447,13 @@ final class ChatViewModel {
     func transcriptDidChange() {
         presentation.update(
             items: transcript.items, answered: answered, sideTasks: controls.side.tasks, requests: transcript.pendingRequests,
-            display: display, pinsWindow: hasLoadedHistory
+            display: display, pinsWindow: hasLoadedHistory, isRunning: transcript.isRunning
         )
         composer.isTurnRunning = transcript.isRunning
-        if !composer.hasConversation {
         controls.isBlockedOnRequest = !transcript.pendingRequests.isEmpty
         // A follow-up mode picked on the chip is for the turn that runs.
         if !transcript.isRunning, controls.followUp != nil { controls.followUp = nil }
+        if !composer.hasConversation {
             composer.hasConversation = transcript.items.contains { if case .user = $0 { true } else { false } }
         }
         drainQueueIfIdle()

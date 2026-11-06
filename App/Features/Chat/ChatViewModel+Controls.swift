@@ -427,10 +427,10 @@ extension ChatViewModel {
     // MARK: Branching
 
     /// Menu "Branch Chat": a new chat that shares this one's history so far; it opens on top of this one.
-    func branchChat() async {
+    func branchChat(messageCount: Int? = nil) async {
         do {
             let live = try await ensureSession()
-            let branched = try await gateway.branch(runtimeID: live.runtimeID, messageCount: nil)
+            let branched = try await gateway.branch(runtimeID: live.runtimeID, messageCount: messageCount)
             let summary = SessionSummary(
                 id: branched.storedID, title: branched.title.isEmpty ? nil : branched.title, messageCount: branched.messageCount,
                 profile: target.profile

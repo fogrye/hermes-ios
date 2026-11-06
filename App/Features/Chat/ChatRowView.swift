@@ -12,6 +12,7 @@ struct ChatRowActions {
     var regenerate: (String) -> Void
     var answerApproval: (ApprovalRequest, ApprovalChoice) -> Void
     var dismissSide: (String) -> Void
+    var branchTurn: (TurnActions) -> Void
     var retrySide: (String) -> Void
     var answerClarify: (ClarifyRequest, [String: String]?) -> Void
     var selectText: (SelectableText) -> Void
@@ -73,6 +74,7 @@ struct ChatRowView: View, Equatable {
                 onRegenerate: { actions.regenerate(message.id) }
             )
             .equatable()
+            .onTapGesture { actions.toggle("turn-\(message.id)") }
         case let .reasoning(block):
             ReasoningRow(
                 block: block, isExpanded: expansion.contains(block.id), onToggle: { actions.toggle(block.id) },
@@ -104,6 +106,12 @@ struct ChatRowView: View, Equatable {
             ClarifyCard(request: request, isAnswering: isAnswering, onAnswer: { actions.answerClarify(request, $0) }).equatable()
         case let .answered(note):
             AnsweredNote(note: note)
+        case let .turn(turn):
+            TurnActionsRow(
+                turn: turn, canRewind: canRewind, onBranch: { actions.branchTurn(turn) },
+                onRegenerate: { actions.regenerate(turn.itemID) }, onSelectText: actions.selectText
+            )
+            .equatable()
         case let .side(task):
             SideTaskCard(
                 task: task, onDismiss: { actions.dismissSide(task.id) }, onRetry: { actions.retrySide(task.id) },

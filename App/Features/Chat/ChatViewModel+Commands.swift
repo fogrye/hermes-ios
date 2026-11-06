@@ -29,14 +29,6 @@ extension ChatViewModel {
         case "queue":
             guard !line.argument.isEmpty else { return notify("Usage: /queue <message>") }
             sendTyped(line.argument, route: isRunning ? .queue : nil)
-        case "title":
-            if line.argument.isEmpty { notify("Title: \(title)") } else { await rename(to: line.argument) }
-        case "model":
-            composer.requestModelPicker()
-        case "reasoning":
-            await runReasoning(argument: line.argument)
-        case "help":
-            composer.draft = "/"
         case "btw":
             guard !line.argument.isEmpty else { return notify("Usage: /btw <question>") }
             composer.haptics.send()
@@ -53,6 +45,14 @@ extension ChatViewModel {
                 await runOnServer(line)
                 await refreshGoal()
             }
+        case "title":
+            if line.argument.isEmpty { notify("Title: \(title)") } else { await rename(to: line.argument) }
+        case "model":
+            composer.requestModelPicker()
+        case "reasoning":
+            await runReasoning(argument: line.argument)
+        case "help":
+            composer.draft = "/"
         case "resume":
             notify("Open another chat from the Chats tab.")
         default:
@@ -75,6 +75,10 @@ extension ChatViewModel {
             show(OutgoingMessage(localID: Self.newLocalID(), text: text, attachments: [], route: .steer))
         case .redirect?:
             show(OutgoingMessage(localID: Self.newLocalID(), text: text, attachments: [], route: .redirect))
+        case .aside?:
+            startSideTask(.aside, text: text)
+        case .background?:
+            startSideTask(.background, text: text)
         case nil:
             show(OutgoingMessage(localID: Self.newLocalID(), text: text, attachments: []))
         }
@@ -83,10 +87,6 @@ extension ChatViewModel {
     /// `/undo [N]`: the last N user turns go; the oldest of them returns to the composer.
     private func runUndo(argument: String) async {
         let turns: Int
-        case .aside?:
-            startSideTask(.aside, text: text)
-        case .background?:
-            startSideTask(.background, text: text)
         if argument.isEmpty {
             turns = 1
         } else if let count = Int(argument), count > 0, argument.allSatisfy(\.isNumber) {

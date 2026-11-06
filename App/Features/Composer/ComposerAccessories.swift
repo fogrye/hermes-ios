@@ -363,7 +363,6 @@ extension BusyRoute {
         case .background: "background"
         }
     }
-
 }
 
 // MARK: - Side tasks
@@ -372,6 +371,7 @@ extension BusyRoute {
 struct SideTaskStrip: View {
     let tasks: [SideTask]
     let onStopWaiting: (String) -> Void
+
     var body: some View {
         VStack(spacing: Theme.Spacing.xs) {
             ForEach(tasks) { task in

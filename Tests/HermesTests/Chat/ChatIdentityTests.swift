@@ -23,7 +23,7 @@ struct ChatIdentityTests {
         harness.emit(.messageDelta(text: "Hello", segment: 0, turnID: "t"), runtimeID: rt)
         #expect(await eventually { harness.model.transcript.assistantTexts.last == "Hello" })
 
-        let liveIDs = harness.model.rows.map(\.id)
+        let liveIDs = harness.model.contentRows.map(\.id)
         let reasoningID = try #require(harness.model.rows.compactMap { row -> String? in
             if case let .reasoning(block) = row { block.id } else { nil }
         }.first)
@@ -35,7 +35,7 @@ struct ChatIdentityTests {
         #expect(await eventually { !harness.model.isRunning })
 
         #expect(harness.model.transcript.items.contains { $0.id == "row-9" }, "the reducer re-keyed the final bubble")
-        #expect(harness.model.rows.map(\.id) == liveIDs, "the rows did not change identity")
+        #expect(harness.model.contentRows.map(\.id) == liveIDs, "the rows did not change identity")
         #expect(harness.model.presentation.expandedIDs.contains(reasoningID))
         #expect(harness.model.presentation.expansion(of: harness.model.rows[2]) == [reasoningID])
     }
@@ -89,10 +89,10 @@ struct ChatIdentityTests {
             RawMessage(rowID: 4, role: .assistant, content: "Plum.", timestamp: Date(timeIntervalSince1970: 4)),
         ]
         let harness = ChatHarness(target: .session(Fixture.summary()), history: fresh, cached: stale)
-        #expect(harness.model.rows.count == 2, "the cached copy is on screen in the first frame")
+        #expect(harness.model.contentRows.count == 2, "the cached copy is on screen in the first frame")
         await harness.start()
         defer { harness.stop() }
-        #expect(await eventually { harness.model.rows.count == 4 })
+        #expect(await eventually { harness.model.contentRows.count == 4 })
         #expect(harness.model.presentation.freshIDs.isEmpty, "rows the refresh added are not animated")
 
         harness.emit(.messageStart(turnID: "t"), runtimeID: "rt-s1")
