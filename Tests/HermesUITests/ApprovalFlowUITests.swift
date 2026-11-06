@@ -39,6 +39,9 @@ class ApprovalFlowUITests: LiveUITestCase {
         markedRows(app).firstMatch
     }
 
+    /// iOS 26's accessibility tree has no element for a tab's badge; iOS 27 reports it as the tab's value.
+    private var exposesTabBadge: Bool { ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27 }
+
     /// The number on the Chats tab ("2 items"); 0 without a badge.
     private func badgeCount(_ app: XCUIApplication) -> Int {
         "\(app.tab("chats").value ?? "")".split(separator: " ").first.flatMap { Int($0) } ?? 0
@@ -88,10 +91,12 @@ class ApprovalFlowUITests: LiveUITestCase {
         XCTAssertTrue(marked.waitForExistence(timeout: 20), "the chat row says it needs input")
         XCTAssertTrue(marked.label.contains("Waiting for your answer"))
         shot("approval-list-marked")
-        XCTAssertTrue(
-            UITestSupport.waitUntil(timeout: 5) { self.badgeCount(app) == self.markedRows(app).count && self.badgeCount(app) >= 1 },
-            "the Chats tab badge counts the chats that need input: \(app.tab("chats").debugDescription)"
-        )
+        if exposesTabBadge {
+            XCTAssertTrue(
+                UITestSupport.waitUntil(timeout: 5) { self.badgeCount(app) == self.markedRows(app).count && self.badgeCount(app) >= 1 },
+                "the Chats tab badge counts the chats that need input: \(app.tab("chats").debugDescription)"
+            )
+        }
         let markedBefore = markedRows(app).count
         marked.tap()
         let card = waitForApprovalCard(app)
@@ -106,7 +111,9 @@ class ApprovalFlowUITests: LiveUITestCase {
             UITestSupport.waitUntil(timeout: 20) { self.markedRows(app).count == markedBefore - 1 },
             "answering clears this chat's marker"
         )
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.badgeCount(app) == self.markedRows(app).count }, "and the badge")
+        if exposesTabBadge {
+            XCTAssertTrue(UITestSupport.waitUntil(timeout: 5) { self.badgeCount(app) == self.markedRows(app).count }, "and the badge")
+        }
         shot("approval-list-cleared")
     }
 

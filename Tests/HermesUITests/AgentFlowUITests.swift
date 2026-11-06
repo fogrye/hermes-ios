@@ -50,8 +50,10 @@ class AgentFlowUITests: LiveUITestCase {
         field.typeText(text)
     }
 
-    /// Selects a tab; a scrolled list minimizes the tab bar, so scroll back up first when the tab is not there.
+    /// Selects a tab. A scrolled list minimizes the tab bar (no tab button to tap): when that tab's root screen is already
+    /// showing there is nothing to do, otherwise scroll back up first.
     private func openTab(_ name: String) {
+        if app.navigationBars[name.capitalized].exists { return }
         _ = app.tab(name).waitForExistence(timeout: 15)
         for _ in 0..<4 where !app.tab(name).exists { app.swipeDown() }
         app.selectTab(name)
@@ -60,8 +62,7 @@ class AgentFlowUITests: LiveUITestCase {
     /// Deletes agents from Settings → Agents → their page. A handle that is not listed is skipped unless `required`.
     private func deleteAgents(_ handles: [String], required: Bool) {
         for handle in handles {
-            // After a delete the list is already showing (its tab bar may be minimized): no need to select the tab.
-            if !app.navigationBars["Settings"].exists { openTab("settings") }
+            openTab("settings")
             let row = app.element("agent.row.\(handle)")
             if !row.waitForExistence(timeout: required ? 15 : 4) {
                 XCTAssertFalse(required, "\(handle) is not listed")
@@ -311,5 +312,8 @@ class AgentFlowUITests: LiveUITestCase {
             "search did not find the agent's chat"
         )
         shot("search")
+        // The keyboard covers the tab bar (its dictation key sits where the Settings tab is): put it away.
+        search.typeText(XCUIKeyboardKey.return.rawValue)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "the Search key dismisses the keyboard")
     }
 }
