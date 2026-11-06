@@ -74,7 +74,8 @@ nonisolated struct AttachBuffer {
         case .messageStart, .messageDelta, .messageInterim, .messageComplete, .reasoningDelta, .reasoningAvailable,
              .thinkingStatus, .toolGenerating, .toolStart, .toolProgress, .toolComplete, .statusUpdate, .error:
             true
-        case .gatewayReady, .sessionTitle, .sessionInfo, .sessionsChanged, .cronChanged, .requestCancelled, .approvalCancelled, .unknown:
+        case .gatewayReady, .sessionTitle, .sessionInfo, .sessionsChanged, .cronChanged, .requestCancelled, .approvalCancelled,
+             .sideComplete, .sessionControl, .unknown:
             false
         }
     }

@@ -13,6 +13,8 @@ struct ComposerActions {
     var deleteQueued: (QueuedMessage.ID) -> Void
     var steerQueued: (QueuedMessage.ID) -> Void
     var resumeQueue: () -> Void
+    /// Stops waiting for a running side task (its card goes, a late result is dropped).
+    var dismissSide: (String) -> Void
 }
 
 // MARK: - Suggestions
@@ -257,26 +259,149 @@ struct EditingBanner: View {
     }
 }
 
-/// What a send does right now, as one line under the field while a turn runs.
-struct BusyHint: View {
-    let mode: BusyInputMode
+/// What a send does right now while a turn runs: the follow-up mode chip (Steer, Redirect, Send Next, Ask Aside, Run in
+/// Background; its menu picks the mode for the turn that runs) and one line saying what it will do.
+struct FollowUpBar: View {
+    let controls: ChatControlState
     let hasAttachments: Bool
 
     var body: some View {
-        Text(text)
-            .font(.caption2)
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Theme.Spacing.xs)
-            .accessibilityIdentifier("composer.busyHint")
+        let route = controls.effectiveFollowUp(hasAttachments: hasAttachments)
+        HStack(spacing: Theme.Spacing.s) {
+            Menu {
+                Picker("Follow-up", selection: Binding(get: { route }, set: { controls.followUp = $0 })) {
+                    ForEach(BusyRoute.allCases, id: \.self) { mode in
+                        Label(mode.menuTitle, systemImage: mode.symbol).tag(mode)
+                            .accessibilityIdentifier("composer.followUp.\(mode.identifier)")
+                    }
+                }
+                .pickerStyle(.inline)
+            } label: {
+                HStack(spacing: Theme.Spacing.xs) {
+                    Image(systemName: route.symbol).font(.caption.weight(.semibold))
+                    Text(route.title).font(.caption.weight(.semibold))
+                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .bold))
+                }
+                .foregroundStyle(route.tint)
+                .padding(.horizontal, Theme.Spacing.m - 2)
+                .frame(minHeight: 28)
+                .background(route.tint.opacity(0.14), in: Capsule())
+                .contentShape(Capsule())
+            }
+            .disabled(hasAttachments)
+            .accessibilityLabel("Follow-up mode: \(route.title)")
+            .accessibilityIdentifier("composer.followUp")
+            Text(hasAttachments ? "Attachments wait for the next turn" : route.hint)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("composer.busyHint")
+        }
+        .padding(.horizontal, Theme.Spacing.xs)
+    }
+}
+
+extension BusyRoute {
+    /// The chip's label.
+    var title: String {
+        switch self {
+        case .steer: "Steer"
+        case .redirect: "Redirect"
+        case .queue: "Send Next"
+        case .aside: "Ask Aside"
+        case .background: "Background"
+        }
     }
 
-    var text: String {
-        if hasAttachments { return "Queued for the next turn" }
-        switch mode {
-        case .interrupt: return "Stops the reply and redirects it"
-        case .steer: return "Steers after the next tool call"
-        case .queue: return "Queued for the next turn"
+    /// The menu's wording (the long press on the send button and the chip's menu share it).
+    var menuTitle: String {
+        switch self {
+        case .steer: "Steer After Next Tool Call"
+        case .redirect: "Stop and Send Now"
+        case .queue: "Queue for Next Turn"
+        case .aside: "Ask Aside"
+        case .background: "Run in Background"
         }
+    }
+
+    var symbol: String {
+        switch self {
+        case .steer: "arrow.turn.down.right"
+        case .redirect: "arrow.up.forward"
+        case .queue: "text.badge.plus"
+        case .aside: "bubble.left.and.text.bubble.right"
+        case .background: "moon.zzz"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .steer, .redirect, .queue: .accentColor
+        case .aside: .indigo
+        case .background: .teal
+        }
+    }
+
+    /// What sending in this mode does, as one line.
+    var hint: String {
+        switch self {
+        case .steer: "Steers after the next tool call"
+        case .redirect: "Stops the reply and redirects it"
+        case .queue: "Queued for the next turn"
+        case .aside: "Answered beside the turn, which keeps running"
+        case .background: "Runs as its own task; the result lands here"
+        }
+    }
+
+    var identifier: String {
+        switch self {
+        case .steer: "steer"
+        case .redirect: "redirect"
+        case .queue: "queue"
+        case .aside: "aside"
+        case .background: "background"
+        }
+    }
+
+}
+
+// MARK: - Side tasks
+
+/// Side tasks that still run (Ask Aside, Run in Background), above the field; the result lands in the chat as a card.
+struct SideTaskStrip: View {
+    let tasks: [SideTask]
+    let onStopWaiting: (String) -> Void
+    var body: some View {
+        VStack(spacing: Theme.Spacing.xs) {
+            ForEach(tasks) { task in
+                HStack(spacing: Theme.Spacing.s) {
+                    ProgressView().controlSize(.mini)
+                    Image(systemName: BusyRoute(task.kind).symbol).font(.caption).foregroundStyle(BusyRoute(task.kind).tint)
+                    Text(task.prompt)
+                        .font(.footnote)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button { onStopWaiting(task.id) } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary).frame(width: 28, height: 28)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Stop waiting for \(task.prompt)")
+                    .accessibilityIdentifier("composer.side.stop")
+                }
+                .padding(.horizontal, Theme.Spacing.m)
+                .frame(minHeight: 36)
+                .background(.regularMaterial, in: Capsule())
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("composer.side.task")
+            }
+        }
+    }
+}
+
+extension BusyRoute {
+    /// The follow-up mode a side task was started with.
+    init(_ kind: SideTaskKind) {
+        self = kind == .aside ? .aside : .background
     }
 }

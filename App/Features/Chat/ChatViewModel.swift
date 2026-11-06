@@ -156,7 +156,7 @@ final class ChatViewModel {
             isPinned = false
             model = bot.model
             provider = bot.provider
-            stored = bot.canonicalSession?.id
+            stored = bot.canonicalSession?.openID
         }
         storedSessionID = stored
         if let stored, let cached = context.transcripts.history(for: SessionKey(id: stored, profile: target.profile)) {
@@ -444,11 +444,14 @@ final class ChatViewModel {
 
     func transcriptDidChange() {
         presentation.update(
-            items: transcript.items, answered: answered, requests: transcript.pendingRequests,
+            items: transcript.items, answered: answered, sideTasks: controls.side.tasks, requests: transcript.pendingRequests,
             display: display, pinsWindow: hasLoadedHistory
         )
         composer.isTurnRunning = transcript.isRunning
         if !composer.hasConversation {
+        controls.isBlockedOnRequest = !transcript.pendingRequests.isEmpty
+        // A follow-up mode picked on the chip is for the turn that runs.
+        if !transcript.isRunning, controls.followUp != nil { controls.followUp = nil }
             composer.hasConversation = transcript.items.contains { if case .user = $0 { true } else { false } }
         }
         drainQueueIfIdle()

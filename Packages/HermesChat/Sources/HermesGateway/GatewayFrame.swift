@@ -144,6 +144,13 @@ enum GatewayEventDecoder {
         return SessionUsage(json: usage)
     }
 
+    private static func sideCompletion(_ kind: SideTaskKind, _ payload: JSONValue) -> SideCompletion {
+        SideCompletion(
+            kind: kind, taskID: payload["task_id"]?.stringValue ?? "", question: payload["question"]?.stringValue,
+            text: payload["text"]?.stringValue ?? ""
+        )
+    }
+
     private static func kind(type: String, payload: JSONValue) -> GatewayEvent.Kind {
         switch type {
         case "gateway.ready":
@@ -197,6 +204,12 @@ enum GatewayEventDecoder {
             return .cronChanged
         case "error":
             return .error(message: payload["message"]?.stringValue ?? "Unknown error")
+        case "btw.complete":
+            return .sideComplete(sideCompletion(.aside, payload))
+        case "background.complete":
+            return .sideComplete(sideCompletion(.background, payload))
+        case "session.control.update":
+            return .sessionControl(SessionControl(json: payload))
         case "request.cancel":
             return .requestCancelled(requestID: payload["id"]?.stringValue ?? "")
         case "approval.cancelled":

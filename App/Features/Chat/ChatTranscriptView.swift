@@ -181,6 +181,8 @@ struct ChatTranscriptView: View {
             editMessage: { model.beginEdit(itemID: $0) },
             regenerate: { model.requestRegenerate(fromItem: $0) },
             answerApproval: { model.answer($0, choice: $1) },
+            dismissSide: { model.dismissSideTask(id: $0) },
+            retrySide: { model.retrySideTask(id: $0) },
             answerClarify: { model.answer($0, answers: $1) },
             selectText: { selecting = $0 },
             landingTopChanged: { [tracker] in tracker.anchorTop = $0 },

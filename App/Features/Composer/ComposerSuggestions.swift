@@ -80,8 +80,8 @@ nonisolated struct ComposerSuggestion: Identifiable, Hashable {
 nonisolated enum SlashRanking {
     /// Desktop dispositions that hide a command (terminal-only, messaging-only, settings-owned, …).
     static let hiddenDispositions: Set<String> = ["terminal", "messaging", "settings", "advanced", "hidden", "composer-voice"]
-    /// Commands whose answer arrives as a separate event this app does not show yet.
-    static let unsupported: Set<String> = ["/btw", "/bg", "/background", "/reload-mcp", "/reload_mcp", "/wake", "/pet", "/hatch"]
+    /// Commands whose answer arrives as a separate event this app does not show.
+    static let unsupported: Set<String> = ["/reload-mcp", "/reload_mcp", "/wake", "/pet", "/hatch"]
 
     static func isOffered(_ entry: CommandCatalog.Entry) -> Bool {
         if let disposition = entry.desktopDisposition, hiddenDispositions.contains(disposition) { return false }

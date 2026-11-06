@@ -49,7 +49,7 @@ struct AutocompleteTests {
     @Test("browsing lists commands in catalog order without aliases, hidden or phone-unsupported ones; unused bundled skills stay out")
     func browsing() {
         let names = SlashRanking.suggestions(query: "", in: catalog).map(\.display)
-        #expect(names == ["/new", "/retry", "/reasoning", "/undo", "/review", "/work-log", "/findmy"])
+        #expect(names == ["/new", "/retry", "/reasoning", "/undo", "/btw", "/review", "/work-log", "/findmy"])
     }
 
     @Test("searching ranks exact, prefix, word and substring; commands before skills; aliases only when typed exactly")
@@ -62,7 +62,8 @@ struct AutocompleteTests {
         #expect(SlashRanking.suggestions(query: "log", in: catalog).map(\.display) == ["/work-log"])
         #expect(SlashRanking.suggestions(query: "ndo", in: catalog).map(\.display) == ["/undo"], "subsequence matches rank last")
         #expect(SlashRanking.suggestions(query: "clear", in: catalog).isEmpty, "terminal-only commands are hidden")
-        #expect(SlashRanking.suggestions(query: "btw", in: catalog).isEmpty)
+        #expect(SlashRanking.suggestions(query: "btw", in: catalog).map(\.display) == ["/btw"], "the side question is handled")
+        #expect(SlashRanking.suggestions(query: "reload-mcp", in: catalog).isEmpty, "unhandled commands stay hidden")
         #expect(SlashRanking.suggestions(query: "zzz", in: catalog).isEmpty)
     }
 
@@ -210,11 +211,16 @@ struct ChatPowerFlowTests {
 
     @Test("the default busy route: attachments and a blocked turn queue, otherwise the server's policy")
     func routes() {
-        #expect(ChatViewModel.defaultBusyRoute(mode: .interrupt, hasAttachments: false, isBlocked: false) == .redirect)
-        #expect(ChatViewModel.defaultBusyRoute(mode: .steer, hasAttachments: false, isBlocked: false) == .steer)
-        #expect(ChatViewModel.defaultBusyRoute(mode: .queue, hasAttachments: false, isBlocked: false) == .queue)
-        #expect(ChatViewModel.defaultBusyRoute(mode: .steer, hasAttachments: true, isBlocked: false) == .queue)
-        #expect(ChatViewModel.defaultBusyRoute(mode: .interrupt, hasAttachments: false, isBlocked: true) == .queue)
+        #expect(ChatViewModel.busyRoute(picked: nil, mode: .interrupt, hasAttachments: false, isBlocked: false) == .redirect)
+        #expect(ChatViewModel.busyRoute(picked: nil, mode: .steer, hasAttachments: false, isBlocked: false) == .steer)
+        #expect(ChatViewModel.busyRoute(picked: nil, mode: .queue, hasAttachments: false, isBlocked: false) == .queue)
+        #expect(ChatViewModel.busyRoute(picked: nil, mode: .steer, hasAttachments: true, isBlocked: false) == .queue)
+        #expect(ChatViewModel.busyRoute(picked: nil, mode: .interrupt, hasAttachments: false, isBlocked: true) == .queue)
+        // A pick (the chip) is the user's word; attachments still cannot ride a correction or a side task.
+        #expect(ChatViewModel.busyRoute(picked: .aside, mode: .interrupt, hasAttachments: false, isBlocked: false) == .aside)
+        #expect(ChatViewModel.busyRoute(picked: .background, mode: .queue, hasAttachments: false, isBlocked: true) == .background)
+        #expect(ChatViewModel.busyRoute(picked: .steer, mode: .interrupt, hasAttachments: false, isBlocked: true) == .steer)
+        #expect(ChatViewModel.busyRoute(picked: .aside, mode: .steer, hasAttachments: true, isBlocked: false) == .queue)
     }
 
     @Test("the server's busy policy is read when the chat attaches")

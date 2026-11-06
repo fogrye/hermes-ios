@@ -79,6 +79,10 @@ extension ChatViewModel {
                 if !trimmed.isEmpty { title = trimmed }
             case let .sessionInfo(newModel, provider, _, reasoningEffort, fast):
                 modelControls.adopt(model: newModel, provider: provider, reasoningEffort: reasoningEffort, fast: fast)
+            case let .sideComplete(completion):
+                receiveSideCompletion(completion, at: date)
+            case let .sessionControl(control):
+                controls.goal = control.goal
             case .messageComplete:
                 turnEnded = true
             default:

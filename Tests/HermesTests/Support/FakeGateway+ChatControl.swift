@@ -20,6 +20,10 @@ final class FakeChatControl: Sendable {
         var branched = BranchedSession(runtimeID: "rt-branch", storedID: "stored-branch", title: "Branch", parentID: nil, messageCount: 2)
         var truncations: [Truncation] = []
         var corrections: [String] = []
+        var sideTaskIDs: [String] = ["btw_1", "bg_1", "btw_2", "bg_2"]
+        var sideFailure: (any Error)?
+        var control = SessionControl(goal: nil)
+        var goalResult: ControlActionResult?
     }
 
     let state = Mutex(State())

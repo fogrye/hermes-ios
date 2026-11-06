@@ -102,6 +102,26 @@ final class ChatControlState {
         hasLoadedBusyMode = true
     }
 
+    /// The follow-up mode picked on the chip for the turn that runs (`nil` = what the server's policy says); it falls
+    /// back to the policy when the turn ends.
+    var followUp: BusyRoute?
+    /// A turn waits for the answer to an approval or clarify request (a steer would sit undelivered behind it).
+    var isBlockedOnRequest = false
+
+    /// The mode the next mid-turn send takes, for the chip: the pick, else what the policy would do.
+    func effectiveFollowUp(hasAttachments: Bool) -> BusyRoute {
+        ChatViewModel.busyRoute(picked: followUp, mode: busyMode, hasAttachments: hasAttachments, isBlocked: isBlockedOnRequest)
+    }
+
+    // MARK: Side tasks and goal
+
+    /// Ask Aside answers and background tasks: cards beside the conversation (see `SideTaskBoard`).
+    var side = SideTaskBoard()
+    /// The session's standing goal (`/goal`), as the server last reported it.
+    var goal: SessionGoal?
+    /// The goal sheet is on screen.
+    var showsGoal = false
+
     // MARK: Queue
 
     private(set) var queue: [QueuedMessage] = []

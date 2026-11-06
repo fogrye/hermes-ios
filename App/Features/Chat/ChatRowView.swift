@@ -11,6 +11,8 @@ struct ChatRowActions {
     var editMessage: (String) -> Void
     var regenerate: (String) -> Void
     var answerApproval: (ApprovalRequest, ApprovalChoice) -> Void
+    var dismissSide: (String) -> Void
+    var retrySide: (String) -> Void
     var answerClarify: (ClarifyRequest, [String: String]?) -> Void
     var selectText: (SelectableText) -> Void
     /// The message a send is landing reports where its top is, in transcript content coordinates.
@@ -102,6 +104,12 @@ struct ChatRowView: View, Equatable {
             ClarifyCard(request: request, isAnswering: isAnswering, onAnswer: { actions.answerClarify(request, $0) }).equatable()
         case let .answered(note):
             AnsweredNote(note: note)
+        case let .side(task):
+            SideTaskCard(
+                task: task, onDismiss: { actions.dismissSide(task.id) }, onRetry: { actions.retrySide(task.id) },
+                onSelectText: actions.selectText
+            )
+            .equatable()
         }
     }
 }

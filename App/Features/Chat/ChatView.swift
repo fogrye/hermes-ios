@@ -22,6 +22,14 @@ struct ChatView: View {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 ComposerView(model: model.composer, controls: model.controls, actions: composerActions)
             }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if let goal = model.controls.goal {
+                    GoalPill(goal: goal) { model.controls.showsGoal = true }
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
+            }
+            .animation(.smooth(duration: 0.25), value: model.controls.goal)
+            .sheet(isPresented: Bindable(model.controls).showsGoal) { GoalSheet(model: model) }
             .navigationBarTitleDisplayMode(.inline)
             .toolbarVisibility(.hidden, for: .tabBar)
             .navigationTitle(model.title)
@@ -123,6 +131,8 @@ struct ChatView: View {
                 Menu {
                     Button("Context Usage", systemImage: "gauge.with.dots.needle.33percent") { showsContext = true }
                         .accessibilityIdentifier("chat.menu.context")
+                    Button("Goal…", systemImage: "target") { Task { await model.showGoal() } }
+                        .accessibilityIdentifier("chat.menu.goal")
                     Button("Compress Context…", systemImage: "arrow.down.right.and.arrow.up.left") { model.requestCompress() }
                         .disabled(model.isRunning || model.controls.isCompressing)
                         .accessibilityIdentifier("chat.menu.compress")
@@ -158,7 +168,7 @@ struct ChatView: View {
         ComposerActions(
             send: model.send, stop: model.stop, sendVia: { model.sendWhileBusy($0) }, cancelEdit: model.cancelEdit,
             editQueued: model.editQueued, deleteQueued: model.deleteQueued, steerQueued: model.steerQueued,
-            resumeQueue: model.resumeQueue
+            resumeQueue: model.resumeQueue, dismissSide: model.dismissSideTask(id:)
         )
     }
 

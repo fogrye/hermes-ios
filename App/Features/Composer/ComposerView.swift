@@ -40,6 +40,10 @@ struct ComposerView: View {
                 )
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
+            if controls.side.runningCount > 0 {
+                SideTaskStrip(tasks: controls.side.running, onStopWaiting: actions.dismissSide)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
             if !controls.queue.isEmpty {
                 QueueStrip(controls: controls, isTurnRunning: model.isTurnRunning, actions: actions)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -64,8 +68,8 @@ struct ComposerView: View {
                     )
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
-                if model.isTurnRunning, model.hasContent, controls.editing == nil, model.dictationState == .idle {
-                    BusyHint(mode: controls.busyMode, hasAttachments: !model.attachments.isEmpty)
+                if model.isTurnRunning, controls.editing == nil, model.dictationState == .idle {
+                    FollowUpBar(controls: controls, hasAttachments: !model.attachments.isEmpty)
                         .transition(.opacity)
                 }
                 inputRow
@@ -79,6 +83,7 @@ struct ComposerView: View {
         .animation(.smooth(duration: 0.25), value: model.loadingAttachmentCount)
         .animation(.smooth(duration: 0.25), value: model.modelControls?.message)
         .animation(.smooth(duration: 0.25), value: controls.queue.map(\.id))
+        .animation(.smooth(duration: 0.25), value: controls.side.running.map(\.id))
         .animation(.smooth(duration: 0.25), value: controls.editing != nil)
         .animation(.smooth(duration: 0.2), value: model.suggestions?.items.count ?? 0)
         .onChange(of: model.modelPickerRequests) { showsModelPicker = true }
@@ -183,9 +188,9 @@ struct ComposerView: View {
         return Group {
             if offersRoutes {
                 Menu {
-                    Button("Queue for Next Turn", systemImage: "text.badge.plus") { actions.sendVia(.queue) }
-                    Button("Steer After Next Tool Call", systemImage: "arrow.turn.down.right") { actions.sendVia(.steer) }
-                    Button("Stop and Send Now", systemImage: "arrow.up.forward") { actions.sendVia(.redirect) }
+                    ForEach(BusyRoute.allCases, id: \.self) { route in
+                        Button(route.menuTitle, systemImage: route.symbol) { actions.sendVia(route) }
+                    }
                 } label: {
                     primaryGlyph(action)
                 } primaryAction: {

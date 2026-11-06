@@ -47,6 +47,10 @@ public struct GatewayEvent: Hashable, Sendable {
         case error(message: String)
         /// A server request (approval/clarify) was withdrawn.
         case requestCancelled(requestID: String)
+        /// `btw.complete` / `background.complete`: a side task finished.
+        case sideComplete(SideCompletion)
+        /// `session.control.update`: the goal state of the session changed.
+        case sessionControl(SessionControl)
         case approvalCancelled(requestIDs: [String])
         case unknown(type: String)
     }
@@ -322,7 +326,7 @@ public enum GatewayError: Error, Equatable, Sendable {
 
 /// Realtime chat API for one account. One WebSocket shared by the whole app; reconnects automatically
 /// (exponential backoff 1·2ⁿ s with jitter, capped at 30 s; fresh ticket each attempt).
-public protocol GatewayServicing: Sendable, ChatControlServicing {
+public protocol GatewayServicing: Sendable, ChatControlServicing, SideTurnServicing {
     func start() async
     func stop() async
     /// The network probably changed (app foregrounded, path update). Connected: pings now and reconnects at once when

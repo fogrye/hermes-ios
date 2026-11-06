@@ -2,45 +2,54 @@ import Foundation
 import HermesChat
 import HermesCore
 
-/// What a send does while a turn runs.
-nonisolated enum BusyRoute: Equatable {
-    /// Keep it on this device and send it when the turn ends.
-    case queue
+/// What a send does while a turn runs (the follow-up modes: Steer, Redirect, Send Next, Ask Aside, Run in Background).
+nonisolated enum BusyRoute: Equatable, CaseIterable {
     /// Inject it into the turn after its next tool call.
     case steer
     /// Stop the reply and continue the turn with it.
     case redirect
+    /// Keep it on this device and send it when the turn ends.
+    case queue
+    /// Ask it as a side question (`/btw`): answered beside the turn, which keeps running.
+    case aside
+    /// Run it as its own task (`/bg`) on a fresh agent; the result lands in the chat when it is done.
+    case background
+
+    /// The route the server's `display.busy_input_mode` names.
+    init(_ mode: BusyInputMode) {
+        switch mode {
+        case .queue: self = .queue
+        case .steer: self = .steer
+        case .interrupt: self = .redirect
+        }
+    }
 }
 
 /// Busy-turn sends, the local queue, rewinding (regenerate / edit / undo), compression, branching and the context meter.
 extension ChatViewModel {
     // MARK: Sending while a turn runs
 
-    /// The route of a send mid-turn: attachments and a turn parked on an approval queue (a steer would sit undelivered
-    /// behind it); otherwise the server's policy (Desktop's `deriveBusySubmitState`).
-    nonisolated static func defaultBusyRoute(mode: BusyInputMode, hasAttachments: Bool, isBlocked: Bool) -> BusyRoute {
-        if hasAttachments || isBlocked { return .queue }
-        switch mode {
-        case .queue: return .queue
-        case .steer: return .steer
-        case .interrupt: return .redirect
-        }
+    /// The route a send mid-turn takes. Attachments cannot ride a correction or a side task: they wait for the next turn.
+    /// Without a pick, a turn parked on an approval queues too (a steer would sit undelivered behind it); otherwise the
+    /// server's policy rules (Desktop's `deriveBusySubmitState`). A pick (the chip) or an explicit route (the send
+    /// button's menu) is the user's word.
+    nonisolated static func busyRoute(
+        picked: BusyRoute?, mode: BusyInputMode, hasAttachments: Bool, isBlocked: Bool
+    ) -> BusyRoute {
+        if hasAttachments { return .queue }
+        if let picked { return picked }
+        return isBlocked ? .queue : BusyRoute(mode)
     }
 
-    /// Sends the composer's content while a turn runs. `route == nil` follows the policy; an explicit route comes from the
-    /// send button's menu (attachments always queue: they cannot ride a correction).
+    /// Sends the composer's content while a turn runs. `route == nil` follows the chip, else the policy; an explicit route
+    /// comes from the send button's menu.
     func sendWhileBusy(_ route: BusyRoute? = nil) {
         guard let content = composer.takeContent() else { return }
         composer.haptics.send()
-        let hasAttachments = !content.attachments.isEmpty
-        let chosen: BusyRoute
-        if let route {
-            chosen = hasAttachments ? .queue : route
-        } else {
-            chosen = Self.defaultBusyRoute(
-                mode: controls.busyMode, hasAttachments: hasAttachments, isBlocked: !transcript.pendingRequests.isEmpty
-            )
-        }
+        let chosen = Self.busyRoute(
+            picked: route ?? controls.followUp, mode: controls.busyMode, hasAttachments: !content.attachments.isEmpty,
+            isBlocked: !transcript.pendingRequests.isEmpty
+        )
         switch chosen {
         case .queue:
             controls.isQueuePaused = false
@@ -49,6 +58,10 @@ extension ChatViewModel {
             show(OutgoingMessage(localID: Self.newLocalID(), text: content.text, attachments: [], route: .steer))
         case .redirect:
             show(OutgoingMessage(localID: Self.newLocalID(), text: content.text, attachments: [], route: .redirect))
+        case .aside:
+            startSideTask(.aside, text: content.text)
+        case .background:
+            startSideTask(.background, text: content.text)
         }
     }
 
@@ -105,10 +118,12 @@ extension ChatViewModel {
 
     // MARK: Context
 
-    /// What a freshly attached session tells: how a busy send behaves and the context window.
+    /// What a freshly attached session tells: how a busy send behaves, the context window and the standing goal.
     func loadControls(runtimeID: String) async {
         if let mode = try? await gateway.busyMode(runtimeID: runtimeID) { controls.setBusyMode(mode) }
+        async let goal: Void = refreshGoal(runtimeID: runtimeID)
         await refreshMeter(runtimeID: runtimeID)
+        await goal
     }
 
     func refreshMeter(runtimeID: String? = nil) async {

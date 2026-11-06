@@ -24,6 +24,8 @@ nonisolated enum ChatRow: Identifiable, Hashable {
     case notice(TranscriptNotice)
     case request(ServerRequest)
     case answered(AnsweredRequest)
+    /// A side question or background task (`SideTaskBoard`), under the item it was asked at.
+    case side(SideTask)
 
     var id: String {
         switch self {
@@ -34,6 +36,7 @@ nonisolated enum ChatRow: Identifiable, Hashable {
         case let .notice(notice): notice.id
         case let .request(request): "request-\(request.id)"
         case let .answered(note): "answered-\(note.id)"
+        case let .side(task): "side-\(task.id)"
         }
     }
 
@@ -44,15 +47,29 @@ nonisolated enum ChatRow: Identifiable, Hashable {
     static func build(
         items: [TranscriptItem],
         answered: [AnsweredRequest],
+        sideTasks: [SideTask] = [],
         requests: [ServerRequest],
         gated: [String: String]? = nil,
         aliases: [String: String] = [:]
     ) -> [Self] {
         let layout = ApprovalLayout(items: items, answered: answered, requests: requests, gated: gated)
         var rows: [Self] = []
-        rows.reserveCapacity(items.count + answered.count + requests.count)
+        rows.reserveCapacity(items.count + answered.count + sideTasks.count + requests.count)
         var tools: [ToolActivity] = []
         var pendingNotes: [AnsweredRequest] = []
+        var pendingSide: [SideTask] = []
+        // A card sits under the item it was asked at (a re-keyed item answers to its first-seen id too); one whose item
+        // is gone (undo, a rewind) closes the list instead of vanishing.
+        let knownItemIDs = Set(items.flatMap { [$0.id, aliases[$0.id] ?? $0.id] })
+        func appendSide(after item: TranscriptItem?) {
+            for task in sideTasks {
+                guard let anchor = task.afterItemID else {
+                    if item == nil { pendingSide.append(task) }
+                    continue
+                }
+                if let item, anchor == item.id || anchor == aliases[item.id] { pendingSide.append(task) }
+            }
+        }
 
         func appendNotes(after itemID: String?) {
             for note in layout.notes where note.afterItemID == itemID { pendingNotes.append(note) }
@@ -63,15 +80,19 @@ nonisolated enum ChatRow: Identifiable, Hashable {
             tools = []
             rows.append(contentsOf: pendingNotes.map(Self.answered))
             pendingNotes = []
+            rows.append(contentsOf: pendingSide.map(Self.side))
+            pendingSide = []
         }
 
         appendNotes(after: nil)
+        appendSide(after: nil)
         flushTools()
         for item in items {
             if case var .tool(tool) = item {
                 tool.answer = layout.answers[tool.id]
                 tools.append(tool)
                 appendNotes(after: tool.id)
+                appendSide(after: item)
                 continue
             }
             flushTools()
@@ -89,9 +110,12 @@ nonisolated enum ChatRow: Identifiable, Hashable {
             case .tool: break
             }
             appendNotes(after: item.id)
+            appendSide(after: item)
             flushTools()
         }
         flushTools()
+        let orphans = sideTasks.filter { task in task.afterItemID.map { !knownItemIDs.contains($0) } ?? false }
+        rows.append(contentsOf: orphans.map(Self.side))
         rows.append(contentsOf: layout.unpaired.map(Self.request))
         return rows
     }
@@ -212,13 +236,20 @@ nonisolated struct RowPresentation {
 
     /// Rebuilds the rows from `items`. `pinsWindow`: the history is in, so the window may be fixed (never to a partial load).
     mutating func update(
-        items: [TranscriptItem], answered: [AnsweredRequest], requests: [ServerRequest], display: Display, pinsWindow: Bool
+        items: [TranscriptItem],
+        answered: [AnsweredRequest],
+        sideTasks: [SideTask] = [],
+        requests: [ServerRequest],
+        display: Display,
+        pinsWindow: Bool
     ) {
         updateIdentity(items)
         gated = ApprovalPairing.gatedTools(
             items: items, requests: requests, claimed: Set(answered.compactMap(\.toolID)), pinned: gated
         )
-        let built = ChatRow.build(items: items, answered: answered, requests: requests, gated: gated, aliases: aliases)
+        let built = ChatRow.build(
+            items: items, answered: answered, sideTasks: sideTasks, requests: requests, gated: gated, aliases: aliases
+        )
         for row in built where knownIDs.insert(row.id).inserted && animatesNewRows {
             freshIDs.insert(row.id)
         }

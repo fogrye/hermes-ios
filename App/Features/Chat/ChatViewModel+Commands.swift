@@ -37,6 +37,22 @@ extension ChatViewModel {
             await runReasoning(argument: line.argument)
         case "help":
             composer.draft = "/"
+        case "btw":
+            guard !line.argument.isEmpty else { return notify("Usage: /btw <question>") }
+            composer.haptics.send()
+            startSideTask(.aside, text: line.argument)
+        case "bg":
+            guard !line.argument.isEmpty else { return notify("Usage: /bg <prompt>") }
+            composer.haptics.send()
+            startSideTask(.background, text: line.argument)
+        case "goal":
+            switch Self.goalAction(for: line.argument) {
+            case .show?: await showGoal()
+            case let .act(action)?: await performGoal(action)
+            case nil:
+                await runOnServer(line)
+                await refreshGoal()
+            }
         case "resume":
             notify("Open another chat from the Chats tab.")
         default:
@@ -67,6 +83,10 @@ extension ChatViewModel {
     /// `/undo [N]`: the last N user turns go; the oldest of them returns to the composer.
     private func runUndo(argument: String) async {
         let turns: Int
+        case .aside?:
+            startSideTask(.aside, text: text)
+        case .background?:
+            startSideTask(.background, text: text)
         if argument.isEmpty {
             turns = 1
         } else if let count = Int(argument), count > 0, argument.allSatisfy(\.isNumber) {
@@ -115,7 +135,8 @@ extension ChatViewModel {
         case let .send(message, notice):
             if let notice, !notice.isEmpty { notify(notice) }
             guard !message.isEmpty else { return }
-            sendTyped(message, route: isRunning ? .redirect : nil)
+            // A goal's kickoff waits for the turn that runs instead of stopping it (the server has already set the goal).
+            sendTyped(message, route: isRunning ? (line.canonicalName == "goal" ? .queue : .redirect) : nil)
         case let .prefill(message, notice):
             if let notice, !notice.isEmpty { notify(notice) }
             if !message.isEmpty { composer.draft = message }
