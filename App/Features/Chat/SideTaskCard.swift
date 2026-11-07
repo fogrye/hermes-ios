@@ -19,6 +19,7 @@ struct SideTaskCard: View, Equatable {
             Text(task.prompt)
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(task.kind == .aside ? .primary : .secondary)
+                .fadeTruncation()
                 .lineLimit(task.kind == .aside ? 4 : 3)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityIdentifier("chat.side.prompt")

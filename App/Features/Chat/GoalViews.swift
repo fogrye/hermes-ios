@@ -10,7 +10,7 @@ struct GoalPill: View {
         Button(action: onTap) {
             HStack(spacing: Theme.Spacing.s) {
                 Image(systemName: Self.symbol(of: goal)).font(.footnote.weight(.semibold)).foregroundStyle(Self.tint(of: goal))
-                Text(goal.title).font(.footnote.weight(.medium)).lineLimit(1)
+                Text(goal.title).font(.footnote.weight(.medium)).fadeTruncation().lineLimit(1)
                 Spacer(minLength: Theme.Spacing.xs)
                 Text(Self.progress(of: goal)).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
             }

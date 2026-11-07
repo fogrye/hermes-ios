@@ -85,11 +85,13 @@ private struct SuggestionRow: View {
                         Text(item.title)
                             .font(.system(.subheadline, design: .monospaced).weight(.semibold))
                             .foregroundStyle(.primary)
+                            .fadeTruncation()
                             .lineLimit(1)
                         if let hint = item.usageHint {
                             Text(hint)
                                 .font(.system(.caption, design: .monospaced))
                                 .foregroundStyle(.tertiary)
+                                .fadeTruncation()
                                 .lineLimit(1)
                         }
                     }
@@ -97,6 +99,7 @@ private struct SuggestionRow: View {
                         Text(item.summary)
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                            .fadeTruncation()
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
                     }
@@ -188,6 +191,7 @@ private struct QueueRow: View {
         HStack(spacing: Theme.Spacing.s) {
             Text(label)
                 .font(.subheadline)
+                .fadeTruncation()
                 .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if !message.attachments.isEmpty {
@@ -277,6 +281,7 @@ struct SideTaskStrip: View {
                     Image(systemName: task.kind.symbol).font(.caption).foregroundStyle(task.kind.tint)
                     Text(task.prompt)
                         .font(.footnote)
+                        .fadeTruncation()
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Button { onStopWaiting(task.id) } label: {

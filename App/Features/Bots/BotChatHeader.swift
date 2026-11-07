@@ -26,6 +26,7 @@ struct BotChatHeader: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(current.title)
                         .font(.headline)
+                        .fadeTruncation()
                         .lineLimit(1)
                     subtitle
                 }
@@ -61,6 +62,7 @@ struct BotChatHeader: View {
         }
         .font(.caption2)
         .foregroundStyle(.secondary)
+        .fadeTruncation()
         .lineLimit(1)
         .accessibilityIdentifier("chat.botStatus")
     }

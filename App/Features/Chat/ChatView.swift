@@ -192,6 +192,7 @@ private struct ChatToolbarTitle: View {
             VStack(spacing: 0) {
                 Text(model.title)
                     .font(.headline)
+                    .fadeTruncation()
                     .lineLimit(1)
                     .contentTransition(.interpolate)
                 // The subtitle line is always laid out (a blank one while the model is unknown): the title never
@@ -199,6 +200,7 @@ private struct ChatToolbarTitle: View {
                 Text(connectionStatus?.display?.text ?? model.modelSubtitle ?? " ")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
+                    .fadeTruncation()
                     .lineLimit(1)
                     .contentTransition(.opacity)
             }

@@ -195,6 +195,7 @@ struct ToolGroupRow: View, Equatable {
                     }
                     .frame(width: glyphWidth)
                     Text(ToolPresentation.summarize(tools))
+                        .fadeTruncation()
                         .lineLimit(2)
                         .foregroundStyle(.secondary)
                         .shimmering(isRunning)

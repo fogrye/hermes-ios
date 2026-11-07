@@ -15,7 +15,7 @@ struct ModelPills: View {
             Button(action: onOpenPicker) {
                 HStack(spacing: Theme.Spacing.xs) {
                     if let label = controls.pillLabel {
-                        Text(label).lineLimit(1)
+                        Text(label).fadeTruncation().lineLimit(1)
                             .contentTransition(.opacity)
                             .animation(.smooth(duration: 0.2), value: label)
                     } else if controls.catalog.hasFailed(controls.profile) {

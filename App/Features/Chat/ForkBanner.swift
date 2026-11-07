@@ -34,7 +34,7 @@ struct ForkBanner: View {
             Button { openChat.revealOrReplace(.session(parent.summary)) } label: {
                 HStack(spacing: Theme.Spacing.s) {
                     Image(systemName: "arrow.triangle.branch").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
-                    label(of: parent).font(.footnote).lineLimit(1)
+                    label(of: parent).font(.footnote).fadeTruncation().lineLimit(1)
                     Spacer(minLength: Theme.Spacing.xs)
                     Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(.tertiary)
                 }
