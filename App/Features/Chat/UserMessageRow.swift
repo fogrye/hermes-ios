@@ -82,12 +82,6 @@ struct UserMessageRow: View, Equatable {
                 .foregroundStyle(.secondary)
                 .transition(.opacity)
                 .accessibilityIdentifier("chat.delivery.steered")
-        case .redirected:
-            Label("Redirected", systemImage: "arrow.uturn.right")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .transition(.opacity)
-                .accessibilityIdentifier("chat.delivery.redirected")
         case .failed:
             HStack(spacing: Theme.Spacing.xs) {
                 Image(systemName: "exclamationmark.circle.fill")

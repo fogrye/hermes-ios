@@ -68,10 +68,6 @@ struct ComposerView: View {
                     )
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
-                if model.isTurnRunning, controls.editing == nil, model.dictationState == .idle {
-                    FollowUpBar(controls: controls, hasAttachments: !model.attachments.isEmpty)
-                        .transition(.opacity)
-                }
                 inputRow
             }
             .padding(Theme.Spacing.s)
@@ -85,6 +81,7 @@ struct ComposerView: View {
         .animation(.smooth(duration: 0.25), value: controls.queue.map(\.id))
         .animation(.smooth(duration: 0.25), value: controls.side.running.map(\.id))
         .animation(.smooth(duration: 0.25), value: controls.editing != nil)
+        .animation(.smooth(duration: 0.25), value: showsQueueButton)
         .animation(.smooth(duration: 0.2), value: model.suggestions?.items.count ?? 0)
         .onChange(of: model.modelPickerRequests) { showsModelPicker = true }
         .sheet(isPresented: $showsModelPicker) {
@@ -141,6 +138,9 @@ struct ComposerView: View {
 
     // MARK: Input row
 
+    /// A turn runs (and no edit is under way): the extra "Add to queue" button shows next to Send.
+    private var showsQueueButton: Bool { model.isTurnRunning && controls.editing == nil }
+
     @ViewBuilder
     private var inputRow: some View {
         switch model.dictationState {
@@ -148,6 +148,7 @@ struct ComposerView: View {
             HStack(alignment: .bottom, spacing: Theme.Spacing.s) {
                 attachMenu
                 DraftField(model: model, isFocused: $isFocused, onTab: acceptFirstSuggestion)
+                if showsQueueButton { queueButton }
                 primaryButton
             }
             .transition(.opacity)
@@ -183,31 +184,14 @@ struct ComposerView: View {
 
     private var primaryButton: some View {
         let action = model.primaryAction
-        // Mid-turn the send button's long press chooses what the message does; a plain tap follows the policy.
-        let offersRoutes = action == .send && model.isTurnRunning && model.attachments.isEmpty && controls.editing == nil
-        return Group {
-            if offersRoutes {
-                Menu {
-                    ForEach(BusyRoute.allCases, id: \.self) { route in
-                        Button(route.menuTitle, systemImage: route.symbol) { actions.sendVia(route) }
-                    }
-                } label: {
-                    primaryGlyph(action)
-                } primaryAction: {
-                    actions.send()
-                }
-                .menuIndicator(.hidden)
-            } else {
-                Button {
-                    switch action {
-                    case .send: actions.send()
-                    case .stop: actions.stop()
-                    case .dictate: model.startDictation()
-                    }
-                } label: {
-                    primaryGlyph(action)
-                }
+        return Button {
+            switch action {
+            case .send: actions.send()
+            case .stop: actions.stop()
+            case .dictate: model.startDictation()
             }
+        } label: {
+            primaryGlyph(action)
         }
         .buttonStyle(.plain)
         .disabled(action == .send && !model.isSendEnabled)
@@ -215,6 +199,27 @@ struct ComposerView: View {
         .accessibilityLabel(Self.label(for: action))
         .accessibilityIdentifier(Self.identifier(for: action))
         .frame(height: 44)
+    }
+
+    /// While a turn runs, next to Send: always puts the message in the queue (Send follows the preference in Settings).
+    private var queueButton: some View {
+        Button(action: actions.queue) {
+            Image(systemName: "text.line.last.and.arrowtriangle.forward")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(.primary)
+                .frame(width: 32, height: 32)
+                .background(.quaternary, in: Circle())
+                .frame(width: 40, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!model.canQueue)
+        .opacity(model.canQueue ? 1 : 0.4)
+        .animation(.smooth(duration: 0.2), value: model.canQueue)
+        .accessibilityLabel("Add to queue")
+        .accessibilityIdentifier("composer.addToQueue")
+        .frame(height: 44)
+        .transition(.scale(scale: 0.6).combined(with: .opacity))
     }
 
     private func primaryGlyph(_ action: ComposerViewModel.PrimaryAction) -> some View {

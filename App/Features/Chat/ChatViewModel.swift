@@ -11,8 +11,6 @@ nonisolated struct OutgoingMessage: Equatable {
         case submit
         /// Into the running turn after its next tool call.
         case steer
-        /// Stops the reply and continues the turn with it.
-        case redirect
         /// Drops a user turn and everything after it first (regenerate, edit).
         case rewind(RewindPlan)
     }
@@ -467,9 +465,6 @@ final class ChatViewModel {
             requests: transcript.pendingRequests, display: display, pinsWindow: hasLoadedHistory, isRunning: transcript.isRunning
         )
         composer.isTurnRunning = transcript.isRunning
-        controls.isBlockedOnRequest = !transcript.pendingRequests.isEmpty
-        // A follow-up mode picked on the chip is for the turn that runs.
-        if !transcript.isRunning, controls.followUp != nil { controls.followUp = nil }
         if !composer.hasConversation {
             composer.hasConversation = transcript.items.contains { if case .user = $0 { true } else { false } }
         }

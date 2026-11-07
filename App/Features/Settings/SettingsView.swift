@@ -37,7 +37,7 @@ struct SettingsView: View {
 
             agentsSection
 
-            Section("Chat") {
+            Section {
                 Toggle("Show reasoning", isOn: $preferences.showReasoning)
                 Toggle("Show tool activity", isOn: $preferences.showToolActivity)
                 Picker("Dictation engine", selection: $preferences.dictationEngine) {
@@ -45,6 +45,19 @@ struct SettingsView: View {
                         Text(engine.title).tag(engine)
                     }
                 }
+                Picker("While Hermes is working, Send…", selection: $preferences.busySend) {
+                    ForEach(BusySendBehavior.allCases) { behavior in
+                        Text(behavior.title).tag(behavior)
+                    }
+                }
+                .accessibilityIdentifier("settings.busySend")
+            } header: {
+                Text("Chat")
+            } footer: {
+                Text(
+                    "While a reply is running, a button next to Send always adds your message to the queue. "
+                        + "Queued messages go out when the reply ends."
+                )
             }
 
             LiveActivitySettingsSection(preferences: preferences)

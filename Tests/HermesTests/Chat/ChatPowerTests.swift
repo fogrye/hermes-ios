@@ -209,73 +209,64 @@ struct ChatPowerFlowTests {
         ]
     }
 
-    @Test("the default busy route: attachments and a blocked turn queue, otherwise the server's policy")
-    func routes() {
-        #expect(ChatViewModel.busyRoute(picked: nil, mode: .interrupt, hasAttachments: false, isBlocked: false) == .redirect)
-        #expect(ChatViewModel.busyRoute(picked: nil, mode: .steer, hasAttachments: false, isBlocked: false) == .steer)
-        #expect(ChatViewModel.busyRoute(picked: nil, mode: .queue, hasAttachments: false, isBlocked: false) == .queue)
-        #expect(ChatViewModel.busyRoute(picked: nil, mode: .steer, hasAttachments: true, isBlocked: false) == .queue)
-        #expect(ChatViewModel.busyRoute(picked: nil, mode: .interrupt, hasAttachments: false, isBlocked: true) == .queue)
-        // A pick (the chip) is the user's word; attachments still cannot ride a correction or a side task.
-        #expect(ChatViewModel.busyRoute(picked: .aside, mode: .interrupt, hasAttachments: false, isBlocked: false) == .aside)
-        #expect(ChatViewModel.busyRoute(picked: .background, mode: .queue, hasAttachments: false, isBlocked: true) == .background)
-        #expect(ChatViewModel.busyRoute(picked: .steer, mode: .interrupt, hasAttachments: false, isBlocked: true) == .steer)
-        #expect(ChatViewModel.busyRoute(picked: .aside, mode: .steer, hasAttachments: true, isBlocked: false) == .queue)
+    @Test("what a mid-turn send does: the preference, but attachments, a blocked turn and the queue button always queue")
+    func busyDelivery() {
+        func delivery(
+            _ behavior: BusySendBehavior, forced: Bool = false, attachments: Bool = false, blocked: Bool = false
+        ) -> BusyDelivery {
+            ChatViewModel.busyDelivery(behavior: behavior, forceQueue: forced, hasAttachments: attachments, isBlocked: blocked)
+        }
+        #expect(delivery(.deliverNow) == .steer)
+        #expect(delivery(.addToQueue) == .queue)
+        #expect(delivery(.deliverNow, forced: true) == .queue)
+        #expect(delivery(.deliverNow, attachments: true) == .queue)
+        #expect(delivery(.deliverNow, blocked: true) == .queue)
+        #expect(delivery(.addToQueue, forced: true, attachments: true, blocked: true) == .queue)
     }
 
-    @Test("the server's busy policy is read when the chat attaches")
-    func busyModeLoaded() async {
-        let h = await harness { $0.chat.update { $0.busyMode = .steer } }
-        defer { h.stop() }
-        #expect(await eventually { h.model.controls.busyMode == .steer && h.model.controls.hasLoadedBusyMode })
+    @Test("the preference defaults to delivering now, persists, and ignores an unknown stored word")
+    func busySendPreference() {
+        let defaults = TestDefaults.make()
+        #expect(Preferences(defaults: defaults).busySend == .deliverNow)
+        Preferences(defaults: defaults).busySend = .addToQueue
+        #expect(Preferences(defaults: defaults).busySend == .addToQueue)
+        defaults.set("interrupt", forKey: "preferences.busySend")
+        #expect(Preferences(defaults: defaults).busySend == .deliverNow)
     }
 
-    @Test("a send mid-turn in interrupt mode redirects and the row says so")
-    func redirectSend() async {
+    @Test("Send mid-turn delivers now by default: it steers, and the row says steered")
+    func steerSend() async {
         let h = await harness(running: true)
         defer { h.stop() }
         #expect(h.model.isRunning)
-        h.model.composer.draft = "actually say hi"
-        h.model.send()
-        #expect(await h.waitForCall("redirect("))
-        #expect(await eventually { h.model.transcript.lastUser?.delivery == .redirected })
-        #expect(h.model.transcript.userTexts.last == "actually say hi")
-        #expect(h.gateway.calls.contains("redirect(rt-s1,actually say hi)"))
-    }
-
-    @Test("steer mode steers, and the row says steered")
-    func steerSend() async {
-        let h = await harness(running: true) { $0.chat.update { $0.busyMode = .steer } }
-        defer { h.stop() }
-        #expect(await eventually { h.model.controls.busyMode == .steer })
         h.model.composer.draft = "mention bananas"
         h.model.send()
         #expect(await eventually { h.model.transcript.lastUser?.delivery == .steered })
         #expect(h.gateway.calls.contains("steer(rt-s1,mention bananas)"))
+        #expect(h.model.controls.queue.isEmpty)
     }
 
     @Test("a steer that finds the turn gone is sent as an ordinary message")
     func steerRejected() async {
-        let h = await harness(running: true) { $0.chat.update { $0.busyMode = .steer; $0.correction = .rejected } }
+        let h = await harness(running: true) { $0.chat.update { $0.correction = .rejected } }
         defer { h.stop() }
-        #expect(await eventually { h.model.controls.busyMode == .steer })
         h.model.composer.draft = "late"
         h.model.send()
         #expect(await h.waitForCall("submit(rt-s1,late)"))
         #expect(await eventually { h.model.transcript.lastUser?.delivery == .sent })
     }
 
-    @Test("queue mode and attachments keep the message on the device; it is sent when the turn ends; edit and delete work")
+    @Test("with \"Adds to queue\" Send keeps the message on the device; it goes when the turn ends; edit and delete work")
     func queue() async {
-        let h = await harness(running: true) { $0.chat.update { $0.busyMode = .queue } }
+        let h = await harness(running: true)
         defer { h.stop() }
-        #expect(await eventually { h.model.controls.busyMode == .queue })
+        h.preferences.busySend = .addToQueue
         h.model.composer.draft = "first queued"
         h.model.send()
         h.model.composer.draft = "second queued"
         h.model.send()
         #expect(h.model.controls.queue.map(\.text) == ["first queued", "second queued"])
-        #expect(!h.gateway.calls.contains { $0.hasPrefix("submit(") }, "nothing is sent mid-turn")
+        #expect(!h.gateway.calls.contains { $0.hasPrefix("submit(") || $0.hasPrefix("steer(") }, "nothing is sent mid-turn")
         #expect(h.model.transcript.userTexts == ["List two fruits"], "queued messages are not in the transcript yet")
 
         let second = h.model.controls.queue[1].id
@@ -288,13 +279,70 @@ struct ChatPowerFlowTests {
         #expect(await eventually { h.model.controls.queue.isEmpty })
     }
 
+    @Test("the Add to queue button queues whatever the preference says; a typed command is not queued")
+    func queueButton() async {
+        let h = await harness(running: true)
+        defer { h.stop() }
+        #expect(h.preferences.busySend == .deliverNow)
+        h.model.composer.draft = "for later"
+        #expect(h.model.composer.canQueue)
+        h.model.queueDraft()
+        #expect(h.model.controls.queue.map(\.text) == ["for later"])
+        #expect(h.model.composer.draft.isEmpty)
+        #expect(!h.gateway.calls.contains { $0.hasPrefix("steer(") || $0.hasPrefix("submit(") })
+
+        h.model.composer.draft = "/btw which file?"
+        #expect(!h.model.composer.canQueue, "a slash command runs at once and cannot wait")
+        h.model.queueDraft()
+        #expect(h.model.controls.queue.count == 1)
+        #expect(h.model.composer.draft == "/btw which file?")
+
+        h.model.composer.draft = "/usr/local is full"
+        #expect(h.model.composer.canQueue, "a path is prose")
+    }
+
+    @Test("a queued message the turn did not outlive is sent at once")
+    func queueAfterTurnEnded() async {
+        let h = await harness(running: true)
+        defer { h.stop() }
+        h.emit(.messageComplete(MessageCompletion(text: "done", status: .complete)), runtimeID: "rt-s1")
+        #expect(await eventually { !h.model.isRunning })
+        h.model.composer.draft = "too late to wait"
+        h.model.sendWhileBusy(forceQueue: true)
+        #expect(await h.waitForCall("submit(rt-s1,too late to wait)"))
+        #expect(await eventually { h.model.controls.queue.isEmpty })
+    }
+
+    @Test("Send now steers a queued message into the running turn, and sends it plainly once the turn is over")
+    func sendQueuedNow() async {
+        let h = await harness(running: true)
+        defer { h.stop() }
+        h.model.composer.draft = "urgent"
+        h.model.queueDraft()
+        h.model.composer.draft = "calm"
+        h.model.queueDraft()
+        let urgent = h.model.controls.queue[0].id
+        h.model.sendQueuedNow(urgent)
+        #expect(await eventually { h.model.transcript.lastUser?.text == "urgent" && h.model.transcript.lastUser?.delivery == .steered })
+        #expect(h.gateway.calls.contains("steer(rt-s1,urgent)"))
+        #expect(h.model.controls.queue.map(\.text) == ["calm"])
+
+        // The turn is stopped (the queue pauses): Send now sends it as an ordinary message.
+        h.model.stop()
+        h.emit(.messageComplete(MessageCompletion(text: "", status: .interrupted)), runtimeID: "rt-s1")
+        #expect(await eventually { !h.model.isRunning })
+        #expect(h.model.controls.isQueuePaused)
+        h.model.sendQueuedNow(h.model.controls.queue[0].id)
+        #expect(await h.waitForCall("submit(rt-s1,calm)"))
+        #expect(h.model.controls.queue.isEmpty)
+    }
+
     @Test("Stop pauses the queue; Resume sends the next message once the turn is over")
     func stopPausesQueue() async {
-        let h = await harness(running: true) { $0.chat.update { $0.busyMode = .queue } }
+        let h = await harness(running: true)
         defer { h.stop() }
-        #expect(await eventually { h.model.controls.busyMode == .queue })
         h.model.composer.draft = "later"
-        h.model.send()
+        h.model.queueDraft()
         h.model.stop()
         #expect(h.model.controls.isQueuePaused)
         h.emit(.messageComplete(MessageCompletion(text: "", status: .interrupted)), runtimeID: "rt-s1")
@@ -302,6 +350,33 @@ struct ChatPowerFlowTests {
         #expect(!h.gateway.calls.contains { $0.hasPrefix("submit(") })
         h.model.resumeQueue()
         #expect(await h.waitForCall("submit(rt-s1,later)"))
+    }
+
+    @Test("the queue sends one message at a time: while the server holds the last one for its next turn, the rest wait")
+    func drainWaitsForTheServerHeldMessage() async {
+        let h = await harness(running: true) {
+            $0.update { $0.submitResult = .success(SubmitReceipt(status: .queued, userRowID: nil)) }
+        }
+        defer { h.stop() }
+        h.model.composer.draft = "first"
+        h.model.queueDraft()
+        h.model.composer.draft = "second"
+        h.model.queueDraft()
+        #expect(h.model.isRunning)
+        #expect(h.model.controls.queue.map(\.text) == ["first", "second"])
+        h.emit(.messageComplete(MessageCompletion(text: "done", status: .complete)), runtimeID: "rt-s1")
+        #expect(await h.waitForCall("submit(rt-s1,first)"))
+        #expect(await eventually { h.model.transcript.lastUser?.delivery == .queued })
+        for _ in 0..<5 { await drainMainActor() }
+        #expect(!h.gateway.calls.contains("submit(rt-s1,second)"), "the server still holds the first one")
+        #expect(h.model.controls.queue.map(\.text) == ["second"])
+
+        // The server starts the held message: the turn runs, and the next queued message goes out when it ends.
+        h.gateway.update { $0.submitResult = .success(SubmitReceipt(status: .streaming, userRowID: nil)) }
+        h.emit(.messageStart(turnID: "t2"), runtimeID: "rt-s1")
+        #expect(await eventually { h.model.transcript.lastUser?.delivery == .sent })
+        h.emit(.messageComplete(MessageCompletion(text: "done", status: .complete)), runtimeID: "rt-s1")
+        #expect(await h.waitForCall("submit(rt-s1,second)"))
     }
 
     @Test("Edit & Resend rewinds before the message and sends the new text; later turns need confirmation")

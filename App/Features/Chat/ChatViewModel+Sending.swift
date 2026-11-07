@@ -109,7 +109,7 @@ extension ChatViewModel {
                 // The history will show this message as `row-N`; the row keeps the view it has now.
                 keepRowIdentity("row-\(rowID)", of: message.localID)
             }
-            let inTurn = receipt.status == .steered || receipt.status == .redirected
+            let inTurn = receipt.status == .steered
             if attachBuffer.isHolding, receipt.status != .queued, !inTurn, let sent = userMessage(id: message.localID) {
                 attachBuffer.sent.append(.init(message: sent, rowID: receipt.userRowID))
             }
@@ -132,21 +132,15 @@ extension ChatViewModel {
         }
     }
 
-    /// Submits by the message's route. A steer or redirect that finds no running turn (it ended meanwhile) is sent as an
-    /// ordinary message instead: nothing is lost and no turn is interrupted.
+    /// Submits by the message's route. A steer that finds no running turn (it ended meanwhile) is sent as an ordinary
+    /// message instead: nothing is lost and no turn is interrupted.
     private func submit(_ message: OutgoingMessage, text: String, runtimeID: String) async throws -> SubmitReceipt {
         switch message.route {
         case .submit:
             return try await gateway.submit(runtimeID: runtimeID, text: text)
         case .steer:
             switch try await gateway.steer(runtimeID: runtimeID, text: text) {
-            case .queued, .redirected: return SubmitReceipt(status: .steered, userRowID: nil)
-            case .rejected: return try await gateway.submit(runtimeID: runtimeID, text: text)
-            }
-        case .redirect:
-            switch try await gateway.redirect(runtimeID: runtimeID, text: text) {
-            case .redirected: return SubmitReceipt(status: .redirected, userRowID: nil)
-            case .queued: return SubmitReceipt(status: .queued, userRowID: nil)
+            case .queued: return SubmitReceipt(status: .steered, userRowID: nil)
             case .rejected: return try await gateway.submit(runtimeID: runtimeID, text: text)
             }
         case let .rewind(plan):
@@ -154,7 +148,7 @@ extension ChatViewModel {
         }
     }
 
-    /// The row shows how the server took it: queued, steered into the turn, redirecting it, or plainly sent.
+    /// The row shows how the server took it: queued, steered into the turn, or plainly sent.
     private func record(_ receipt: SubmitReceipt, for message: OutgoingMessage) {
         let now = now()
         switch receipt.status {
@@ -164,8 +158,6 @@ extension ChatViewModel {
             updateTranscript { $0.updateDelivery(of: message.localID, to: .queued) }
         case .steered:
             updateTranscript { $0.acceptMidTurnMessage(id: message.localID, as: .steered, at: now) }
-        case .redirected:
-            updateTranscript { $0.acceptMidTurnMessage(id: message.localID, as: .redirected, at: now) }
         }
     }
 

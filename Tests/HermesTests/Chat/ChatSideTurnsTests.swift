@@ -24,40 +24,27 @@ struct ChatSideTurnsTests {
 
     // MARK: Routing
 
-    @Test("the chip's pick routes the next mid-turn send; the pick falls back to the policy when the turn ends")
-    func chipRouting() async {
+    @Test("a typed /btw while a turn runs asks aside: nothing is steered, queued or sent, and the turn keeps running")
+    func typedAsideMidTurn() async {
         let h = await harness(running: true)
         defer { h.stop() }
-        h.model.controls.followUp = .aside
-        h.model.composer.draft = "what was that file?"
+        h.model.composer.draft = "/btw what was that file?"
         h.model.send()
         #expect(await h.waitForCall("askAside(rt-s1,what was that file?)"))
-        #expect(!h.gateway.calls.contains { $0.hasPrefix("redirect(") || $0.hasPrefix("steer(") || $0.hasPrefix("submit(") })
+        #expect(!h.gateway.calls.contains { $0.hasPrefix("steer(") || $0.hasPrefix("submit(") })
+        #expect(h.model.controls.queue.isEmpty)
         #expect(h.model.transcript.userTexts == ["List two fruits"], "a side question is not a user turn")
         #expect(h.model.isRunning, "the main turn keeps running")
-
-        h.emit(.messageComplete(MessageCompletion(text: "done", status: .complete)), runtimeID: "rt-s1")
-        #expect(await eventually { !h.model.isRunning && h.model.controls.followUp == nil })
     }
 
-    @Test("the send button's explicit route wins over the chip; background starts a task")
-    func explicitRoute() async {
+    @Test("a typed /bg while a turn runs starts a background task")
+    func typedBackgroundMidTurn() async {
         let h = await harness(running: true)
         defer { h.stop() }
-        h.model.controls.followUp = .aside
-        h.model.composer.draft = "summarise the repo"
-        h.model.sendWhileBusy(.background)
+        h.model.composer.draft = "/bg summarise the repo"
+        h.model.send()
         #expect(await h.waitForCall("runInBackground(rt-s1,summarise the repo)"))
         #expect(h.model.controls.side.tasks.first?.kind == .background)
-    }
-
-    @Test("attachments never ride a side task: they wait for the next turn")
-    func attachmentsQueue() async {
-        let h = await harness(running: true)
-        defer { h.stop() }
-        h.model.controls.followUp = .aside
-        #expect(h.model.controls.effectiveFollowUp(hasAttachments: true) == .queue)
-        #expect(h.model.controls.effectiveFollowUp(hasAttachments: false) == .aside)
     }
 
     @Test("typed /btw and /bg start side tasks, with a usage hint when empty; they work while idle too")
@@ -79,8 +66,7 @@ struct ChatSideTurnsTests {
     func answerLands() async throws {
         let h = await harness(running: true)
         defer { h.stop() }
-        h.model.controls.followUp = .aside
-        h.model.composer.draft = "which file?"
+        h.model.composer.draft = "/btw which file?"
         h.model.send()
         #expect(await eventually { h.model.controls.side.tasks.first?.taskID == "btw_1" })
         let before = h.model.transcript.items.count
@@ -165,7 +151,7 @@ struct ChatSideTurnsTests {
         defer { h.stop() }
         await h.model.runCommand(SlashCommandLine("/goal ship it")!)
         #expect(h.model.controls.queue.map(\.text) == ["ship it"])
-        #expect(!h.gateway.calls.contains { $0.hasPrefix("redirect(") })
+        #expect(!h.gateway.calls.contains { $0.hasPrefix("steer(") })
     }
 
     @Test("/goal with no text opens the sheet; pause and clear call session.control and update the goal")

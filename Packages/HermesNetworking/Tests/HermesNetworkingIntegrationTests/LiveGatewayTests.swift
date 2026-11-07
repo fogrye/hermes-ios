@@ -57,7 +57,7 @@ struct LiveGatewayTests {
         let receipt = try await client.submit(runtimeID: session.runtimeID, text: "Reply with exactly: pong")
         transcript.updateDelivery(of: "local-1", to: .sent)
         transcript.setRunning(true, at: Date())
-        #expect([.streaming, .queued, .steered, .redirected].contains(receipt.status))
+        #expect([.streaming, .queued, .steered].contains(receipt.status))
 
         let seed = transcript
         let final = try await withThrowingTaskGroup(of: ChatTranscript?.self) { group in

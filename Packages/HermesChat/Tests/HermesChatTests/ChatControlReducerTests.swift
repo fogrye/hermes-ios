@@ -20,8 +20,8 @@ struct ChatControlReducerTests {
         .messageDelta(text: text, segment: 0, turnID: "t")
     }
 
-    @Test("a redirect seals what was streamed, stands after it, and the rest streams below it")
-    func redirect() {
+    @Test("a steer seals what was streamed, stands after it, and the rest streams below it")
+    func steerSealsStreamedOutput() {
         var transcript = ChatTranscript()
         transcript.appendLocalUserMessage(id: "local-1", text: "slow one", attachments: [], at: base)
         transcript.updateDelivery(of: "local-1", to: .sent)
@@ -29,7 +29,7 @@ struct ChatControlReducerTests {
         apply(&transcript, [.messageStart(turnID: "t"), delta("Slow reply: w1 w2 w3 ")])
 
         transcript.appendLocalUserMessage(id: "local-2", text: "actually say hi", attachments: [], at: base.addingTimeInterval(3))
-        transcript.acceptMidTurnMessage(id: "local-2", as: .redirected, at: base.addingTimeInterval(3))
+        transcript.acceptMidTurnMessage(id: "local-2", as: .steered, at: base.addingTimeInterval(3))
         apply(&transcript, [delta("\n\nHi!")], seed: 10)
         apply(&transcript, [.messageComplete(MessageCompletion(text: "Hi!", status: .complete))], seed: 11)
 
@@ -42,7 +42,7 @@ struct ChatControlReducerTests {
         }
         #expect(kinds == [
             "user:slow one:sent", "assistant:Slow reply: w1 w2 w3 :false",
-            "user:actually say hi:redirected", "assistant:Hi!:false",
+            "user:actually say hi:steered", "assistant:Hi!:false",
         ])
     }
 
@@ -231,14 +231,6 @@ struct ChatControlReducerTests {
             == .skill(message: "body", display: "/work x", name: "work"))
         #expect(try outcome(#"{"type":"mystery"}"#) == nil)
         #expect(try outcome(#"{}"#) == nil)
-    }
-
-    @Test("busy modes parse the server word")
-    func busyWords() {
-        #expect(BusyInputMode(serverValue: "queue") == .queue)
-        #expect(BusyInputMode(serverValue: " Steer ") == .steer)
-        #expect(BusyInputMode(serverValue: nil) == .interrupt)
-        #expect(BusyInputMode(serverValue: "other") == .interrupt)
     }
 }
 

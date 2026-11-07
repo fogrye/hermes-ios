@@ -91,11 +91,15 @@ final class ComposerViewModel {
             withMutation(keyPath: \.draft) { storedDraft = newValue }
             let hasText = newValue.unicodeScalars.contains { !CharacterSet.whitespacesAndNewlines.contains($0) }
             if hasText != hasDraftText { hasDraftText = hasText }
+            let isCommand = hasText && Self.isCommand(newValue)
+            if isCommand != draftIsCommand { draftIsCommand = isCommand }
             suggestions?.draftChanged(newValue)
         }
     }
     @ObservationIgnored private var storedDraft = ""
     private(set) var hasDraftText = false
+    /// The draft is a typed slash command (flips only when that changes, like `hasDraftText`).
+    private(set) var draftIsCommand = false
     private(set) var attachments: [PendingAttachment] = []
     /// Attachments still being decoded/downscaled (shown as placeholder chips).
     private(set) var loadingAttachmentCount = 0
@@ -164,6 +168,14 @@ final class ComposerViewModel {
 
     /// Send needs content and no attachment still loading.
     var isSendEnabled: Bool { hasContent && loadingAttachmentCount == 0 }
+
+    /// "Add to queue" needs a message: a typed slash command runs at once and cannot wait in the queue.
+    var canQueue: Bool { isSendEnabled && !(attachments.isEmpty && draftIsCommand) }
+
+    /// A typed slash command, not prose or a path. Looks past the first character only for text that opens with a slash.
+    private static func isCommand(_ text: String) -> Bool {
+        text.first(where: { !$0.isWhitespace }) == "/" && SlashCommandLine(text) != nil
+    }
 
     var isDictating: Bool { dictationState != .idle }
 

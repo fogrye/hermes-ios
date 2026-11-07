@@ -1,31 +1,14 @@
 import Foundation
 
-// Chat control: busy-turn input, rewind, compression, branching, context usage, slash commands and `@` completion.
+// Chat control: steering a running turn, rewind, compression, branching, context usage, slash commands and `@` completion.
 // Every shape here was captured from a live Hermes 0.22.7 dashboard (see the fixtures of HermesChatTests).
 
-// MARK: - Busy-turn input
+// MARK: - Steering
 
-/// What a message sent while a turn runs does (`config.get busy`, the server's `display.busy_input_mode`).
-public enum BusyInputMode: String, Hashable, Sendable, CaseIterable {
-    /// Stop the reply and redirect the turn with the new message.
-    case interrupt
-    /// Inject the message into the next tool result without stopping.
-    case steer
-    /// Keep it for the next turn.
-    case queue
-
-    /// Unknown words fall back to the server default.
-    public init(serverValue: String?) {
-        self = serverValue.flatMap { Self(rawValue: $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) } ?? .interrupt
-    }
-}
-
-/// `session.steer` / `session.redirect` answer.
+/// `session.steer` answer.
 public enum CorrectionStatus: String, Hashable, Sendable {
     /// Accepted for the running turn (a steer waits for the next tool boundary).
     case queued
-    /// The running turn was redirected.
-    case redirected
     /// No turn is running (or none accepts it): nothing was delivered.
     case rejected
 }
@@ -545,12 +528,8 @@ public enum SlashOutcome: Hashable, Sendable {
 
 /// The chat actions beyond sending and stopping. Implemented by the gateway client; `GatewayServicing` includes it.
 public protocol ChatControlServicing: Sendable {
-    /// `config.get busy`: what a message sent mid-turn does in this session.
-    func busyMode(runtimeID: String) async throws -> BusyInputMode
     /// `session.steer`: inject `text` into the next tool result.
     func steer(runtimeID: String, text: String) async throws -> CorrectionStatus
-    /// `session.redirect`: stop the reply and continue the turn with `text`.
-    func redirect(runtimeID: String, text: String) async throws -> CorrectionStatus
     /// `prompt.submit` with `truncate_before_row_id`: drops the user turn `truncation.rowID` and everything after it, then
     /// sends `text` (regenerate = the same text, edit = new text). The session must be idle.
     func submit(runtimeID: String, text: String, truncating truncation: Truncation) async throws -> SubmitReceipt

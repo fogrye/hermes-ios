@@ -33,10 +33,10 @@ extension ChatViewModel {
             await branchChat()
         case "steer":
             guard !line.argument.isEmpty else { return notify("Usage: /steer <message>") }
-            sendTyped(line.argument, route: isRunning ? .steer : nil)
+            sendTyped(line.argument, delivery: isRunning ? .steer : nil)
         case "queue":
             guard !line.argument.isEmpty else { return notify("Usage: /queue <message>") }
-            sendTyped(line.argument, route: isRunning ? .queue : nil)
+            sendTyped(line.argument, delivery: isRunning ? .queue : nil)
         case "btw":
             guard !line.argument.isEmpty else { return notify("Usage: /btw <question>") }
             composer.haptics.send()
@@ -73,20 +73,14 @@ extension ChatViewModel {
     }
 
     /// `/steer` and `/queue` carry their message in the argument; idle, they just send it.
-    private func sendTyped(_ text: String, route: BusyRoute?) {
+    private func sendTyped(_ text: String, delivery: BusyDelivery?) {
         composer.haptics.send()
-        switch route {
+        switch delivery {
         case .queue?:
             controls.isQueuePaused = false
             controls.enqueue(QueuedMessage(text: text, attachments: []))
         case .steer?:
             show(OutgoingMessage(localID: Self.newLocalID(), text: text, attachments: [], route: .steer))
-        case .redirect?:
-            show(OutgoingMessage(localID: Self.newLocalID(), text: text, attachments: [], route: .redirect))
-        case .aside?:
-            startSideTask(.aside, text: text)
-        case .background?:
-            startSideTask(.background, text: text)
         case nil:
             show(OutgoingMessage(localID: Self.newLocalID(), text: text, attachments: []))
         }
@@ -143,8 +137,8 @@ extension ChatViewModel {
         case let .send(message, notice):
             if let notice, !notice.isEmpty { notify(notice) }
             guard !message.isEmpty else { return }
-            // A goal's kickoff waits for the turn that runs instead of stopping it (the server has already set the goal).
-            sendTyped(message, route: isRunning ? (line.canonicalName == "goal" ? .queue : .redirect) : nil)
+            // A goal's kickoff waits for the turn that runs (the server has already set the goal); other messages steer it.
+            sendTyped(message, delivery: isRunning ? (line.canonicalName == "goal" ? .queue : .steer) : nil)
         case let .prefill(message, notice):
             if let notice, !notice.isEmpty { notify(notice) }
             if !message.isEmpty { composer.draft = message }
@@ -152,7 +146,7 @@ extension ChatViewModel {
             guard !message.isEmpty else { return notify("/\(name ?? line.name): the skill sent nothing.") }
             let shown = display ?? "/" + [name ?? line.name, line.argument].filter { !$0.isEmpty }.joined(separator: " ")
             composer.haptics.send()
-            let route: OutgoingMessage.Route = isRunning ? .redirect : .submit
+            let route: OutgoingMessage.Route = isRunning ? .steer : .submit
             show(OutgoingMessage(localID: Self.newLocalID(), text: message, displayText: shown, attachments: [], route: route))
         case let .alias(target):
             guard depth < 3, let next = SlashCommandLine("/\(target) \(line.argument)") else { return }

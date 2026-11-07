@@ -18,6 +18,23 @@ enum DictationEngine: String, CaseIterable, Identifiable {
     }
 }
 
+/// What the Send button does while Hermes is working. The extra "Add to queue" button always queues.
+enum BusySendBehavior: String, CaseIterable, Identifiable {
+    /// Steer the running turn (`session.steer`, delivered after its next tool call); a plain send when the turn just ended.
+    case deliverNow
+    /// Hold the message on this device and send it when the turn ends.
+    case addToQueue
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .deliverNow: "Delivers now"
+        case .addToQueue: "Adds to queue"
+        }
+    }
+}
+
 /// Typed, persisted user preferences. One instance per app process.
 @Observable
 final class Preferences {
@@ -26,6 +43,7 @@ final class Preferences {
         static let showToolActivity = "preferences.showToolActivity"
         static let dictationEngine = "preferences.dictationEngine"
         static let liveActivitiesEnabled = "preferences.liveActivitiesEnabled"
+        static let busySend = "preferences.busySend"
     }
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -47,11 +65,17 @@ final class Preferences {
         didSet { defaults.set(dictationEngine.rawValue, forKey: Key.dictationEngine) }
     }
 
+    /// What the Send button does while Hermes is working.
+    var busySend: BusySendBehavior {
+        didSet { defaults.set(busySend.rawValue, forKey: Key.busySend) }
+    }
+
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         showReasoning = defaults.object(forKey: Key.showReasoning) as? Bool ?? true
         showToolActivity = defaults.object(forKey: Key.showToolActivity) as? Bool ?? true
         dictationEngine = defaults.string(forKey: Key.dictationEngine).flatMap(DictationEngine.init(rawValue:)) ?? .onDevice
         liveActivitiesEnabled = defaults.object(forKey: Key.liveActivitiesEnabled) as? Bool ?? true
+        busySend = defaults.string(forKey: Key.busySend).flatMap(BusySendBehavior.init(rawValue:)) ?? .deliverNow
     }
 }

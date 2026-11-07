@@ -129,10 +129,10 @@ final class ChatHarness {
         await eventually { gateway.calls.contains { $0.hasPrefix(prefix) } }
     }
 
-    /// The gateway calls that belong to sending: the session's own read-only warm-up (busy mode, context meter) runs
+    /// The gateway calls that belong to sending: the session's own read-only warm-up (context meter, goal) runs
     /// concurrently and lands anywhere in `calls`, so ordering assertions look at this view.
     var sendCalls: [String] {
-        gateway.calls.filter { !$0.hasPrefix("busyMode(") && !$0.hasPrefix("contextBreakdown(") && !$0.hasPrefix("sessionControl(") }
+        gateway.calls.filter { !$0.hasPrefix("contextBreakdown(") && !$0.hasPrefix("sessionControl(") }
     }
 }
 

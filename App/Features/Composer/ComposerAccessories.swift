@@ -5,13 +5,13 @@ import SwiftUI
 /// What the composer's extra controls ask the chat to do.
 struct ComposerActions {
     var send: () -> Void
+    /// "Add to queue" while a turn runs.
+    var queue: () -> Void
     var stop: () -> Void
-    /// A send mid-turn by an explicit route (the send button's menu).
-    var sendVia: (BusyRoute) -> Void
     var cancelEdit: () -> Void
     var editQueued: (QueuedMessage.ID) -> Void
     var deleteQueued: (QueuedMessage.ID) -> Void
-    var steerQueued: (QueuedMessage.ID) -> Void
+    var sendQueuedNow: (QueuedMessage.ID) -> Void
     var resumeQueue: () -> Void
     /// Stops waiting for a running side task (its card goes, a late result is dropped).
     var dismissSide: (String) -> Void
@@ -128,7 +128,7 @@ private struct SuggestionRow: View {
 
 // MARK: - Queue
 
-/// Messages held back while a turn runs: "N Queued", each with Steer now / Edit / Delete (Desktop's queue panel).
+/// Messages held back while a turn runs: "N Queued", each with Send now / Edit / Delete (Desktop's queue panel).
 struct QueueStrip: View {
     let controls: ChatControlState
     let isTurnRunning: Bool
@@ -155,7 +155,9 @@ struct QueueStrip: View {
                 }
             }
             ForEach(queue.prefix(Self.visibleRows)) { message in
-                QueueRow(message: message, canSteer: isTurnRunning && message.attachments.isEmpty, actions: actions)
+                QueueRow(
+                    message: message, canSendNow: !isTurnRunning || message.attachments.isEmpty, actions: actions
+                )
             }
             if queue.count > Self.visibleRows {
                 Text("+\(queue.count - Self.visibleRows) more")
@@ -174,7 +176,7 @@ struct QueueStrip: View {
 
 private struct QueueRow: View {
     let message: QueuedMessage
-    let canSteer: Bool
+    let canSendNow: Bool
     let actions: ComposerActions
 
     private var label: String {
@@ -194,8 +196,8 @@ private struct QueueRow: View {
                     .foregroundStyle(.secondary)
                     .labelStyle(.titleAndIcon)
             }
-            if canSteer {
-                iconButton("arrow.turn.down.right", "Steer — redirect the live turn now", id: "steer") { actions.steerQueued(message.id) }
+            if canSendNow {
+                iconButton("paperplane", "Send now", id: "sendNow") { actions.sendQueuedNow(message.id) }
             }
             iconButton("pencil", "Edit queued message", id: "edit") { actions.editQueued(message.id) }
             iconButton("xmark.circle.fill", "Delete queued message", id: "delete") { actions.deleteQueued(message.id) }
@@ -260,112 +262,6 @@ struct EditingBanner: View {
     }
 }
 
-/// What a send does right now while a turn runs: the follow-up mode chip (Steer, Redirect, Send Next, Ask Aside, Run in
-/// Background; its menu picks the mode for the turn that runs) and one line saying what it will do.
-struct FollowUpBar: View {
-    let controls: ChatControlState
-    let hasAttachments: Bool
-
-    var body: some View {
-        let route = controls.effectiveFollowUp(hasAttachments: hasAttachments)
-        HStack(spacing: Theme.Spacing.s) {
-            Menu {
-                Picker("Follow-up", selection: Binding(get: { route }, set: { controls.followUp = $0 })) {
-                    ForEach(BusyRoute.allCases, id: \.self) { mode in
-                        Label(mode.menuTitle, systemImage: mode.symbol).tag(mode)
-                            .accessibilityIdentifier("composer.followUp.\(mode.identifier)")
-                    }
-                }
-                .pickerStyle(.inline)
-            } label: {
-                HStack(spacing: Theme.Spacing.xs) {
-                    Image(systemName: route.symbol).font(.caption.weight(.semibold))
-                    Text(route.title).font(.caption.weight(.semibold))
-                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .bold))
-                }
-                .foregroundStyle(route.tint)
-                .padding(.horizontal, Theme.Spacing.m - 2)
-                .frame(minHeight: 28)
-                .background(route.tint.opacity(0.14), in: Capsule())
-                .contentShape(Capsule())
-            }
-            .disabled(hasAttachments)
-            .accessibilityLabel("Follow-up mode: \(route.title)")
-            .accessibilityIdentifier("composer.followUp")
-            Text(hasAttachments ? "Attachments wait for the next turn" : route.hint)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityIdentifier("composer.busyHint")
-        }
-        .padding(.horizontal, Theme.Spacing.xs)
-    }
-}
-
-extension BusyRoute {
-    /// The chip's label.
-    var title: String {
-        switch self {
-        case .steer: "Steer"
-        case .redirect: "Redirect"
-        case .queue: "Send Next"
-        case .aside: "Ask Aside"
-        case .background: "Background"
-        }
-    }
-
-    /// The menu's wording (the long press on the send button and the chip's menu share it).
-    var menuTitle: String {
-        switch self {
-        case .steer: "Steer After Next Tool Call"
-        case .redirect: "Stop and Send Now"
-        case .queue: "Queue for Next Turn"
-        case .aside: "Ask Aside"
-        case .background: "Run in Background"
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .steer: "arrow.turn.down.right"
-        case .redirect: "arrow.up.forward"
-        case .queue: "text.badge.plus"
-        case .aside: "bubble.left.and.text.bubble.right"
-        case .background: "moon.zzz"
-        }
-    }
-
-    var tint: Color {
-        switch self {
-        case .steer, .redirect, .queue: .accentColor
-        case .aside: .indigo
-        case .background: .teal
-        }
-    }
-
-    /// What sending in this mode does, as one line.
-    var hint: String {
-        switch self {
-        case .steer: "Steers after the next tool call"
-        case .redirect: "Stops the reply and redirects it"
-        case .queue: "Queued for the next turn"
-        case .aside: "Answered beside the turn, which keeps running"
-        case .background: "Runs as its own task; the result lands here"
-        }
-    }
-
-    var identifier: String {
-        switch self {
-        case .steer: "steer"
-        case .redirect: "redirect"
-        case .queue: "queue"
-        case .aside: "aside"
-        case .background: "background"
-        }
-    }
-}
-
 // MARK: - Side tasks
 
 /// Side tasks that still run (Ask Aside, Run in Background), above the field; the result lands in the chat as a card.
@@ -378,7 +274,7 @@ struct SideTaskStrip: View {
             ForEach(tasks) { task in
                 HStack(spacing: Theme.Spacing.s) {
                     ProgressView().controlSize(.mini)
-                    Image(systemName: BusyRoute(task.kind).symbol).font(.caption).foregroundStyle(BusyRoute(task.kind).tint)
+                    Image(systemName: task.kind.symbol).font(.caption).foregroundStyle(task.kind.tint)
                     Text(task.prompt)
                         .font(.footnote)
                         .lineLimit(1)
@@ -400,9 +296,18 @@ struct SideTaskStrip: View {
     }
 }
 
-extension BusyRoute {
-    /// The follow-up mode a side task was started with.
-    init(_ kind: SideTaskKind) {
-        self = kind == .aside ? .aside : .background
+private extension SideTaskKind {
+    var symbol: String {
+        switch self {
+        case .aside: "bubble.left.and.text.bubble.right"
+        case .background: "moon.zzz"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .aside: .indigo
+        case .background: .teal
+        }
     }
 }

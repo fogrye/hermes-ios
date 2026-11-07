@@ -129,8 +129,8 @@ struct ChatView: View {
 
     private var composerActions: ComposerActions {
         ComposerActions(
-            send: model.send, stop: model.stop, sendVia: { model.sendWhileBusy($0) }, cancelEdit: model.cancelEdit,
-            editQueued: model.editQueued, deleteQueued: model.deleteQueued, steerQueued: model.steerQueued,
+            send: model.send, queue: model.queueDraft, stop: model.stop, cancelEdit: model.cancelEdit,
+            editQueued: model.editQueued, deleteQueued: model.deleteQueued, sendQueuedNow: model.sendQueuedNow,
             resumeQueue: model.resumeQueue, dismissSide: model.dismissSideTask(id:)
         )
     }

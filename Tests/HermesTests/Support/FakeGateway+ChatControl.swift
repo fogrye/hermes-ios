@@ -5,9 +5,7 @@ import Synchronization
 /// Scripted answers of the chat-control calls of `FakeGateway`; every call is also recorded in `FakeGateway.calls`.
 final class FakeChatControl: Sendable {
     struct State {
-        var busyMode: BusyInputMode = .interrupt
         var correction: CorrectionStatus = .queued
-        var redirectStatus: CorrectionStatus = .redirected
         var rewindResult: Result<SubmitReceipt, any Error> = .success(SubmitReceipt(status: .streaming, userRowID: 99))
         var undoRemoved = 2
         var compression = CompressionResult(noop: true, headline: "No changes")
@@ -38,19 +36,9 @@ extension FakeGateway {
         state.withLock { $0.calls.append(call) }
     }
 
-    func busyMode(runtimeID: String) async throws -> BusyInputMode {
-        note("busyMode(\(runtimeID))")
-        return chat.state.withLock { $0.busyMode }
-    }
-
     func steer(runtimeID: String, text: String) async throws -> CorrectionStatus {
         note("steer(\(runtimeID),\(text))")
         return chat.state.withLock { $0.corrections.append("steer:\(text)"); return $0.correction }
-    }
-
-    func redirect(runtimeID: String, text: String) async throws -> CorrectionStatus {
-        note("redirect(\(runtimeID),\(text))")
-        return chat.state.withLock { $0.corrections.append("redirect:\(text)"); return $0.redirectStatus }
     }
 
     func submit(runtimeID: String, text: String, truncating truncation: Truncation) async throws -> SubmitReceipt {

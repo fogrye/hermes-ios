@@ -91,28 +91,6 @@ final class ChatControlState {
         self.breakdown = breakdown
     }
 
-    // MARK: Busy-turn input
-
-    /// What a message sent while a turn runs does; the server's policy once known (`config.get busy`).
-    var busyMode: BusyInputMode = .interrupt
-    private(set) var hasLoadedBusyMode = false
-
-    func setBusyMode(_ mode: BusyInputMode) {
-        busyMode = mode
-        hasLoadedBusyMode = true
-    }
-
-    /// The follow-up mode picked on the chip for the turn that runs (`nil` = what the server's policy says); it falls
-    /// back to the policy when the turn ends.
-    var followUp: BusyRoute?
-    /// A turn waits for the answer to an approval or clarify request (a steer would sit undelivered behind it).
-    var isBlockedOnRequest = false
-
-    /// The mode the next mid-turn send takes, for the chip: the pick, else what the policy would do.
-    func effectiveFollowUp(hasAttachments: Bool) -> BusyRoute {
-        ChatViewModel.busyRoute(picked: followUp, mode: busyMode, hasAttachments: hasAttachments, isBlocked: isBlockedOnRequest)
-    }
-
     // MARK: Side tasks and goal
 
     /// Ask Aside answers and background tasks: cards beside the conversation (see `SideTaskBoard`).

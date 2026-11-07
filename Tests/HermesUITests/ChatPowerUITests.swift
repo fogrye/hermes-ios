@@ -18,10 +18,10 @@ class ChatPowerUITests: LiveUITestCase {
 
     private var composer: XCUIElement { app.element("composer.text") }
 
-    /// The composer's text (empty when it shows its placeholder).
+    /// The composer's text. The field is a `TextEditor`: its value is the text itself and empty when there is none (the
+    /// placeholder is a separate, accessibility-hidden label).
     private var draft: String {
-        let value = composer.value as? String ?? ""
-        return value == composer.placeholderValue ? "" : value
+        composer.value as? String ?? ""
     }
 
     private func type(_ text: String) {
@@ -85,32 +85,38 @@ class ChatPowerUITests: LiveUITestCase {
         XCTAssertTrue(app.element("chat.approval").waitForExistence(timeout: 120), "the turn parks on an approval card")
     }
 
-    // MARK: Busy turn: queue, send menu, steer now
+    // MARK: Busy turn: queue button, queue strip, send now
 
-    func testSendsDuringATurnAreQueuedLocallyWithEditDeleteAndDrainAfterTheTurn() throws {
+    func testAddToQueueButtonQueuesLocallyWithEditDeleteAndDrainsAfterTheTurn() throws {
         try launchOnTestServer()
+        XCTAssertFalse(app.buttons["composer.addToQueue"].exists, "no extra button while idle")
         startParkedTurn()
 
-        send("queued alpha")
-        XCTAssertTrue(app.element("composer.queue").waitForExistence(timeout: 10), "an approval-blocked turn queues the send here")
+        let addToQueue = app.buttons["composer.addToQueue"]
+        XCTAssertTrue(addToQueue.waitForExistence(timeout: 10), "a running turn shows the extra button next to Send")
+        XCTAssertFalse(addToQueue.isEnabled, "nothing to queue yet")
+        XCTAssertTrue(app.buttons["composer.stop"].exists, "the primary button is Stop while the field is empty")
+        shot("queue-button-disabled")
+
+        type("queued alpha")
+        XCTAssertTrue(addToQueue.isEnabled)
+        XCTAssertTrue(app.buttons["composer.send"].exists, "the primary button is Send while there is text")
+        shot("queue-button-enabled")
+        addToQueue.tap()
+        XCTAssertTrue(app.element("composer.queue").waitForExistence(timeout: 10), "the message waits in the queue strip")
         XCTAssertTrue(app.staticTexts["1 Queued"].exists)
+        XCTAssertEqual(draft, "")
+
+        // The turn is parked on an approval, so Send queues too (a steer would sit behind it).
         send("queued beta")
         XCTAssertTrue(app.staticTexts["2 Queued"].waitForExistence(timeout: 5))
         shot("queue-two")
 
-        // Edit takes the last one back into the composer.
+        // Edit takes the last one back into the composer; the button puts it back.
         app.buttons.matching(identifier: "composer.queue.edit").element(boundBy: 1).tap()
         XCTAssertTrue(app.staticTexts["1 Queued"].waitForExistence(timeout: 5))
         XCTAssertEqual(draft, "queued beta")
-
-        // The long press on send offers the three routes; Queue puts it back.
-        app.buttons["composer.send"].press(forDuration: 1.2)
-        let queue = app.buttons["Queue for Next Turn"]
-        XCTAssertTrue(queue.waitForExistence(timeout: 5), "the send button's menu")
-        XCTAssertTrue(app.buttons["Steer After Next Tool Call"].exists)
-        XCTAssertTrue(app.buttons["Stop and Send Now"].exists)
-        shot("send-menu")
-        queue.tap()
+        addToQueue.tap()
         XCTAssertTrue(app.staticTexts["2 Queued"].waitForExistence(timeout: 5))
         XCTAssertEqual(draft, "")
 
@@ -125,27 +131,55 @@ class ChatPowerUITests: LiveUITestCase {
         XCTAssertTrue(alpha.waitForExistence(timeout: 120), "the queued message is sent after the turn")
         XCTAssertTrue(app.element("composer.queue").waitForNonExistence(timeout: 10), "and leaves the queue")
         waitUntilIdle()
+        XCTAssertFalse(app.buttons["composer.addToQueue"].exists, "the extra button goes with the turn")
         XCTAssertFalse(hasUserMessage(containing: "queued beta"), "a deleted message is never sent")
     }
 
-    func testSteerNowRedirectsTheRunningTurnWithTheQueuedMessage() throws {
+    func testSendNowSteersTheRunningTurnWithTheQueuedMessage() throws {
         try launchOnTestServer()
         startParkedTurn()
 
-        send("go another way")
+        type("go another way")
+        app.buttons["composer.addToQueue"].tap()
         XCTAssertTrue(app.element("composer.queue").waitForExistence(timeout: 10))
-        app.buttons["composer.queue.steer"].tap()
+        app.buttons["composer.queue.sendNow"].tap()
 
-        let row = app.element("chat.delivery.redirected")
-        let steered = app.element("chat.delivery.steered")
         XCTAssertTrue(
-            UITestSupport.waitUntil(timeout: 30) { row.exists || steered.exists },
-            "the message joins the running turn and its row says how the server took it"
+            app.element("chat.delivery.steered").waitForExistence(timeout: 30),
+            "the message joins the running turn and its row says steered"
         )
         XCTAssertTrue(app.element("composer.queue").waitForNonExistence(timeout: 10))
         shot("steered-now")
         if app.buttons["approval.deny"].exists { app.buttons["approval.deny"].tap() }
         waitUntilIdle()
+    }
+
+    func testSettingsChoosesWhatSendDoesWhileHermesIsWorking() throws {
+        try launchOnTestServer()
+        app.selectTab("settings")
+        let picker = app.buttons["settings.busySend"]
+        for _ in 0..<3 where !picker.exists { app.swipeUp() }
+        XCTAssertTrue(picker.waitForExistence(timeout: 10), "Settings → Chat offers the preference")
+        XCTAssertTrue(picker.label.contains("Delivers now") || (picker.value as? String) == "Delivers now", "it defaults to delivering now")
+        picker.tap()
+        let queue = app.buttons["Adds to queue"]
+        XCTAssertTrue(queue.waitForExistence(timeout: 5))
+        shot("busy-send-setting")
+        queue.tap()
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 5) { picker.label.contains("Adds to queue") || (picker.value as? String) == "Adds to queue" },
+            "the choice shows on the row"
+        )
+
+        // The preference outlives the launch (it is not app state the flows reset): put the default back.
+        picker.tap()
+        let deliver = app.buttons["Delivers now"]
+        XCTAssertTrue(deliver.waitForExistence(timeout: 5))
+        deliver.tap()
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 5) { picker.label.contains("Delivers now") || (picker.value as? String) == "Delivers now" },
+            "and the default shows again"
+        )
     }
 
     // MARK: Regenerate, edit, undo, compress, branch, context

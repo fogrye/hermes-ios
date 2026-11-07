@@ -2,67 +2,49 @@ import Foundation
 import HermesChat
 import HermesCore
 
-/// What a send does while a turn runs (the follow-up modes: Steer, Redirect, Send Next, Ask Aside, Run in Background).
-nonisolated enum BusyRoute: Equatable, CaseIterable {
-    /// Inject it into the turn after its next tool call.
+/// What a send does while a turn runs.
+nonisolated enum BusyDelivery: Equatable {
+    /// Inject it into the turn after its next tool call (`session.steer`).
     case steer
-    /// Stop the reply and continue the turn with it.
-    case redirect
     /// Keep it on this device and send it when the turn ends.
     case queue
-    /// Ask it as a side question (`/btw`): answered beside the turn, which keeps running.
-    case aside
-    /// Run it as its own task (`/bg`) on a fresh agent; the result lands in the chat when it is done.
-    case background
-
-    /// The route the server's `display.busy_input_mode` names.
-    init(_ mode: BusyInputMode) {
-        switch mode {
-        case .queue: self = .queue
-        case .steer: self = .steer
-        case .interrupt: self = .redirect
-        }
-    }
 }
 
 /// Busy-turn sends, the local queue, rewinding (regenerate / edit / undo), compression, branching and the context meter.
 extension ChatViewModel {
     // MARK: Sending while a turn runs
 
-    /// The route a send mid-turn takes. Attachments cannot ride a correction or a side task: they wait for the next turn.
-    /// Without a pick, a turn parked on an approval queues too (a steer would sit undelivered behind it); otherwise the
-    /// server's policy rules (Desktop's `deriveBusySubmitState`). A pick (the chip) or an explicit route (the send
-    /// button's menu) is the user's word.
-    nonisolated static func busyRoute(
-        picked: BusyRoute?, mode: BusyInputMode, hasAttachments: Bool, isBlocked: Bool
-    ) -> BusyRoute {
-        if hasAttachments { return .queue }
-        if let picked { return picked }
-        return isBlocked ? .queue : BusyRoute(mode)
+    /// What a send mid-turn does. The Send button follows the preference; "Add to queue" (`forceQueue`) always queues.
+    /// Attachments cannot ride a steer and a turn parked on an approval would leave it undelivered: both queue.
+    nonisolated static func busyDelivery(
+        behavior: BusySendBehavior, forceQueue: Bool, hasAttachments: Bool, isBlocked: Bool
+    ) -> BusyDelivery {
+        forceQueue || behavior == .addToQueue || hasAttachments || isBlocked ? .queue : .steer
     }
 
-    /// Sends the composer's content while a turn runs. `route == nil` follows the chip, else the policy; an explicit route
-    /// comes from the send button's menu.
-    func sendWhileBusy(_ route: BusyRoute? = nil) {
+    /// Sends the composer's content while a turn runs, as the preference says, or always queued (the "Add to queue" button).
+    func sendWhileBusy(forceQueue: Bool = false) {
         guard let content = composer.takeContent() else { return }
         composer.haptics.send()
-        let chosen = Self.busyRoute(
-            picked: route ?? controls.followUp, mode: controls.busyMode, hasAttachments: !content.attachments.isEmpty,
+        let delivery = Self.busyDelivery(
+            behavior: preferences.busySend, forceQueue: forceQueue, hasAttachments: !content.attachments.isEmpty,
             isBlocked: !transcript.pendingRequests.isEmpty
         )
-        switch chosen {
+        switch delivery {
         case .queue:
             controls.isQueuePaused = false
             controls.enqueue(QueuedMessage(text: content.text, attachments: content.attachments))
+            // The turn may have ended since the button was drawn: the queue sends at once then.
+            drainQueueIfIdle()
         case .steer:
             show(OutgoingMessage(localID: Self.newLocalID(), text: content.text, attachments: [], route: .steer))
-        case .redirect:
-            show(OutgoingMessage(localID: Self.newLocalID(), text: content.text, attachments: [], route: .redirect))
-        case .aside:
-            startSideTask(.aside, text: content.text)
-        case .background:
-            startSideTask(.background, text: content.text)
         }
+    }
+
+    /// The "Add to queue" button: queues the draft (a typed slash command is not a message and is left alone).
+    func queueDraft() {
+        guard transcript.isRunning, controls.editing == nil, composer.canQueue else { return }
+        sendWhileBusy(forceQueue: true)
     }
 
     nonisolated static func newLocalID() -> String { "local-\(UUID().uuidString)" }
@@ -70,11 +52,12 @@ extension ChatViewModel {
     // MARK: Queue
 
     /// Sends the next queued message once the turn is over (Desktop's queue drain). Never while a delivery is in flight,
-    /// an approval waits, the queue is paused, or an edit is in the composer.
+    /// an approval waits, the queue is paused, or an edit is in the composer, and never while an earlier message is still
+    /// unsettled: one the server holds for its next turn would swallow a second one sent now (merged, and run twice).
     func drainQueueIfIdle() {
         guard !transcript.isRunning, !controls.isQueuePaused, !controls.queue.isEmpty,
               controls.books.pendingDeliveries == 0, transcript.pendingRequests.isEmpty,
-              !isReconnecting, let next = controls.popQueued() else { return }
+              !isReconnecting, !transcript.hasUnsettledOutgoingMessage, let next = controls.popQueued() else { return }
         show(OutgoingMessage(localID: Self.newLocalID(), text: next.text, attachments: next.attachments))
     }
 
@@ -88,15 +71,17 @@ extension ChatViewModel {
         composer.restore(text: message.text, attachments: message.attachments)
     }
 
-    /// Sends a queued message into the running turn now (Desktop's "Steer — redirect the live turn now").
-    func steerQueued(_ id: QueuedMessage.ID) {
-        guard let message = controls.queue.first(where: { $0.id == id }), message.attachments.isEmpty else { return }
+    /// Sends a queued message now (the queue strip's "Send now"): into the running turn (`session.steer`), as an ordinary
+    /// message when the turn has just ended. Attachments cannot ride a steer, so a queued message with some waits for the
+    /// turn to end.
+    func sendQueuedNow(_ id: QueuedMessage.ID) {
+        guard let message = controls.queue.first(where: { $0.id == id }) else { return }
+        let running = transcript.isRunning
+        guard !running || message.attachments.isEmpty else { return }
         controls.removeQueued(id: id)
-        if transcript.isRunning {
-            show(OutgoingMessage(localID: Self.newLocalID(), text: message.text, attachments: [], route: .redirect))
-        } else {
-            show(OutgoingMessage(localID: Self.newLocalID(), text: message.text, attachments: []))
-        }
+        show(OutgoingMessage(
+            localID: Self.newLocalID(), text: message.text, attachments: message.attachments, route: running ? .steer : .submit
+        ))
     }
 
     func resumeQueue() {
@@ -118,9 +103,8 @@ extension ChatViewModel {
 
     // MARK: Context
 
-    /// What a freshly attached session tells: how a busy send behaves, the context window and the standing goal.
+    /// What a freshly attached session tells: the context window and the standing goal.
     func loadControls(runtimeID: String) async {
-        if let mode = try? await gateway.busyMode(runtimeID: runtimeID) { controls.setBusyMode(mode) }
         async let goal: Void = refreshGoal(runtimeID: runtimeID)
         await refreshMeter(runtimeID: runtimeID)
         await goal
@@ -465,7 +449,18 @@ extension UserMessage {
     var isUnsent: Bool {
         switch delivery {
         case .sending, .failed: true
-        case .sent, .queued, .steered, .redirected: false
+        case .sent, .queued, .steered: false
+        }
+    }
+}
+
+extension ChatTranscript {
+    /// A message of ours is still on its way (`show` refreshes the transcript before its delivery is counted, so a drain
+    /// triggered by that refresh would otherwise send the next message first) or the server took it while it was still
+    /// finishing a turn and holds it for the next one.
+    var hasUnsettledOutgoingMessage: Bool {
+        items.contains {
+            if case let .user(message) = $0 { message.delivery == .sending || message.delivery == .queued } else { false }
         }
     }
 }

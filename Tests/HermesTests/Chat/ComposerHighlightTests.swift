@@ -104,7 +104,7 @@ struct ComposerHighlightTests {
         #expect(texts(found, in: draft) == ["@scout", "@Scribe"])
         #expect(found.allSatisfy { $0.kind == .agent })
 
-        let ownModel = await model(roster: roster, active: "scout")
+        let ownModel = await self.model(roster: roster, active: "scout")
         let own = "ask @scout and @scribe"
         #expect(texts(ownModel.highlights(in: own), in: own) == ["@scribe"], "an agent is not a mention of itself")
     }

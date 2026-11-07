@@ -31,27 +31,10 @@ struct GatewayClientChatControlTests {
         return try #require(String(data: JSONEncoder().encode(value), encoding: .utf8))
     }
 
-    // MARK: Busy-turn input
+    // MARK: Steering
 
-    @Test("busy mode is config.get key=busy; unknown words fall back to interrupt")
-    func busyMode() async throws {
-        let h = Harness()
-        let socket = try await h.connect()
-        async let queue = h.client.busyMode(runtimeID: "rt1")
-        let one = try await nextFrame(socket, method: "config.get")
-        #expect(one.params == .object(["session_id": .string("rt1"), "key": .string("busy")]))
-        reply(socket, id: one.id, result: #"{"value":"queue"}"#)
-        #expect(try await queue == .queue)
-
-        async let odd = h.client.busyMode(runtimeID: "rt1")
-        let two = try await nextFrame(socket, method: "config.get", number: 2)
-        reply(socket, id: two.id, result: #"{"value":"nonsense"}"#)
-        #expect(try await odd == .interrupt)
-        await h.client.stop()
-    }
-
-    @Test("steer and redirect carry session id and text and decode queued / redirected / rejected")
-    func corrections() async throws {
+    @Test("steer carries session id and text and decodes queued / rejected")
+    func steering() async throws {
         let h = Harness()
         let socket = try await h.connect()
         async let steer = h.client.steer(runtimeID: "rt1", text: "mention apples")
@@ -60,14 +43,9 @@ struct GatewayClientChatControlTests {
         reply(socket, id: one.id, result: #"{"status":"queued","text":"mention apples"}"#)
         #expect(try await steer == .queued)
 
-        async let redirect = h.client.redirect(runtimeID: "rt1", text: "stop, say pears")
-        let two = try await nextFrame(socket, method: "session.redirect")
-        reply(socket, id: two.id, result: #"{"status":"redirected","text":"stop, say pears"}"#)
-        #expect(try await redirect == .redirected)
-
         async let idle = h.client.steer(runtimeID: "rt1", text: "idle")
-        let three = try await nextFrame(socket, method: "session.steer", number: 2)
-        reply(socket, id: three.id, result: #"{"status":"rejected","text":"idle"}"#)
+        let two = try await nextFrame(socket, method: "session.steer", number: 2)
+        reply(socket, id: two.id, result: #"{"status":"rejected","text":"idle"}"#)
         #expect(try await idle == .rejected)
         await h.client.stop()
     }

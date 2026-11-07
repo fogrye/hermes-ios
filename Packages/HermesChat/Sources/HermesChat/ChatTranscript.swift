@@ -586,7 +586,7 @@ extension ChatTranscript {
 // MARK: - Corrections, rewinding and queued messages
 
 extension ChatTranscript {
-    /// A message sent while the turn ran was taken into it (`steered` / `redirected`): it stands where it arrived, after
+    /// A message sent while the turn ran was taken into it (`steered`): it stands where it arrived, after
     /// whatever the turn had shown. Output already on screen is sealed above it, the rest streams in a bubble below it.
     /// Running tools keep running (their rows are updated by id when they finish).
     public mutating func acceptMidTurnMessage(id: String, as delivery: UserMessage.Delivery, at now: Date) {

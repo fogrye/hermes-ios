@@ -7,21 +7,8 @@ extension GatewayClient {
     /// `session.compress` rebuilds the transcript with an LLM summary: it legitimately takes minutes on a long chat.
     static let compressTimeout: Duration = .seconds(300)
 
-    public func busyMode(runtimeID: String) async throws -> BusyInputMode {
-        let result = try await call("config.get", .object(["session_id": .string(runtimeID), "key": .string("busy")]))
-        return BusyInputMode(serverValue: result["value"]?.stringValue)
-    }
-
     public func steer(runtimeID: String, text: String) async throws -> CorrectionStatus {
-        try await correction("session.steer", runtimeID: runtimeID, text: text)
-    }
-
-    public func redirect(runtimeID: String, text: String) async throws -> CorrectionStatus {
-        try await correction("session.redirect", runtimeID: runtimeID, text: text)
-    }
-
-    private func correction(_ method: String, runtimeID: String, text: String) async throws -> CorrectionStatus {
-        let result = try await call(method, .object(["session_id": .string(runtimeID), "text": .string(text)]))
+        let result = try await call("session.steer", .object(["session_id": .string(runtimeID), "text": .string(text)]))
         return result["status"]?.stringValue.flatMap(CorrectionStatus.init(rawValue:)) ?? .rejected
     }
 

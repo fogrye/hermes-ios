@@ -260,7 +260,7 @@ public struct LiveSession: Hashable, Sendable {
 
 public struct SubmitReceipt: Hashable, Sendable {
     public enum Status: String, Hashable, Sendable {
-        case streaming, queued, steered, redirected
+        case streaming, queued, steered
     }
 
     public var status: Status
