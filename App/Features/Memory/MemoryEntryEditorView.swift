@@ -33,7 +33,7 @@ struct MemoryEntryEditorView: View {
                 .accessibilityIdentifier("memory.editor.text")
             footer
         }
-        .background(Color(.systemGroupedBackground))
+        .background(Color(.systemBackground))
         .navigationTitle(model.file.title)
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)

@@ -65,4 +65,12 @@ extension View {
     func onAccentLabel() -> some View {
         modifier(OnAccentLabel())
     }
+
+    /// Section header of the plain content lists (Chats, Bots, Scheduled): one style everywhere.
+    func contentListHeader() -> some View {
+        font(.subheadline.weight(.semibold))
+            // Explicit colour: list headers are already secondary, and `.secondary` on top dims them twice.
+            .foregroundStyle(Color(.secondaryLabel))
+            .textCase(nil)
+    }
 }

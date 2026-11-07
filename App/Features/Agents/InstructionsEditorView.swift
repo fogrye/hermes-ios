@@ -24,7 +24,7 @@ struct InstructionsEditorView: View {
             .font(.body)
             .scrollContentBackground(.hidden)
             .padding(.horizontal, Theme.Spacing.m)
-            .background(Color(.systemGroupedBackground))
+            .background(Color(.systemBackground))
             .navigationTitle("Instructions")
             .navigationBarTitleDisplayMode(.inline)
             .navigationBarBackButtonHidden(true)

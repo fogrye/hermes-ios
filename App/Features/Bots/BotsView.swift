@@ -96,6 +96,7 @@ struct BotsView: View {
                         .padding(.vertical, Theme.Spacing.xs)
                 }
             }
+            .listStyle(.plain)
             .scrollDisabled(true)
             .allowsHitTesting(false)
             .accessibilityElement()
@@ -144,6 +145,7 @@ struct BotsView: View {
             }
             hiddenSection
         }
+        .listStyle(.plain)
         .refreshable { await model.refresh() }
         .animation(.snappy, value: blocks.flatMap { [$0.id] + $0.bots.map(\.name) })
         .animation(.snappy, value: model.sections.collapsed)
@@ -153,13 +155,15 @@ struct BotsView: View {
     /// Group chats above the agents, as Desktop lists rooms beside Bot DMs.
     @ViewBuilder private var roomsSection: some View {
         if let rooms, rooms.capabilitiesAvailable, !rooms.rooms.isEmpty {
-            Section("Group Chats") {
+            Section {
                 ForEach(rooms.rooms) { row in
                     NavigationLink(value: RoomRoute(room: row.room)) {
                         RoomRowView(row: row, resolver: roomResolver, now: now)
                     }
                     .accessibilityIdentifier("room.row.\(row.room.id)")
                 }
+            } header: {
+                Text("Group Chats").contentListHeader()
             }
         }
     }
@@ -251,6 +255,7 @@ struct BotsView: View {
                 Spacer(minLength: 0)
             }
             .contentShape(.rect)
+            .contentListHeader()
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(block.section?.name ?? "Unassigned"), \(block.bots.count) agents")
@@ -294,6 +299,7 @@ struct BotsView: View {
                         Spacer(minLength: 0)
                     }
                     .contentShape(.rect)
+                    .contentListHeader()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("bots.hidden")
