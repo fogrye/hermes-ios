@@ -294,24 +294,6 @@ struct ComposerView: View {
     }
 }
 
-/// The text field alone: it reads the draft, so each keystroke re-evaluates only this leaf and not the whole composer
-/// (glass container, attach menu, primary button).
-private struct DraftField: View {
-    @Bindable var model: ComposerViewModel
-    var isFocused: FocusState<Bool>.Binding
-    let onTab: () -> Bool
-
-    var body: some View {
-        TextField(model.placeholder, text: $model.draft, axis: .vertical)
-            .lineLimit(1...6)
-            .focused(isFocused)
-            .padding(.vertical, 8)
-            .onKeyPress(.tab) { onTab() ? .handled : .ignored }
-            .accessibilityLabel("Message")
-            .accessibilityIdentifier("composer.text")
-    }
-}
-
 /// The camera returned an image that could not be turned into an attachment.
 private struct CameraAttachmentError: LocalizedError {
     var errorDescription: String? { "Couldn't use that photo." }

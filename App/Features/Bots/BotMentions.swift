@@ -47,28 +47,53 @@ nonisolated enum BotMentions {
         return handle(of: bot)
     }
 
-    /// The agents `text` mentions, in the order they appear. `active` (the profile that owns the chat; `nil` is the primary
-    /// one) is never a mention of itself. A word two agents answer to is ambiguous and names nobody. Code spans and fenced
-    /// code are prose-free: nothing in them is a mention.
-    static func resolve(_ text: String, in roster: [BotProfile], active: String?) -> [BotProfile] {
-        let own = active ?? "default"
-        let candidates = roster.filter { $0.name != own }
-        guard !candidates.isEmpty, text.contains("@") else { return [] }
-        var owner: [String: BotProfile] = [:]
-        var ambiguous: Set<String> = []
-        for bot in candidates {
-            for form in forms(of: bot) {
-                if let existing = owner[form], existing.name != bot.name {
-                    ambiguous.insert(form)
-                } else {
-                    owner[form] = bot
+    /// Which agent every mention word names, resolved once per roster (the composer asks on every keystroke): a word two
+    /// agents answer to is ambiguous and names nobody; `active` (the profile that owns the chat; `nil` is the primary one)
+    /// is never a mention of itself.
+    struct Directory: Equatable {
+        fileprivate var owner: [String: BotProfile] = [:]
+        fileprivate var ambiguous: Set<String> = []
+
+        init(roster: [BotProfile], active: String?) {
+            let own = active ?? "default"
+            for bot in roster where bot.name != own {
+                for form in BotMentions.forms(of: bot) {
+                    if let existing = owner[form], existing.name != bot.name {
+                        ambiguous.insert(form)
+                    } else {
+                        owner[form] = bot
+                    }
                 }
             }
         }
+
+        var isEmpty: Bool { owner.isEmpty }
+
+        /// The agent the lower-cased word names.
+        func bot(named word: String) -> BotProfile? {
+            ambiguous.contains(word) ? nil : owner[word]
+        }
+    }
+
+    /// The agents `text` mentions, in the order they appear. Code spans and fenced code are prose-free: nothing in them
+    /// is a mention.
+    static func resolve(_ text: String, in roster: [BotProfile], active: String?) -> [BotProfile] {
+        guard text.contains("@") else { return [] }
+        let directory = Directory(roster: roster, active: active)
+        guard !directory.isEmpty else { return [] }
         var found: [BotProfile] = []
-        for token in mentionTokens(in: proseOnly(text)) {
-            guard !ambiguous.contains(token), let bot = owner[token], !found.contains(where: { $0.name == bot.name }) else { continue }
-            found.append(bot)
+        for mention in mentions(in: text, directory: directory) where !found.contains(where: { $0.name == mention.bot.name }) {
+            found.append(mention.bot)
+        }
+        return found
+    }
+
+    /// Every `@agent` in `text` with the span it covers (the `@` and the name), in the order they appear.
+    static func mentions(in text: String, directory: Directory) -> [(range: Range<String.Index>, bot: BotProfile)] {
+        var found: [(range: Range<String.Index>, bot: BotProfile)] = []
+        for token in mentionTokens(in: text) {
+            guard let bot = directory.bot(named: token.word) else { continue }
+            found.append((token.range, bot))
         }
         return found
     }
@@ -120,17 +145,30 @@ nonisolated enum BotMentions {
         text.range(of: "^[a-z0-9][a-z0-9_-]*$", options: .regularExpression) != nil
     }
 
-    /// `text` with fenced code blocks and inline code spans blanked.
+    private static let codeSpans = try? NSRegularExpression(pattern: "```[\\s\\S]*?```|`[^`\\n]*`")
+    private static let mentionPattern = try? NSRegularExpression(pattern: "(^|\\s)@([a-z0-9][a-z0-9_-]*)", options: [.caseInsensitive])
+
+    /// `text` with fenced code blocks and inline code spans blanked to spaces of the same length, so a match in the
+    /// result sits at the same offsets in `text`.
     private static func proseOnly(_ text: String) -> String {
-        text.replacingMatches(of: "```[\\s\\S]*?```", with: " ").replacingMatches(of: "`[^`\\n]*`", with: " ")
+        guard text.contains("`"), let codeSpans else { return text }
+        let masked = NSMutableString(string: text)
+        for match in codeSpans.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
+            masked.replaceCharacters(in: match.range, with: String(repeating: " ", count: match.range.length))
+        }
+        return masked as String
     }
 
-    /// The lowercased words that follow a word-initial `@` (an e-mail address has none).
-    private static func mentionTokens(in text: String) -> [String] {
-        guard let regex = try? NSRegularExpression(pattern: "(^|\\s)@([a-z0-9][a-z0-9_-]*)", options: [.caseInsensitive]) else { return [] }
-        let range = NSRange(text.startIndex..., in: text)
-        return regex.matches(in: text, range: range).compactMap { match in
-            Range(match.range(at: 2), in: text).map { String(text[$0]).lowercased() }
+    /// The lowercased words that follow a word-initial `@` (an e-mail address has none), each with the span of the `@`
+    /// and the word in `text`.
+    private static func mentionTokens(in text: String) -> [(word: String, range: Range<String.Index>)] {
+        guard let mentionPattern else { return [] }
+        let prose = proseOnly(text)
+        return mentionPattern.matches(in: prose, range: NSRange(prose.startIndex..., in: prose)).compactMap { match in
+            let name = match.range(at: 2)
+            guard let word = Range(name, in: prose),
+                  let span = Range(NSRange(location: name.location - 1, length: name.length + 1), in: text) else { return nil }
+            return (String(prose[word]).lowercased(), span)
         }
     }
 }

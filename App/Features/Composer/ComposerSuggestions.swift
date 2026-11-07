@@ -189,15 +189,48 @@ final class ComposerSuggestionsModel {
 
     var isVisible: Bool { !items.isEmpty }
 
+    /// Bumped whenever a catalog arrives: a draft that opens with a command is highlighted once the catalog can say it is one.
+    private(set) var catalogRevision = 0
+    @ObservationIgnored private var mentionDirectory: (roster: [BotProfile], active: String?, directory: BotMentions.Directory)?
+    @ObservationIgnored private var prefetchedKey: String?
+
     /// The catalog entry of `/command`, once the catalog has loaded.
     func entry(for command: String) -> CommandCatalog.Entry? {
         catalog?.entries.first { $0.command.lowercased() == command.lowercased() }
+    }
+
+    /// What the composer marks in `draft`: a leading `/command` the catalog offers (the autocomplete's visibility rules, aliases
+    /// included), `@agent` mentions of the roster, and `@file:`-style references. Cheap on a keystroke: a draft without a
+    /// leading `/` and without `@` costs two checks, the roster's name table is built once per roster.
+    func highlights(in draft: String) -> [ComposerHighlight] {
+        var found: [ComposerHighlight] = []
+        if let span = ComposerHighlights.commandSpan(in: draft), let catalog, catalogKey == scope().key,
+           let entry = catalog.entry(forCommand: String(draft[span])), SlashRanking.isOffered(entry) {
+            found.append(ComposerHighlight(kind: entry.kind == .skill ? .skill : .command, range: span))
+        }
+        guard draft.utf8.contains(UInt8(ascii: "@")) else { return found }
+        found += ComposerHighlights.referenceSpans(in: draft).map { ComposerHighlight(kind: .reference, range: $0) }
+        let directory = directory()
+        if !directory.isEmpty {
+            found += BotMentions.mentions(in: draft, directory: directory).map { ComposerHighlight(kind: .agent, range: $0.range) }
+        }
+        return found.sorted { $0.range.lowerBound < $1.range.lowerBound }
+    }
+
+    private func directory() -> BotMentions.Directory {
+        let roster = agents()
+        let active = scope().profile
+        if let cached = mentionDirectory, cached.roster == roster, cached.active == active { return cached.directory }
+        let directory = BotMentions.Directory(roster: roster, active: active)
+        mentionDirectory = (roster, active, directory)
+        return directory
     }
 
     /// The composer's draft changed (typed, restored or prefilled).
     func draftChanged(_ draft: String) {
         if draft == dismissedFor { return }
         dismissedFor = nil
+        prefetchCatalogForHighlight(draft)
         guard let trigger = ComposerTrigger.detect(in: draft) else {
             clear()
             return
@@ -284,22 +317,33 @@ final class ComposerSuggestionsModel {
         )
     }
 
+    /// A draft that opens with `/` is highlighted when the catalog says it is a command, even when it came back whole
+    /// (a restored draft, a paste) and the list never asked for the catalog. One attempt per scope: a failing server is not
+    /// retried on every keystroke.
+    private func prefetchCatalogForHighlight(_ draft: String) {
+        guard draft.first == "/", catalogKey != scope().key, prefetchedKey != scope().key else { return }
+        prefetchedKey = scope().key
+        Task { [weak self] in _ = await self?.ensureCatalog() }
+    }
+
     private func ensureCatalog() async -> CommandCatalog? {
         let current = scope()
         if let catalog, catalogKey == current.key { return catalog }
         if let catalogTask { return await catalogTask.value }
         let service = service
-        let task = Task<CommandCatalog?, Never> {
-            try? await service.commandCatalog(runtimeID: current.runtimeID, profile: current.profile)
+        // The task itself stores the catalog, so every waiter wakes to find it in place.
+        let task = Task<CommandCatalog?, Never> { [weak self] in
+            let loaded = try? await service.commandCatalog(runtimeID: current.runtimeID, profile: current.profile)
+            self?.catalogTask = nil
+            if let loaded, let self {
+                catalog = loaded
+                catalogKey = current.key
+                catalogRevision += 1
+            }
+            return loaded
         }
         catalogTask = task
-        let loaded = await task.value
-        catalogTask = nil
-        if let loaded {
-            catalog = loaded
-            catalogKey = current.key
-        }
-        return loaded
+        return await task.value
     }
 
     // MARK: Mentions

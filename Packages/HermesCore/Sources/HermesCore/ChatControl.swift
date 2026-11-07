@@ -414,9 +414,21 @@ public struct CommandCatalog: Hashable, Sendable {
     }
 
     public var entries: [Entry]
+    /// Lower-cased alias → canonical command, both with their slash (`/reset` → `/new`): what `canon` of the catalog says.
+    public var canon: [String: String]
 
-    public init(entries: [Entry] = []) {
+    public init(entries: [Entry] = [], canon: [String: String] = [:]) {
         self.entries = entries
+        self.canon = canon
+    }
+
+    /// The entry `command` (with its slash, any case) names: the command itself or the command it is an alias of.
+    /// `nil` when the server has no such command.
+    public func entry(forCommand command: String) -> Entry? {
+        let key = command.lowercased()
+        if let entry = entries.first(where: { $0.command.lowercased() == key }) { return entry }
+        guard let target = canon[key], target != key else { return nil }
+        return entries.first { $0.command.lowercased() == target }
     }
 
     public init(json: JSONValue) {
@@ -457,7 +469,7 @@ public struct CommandCatalog: Hashable, Sendable {
             guard let items = pair.arrayValue, let command = items.first?.stringValue else { continue }
             add(command: command, description: items.dropFirst().first?.stringValue ?? "", category: nil)
         }
-        self.init(entries: entries)
+        self.init(entries: entries, canon: canon)
     }
 }
 

@@ -231,7 +231,9 @@ struct GatewayClientChatControlTests {
         let sent = try await nextFrame(socket, method: "commands.catalog")
         #expect(sent.params == .object(["session_id": .string("rt1")]))
         reply(socket, id: sent.id, result: try fixture("commands-catalog"))
-        let entries = try await catalog.entries
+        let loaded = try await catalog
+        let entries = loaded.entries
+        #expect(loaded.entry(forCommand: "/reset")?.command == "/new", "an alias in `canon` resolves to its command")
         let byName = Dictionary(uniqueKeysWithValues: entries.map { ($0.command, $0) })
         #expect(byName["/retry"]?.category == "Session")
         #expect(byName["/retry"]?.kind == .command)
