@@ -153,7 +153,7 @@ struct MainTabView: View {
     private func startChat(profile: String?) {
         selection = .chats
         chatsPath = NavigationPath()
-        chatsPath.append(ChatTarget.newChat(profile: profile))
+        chatsPath.append(session.projects.newChatTarget(profile: profile))
     }
 
     /// ⌘K / ⌘F: back to the Chats list with its search field open.

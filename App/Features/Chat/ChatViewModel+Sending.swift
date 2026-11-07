@@ -197,7 +197,7 @@ extension ChatViewModel {
         }
     }
 
-    /// The image itself (the viewer and the bubble downsample it as needed); files have nothing to preview.
+    /// The attachment itself (the viewer and the bubble downsample an image as needed; a document keeps its bytes for Quick Look).
     nonisolated static func preview(of attachment: PendingAttachment) -> MessageAttachment {
         MessageAttachment(
             kind: attachment.kind == .image ? .image : .file,
