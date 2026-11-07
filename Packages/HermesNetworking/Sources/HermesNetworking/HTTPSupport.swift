@@ -51,18 +51,23 @@ extension Credential {
 extension HTTPTransport {
     /// `send` with transport failures mapped to `DashboardError.unreachable` and cancellation preserved.
     func perform(_ request: URLRequest, followRedirects: Bool = false) async throws -> (Data, HTTPURLResponse) {
-        do {
-            return try await send(request, followRedirects: followRedirects)
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch let error as DashboardError {
-            throw error
-        } catch let error as URLError {
-            if error.code == .cancelled { throw CancellationError() }
-            throw DashboardError.unreachable(error.localizedDescription)
-        } catch {
-            throw DashboardError.unreachable(error.localizedDescription)
-        }
+        try await mappingTransportErrors { try await send(request, followRedirects: followRedirects) }
+    }
+}
+
+/// Runs `body` with transport failures mapped to `DashboardError.unreachable` and cancellation preserved.
+nonisolated(nonsending) func mappingTransportErrors<T>(_ body: () async throws -> T) async throws -> T {
+    do {
+        return try await body()
+    } catch is CancellationError {
+        throw CancellationError()
+    } catch let error as DashboardError {
+        throw error
+    } catch let error as URLError {
+        if error.code == .cancelled { throw CancellationError() }
+        throw DashboardError.unreachable(error.localizedDescription)
+    } catch {
+        throw DashboardError.unreachable(error.localizedDescription)
     }
 }
 

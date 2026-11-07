@@ -11,8 +11,8 @@ public actor DashboardClient: DashboardServicing, CronServicing, MemoryServicing
     public private(set) var account: Account
 
     private let store: (any AccountStoring)?
-    private let transport: any HTTPTransport
-    private let now: @Sendable () -> Date
+    let transport: any HTTPTransport
+    let now: @Sendable () -> Date
     private let onSessionExpired: @Sendable () -> Void
     private var refreshTask: Task<Void, any Error>?
     private var didExpire = false
@@ -445,6 +445,14 @@ public actor DashboardClient: DashboardServicing, CronServicing, MemoryServicing
     /// Sends `call` with the current credential: refresh first when the access token is about to expire, and once more
     /// after a 401. Returns the raw response for the caller to interpret.
     func send(_ call: Call) async throws -> (Data, HTTPURLResponse) {
+        try await authenticated({ urlRequest(for: call) }, deliver: { try await deliver($0) })
+    }
+
+    /// `request` delivered with the current credential: refresh first when the access token is about to expire, and once
+    /// more after a 401. `deliver` performs one attempt (a data exchange, a download, an upload).
+    func authenticated<Body: Sendable>(
+        _ request: () -> URLRequest, deliver: (URLRequest) async throws -> (Body, HTTPURLResponse)
+    ) async throws -> (Body, HTTPURLResponse) {
         if didExpire { throw AuthError.sessionExpired }
 
         if case let .bearer(tokens) = account.credential, tokens.needsRefresh(now: now()) {
@@ -460,12 +468,12 @@ public actor DashboardClient: DashboardServicing, CronServicing, MemoryServicing
         }
 
         let credentialUsed = account.credential
-        let first = try await deliver(urlRequest(for: call))
+        let first = try await deliver(request())
         guard first.1.statusCode == 401 else { return first }
 
         guard case let .bearer(tokens) = credentialUsed, tokens.refreshToken != nil else { throw expire() }
         try await refresh(replacing: tokens.accessToken)
-        let second = try await deliver(urlRequest(for: call))
+        let second = try await deliver(request())
         if second.1.statusCode == 401 { throw expire() }
         return second
     }
@@ -541,7 +549,7 @@ public actor DashboardClient: DashboardServicing, CronServicing, MemoryServicing
         }
     }
 
-    private func expire() -> AuthError {
+    func expire() -> AuthError {
         if !didExpire {
             didExpire = true
             onSessionExpired()
