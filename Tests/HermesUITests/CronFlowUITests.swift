@@ -1,6 +1,6 @@
 import XCTest
 
-/// Scheduled tab against the throwaway mutation dashboard: create (preset and custom, with a bad schedule), edit,
+/// Schedules tab against the throwaway mutation dashboard: create (preset and custom, with a bad schedule), edit,
 /// pause / resume, run now with its history and transcript, delete.
 ///
 /// It creates, runs and deletes jobs, so it only runs with `HERMES_UITEST_MUTATE_URL` set. Screenshots of each step go
@@ -74,7 +74,7 @@ class CronFlowUITests: LiveUITestCase {
         app.selectTab("scheduled")
         XCTAssertTrue(
             app.element("cron.list").waitForExistence(timeout: 20) || app.element("cron.empty").waitForExistence(timeout: 5),
-            "the Scheduled tab shows neither jobs nor the empty state"
+            "the Schedules tab shows neither jobs nor the empty state"
         )
         shot("scheduled-start")
 

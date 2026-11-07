@@ -63,7 +63,7 @@ struct MainTabView: View {
             .badge(badges.bots)
             .accessibilityIdentifier("tab.bots")
 
-            Tab("Scheduled", systemImage: "clock.arrow.circlepath", value: AppTab.scheduled) {
+            Tab("Schedules", systemImage: "clock.arrow.circlepath", value: AppTab.scheduled) {
                 NavigationStack(path: $scheduledPath) {
                     CronView(model: session.cron, bots: session.bots, makeEditor: session.makeCronEditor)
                         .connectionStatusTitle(session.status)

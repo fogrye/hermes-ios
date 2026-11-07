@@ -12,11 +12,13 @@ struct CronView: View {
     @State private var deleting: CronJob?
     /// Ages and relative times are recomputed every minute by `minuteClock`.
     @State private var now = Date()
+    /// The line counts of the rows on screen: a row keeps its height while it is visible.
+    @State private var shapes = RowShapes<String, CronRowShape>()
 
     var body: some View {
         content
             .animation(.easeOut(duration: 0.2), value: stateKey)
-            .navigationTitle("Scheduled")
+            .navigationTitle("Schedules")
             .navigationBarTitleDisplayMode(.large)
             // `cron.changed` keeps the list current; this loads it the first time, refreshes it when stale and backs the
             // push with a 30 s poll while the tab is on screen.
@@ -122,7 +124,7 @@ struct CronView: View {
 
     private func row(for job: CronJob) -> some View {
         NavigationLink(value: CronRoute(jobID: job.id)) {
-            CronRow(job: job, now: now, running: model.isRunning(job), agent: bots.avatarBadge(forProfile: job.profile))
+            CronRow(job: job, now: now, running: model.isRunning(job), agent: bots.avatarBadge(forProfile: job.profile), shapes: shapes)
         }
         .navigationLinkIndicatorVisibility(.hidden)
         .accessibilityIdentifier("cron.row.\(job.id)")
