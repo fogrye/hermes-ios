@@ -8,7 +8,7 @@ struct HermesApp: App {
     var body: some Scene {
         WindowGroup {
             if let model {
-                RootView(model: model)
+                RootView(model: model).hermesLinkOpening()
             } else {
                 Color.clear
             }

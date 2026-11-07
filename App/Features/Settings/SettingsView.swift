@@ -68,6 +68,8 @@ struct SettingsView: View {
                 Text("Models")
             } footer: {
                 Text("Choose which models the pickers list. This stays on this iPhone.")
+            LinkOpeningSettingsSection()
+
             }
 
             Section("About") {
