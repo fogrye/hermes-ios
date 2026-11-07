@@ -56,6 +56,8 @@
 	<string>Hermes connects to a Hermes gateway running on a computer in your local network.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Hermes records voice notes that are transcribed into your message.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Hermes saves pictures from a chat to your photo library when you choose Save to Photos.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Hermes transcribes your voice notes on this device.</string>
 	<key>NSSupportsLiveActivities</key>
