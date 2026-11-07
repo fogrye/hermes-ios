@@ -18,7 +18,10 @@ struct TurnActionsRow: View, Equatable {
 
     var body: some View {
         HStack(spacing: 0) {
-            button("arrow.triangle.branch", "Branch in new chat", "chat.turn.branch", enabled: turn.rowID != nil || turn.isLast, action: onBranch)
+            button(
+                "arrow.triangle.branch", "Branch in new chat", "chat.turn.branch",
+                enabled: turn.rowID != nil || turn.isLast, action: onBranch
+            )
             button(copied ? "checkmark" : "doc.on.doc", copied ? "Copied" : "Copy", "chat.turn.copy") {
                 UIPasteboard.general.string = turn.text
                 copied = true

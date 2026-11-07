@@ -19,7 +19,8 @@ struct AvatarShapeTests {
     }
 
     @Test func wireStringsRoundTrip() {
-        for shape in AvatarShape.pickerShapes + [.face(seed: "k9", kind: nil), .face(seed: "k9", kind: .organic), .face(seed: "", kind: .sun)] {
+        let faces: [AvatarShape] = [.face(seed: "k9", kind: nil), .face(seed: "k9", kind: .organic), .face(seed: "", kind: .sun)]
+        for shape in AvatarShape.pickerShapes + faces {
             #expect(AvatarShape(wire: shape.wire, name: "x") == shape)
         }
     }
@@ -75,7 +76,9 @@ struct AvatarShapeTests {
         #expect(primary.shape == .squircle)
         #expect(primary.color != nil)
 
-        let customised = AvatarLook(BotProfile(name: "default", isDefault: true, meta: BotMeta(color: "#E5484D", shape: "hexagon", custom: true)))
+        let customised = AvatarLook(
+            BotProfile(name: "default", isDefault: true, meta: BotMeta(color: "#E5484D", shape: "hexagon", custom: true))
+        )
         #expect(customised.shape == .hexagon)
         #expect(customised.color == Color(hex: "#E5484D"))
     }

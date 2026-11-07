@@ -272,7 +272,10 @@ struct AgentPageView: View {
         } header: {
             Text("In Bots")
         } footer: {
-            Text("Shape, color and emoji are how this agent looks in every list. A photo replaces them. Pinned agents come first; hidden agents leave the Bots tab but stay here.")
+            Text(
+                "Shape, color and emoji are how this agent looks in every list. A photo replaces them. "
+                    + "Pinned agents come first; hidden agents leave the Bots tab but stay here."
+            )
         }
     }
 
@@ -312,7 +315,7 @@ struct AgentPageView: View {
             }
             ForEach(model.sections) { section in
                 Button { Task { await model.setSection(section) } } label: {
-                    model.section?.id == section.id ? Label(section.name, systemImage: "checkmark") : Label(section.name, systemImage: "folder")
+                    Label(section.name, systemImage: model.section?.id == section.id ? "checkmark" : "folder")
                 }
             }
             Divider()

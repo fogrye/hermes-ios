@@ -19,10 +19,10 @@ nonisolated enum AvatarShape: Hashable, Sendable {
     case face(seed: String, kind: AvatarFaceKind?)
 
     /// The shapes the editor offers (flat ones plus a generated face), in Desktop's order.
-    static let pickerShapes: [AvatarShape] = [.circle, .face(seed: "", kind: nil), .squircle, .pill, .triangle, .hexagon, .cloud, .drop]
+    static let pickerShapes: [Self] = [.circle, .face(seed: "", kind: nil), .squircle, .pill, .triangle, .hexagon, .cloud, .drop]
 
     /// Desktop's `defaultShapeFor`: bots that never picked a shape draw one derived from their profile name.
-    private static let flatByName: [AvatarShape] = [.circle, .squircle, .pill, .triangle, .hexagon, .cloud, .drop]
+    private static let flatByName: [Self] = [.circle, .squircle, .pill, .triangle, .hexagon, .cloud, .drop]
 
     /// Reads the stored string. Nothing or an unknown value gives the shape Desktop would draw for `name`
     /// (`.squircle` for the primary profile, which Desktop draws in a fixed violet unless customised).
@@ -45,7 +45,7 @@ nonisolated enum AvatarShape: Hashable, Sendable {
         }
     }
 
-    static func defaultShape(for name: String) -> AvatarShape {
+    static func defaultShape(for name: String) -> Self {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         var hash: UInt32 = 0
         for unit in trimmed.utf16 { hash = hash &* 31 &+ UInt32(unit) }
@@ -85,7 +85,7 @@ nonisolated enum AvatarShape: Hashable, Sendable {
     }
 
     /// True for the kinds whose body is the same family regardless of the name (the picker highlights by family).
-    func sameFamily(as other: AvatarShape) -> Bool {
+    func sameFamily(as other: Self) -> Bool {
         if isFace, other.isFace { return true }
         return self == other
     }
@@ -196,8 +196,12 @@ nonisolated struct AvatarOutline: Shape {
         var path = Path()
         path.move(to: CGPoint(x: 20, y: 3))
         path.addCurve(to: CGPoint(x: 6, y: 27), control1: CGPoint(x: 20, y: 3), control2: CGPoint(x: 6, y: 20))
-        path.addCurve(to: CGPoint(x: 20, y: 40.5), control1: CGPoint(x: 6, y: 27 + 13.5 * kappa), control2: CGPoint(x: 20 - 14 * kappa, y: 40.5))
-        path.addCurve(to: CGPoint(x: 34, y: 27), control1: CGPoint(x: 20 + 14 * kappa, y: 40.5), control2: CGPoint(x: 34, y: 27 + 13.5 * kappa))
+        path.addCurve(
+            to: CGPoint(x: 20, y: 40.5), control1: CGPoint(x: 6, y: 27 + 13.5 * kappa), control2: CGPoint(x: 20 - 14 * kappa, y: 40.5)
+        )
+        path.addCurve(
+            to: CGPoint(x: 34, y: 27), control1: CGPoint(x: 20 + 14 * kappa, y: 40.5), control2: CGPoint(x: 34, y: 27 + 13.5 * kappa)
+        )
         path.addCurve(to: CGPoint(x: 20, y: 3), control1: CGPoint(x: 34, y: 20), control2: CGPoint(x: 20, y: 3))
         path.closeSubpath()
         // The drop is taller than the box: fit it.
@@ -272,7 +276,7 @@ extension Color {
             .split(whereSeparator: { $0 == " " || $0 == "," || $0 == "/" })
             .compactMap { Double($0.trimmingCharacters(in: CharacterSet(charactersIn: "%deg"))) }
         guard numbers.count >= 3 else { return nil }
-        self = Color.hsl(hue: numbers[0], saturation: numbers[1] / 100, lightness: numbers[2] / 100)
+        self = Self.hsl(hue: numbers[0], saturation: numbers[1] / 100, lightness: numbers[2] / 100)
     }
 
     /// CSS HSL (lightness, not brightness) in sRGB.

@@ -18,8 +18,8 @@ nonisolated struct TurnActions: Identifiable, Hashable {
     /// The final bubble of every finished turn, keyed by its item id. `isRunning`: the newest turn is still going, so it
     /// has no row yet (and an earlier bubble of a running turn is never final). A bubble that streams or has no text has
     /// none either.
-    static func collect(items: [TranscriptItem], isRunning: Bool, aliases: [String: String] = [:]) -> [String: TurnActions] {
-        var found: [String: TurnActions] = [:]
+    static func collect(items: [TranscriptItem], isRunning: Bool, aliases: [String: String] = [:]) -> [String: Self] {
+        var found: [String: Self] = [:]
         var texts: [String] = []
         var final: AssistantMessage?
         var newestKey: String?
@@ -28,7 +28,7 @@ nonisolated struct TurnActions: Identifiable, Hashable {
             defer { texts = []; final = nil }
             guard let message = final, !isNewest || !isRunning else { return }
             let key = message.id
-            found[key] = TurnActions(
+            found[key] = Self(
                 id: "turn-\(aliases[key] ?? key)", itemID: key, text: texts.joined(separator: "\n\n"),
                 rowID: ChatViewModel.rowID(fromItemID: key), isLast: false
             )

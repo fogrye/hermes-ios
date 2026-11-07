@@ -33,21 +33,21 @@ struct BotMentionsTests {
 
     @Test func theHermesTagMeansTheDefaultAgentButNeverFromItsOwnChat() {
         #expect(names("@hermes do it", active: "writer") == ["default"])
-        #expect(names("@hermes do it") == [], "in the primary agent's own chat (nil profile) it is no handoff to itself")
-        #expect(names("@writer do it", active: "writer") == [], "nor is an agent's own name")
+        #expect(names("@hermes do it").isEmpty, "in the primary agent's own chat (nil profile) it is no handoff to itself")
+        #expect(names("@writer do it", active: "writer").isEmpty, "nor is an agent's own name")
     }
 
     @Test func broadcastsTheHumanAndUnknownWordsAreNotAgents() {
-        #expect(names("@all @everyone @user @nobody hello") == [])
+        #expect(names("@all @everyone @user @nobody hello").isEmpty)
         #expect(BotMentions.nameForms("Hermes").isEmpty)
         #expect(BotMentions.nameForms("@everyone").isEmpty)
         #expect(BotMentions.nameForms("").isEmpty)
     }
 
     @Test func emailAddressesAndCodeAreNotMentions() {
-        #expect(names("mail ops@example.com") == [])
-        #expect(names("run `@ops` literally") == [])
-        #expect(names("```\n@ops\n```") == [])
+        #expect(names("mail ops@example.com").isEmpty)
+        #expect(names("run `@ops` literally").isEmpty)
+        #expect(names("```\n@ops\n```").isEmpty)
         #expect(names("```\n@ops\n``` but @scout is real") == ["scout"])
     }
 

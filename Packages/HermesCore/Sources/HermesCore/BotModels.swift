@@ -16,7 +16,11 @@ public struct BotSessionRef: Hashable, Sendable, Decodable {
     public var openID: String { resolvedID ?? id }
 
     public init(
-        id: String, resolvedID: String? = nil, title: String? = nil, preview: String? = nil, lastActive: Date? = nil,
+        id: String,
+        resolvedID: String? = nil,
+        title: String? = nil,
+        preview: String? = nil,
+        lastActive: Date? = nil,
         messageCount: Int? = nil
     ) {
         self.id = id

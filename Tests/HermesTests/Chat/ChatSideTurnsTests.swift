@@ -1,4 +1,4 @@
-// swiftlint:disable line_length
+// swiftlint:disable line_length - test rows spell out whole events
 
 import Foundation
 import HermesChat
@@ -197,3 +197,4 @@ struct ChatSideTurnsTests {
         #expect(await h.waitForCall("submit(rt-s1,Continue toward goal)"))
     }
 }
+// swiftlint:enable line_length

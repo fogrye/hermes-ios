@@ -75,7 +75,7 @@ enum BotChatStatus: Equatable {
     case idle, working, needsInput
 
     /// A question waiting for the user wins over a running turn (the turn is blocked on it).
-    static func of(awaitingInput: Bool, running: Bool) -> BotChatStatus {
+    static func of(awaitingInput: Bool, running: Bool) -> Self {
         if awaitingInput { return .needsInput }
         return running ? .working : .idle
     }

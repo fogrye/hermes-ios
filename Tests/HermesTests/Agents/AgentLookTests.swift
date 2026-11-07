@@ -13,7 +13,9 @@ struct AgentLookTests {
         let bots: BotsViewModel
     }
 
-    private func makeHarness(raw: JSONValue? = .object(["title": .string("Scout")]), store: BotSectionStore = BotSectionStore()) async -> Harness {
+    private func makeHarness(
+        raw: JSONValue? = .object(["title": .string("Scout")]), store: BotSectionStore = BotSectionStore()
+    ) async -> Harness {
         let gateway = FakeGateway()
         let dashboard = FakeDashboard()
         gateway.update {
@@ -106,7 +108,9 @@ struct AgentLookTests {
 
     // MARK: New agent
 
-    private func makeNewAgent(cloneFrom: String? = nil, now: Date = Date(timeIntervalSince1970: 1_800_000_000)) async -> (NewAgentViewModel, FakeGateway) {
+    private func makeNewAgent(
+        cloneFrom: String? = nil, now: Date = Date(timeIntervalSince1970: 1_800_000_000)
+    ) async -> (NewAgentViewModel, FakeGateway) {
         let gateway = FakeGateway()
         let dashboard = FakeDashboard()
         gateway.update {

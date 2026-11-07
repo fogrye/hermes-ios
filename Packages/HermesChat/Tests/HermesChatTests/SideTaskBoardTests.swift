@@ -1,4 +1,4 @@
-// swiftlint:disable line_length
+// swiftlint:disable line_length - test rows spell out whole events
 
 import Foundation
 import HermesCore
@@ -195,3 +195,4 @@ struct SideEventDecodingTests {
         #expect(SideCompletion(kind: .aside, taskID: "t", text: "fine").failure == nil)
     }
 }
+// swiftlint:enable line_length

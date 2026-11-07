@@ -8,7 +8,11 @@ import Testing
 @MainActor
 struct BotSectionsTests {
     private func bot(
-        _ name: String, section: String? = nil, sectionName: String? = nil, pinned: Bool = false, hidden: Bool = false,
+        _ name: String,
+        section: String? = nil,
+        sectionName: String? = nil,
+        pinned: Bool = false,
+        hidden: Bool = false,
         hoursAgo: Double? = nil
     ) -> BotProfile {
         BotProfile(
@@ -68,7 +72,9 @@ struct BotSectionsTests {
     // MARK: Adoption
 
     @Test func sectionsAnotherClientMadeAreRebuiltFromTheirMembers() {
-        let adopted = BotSections.adopting([], from: [bot("a", section: "sec-a", sectionName: "Team"), bot("b", section: "sec-b", sectionName: "Clients")])
+        let adopted = BotSections.adopting(
+            [], from: [bot("a", section: "sec-a", sectionName: "Team"), bot("b", section: "sec-b", sectionName: "Clients")]
+        )
         #expect(adopted == [team, clients])
     }
 
@@ -133,7 +139,9 @@ struct BotSectionsTests {
 
     // MARK: Writes
 
-    private func makeModel(_ bots: [BotProfile], store: BotSectionStore = BotSectionStore()) async -> (BotsViewModel, FakeGateway, ManualSleeper) {
+    private func makeModel(
+        _ bots: [BotProfile], store: BotSectionStore = BotSectionStore()
+    ) async -> (BotsViewModel, FakeGateway, ManualSleeper) {
         let gateway = FakeGateway()
         gateway.update {
             $0.bots = bots

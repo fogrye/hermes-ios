@@ -31,7 +31,15 @@ struct AvatarView: View {
     /// What the default color and a generated face's body derive from (the profile name); `name` when empty.
     var seed = ""
 
-    init(name: String, image: UIImage?, color: Color?, size: CGFloat = 44, shape: AvatarShape = .circle, emoji: String? = nil, seed: String = "") {
+    init(
+        name: String,
+        image: UIImage?,
+        color: Color?,
+        size: CGFloat = 44,
+        shape: AvatarShape = .circle,
+        emoji: String? = nil,
+        seed: String = ""
+    ) {
         self.name = name
         self.image = image
         self.color = color

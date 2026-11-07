@@ -52,7 +52,10 @@ struct TurnActionsTests {
         func row(_ id: Int, _ role: RawMessage.Role, _ content: String) -> RawMessage {
             RawMessage(rowID: id, role: role, content: content, timestamp: Date(timeIntervalSince1970: Double(id)))
         }
-        let rows = [row(1, .user, "a"), row(2, .assistant, ""), row(3, .tool, "t"), row(4, .assistant, "b"), row(5, .user, "c"), row(6, .assistant, "d")]
+        let rows = [
+            row(1, .user, "a"), row(2, .assistant, ""), row(3, .tool, "t"), row(4, .assistant, "b"), row(5, .user, "c"),
+            row(6, .assistant, "d")
+        ]
         #expect(ChatViewModel.branchCount(rows: rows, throughRowID: 4) == 2)
         #expect(ChatViewModel.branchCount(rows: rows, throughRowID: 6) == 4)
     }

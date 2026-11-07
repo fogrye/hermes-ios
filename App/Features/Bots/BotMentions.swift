@@ -91,7 +91,6 @@ nonisolated enum BotMentions {
         return mentioned.isEmpty ? text : text + note(for: mentioned)
     }
 
-
     // MARK: Autocomplete
 
     /// The agents the word being typed (`@sc`) could be, best first: a prefix of the tag or handle, then of any other name.
