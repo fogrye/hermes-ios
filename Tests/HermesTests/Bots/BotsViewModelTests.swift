@@ -209,6 +209,24 @@ struct BotsViewModelTests {
         #expect(gateway.calls.filter { $0 == "botAvatar(with)" }.count == 2)
     }
 
+    @Test func pullToRefreshFetchesAPictureChangedWithoutAMetadataRevision() async throws {
+        let (model, gateway, _) = makeModel([BotProfile(name: "with", hasAvatar: true, meta: BotMeta(imageKind: "photo"), metaRevision: 1)])
+        gateway.update { $0.avatars["with"] = Self.pixelPNG(side: 256) }
+        await model.loadIfNeeded()
+        await model.avatarLoadsFinished()
+        let first = try #require(model.avatarImage(named: "with"))
+
+        gateway.update { $0.avatars["with"] = Self.pixelPNG(side: 300) }  // `profiles.set_asset` leaves the revision alone
+        await model.refresh()
+        await model.avatarLoadsFinished()
+        #expect(model.avatarImage(named: "with") === first, "a silent refresh does not ask for pictures again")
+
+        await model.pullToRefresh()
+        await model.avatarLoadsFinished()
+        #expect(model.avatarImage(named: "with") !== first)
+        #expect(gateway.calls.filter { $0 == "botAvatar(with)" }.count == 2)
+    }
+
     @Test func faceRasterDetectionReadsTheHeader() {
         #expect(AvatarThumbnail.isFaceRaster(Self.pixelPNG(side: 160)))
         #expect(!AvatarThumbnail.isFaceRaster(Self.pixelPNG(side: 256)))

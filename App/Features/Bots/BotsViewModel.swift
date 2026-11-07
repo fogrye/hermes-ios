@@ -37,6 +37,8 @@ final class BotsViewModel {
     @ObservationIgnored private var avatarQueue: [String] = []
     /// The bytes each `avatarImages` entry was (or is being) decoded from.
     @ObservationIgnored private var decodedSources: [String: Data] = [:]
+    /// Set by pull to refresh: the next fetch asks for every picture again.
+    @ObservationIgnored private var refetchAllAvatars = false
     @ObservationIgnored private let sleep: Sleep
     @ObservationIgnored private let undoWindow: Duration
     /// Sections whose delete is still clearing their members: they must not be adopted back from the agents' metadata.
@@ -230,6 +232,14 @@ final class BotsViewModel {
 
     func refresh() async { await live.refresh() }
 
+    /// Pull to refresh on the Bots tab: `refresh()` and every picture asked for again. A photo replaced on another
+    /// device keeps the metadata revision when only the asset changed (the list row carries no picture version), so
+    /// revisions alone would never show it; identical bytes are not decoded again.
+    func pullToRefresh() async {
+        refetchAllAvatars = true
+        await refresh()
+    }
+
     /// Called whenever the Bots screen appears: what is cached stays on screen and is refreshed silently when older
     /// than `staleAfter`; a failed first load is retried.
     func revalidate() async { await live.revalidate() }
@@ -281,10 +291,13 @@ final class BotsViewModel {
 
     /// Profile pictures are fetched in the background, one at a time (custom photos come from `ui_meta` at once).
     private func fetchAvatars(for profiles: [BotProfile]) {
+        let refetchAll = refetchAllAvatars
+        refetchAllAvatars = false
         let pending = profiles.filter { bot in
             guard bot.hasAvatar, bot.meta?.imageKind != "shape", Self.embeddedImage(bot) == nil else { return false }
             let revision = bot.metaRevision ?? -1
-            guard requestedAvatars[bot.name] != revision else { return false }
+            guard refetchAll || requestedAvatars[bot.name] != revision else { return false }
+            guard !avatarQueue.contains(bot.name) else { return false }
             requestedAvatars[bot.name] = revision
             return true
         }
