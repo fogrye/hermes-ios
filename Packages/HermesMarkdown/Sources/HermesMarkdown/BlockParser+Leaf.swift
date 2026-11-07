@@ -134,36 +134,61 @@ extension BlockParser {
 
     // MARK: Math
 
-    enum MathOpening {
-        case single(String)
-        case multiline(indent: Int)
+    /// The two spellings of display math: `$$ … $$` and `\[ … \]`. Both become `.codeBlock(language: "math")`.
+    enum MathDelimiter {
+        case dollars, brackets
+
+        var openingSecond: UInt8 { self == .dollars ? Bytes.dollar : Bytes.leftBracket }
+        var closingSecond: UInt8 { self == .dollars ? Bytes.dollar : Bytes.rightBracket }
+        var closingFirst: UInt8 { self == .dollars ? Bytes.dollar : Bytes.backslash }
+
+        /// Whether `line` (already trimmed) ends with the closing delimiter.
+        func isClosing(_ line: Line) -> Bool {
+            line.count >= 2 && line[line.endIndex - 1] == closingSecond && line[line.endIndex - 2] == closingFirst
+        }
     }
 
-    static func mathOpening(_ line: Line) -> MathOpening? {
+    enum MathOpening {
+        case single(String)
+        /// `first` is the content that follows the opener on its own line (`\[ x = 1`), when there is any.
+        case multiline(indent: Int, first: String?)
+    }
+
+    static func mathOpening(_ line: Line) -> (opening: MathOpening, delimiter: MathDelimiter)? {
         let (columns, index) = Bytes.indent(line)
-        guard columns < 4, index + 1 < line.endIndex,
-              line[index] == Bytes.dollar, line[index + 1] == Bytes.dollar else { return nil }
-        let rest = Bytes.trimmed(line[(index + 2)...])
-        if rest.isEmpty { return .multiline(indent: columns) }
-        if rest.count >= 2, rest[rest.endIndex - 1] == Bytes.dollar, rest[rest.endIndex - 2] == Bytes.dollar {
-            let content = Bytes.trimmed(rest[rest.startIndex..<(rest.endIndex - 2)])
-            return .single(Bytes.string(content))
+        guard columns < 4, index + 1 < line.endIndex else { return nil }
+        let delimiter: MathDelimiter
+        if line[index] == Bytes.dollar, line[index + 1] == Bytes.dollar {
+            delimiter = .dollars
+        } else if line[index] == Bytes.backslash, line[index + 1] == Bytes.leftBracket {
+            delimiter = .brackets
+        } else {
+            return nil
         }
-        return nil
+        let rest = Bytes.trimmed(line[(index + 2)...])
+        if rest.isEmpty { return (.multiline(indent: columns, first: nil), delimiter) }
+        if delimiter.isClosing(rest) {
+            let content = Bytes.trimmed(rest[rest.startIndex..<(rest.endIndex - 2)])
+            return (.single(Bytes.string(content)), delimiter)
+        }
+        // `$$5 and more` is prose; a line that opens `\[` is math even when it closes on a later line.
+        guard delimiter == .brackets else { return nil }
+        return (.multiline(indent: columns, first: Bytes.string(rest)), delimiter)
     }
 
     static func parseMath(lines: [Line], start: Int) -> (block: MarkdownBlock, next: Int)? {
-        guard let opening = mathOpening(lines[start]) else { return nil }
+        guard let (opening, delimiter) = mathOpening(lines[start]) else { return nil }
         switch opening {
         case .single(let content):
             return (.codeBlock(language: "math", code: content), start + 1)
-        case .multiline(let indent):
+        case .multiline(let indent, let first):
             var content: [String] = []
+            if let first { content.append(first) }
             var j = start + 1
             while j < lines.count {
                 let l = lines[j]
                 let t = Bytes.trimmed(l)
-                if t.count >= 2, t[t.endIndex - 1] == Bytes.dollar, t[t.endIndex - 2] == Bytes.dollar {
+                if delimiter.isClosing(t) {
                     let before = Bytes.trimmed(t[t.startIndex..<(t.endIndex - 2)])
                     if !before.isEmpty { content.append(Bytes.string(before)) }
                     j += 1

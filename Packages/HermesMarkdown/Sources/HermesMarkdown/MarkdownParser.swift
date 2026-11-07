@@ -79,7 +79,7 @@ struct BlockParser {
             if let fence = openingFence(line) { return parseFence(lines: lines, start: start, fence: fence) }
         case Bytes.greaterThan:
             if depth < maxDepth { return parseQuote(lines: lines, start: start, depth: depth) }
-        case Bytes.dollar:
+        case Bytes.dollar, Bytes.backslash:
             if let math = parseMath(lines: lines, start: start) { return math }
         default:
             break
@@ -127,7 +127,7 @@ struct BlockParser {
     /// whether an unmarked following line is a lazy continuation.
     struct ParagraphTracker {
         var fence: Fence?
-        var inMath = false
+        var inMath: MathDelimiter?
         var prevParagraph = false
 
         mutating func consume(_ line: Line) {
@@ -136,11 +136,8 @@ struct BlockParser {
                 prevParagraph = false
                 return
             }
-            if inMath {
-                let t = Bytes.trimmed(line)
-                if t.count >= 2, t[t.endIndex - 1] == Bytes.dollar, t[t.endIndex - 2] == Bytes.dollar {
-                    inMath = false
-                }
+            if let delimiter = inMath {
+                if delimiter.isClosing(Bytes.trimmed(line)) { inMath = nil }
                 prevParagraph = false
                 return
             }
@@ -157,7 +154,7 @@ struct BlockParser {
                 fence = f
                 prevParagraph = false
             } else if let math = mathOpening(line) {
-                if case .multiline = math { inMath = true }
+                if case .multiline = math.opening { inMath = math.delimiter }
                 prevParagraph = false
             } else if isThematicBreak(line) || atxHeading(line) != nil {
                 prevParagraph = false

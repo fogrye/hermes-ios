@@ -91,7 +91,7 @@ extension BlockParser {
             if openingFence(line) != nil { return true }
         case Bytes.greaterThan:
             return true
-        case Bytes.dollar:
+        case Bytes.dollar, Bytes.backslash:
             if mathOpening(line) != nil { return true }
         default:
             break
