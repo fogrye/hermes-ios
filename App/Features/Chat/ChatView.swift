@@ -194,7 +194,7 @@ private struct ChatToolbarTitle: View {
                     .font(.headline)
                     .fadeTruncation()
                     .lineLimit(1)
-                    .contentTransition(.interpolate)
+                    .contentTransition(.opacity)
                 // The subtitle line is always laid out (a blank one while the model is unknown): the title never
                 // moves when the model name arrives.
                 Text(connectionStatus?.display?.text ?? model.modelSubtitle ?? " ")
