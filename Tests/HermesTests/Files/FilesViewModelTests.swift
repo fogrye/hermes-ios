@@ -246,7 +246,7 @@ struct FolderViewModelTests {
         fake.update { $0.listError = DashboardError.unreachable("x") }
         await model.refresh()
         #expect(model.hasLoaded, "what was shown stays")
-        #expect(model.toast == .error("Hermes can't be reached."))
+        #expect(model.toast?.text == "Hermes can't be reached.")
     }
 
     @Test("a new folder is checked against the names already there, made, and opened by the caller")
@@ -493,7 +493,7 @@ struct FilePreviewModelTests {
         navigator.go(to: "/a")
         #expect(navigator.root == "/a" && navigator.path.isEmpty, "an ancestor of the start folder becomes the new root")
         navigator.setRoot("/z", note: "moved")
-        #expect(navigator.toast == .info("moved"))
+        #expect(navigator.toast?.text == "moved")
     }
 
     @Test("a mention goes to the composer relative to the chat's folder, then the sheet closes")

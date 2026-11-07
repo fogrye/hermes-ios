@@ -16,6 +16,12 @@ public struct StagedUpload: Hashable, Sendable {
     public let filename: String
     public let size: Int64
 
+    public init(url: URL, filename: String, size: Int64) {
+        self.url = url
+        self.filename = filename
+        self.size = size
+    }
+
     /// Deletes the staged copy (the directory that holds it).
     public func remove() {
         try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
