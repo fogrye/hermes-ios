@@ -4,7 +4,7 @@ import SwiftUI
 /// Where a tapped web link opens: in a Safari view inside the app (the default) or in Safari itself. One setting
 /// (Settings → Links) for every link of the app: replies, your own messages, settings and sheets all go through the
 /// environment's `openURL`.
-enum LinkOpening {
+nonisolated enum LinkOpening {
     static let storageKey = "hermes.links.openInApp"
 
     static func opensInApp(defaults: UserDefaults = .standard) -> Bool {
