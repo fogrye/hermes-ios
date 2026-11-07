@@ -10,8 +10,7 @@ struct MarkdownTableView: View, Equatable {
     private var rowCount: Int { table.rows.count + 1 }
 
     var body: some View {
-        ScrollView(.horizontal) { grid }
-            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        FadingHorizontalScroll { grid }
     }
 
     /// The table itself (sized to its content); `body` only adds horizontal scrolling.

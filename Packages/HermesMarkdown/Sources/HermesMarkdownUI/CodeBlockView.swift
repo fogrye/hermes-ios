@@ -30,8 +30,7 @@ public struct CodeBlockView: View, Equatable {
         VStack(spacing: 0) {
             header
             Divider().opacity(0.6)
-            ScrollView(.horizontal) { codeText }
-                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            FadingHorizontalScroll { codeText }
         }
         .background(Color.primary.opacity(0.06))
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
