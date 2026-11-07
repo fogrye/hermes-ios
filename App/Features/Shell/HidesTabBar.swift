@@ -6,11 +6,28 @@ extension View {
     ///
     /// `toolbarVisibility(.hidden, for: .tabBar)` is not used for this: SwiftUI hides the bar at the start of the push
     /// but only shows it again once the pop has finished, so the bar pops in after the screen below has landed. This
-    /// drives `UITabBarController.setTabBarHidden(_:animated:)` from inside the navigation transition instead, which is
-    /// what UIKit's `hidesBottomBarWhenPushed` does: the bar fades in as the pop starts (also for a back swipe, and
-    /// fades out again when the swipe is let go before the halfway point).
+    /// drives `UITabBarController.setTabBarHidden(_:animated:)` from the screen's appearance callbacks instead. The bar
+    /// stays hidden for the whole of an interactive back swipe (it would cover the composer when the swipe is paused or
+    /// let go), and fades in quickly once the pop is committed. A back button or programmatic pop is certain from the
+    /// start, so the bar fades in as it begins. Push hides the bar at once.
     func hidesTabBar() -> some View {
         background { TabBarHider().frame(width: 0, height: 0).allowsHitTesting(false) }
+    }
+}
+
+/// What a hider's screen leaving does to the tab bar.
+nonisolated enum TabBarDisappearance: Equatable {
+    case keepHidden
+    case showNow
+    case fadeInAlongside
+    case fadeInWhenCommitted
+
+    static let fadeDuration: TimeInterval = 0.18
+
+    static func decide(otherHiderOnScreen: Bool, hasTransition: Bool, isInteractive: Bool) -> Self {
+        if otherHiderOnScreen { return .keepHidden }
+        guard hasTransition else { return .showNow }
+        return isInteractive ? .fadeInWhenCommitted : .fadeInAlongside
     }
 }
 
@@ -42,8 +59,31 @@ private final class TabBarHiderController: UIViewController {
         guard let tabBarController else { return }
         // Another hider on screen (a chat replacing a chat) or about to be: the bar stays hidden.
         let others = Self.hiders(in: tabBarController).allObjects.contains { $0 !== self }
-        if others || Self.hasHider(in: transitionCoordinator?.viewController(forKey: .to)) { return }
-        update(tabBarController, hidden: false)
+            || Self.hasHider(in: transitionCoordinator?.viewController(forKey: .to))
+        let coordinator = transitionCoordinator
+        switch TabBarDisappearance.decide(
+            otherHiderOnScreen: others, hasTransition: coordinator != nil, isInteractive: coordinator?.isInteractive ?? false
+        ) {
+        case .keepHidden:
+            break
+        case .showNow:
+            tabBarController.setTabBarHidden(false, animated: false)
+        case .fadeInAlongside:
+            Self.fadeIn(tabBarController)
+        case .fadeInWhenCommitted:
+            // A back swipe in progress: the bar stays away, the composer must stay uncovered at every frame of the
+            // gesture, paused ones included. It fades in only once the finger is up and the pop will complete.
+            coordinator?.notifyWhenInteractionChanges { context in
+                guard !context.isCancelled else { return }
+                Self.fadeIn(tabBarController)
+            }
+            coordinator?.animate(alongsideTransition: nil) { context in
+                if !context.isCancelled, tabBarController.isTabBarHidden {
+                    tabBarController.setTabBarHidden(false, animated: false)
+                }
+            }
+            Self.hideAgainIfCancelled(coordinator, in: tabBarController)
+        }
     }
 
     override func viewDidDisappear(_ animated: Bool) {
@@ -58,27 +98,36 @@ private final class TabBarHiderController: UIViewController {
     private func update(_ tabBarController: UITabBarController, hidden: Bool) {
         guard tabBarController.isTabBarHidden != hidden else { return }
         // Hiding is immediate: animating it moves the transcript while the screen is on show (its bottom inset
-        // follows the bar). Showing animates with the pop, where the screen is on its way out.
-        guard !hidden, let coordinator = transitionCoordinator else {
-            tabBarController.setTabBarHidden(hidden, animated: false)
-            return
-        }
-        coordinator.animate { _ in
-            tabBarController.setTabBarHidden(false, animated: true)
-        } completion: { context in
-            // A back swipe let go before the halfway point: the screens stay as they were.
-            guard context.isCancelled, !Self.hiders(in: tabBarController).allObjects.isEmpty else { return }
-            Self.fadeOut(tabBarController)
+        // follows the bar).
+        Self.cancelFade(tabBarController)
+        tabBarController.setTabBarHidden(hidden, animated: false)
+    }
+
+    /// Shows the bar with a short fade, however long the transition around it runs (`setTabBarHidden(_:animated: true)`
+    /// would take the transition's duration). The screen below is landing, so the bar's inset change is not seen.
+    private static func fadeIn(_ tabBarController: UITabBarController) {
+        guard tabBarController.isTabBarHidden else { return }
+        tabBarController.setTabBarHidden(false, animated: false)
+        tabBarController.tabBar.alpha = 0
+        UIView.animate(withDuration: TabBarDisappearance.fadeDuration, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
+            tabBarController.tabBar.alpha = 1
         }
     }
 
-    /// Fades the bar and then hides it without animation (`setTabBarHidden(_:animated: true)` would move the transcript).
-    private static func fadeOut(_ tabBarController: UITabBarController) {
-        UIView.animate(withDuration: 0.2) {
-            tabBarController.tabBar.alpha = 0
-        } completion: { _ in
-            if !hiders(in: tabBarController).allObjects.isEmpty { tabBarController.setTabBarHidden(true, animated: false) }
-            tabBarController.tabBar.alpha = 1
+    private static func cancelFade(_ tabBarController: UITabBarController) {
+        tabBarController.tabBar.layer.removeAllAnimations()
+        tabBarController.tabBar.alpha = 1
+    }
+
+    /// A back swipe that does not complete: the chat stays, so the bar must be gone (it was never shown, unless a
+    /// committed pop was taken back by the system).
+    private static func hideAgainIfCancelled(
+        _ coordinator: UIViewControllerTransitionCoordinator?, in tabBarController: UITabBarController
+    ) {
+        coordinator?.animate(alongsideTransition: nil) { context in
+            guard context.isCancelled, !hiders(in: tabBarController).allObjects.isEmpty else { return }
+            cancelFade(tabBarController)
+            tabBarController.setTabBarHidden(true, animated: false)
         }
     }
 
