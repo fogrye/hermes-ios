@@ -29,7 +29,6 @@ final class CronViewModel {
     private(set) var cancelling: Set<String> = []
     /// Pause / resume in flight.
     private(set) var changing: Set<String> = []
-    var searchText = ""
     var toast: ToastMessage?
 
     @ObservationIgnored private let cron: any CronServicing
@@ -77,7 +76,7 @@ final class CronViewModel {
 
     // MARK: Derived
 
-    var sections: [CronJobSection] { CronJobList.sections(jobs, query: searchText) }
+    var sections: [CronJobSection] { CronJobList.sections(jobs) }
 
     func job(id: String) -> CronJob? { jobs.first { $0.id == id } }
 

@@ -18,7 +18,6 @@ struct CronView: View {
             .animation(.easeOut(duration: 0.2), value: stateKey)
             .navigationTitle("Scheduled")
             .navigationBarTitleDisplayMode(.large)
-            .searchable(text: $model.searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search cron jobs...")
             // `cron.changed` keeps the list current; this loads it the first time, refreshes it when stale and backs the
             // push with a 30 s poll while the tab is on screen.
             .task { await model.watch() }
@@ -82,27 +81,22 @@ struct CronView: View {
         .accessibilityIdentifier("cron.skeleton")
     }
 
-    @ViewBuilder private var emptyState: some View {
-        if model.jobs.isEmpty {
-            // A scroll container is required for pull-to-refresh to work on an empty state.
-            ScrollView {
-                ContentUnavailableView {
-                    Label("No scheduled jobs yet", systemImage: "clock.arrow.circlepath")
-                } description: {
-                    Text("Jobs run Hermes on a schedule: a morning briefing, a weekly review, a check every 15 minutes.")
-                } actions: {
-                    Button { editor = makeEditor(.create) } label: { Text("New Job").onAccentLabel() }
-                        .buttonStyle(.glassProminent)
-                        .accessibilityIdentifier("cron.empty.new")
-                }
-                .containerRelativeFrame(.vertical)
+    /// A scroll container is required for pull-to-refresh to work on an empty state.
+    private var emptyState: some View {
+        ScrollView {
+            ContentUnavailableView {
+                Label("No scheduled jobs yet", systemImage: "clock.arrow.circlepath")
+            } description: {
+                Text("Jobs run Hermes on a schedule: a morning briefing, a weekly review, a check every 15 minutes.")
+            } actions: {
+                Button { editor = makeEditor(.create) } label: { Text("New Job").onAccentLabel() }
+                    .buttonStyle(.glassProminent)
+                    .accessibilityIdentifier("cron.empty.new")
             }
-            .refreshable { await model.refresh() }
-            .accessibilityIdentifier("cron.empty")
-        } else {
-            ContentUnavailableView.search(text: model.searchText)
-                .accessibilityIdentifier("cron.emptySearch")
+            .containerRelativeFrame(.vertical)
         }
+        .refreshable { await model.refresh() }
+        .accessibilityIdentifier("cron.empty")
     }
 
     // MARK: List

@@ -349,17 +349,6 @@ struct CronViewModelTests {
         #expect(h.model.runHistory(for: "a").runs.count == 1)
     }
 
-    // MARK: Search
-
-    @Test func searchFiltersTheSections() async {
-        let h = makeHarness([job("a", "Morning briefing"), job("b", "Weekly review")])
-        await h.model.loadIfNeeded()
-        h.model.searchText = "weekly"
-        #expect(h.model.sections.flatMap(\.jobs).map(\.id) == ["b"])
-        h.model.searchText = ""
-        #expect(h.model.sections.flatMap(\.jobs).count == 2)
-    }
-
     // MARK: Editor
 
     private func makeEditor(_ h: Harness, mode: CronEditorModel.Mode) -> CronEditorModel {

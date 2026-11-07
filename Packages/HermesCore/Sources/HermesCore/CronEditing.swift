@@ -165,19 +165,11 @@ public struct CronJobSection: Hashable, Sendable, Identifiable {
 
 public enum CronJobList {
     /// Active jobs by next run, paused ones by name, completed ones by last run; empty sections are left out.
-    public static func sections(_ jobs: [CronJob], query: String = "") -> [CronJobSection] {
-        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let matching = needle.isEmpty ? jobs : jobs.filter { matches($0, needle) }
-        return CronJob.Phase.allCases.compactMap { phase in
-            let group = matching.filter { $0.phase == phase }.sorted(by: { ordered($0, $1, phase: phase) })
+    public static func sections(_ jobs: [CronJob]) -> [CronJobSection] {
+        CronJob.Phase.allCases.compactMap { phase in
+            let group = jobs.filter { $0.phase == phase }.sorted(by: { ordered($0, $1, phase: phase) })
             return group.isEmpty ? nil : CronJobSection(phase: phase, jobs: group)
         }
-    }
-
-    public static func matches(_ job: CronJob, _ query: String) -> Bool {
-        [job.name, job.prompt, job.scheduleText, job.deliver, job.model, job.profile, job.script]
-            .compactMap { $0 }
-            .contains { $0.localizedCaseInsensitiveContains(query) }
     }
 
     private static func ordered(_ lhs: CronJob, _ rhs: CronJob, phase: CronJob.Phase) -> Bool {

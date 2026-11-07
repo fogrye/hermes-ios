@@ -452,19 +452,4 @@ struct CronListTests {
         #expect(CronJobList.sections([]).isEmpty)
         #expect(CronJobList.sections([job("a", "A")]).map(\.title) == ["Active"])
     }
-
-    @Test func searchMatchesNamePromptScheduleAndModel() {
-        let named = job("a", "Morning briefing")
-        var scheduled = job("b", "Other")
-        scheduled.schedule = CronSchedule(kind: "cron", expression: "0 9 * * 1-5")
-        var modelled = job("c", "Third")
-        modelled.model = "claude-opus"
-        let jobs = [named, scheduled, modelled]
-        #expect(CronJobList.sections(jobs, query: "morning").flatMap(\.jobs).map(\.id) == ["a"])
-        #expect(CronJobList.sections(jobs, query: "weekdays").flatMap(\.jobs).map(\.id) == ["b"])
-        #expect(CronJobList.sections(jobs, query: "OPUS").flatMap(\.jobs).map(\.id) == ["c"])
-        #expect(CronJobList.sections(jobs, query: "p c").flatMap(\.jobs).map(\.id) == ["c"])
-        #expect(CronJobList.sections(jobs, query: "nothing like this").isEmpty)
-        #expect(CronJobList.sections(jobs, query: "  ").flatMap(\.jobs).count == 3)
-    }
 }
