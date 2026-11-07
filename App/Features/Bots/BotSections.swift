@@ -58,8 +58,11 @@ nonisolated enum BotSections {
 
     /// The sections other clients made: every member's metadata carries the section's id and name, so a section this device
     /// never saw is rebuilt from them (Desktop's `adoptBotSectionsFromMeta`). A known section takes its members' name when
-    /// they all agree on it (a rename made elsewhere); while they disagree the local name stays. Order stays local.
-    nonisolated static func adopting(_ local: [BotSection], from bots: [BotProfile], excluding deleted: Set<String> = []) -> [BotSection] {
+    /// they all agree on it (a rename made elsewhere); while they disagree, or while this device is still stamping its own
+    /// rename (`renaming`), the local name stays. Order stays local.
+    nonisolated static func adopting(
+        _ local: [BotSection], from bots: [BotProfile], excluding deleted: Set<String> = [], keeping renaming: Set<String> = []
+    ) -> [BotSection] {
         var names: [String: Set<String>] = [:]
         var firstSeen: [String] = []
         for bot in bots {
@@ -71,11 +74,12 @@ nonisolated enum BotSections {
         }
         let known = Set(local.map(\.id))
         let renamed = local.map { section -> BotSection in
-            guard let agreed = names[section.id], agreed.count == 1, let name = agreed.first else { return section }
+            guard !renaming.contains(section.id), let agreed = names[section.id], agreed.count == 1, let name = agreed.first
+            else { return section }
             return BotSection(id: section.id, name: name)
         }
         let added = firstSeen.filter { !known.contains($0) && !deleted.contains($0) }.compactMap { id -> BotSection? in
-            guard let name = names[id]?.sorted().first else { return nil }
+            guard let name = names[id]?.min() else { return nil }
             return BotSection(id: id, name: name)
         }
         return renamed + added
@@ -165,8 +169,8 @@ final class BotSectionStore {
     }
 
     /// Learns the sections other clients made from the agents' metadata.
-    func adopt(from bots: [BotProfile], excluding deleted: Set<String> = []) {
-        let next = BotSections.adopting(sections, from: bots, excluding: deleted)
+    func adopt(from bots: [BotProfile], excluding deleted: Set<String> = [], keeping renaming: Set<String> = []) {
+        let next = BotSections.adopting(sections, from: bots, excluding: deleted, keeping: renaming)
         guard next != sections else { return }
         sections = next
         save()

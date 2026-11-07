@@ -38,6 +38,8 @@ final class BotsViewModel {
     @ObservationIgnored private let undoWindow: Duration
     /// Sections whose delete is still clearing their members: they must not be adopted back from the agents' metadata.
     @ObservationIgnored private var pendingSectionDeletes: Set<String> = []
+    /// Sections whose new name is still being stamped onto their members: a fetch in between must not take the old name back.
+    @ObservationIgnored private var pendingSectionRenames: Set<String> = []
     @ObservationIgnored private var undoTask: Task<Void, Never>?
     /// Filing writes run one after the other (each reads the revision the previous one left).
     @ObservationIgnored private var writeChain: Task<Void, Never> = Task {}
@@ -161,7 +163,9 @@ final class BotsViewModel {
     func renameSection(_ id: String, to name: String) async {
         guard let renamed = sections.rename(id: id, to: name) else { return }
         let members = bots.filter { $0.meta?.sectionID == id }.map(\.name)
+        pendingSectionRenames.insert(id)
         await file(members, under: renamed)
+        pendingSectionRenames.remove(id)
     }
 
     /// Deleting a section never deletes its agents: they return to Unassigned, and the delete can be undone for a moment.
@@ -237,7 +241,7 @@ final class BotsViewModel {
             // A newer fetch already landed: this answer is older data.
             guard live.accept(ticket) else { return }
             bots = profiles
-            sections.adopt(from: profiles, excluding: pendingSectionDeletes)
+            sections.adopt(from: profiles, excluding: pendingSectionDeletes, keeping: pendingSectionRenames)
             fetchAvatars(for: profiles)
             for bot in profiles {
                 if let data = Self.embeddedImage(bot) { await decode(data, for: bot.name) }

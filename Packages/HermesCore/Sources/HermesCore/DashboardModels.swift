@@ -340,10 +340,11 @@ public struct RawMessage: Hashable, Sendable, Decodable {
 // MARK: - Decoding helpers
 
 extension KeyedDecodingContainer {
-    /// Bools that the server sometimes sends as 0/1 integers.
+    /// Bools that the server sometimes sends as 0/1 integers or as "true"/"false" strings.
     func flexibleBool(_ key: Key) -> Bool {
         if let value = try? decodeIfPresent(Bool.self, forKey: key) { return value }
         if let value = try? decodeIfPresent(Int.self, forKey: key) { return value != 0 }
+        if let value = try? decodeIfPresent(String.self, forKey: key) { return ["true", "1", "yes"].contains(value.lowercased()) }
         return false
     }
 

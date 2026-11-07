@@ -47,13 +47,13 @@ struct BotRow: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
             if isLargeText {
                 Text(bot.title).font(.body.weight(.semibold))
-                Text("@\(bot.name)").font(.footnote).foregroundStyle(.secondary)
+                Text("@\(BotMentions.handle(of: bot))").font(.footnote).foregroundStyle(.secondary)
             } else {
                 HStack(spacing: Theme.Spacing.s) {
                     Text(bot.title)
                         .font(.body.weight(.semibold))
                         .lineLimit(1)
-                    Text("@\(bot.name)")
+                    Text("@\(BotMentions.handle(of: bot))")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)

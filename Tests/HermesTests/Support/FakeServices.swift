@@ -453,6 +453,13 @@ final class FakeGateway: GatewayServicing {
             state.calls.append("configure(\(name))")
             state.configureRequests.append((name, changes))
             let result = state.configureResults.count > 1 ? state.configureResults.removeFirst() : state.configureResults[0]
+            // What the server holds once a `hermes-bots` write landed, so the reload that follows a write shows it.
+            if case let .success(done) = result, done.applied.uiMeta == true,
+               let look = changes.uiMeta?["hermes-bots"], let index = state.bots.firstIndex(where: { $0.name == name }) {
+                state.bots[index].rawMeta = look
+                state.bots[index].meta = (try? JSONEncoder().encode(look)).flatMap { try? JSONDecoder().decode(BotMeta.self, from: $0) }
+                state.bots[index].metaRevision = (state.bots[index].metaRevision ?? 0) + 1
+            }
             return (state.configureGate, result)
         }
         await gate?.wait()

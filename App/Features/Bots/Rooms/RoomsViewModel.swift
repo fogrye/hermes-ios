@@ -162,14 +162,26 @@ final class RoomsViewModel {
                     let state = try? await service.roomState(id: room.roomID)
                     let current = state?.room ?? room
                     let latest = current.latestSeq ?? room.latestSeq ?? 0
-                    if let cached = known[room.roomID], cached.latestSeq == latest { return (current, state, cached) }
-                    let since = max(0, latest - Self.previewWindow)
-                    guard let page = try? await service.roomLog(id: room.roomID, since: since, limit: nil) else {
-                        return (current, state, known[room.roomID])
+                    let cached = known[room.roomID]
+                    if let cached, cached.latestSeq == latest { return (current, state, cached) }
+                    // A room already read costs only what it gained since; a room seen the first time, its newest window.
+                    let base = cached.flatMap { $0.cursor != nil && latest > $0.latestSeq ? $0 : nil }
+                    var since = base?.cursor ?? max(0, latest - Self.previewWindow)
+                    var events = base?.events ?? []
+                    do {
+                        while true {
+                            let page = try await service.roomLog(id: room.roomID, since: since, limit: nil)
+                            let newest = events.last?.seq ?? 0
+                            events.append(contentsOf: page.events.filter { $0.seq > newest })
+                            since = max(since, page.cursor, page.events.last?.seq ?? 0)
+                            if !page.hasMore || page.events.isEmpty { break }
+                        }
+                    } catch {
+                        return (current, state, cached)
                     }
-                    let cursor = max(since, page.cursor, page.events.last?.seq ?? 0)
+                    if events.count > Self.previewWindow { events.removeFirst(events.count - Self.previewWindow) }
                     return (current, state, Summary(
-                        latestSeq: latest, transcript: RoomTranscript(events: page.events), events: page.events, cursor: cursor
+                        latestSeq: latest, transcript: RoomTranscript(events: events), events: events, cursor: since
                     ))
                 }
             }

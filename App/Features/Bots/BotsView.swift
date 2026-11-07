@@ -64,10 +64,8 @@ struct BotsView: View {
                         }
                     } label: {
                         Image(systemName: "plus")
-                    } primaryAction: {
-                        newAgent()
                     }
-                    .accessibilityLabel("New Agent")
+                    .accessibilityLabel("New")
                     .accessibilityIdentifier("bots.new")
                 }
             }

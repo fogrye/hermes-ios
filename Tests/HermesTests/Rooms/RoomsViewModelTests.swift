@@ -148,17 +148,18 @@ struct RoomsViewModelTests {
         service.append(Fixture.memberMessage("r", seq: 2, member: "scout", text: "hello"))
         await model.refresh()
         #expect(service.count("log") == 2)
+        #expect(service.read { $0.logRequests.map(\.since) } == [0, 1], "the second read asks only for what followed the first")
         #expect(model.rooms.first?.preview == "scout: hello")
     }
 
     @Test func thePreviewReadsOnlyTheTailOfALongLog() async {
         let service = FakeRoomService()
-        let events = (1...100).map { Fixture.userMessage("r", seq: $0, text: "m\($0)") }
+        let events = (1...400).map { Fixture.userMessage("r", seq: $0, text: "m\($0)") }
         service.seed(Fixture.room("r"), events: events)
         let (model, _, _) = makeModel(service)
         await model.loadIfNeeded()
-        #expect(service.read { $0.logRequests.map(\.since) } == [100 - RoomsViewModel.previewWindow])
-        #expect(model.rooms.first?.preview == "You: m100")
+        #expect(service.read { $0.logRequests.map(\.since) } == [400 - RoomsViewModel.previewWindow])
+        #expect(model.rooms.first?.preview == "You: m400")
     }
 
     @Test func oneRoomThatFailsToAnswerDoesNotHideTheOthers() async {
