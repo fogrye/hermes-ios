@@ -41,7 +41,7 @@ struct UserMessageRow: View, Equatable {
                     }
                 }
                 ForEach(fileAttachments) { attachment in
-                    FileChip(name: attachment.name)
+                    FileAttachmentChip(attachment: attachment, images: images)
                 }
                 if !message.text.isEmpty {
                     LinkedText(message.text)
@@ -150,21 +150,6 @@ struct AttachmentThumbnail: View {
         guard aspect.width > 0, aspect.height > 0 else { return CGSize(width: maxSide, height: maxSide) }
         let factor = maxSide / max(aspect.width, aspect.height)
         return CGSize(width: max(1, aspect.width * factor), height: max(1, aspect.height * factor))
-    }
-}
-
-struct FileChip: View {
-    let name: String
-
-    var body: some View {
-        Label(name, systemImage: "doc")
-            .font(.subheadline)
-            .lineLimit(1)
-            .truncationMode(.middle)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(.quaternary, in: Capsule())
-            .accessibilityLabel("File attachment \(name)")
     }
 }
 

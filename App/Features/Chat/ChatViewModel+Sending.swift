@@ -200,7 +200,8 @@ extension ChatViewModel {
             kind: attachment.kind == .image ? .image : .file,
             path: "local:\(attachment.id.uuidString)",
             name: attachment.filename,
-            localPreview: attachment.kind == .image ? attachment.data : nil
+            // A picture always; a document too (up to 20 MB), so its chip can open Quick Look before the host copy is read.
+            localPreview: attachment.kind == .image || attachment.data.count <= 20_000_000 ? attachment.data : nil
         )
     }
 

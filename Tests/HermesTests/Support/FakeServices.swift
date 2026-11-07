@@ -185,6 +185,7 @@ final class FakeDashboard: DashboardServicing {
     }
 
     func media(path: String) async throws -> Data { try record("media(\(path))") { $0.mediaResult } }
+    func fileData(path: String) async throws -> Data { try record("fileData(\(path))") { $0.mediaResult } }
 
     func skills(profile: String?) async throws -> [SkillInfo] { try record("skills(\(profile ?? "nil"))") { $0.skillsResult } }
     func soul(profile: String) async throws -> String { try record("soul(\(profile))") { $0.soulResult } }

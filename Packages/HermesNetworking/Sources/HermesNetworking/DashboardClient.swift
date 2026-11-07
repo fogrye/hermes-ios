@@ -234,15 +234,24 @@ public actor DashboardClient: DashboardServicing, CronServicing, MemoryServicing
     // MARK: Media, transcription, gateway
 
     public func media(path: String) async throws -> Data {
+        try await dataURLBytes(endpoint: "/api/media", path: path)
+    }
+
+    public func fileData(path: String) async throws -> Data {
+        try await dataURLBytes(endpoint: "/api/files/read", path: path)
+    }
+
+    /// Both endpoints answer JSON with the file as a base64 data URL in `data_url`.
+    private func dataURLBytes(endpoint: String, path: String) async throws -> Data {
         struct Envelope: Decodable {
             var dataURL: String
             enum CodingKeys: String, CodingKey { case dataURL = "data_url" }
         }
-        let envelope: Envelope = try await getJSON("/api/media", query: [URLQueryItem(name: "path", value: path)])
+        let envelope: Envelope = try await getJSON(endpoint, query: [URLQueryItem(name: "path", value: path)])
         guard let comma = envelope.dataURL.firstIndex(of: ","),
               envelope.dataURL[..<comma].hasSuffix(";base64"),
               let data = Data(base64Encoded: String(envelope.dataURL[envelope.dataURL.index(after: comma)...]))
-        else { throw DashboardError.decoding("/api/media returned a malformed data URL") }
+        else { throw DashboardError.decoding("\(endpoint) returned a malformed data URL") }
         return data
     }
 

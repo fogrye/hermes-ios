@@ -1,5 +1,6 @@
 import HermesChat
 import HermesCore
+import HermesMarkdownUI
 import SwiftUI
 
 /// A conversation: the transcript (`ChatTranscriptView`), the composer in the bottom safe-area inset, the header menu.
@@ -19,6 +20,7 @@ struct ChatView: View {
     var body: some View {
         ChatTranscriptView(model: model, viewing: $viewing)
             .environment(\.showToast, ShowToastAction { toast = $0 })
+            .environment(\.markdownMedia, model.images.mediaProvider)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 ComposerView(model: model.composer, controls: model.controls, actions: composerActions)
             }

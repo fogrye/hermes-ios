@@ -10,7 +10,9 @@ final class MediaImageLoader {
     /// Decoded bytes the cache may hold before it starts evicting (about two full-screen photos plus thumbnails).
     nonisolated static let cacheByteLimit = 48 * 1024 * 1024
 
-    private let dashboard: any DashboardServicing
+    let dashboard: any DashboardServicing
+    /// What a reply's `MEDIA:` tags are drawn with; one instance, so the environment value never changes identity.
+    private(set) lazy var mediaProvider = ChatMediaProvider(images: self)
     private let cache = NSCache<NSString, UIImage>()
     private var inflight: [String: Task<UIImage?, Never>] = [:]
     /// Aspect of every attachment seen so far (the decoded size, which keeps the original's proportions).

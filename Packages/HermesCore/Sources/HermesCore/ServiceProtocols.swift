@@ -111,6 +111,9 @@ public protocol DashboardServicing: Sendable {
 
     /// Image bytes for a host path referenced as `@image:<path>` (`/api/media`).
     func media(path: String) async throws -> Data
+    /// The bytes of any file on the host (`GET /api/files/read`: JSON with a base64 `data_url`, up to 100 MB): documents,
+    /// PDFs, Office files, archives. For previews of attachments and `MEDIA:` files; images use `media(path:)`.
+    func fileData(path: String) async throws -> Data
     /// Server-side speech-to-text. Throws `DashboardError.transcriptionUnavailable` when the host has no STT provider.
     func transcribe(audio: Data, mimeType: String, profile: String?) async throws -> String
 }
