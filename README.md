@@ -135,6 +135,15 @@ Many self-hosted setups put an auth proxy (Authelia, Cloudflare Access, oauth2-p
 4. **Every request carries the cookies.** The cookies are stored with the account in the Keychain (`Account.proxyCookies`) and sent as a `Cookie` header on all REST calls, token refresh, the WebSocket ticket request and the `/api/ws` upgrade. They never appear in URLs or logs, and the HTTP transport itself keeps no cookie jar.
 5. **Expiry.** A later redirect to the proxy (or an HTML 401) on any request means the proxy session ended: the account is signed out through the normal session-expired path and the login screen comes back with the URL prefilled and the proxy sign-in offered again.
 
+## HTML and SVG previews
+
+An `html` or `svg` block in a reply has a Code | Preview toggle (`HermesMarkdownUI/HTMLPreviewPanel.swift`, policy in `HermesMarkdown/HTMLSandbox.swift` and `HTMLPreviewPolicy.swift`). The page runs in a `WKWebView` with a non-persistent data store, scripts on, a fixed 300 pt height (Expand, Full Screen) and inline media playback; playback starts only from a tap.
+
+- **Network off (default).** The page is served by a custom scheme handler with a `Content-Security-Policy` response header: inline script and style, `data:`/`blob:` images, media and fonts, and nothing else (no requests, frames, plugins, form posts or `<base>`). When the page tried to load something external, a "External content blocked · Allow" notice sits over the page (an overlay: nothing moves); the violation is reported by a script in a separate content world, so the page cannot fake it.
+- **Network on.** Per block ("Network Off / On" menu under the page, or the notice's Allow), or for all blocks with Settings → Chat → "HTML previews: Allow network by default" (off unless set). The page loads with `loadHTMLString(_:baseURL: https://hermes-preview.invalid/)` so embedded players see a valid origin and `Referer` (YouTube refuses a page with none or with a custom-scheme origin, error 152/153; the `.invalid` TLD never resolves). Its policy is a leading `<meta http-equiv="Content-Security-Policy">` that allows scripts, styles, fonts, images, media, `fetch`/XHR/WebSocket and frames from anywhere, but still no plugins, form posts or `<base>`. Checked on a simulator: a YouTube embed loads and plays inline, Vimeo, Chart.js from jsDelivr, Google Fonts, an `<img>` and `fetch()` of a public API.
+- **Navigation.** The top-level page never navigates. A tapped link (also `target=_blank`) opens through the app's link opening (in-app browser or Safari); a script redirect, `meta refresh`, form post or `window.open` goes nowhere. Frames may navigate themselves (only with network).
+- **Remembered choice.** The per-block choice is kept on the device (the last 200 blocks, keyed by a hash of the block), so a reply opened again comes up as it was left.
+
 ## Tests
 
 ```sh
