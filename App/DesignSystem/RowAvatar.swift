@@ -54,11 +54,7 @@ struct RowAvatar: View {
             .accessibilityIdentifier(identifier)
     }
 
-    @ViewBuilder private var avatar: some View {
-        if let badge {
-            AvatarView(badge: badge, size: size)
-        } else {
-            AvatarView(name: "Hermes", image: nil, color: nil, size: size, seed: "default")
-        }
+    private var avatar: some View {
+        AvatarView(badge: badge ?? .hermes, size: size)
     }
 }
