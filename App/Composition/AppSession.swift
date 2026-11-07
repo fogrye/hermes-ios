@@ -64,6 +64,7 @@ final class AppSession {
         media: MediaFactory,
         defaults: UserDefaults,
         previewPersistence: ChatPreviewPersistence? = nil,
+        agentLooks: AgentLookPersistence? = nil,
         sleep: @escaping Sleep = Sleeper.real,
         signOut: @escaping () async -> Void
     ) {
@@ -78,7 +79,9 @@ final class AppSession {
             dashboard: dashboard, gateway: gateway, pins: LocalPinStore(server: server, defaults: defaults), sleep: sleep
         )
         awaitingInput = AwaitingInput(gateway: gateway)
-        bots = BotsViewModel(gateway: gateway, sections: BotSectionStore(server: server, defaults: defaults), sleep: sleep)
+        bots = BotsViewModel(
+            gateway: gateway, sections: BotSectionStore(server: server, defaults: defaults), looks: agentLooks, sleep: sleep
+        )
         self.cron = CronViewModel(cron: cron, gateway: gateway, sleep: sleep)
         let models = ModelCatalog(dashboard: dashboard)
         self.models = models

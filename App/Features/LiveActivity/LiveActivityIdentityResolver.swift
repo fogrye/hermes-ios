@@ -82,10 +82,14 @@ final class LiveActivityIdentityResolver {
         let summary = storedID.flatMap { id in chatList.sessions.first { $0.id == id } }
         let profile = owner?.profile
         let bot = owner?.bot ?? bots.bots.first { profile == nil ? $0.isDefault : $0.name == profile }
-        let agentName = bot?.title ?? profile ?? "Hermes"
+        // A cold start draws the agent from what the last launch saw until the Bots list has loaded, so the card never
+        // shows an initial in a generic circle that later turns into the agent's real avatar.
+        let look = bot.map(AgentLookSnapshot.init) ?? bots.lookSnapshot(forProfile: ProfileScope.normalized(profile))
+        let agentName = look?.title ?? profile ?? "Hermes"
         let chatTitle = Self.chatTitle(isBotChat: owner?.isBotChat ?? false, agentName: agentName, announced: title, listed: summary?.title)
         return LiveActivityCoordinator.Identity(
-            title: chatTitle, agentName: agentName, avatarFile: avatarFile(profile: profile, bot: bot, name: agentName), profile: profile
+            title: chatTitle, agentName: agentName, avatarFile: avatarFile(profile: profile, snapshot: look, name: agentName),
+            profile: profile
         )
     }
 
@@ -95,16 +99,16 @@ final class LiveActivityIdentityResolver {
     }
 
     /// File name (inside `LiveActivityShared.avatarDirectory`) of the agent's round avatar, rendered on first use.
-    private func avatarFile(profile: String?, bot: BotProfile?, name: String) -> String? {
+    private func avatarFile(profile: String?, snapshot: AgentLookSnapshot?, name: String) -> String? {
         guard let directory = LiveActivityShared.avatarDirectory else { return nil }
-        let image = bot.flatMap { bots.avatar(for: $0) }
-        let look = bot.map { AvatarLook($0) }
+        let image = snapshot.flatMap { bots.avatarImage(named: $0.name) }
+        let look = snapshot.map { AvatarLook($0) }
         // The picture is still on its way: the card shows the initial until a later identity() finds it.
         if look?.hasPhoto == true, image == nil { return nil }
         let scope = profile ?? "default"
         let signature = [
-            scope, name, bot?.meta?.color ?? "", bot?.meta?.shape ?? "", bot?.meta?.emoji ?? "", look?.hasPhoto == true ? "photo" : "",
-            image.map { "\(ObjectIdentifier($0).hashValue)" } ?? "",
+            scope, name, snapshot?.color ?? "", snapshot?.shape ?? "", snapshot?.emoji ?? "", snapshot?.custom == true ? "custom" : "",
+            look?.hasPhoto == true ? "photo" : "", image.map { "\(ObjectIdentifier($0).hashValue)" } ?? "",
         ].joined(separator: "|")
         if let cached = avatarFiles[signature] { return cached }
         let fileName = "avatar.\(scope).\(UInt(bitPattern: signature.hashValue)).png"

@@ -11,38 +11,39 @@ nonisolated struct AgentBadge: Equatable {
     var emoji: String?
     var seed = ""
     var hasPhoto = false
+    /// The agent was never seen: a neutral shape of the class its name gives it, with no initials, stands in.
+    var placeholder = false
 }
 
 extension AgentBadge {
     /// Hermes' own avatar as the Bots list draws it unless the user customised it (violet squircle); what a row shows
-    /// before the Bots list has loaded, so the avatar does not change look when it arrives.
+    /// when the default agent was never seen, so the avatar does not change look when the list arrives.
     @MainActor static var hermes: AgentBadge {
         let look = AvatarLook(BotProfile(name: "default", isDefault: true))
         return AgentBadge(name: "Hermes", image: nil, color: look.color, shape: look.shape, emoji: look.emoji, seed: look.seed)
     }
+
+    /// An agent that was never seen: no color, no initials, the shape Desktop would draw for its name.
+    @MainActor static func unknown(_ name: String) -> AgentBadge {
+        AgentBadge(name: name, image: nil, color: nil, shape: AvatarShape.defaultShape(for: name), seed: name, placeholder: true)
+    }
+
+    @MainActor init(_ snapshot: AgentLookSnapshot, image: UIImage?) {
+        let look = AvatarLook(snapshot)
+        self.init(
+            name: snapshot.title, image: image, color: look.color, shape: look.shape, emoji: look.emoji, seed: look.seed,
+            hasPhoto: look.hasPhoto
+        )
+    }
 }
 
 extension BotsViewModel {
-    /// The badge of a chat or job that belongs to an agent other than the default one (`nil` for the default agent).
-    func badge(forProfile profile: String?) -> AgentBadge? {
-        guard let name = ProfileScope.normalized(profile) else { return nil }
-        return badge(forAgent: name)
-    }
-
-    /// The avatar of the agent that owns a chat or job, the default agent (Hermes) included.
+    /// The avatar of the agent that owns a chat or job, the default agent (Hermes) included. It comes from the Bots list, or
+    /// from what the last launch saw until that list has loaded, so it is the final one on the first frame.
     func avatarBadge(forProfile profile: String?) -> AgentBadge {
-        if let name = ProfileScope.normalized(profile) { return badge(forAgent: name) }
-        guard let hermes = bots.first(where: \.isDefault) else { return .hermes }
-        return badge(forAgent: hermes.name, bot: hermes, title: hermes.title)
-    }
-
-    private func badge(forAgent name: String, bot: BotProfile? = nil, title: String? = nil) -> AgentBadge {
-        guard let bot = bot ?? self.bot(named: name) else { return AgentBadge(name: name, image: avatarImage(named: name), color: nil) }
-        let look = AvatarLook(bot)
-        return AgentBadge(
-            name: title ?? bot.title, image: avatarImage(named: bot.name), color: look.color, shape: look.shape, emoji: look.emoji,
-            seed: look.seed, hasPhoto: look.hasPhoto
-        )
+        let scope = ProfileScope.normalized(profile)
+        guard let snapshot = lookSnapshot(forProfile: scope) else { return scope.map(AgentBadge.unknown) ?? .hermes }
+        return AgentBadge(snapshot, image: avatarImage(named: snapshot.name))
     }
 }
 

@@ -82,11 +82,16 @@ struct BotsView: View {
             }
     }
 
-    /// Which screen the tab shows; a change crossfades (skeleton → rows), the first appearance never animates.
+    /// Which screen the tab shows; a change crossfades (skeleton → rows), the first appearance never animates. Rows whose
+    /// pictures are still on their way (a cold start with nothing cached) stay behind the skeleton, so no row ever draws
+    /// an avatar that then changes.
     private var stateKey: Int {
         let bots = model.visibleBots
         if model.bots.isEmpty, model.loadState == .idle || model.loadState == .loading { return 0 }
         if case .failed = model.loadState, model.bots.isEmpty { return 1 }
+        if !model.bots.isEmpty, !model.firstPaintReleased, !model.avatarsReady(forProfiles: model.bots.map { Optional($0.name) }) {
+            return 0
+        }
         if bots.isEmpty, model.hiddenBots.isEmpty { return 2 }
         return 3
     }

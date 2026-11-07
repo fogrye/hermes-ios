@@ -15,6 +15,10 @@ enum AvatarThumbnail {
         return UIImage(cgImage: square)
     }
 
+    /// Identifies the bytes a thumbnail was decoded from (off the main actor: a picture is up to 2 MB).
+    @concurrent
+    static func digest(of data: Data) async -> String { AgentLookPersistence.digest(of: data) }
+
     /// Desktop stores a 160 × 160 px PNG of every generated face or shape as the agent's server-side picture (for notices
     /// and other devices). It is not a photo: the shape is drawn from its look instead. (Desktop's `isBackfilledFacePng`.)
     nonisolated static func isFaceRaster(_ data: Data) -> Bool {
@@ -32,7 +36,11 @@ enum AvatarThumbnail {
 /// A picture is drawn alone in a rounded square, as Desktop does: nothing sits behind it, so a transparent PNG shows the
 /// row's own background and never the agent's color, initials or eyes. While a picture is on its way (`hasPhoto`, no
 /// `image` yet) a neutral rounded square stands in, so the real picture fades in over it instead of replacing a loud
-/// colored placeholder.
+/// colored placeholder. An agent that was never seen (`placeholder`) is a neutral shape without a glyph: no initials flash
+/// before its real look arrives.
+///
+/// The avatar never changes by itself: it is drawn from the look it is given. When that look truly changes (a recolor, a new
+/// photo, a rename) the old and the new avatar crossfade in place; nothing morphs and nothing moves.
 struct AvatarView: View {
     var name: String
     var image: UIImage?
@@ -45,6 +53,8 @@ struct AvatarView: View {
     var seed = ""
     /// The agent has a picture, loaded or not.
     var hasPhoto = false
+    /// The agent is not known yet: a neutral shape without initials stands in until it is.
+    var placeholder = false
 
     init(
         name: String,
@@ -54,7 +64,8 @@ struct AvatarView: View {
         shape: AvatarShape = .circle,
         emoji: String? = nil,
         seed: String = "",
-        hasPhoto: Bool = false
+        hasPhoto: Bool = false,
+        placeholder: Bool = false
     ) {
         self.name = name
         self.image = image
@@ -64,6 +75,7 @@ struct AvatarView: View {
         self.emoji = emoji
         self.seed = seed
         self.hasPhoto = hasPhoto
+        self.placeholder = placeholder
     }
 
     init(name: String, image: UIImage?, look: AvatarLook, size: CGFloat = 44) {
@@ -76,7 +88,7 @@ struct AvatarView: View {
     init(badge: AgentBadge, size: CGFloat) {
         self.init(
             name: badge.name, image: badge.image, color: badge.color, size: size, shape: badge.shape, emoji: badge.emoji,
-            seed: badge.seed, hasPhoto: badge.hasPhoto
+            seed: badge.seed, hasPhoto: badge.hasPhoto, placeholder: badge.placeholder
         )
     }
 
@@ -91,7 +103,33 @@ struct AvatarView: View {
             : AnyShape(AvatarOutline(shape: shape, seed: outlineSeed))
     }
 
+    /// What the drawn avatar is made of: when it differs, the old avatar fades out and the new one in.
+    private struct Identity: Hashable {
+        var name: String
+        var shape: AvatarShape
+        var color: Color?
+        var emoji: String?
+        var seed: String
+        var picture: ObjectIdentifier?
+        var showsPhoto: Bool
+        var placeholder: Bool
+    }
+
+    private var identity: Identity {
+        Identity(
+            name: name, shape: shape, color: color, emoji: emoji, seed: seed, picture: image.map(ObjectIdentifier.init),
+            showsPhoto: showsPhoto, placeholder: placeholder
+        )
+    }
+
     var body: some View {
+        ZStack { drawing.id(identity).transition(.opacity) }
+            .frame(width: size, height: size)
+            .animation(.easeOut(duration: 0.2), value: identity)
+            .accessibilityHidden(true)
+    }
+
+    private var drawing: some View {
         ZStack {
             if let image {
                 Image(uiImage: image)
@@ -99,6 +137,8 @@ struct AvatarView: View {
                     .scaledToFill()
             } else if hasPhoto {
                 Color.primary.opacity(0.06)
+            } else if placeholder {
+                Color(.systemGray5)
             } else {
                 (color ?? Color.avatarColor(for: outlineSeed))
                 glyph
@@ -107,8 +147,6 @@ struct AvatarView: View {
         .frame(width: size, height: size)
         .clipShape(outline)
         .overlay { if !showsPhoto { outline.stroke(.primary.opacity(0.08), lineWidth: 0.5) } }
-        .animation(.easeOut(duration: 0.2), value: image != nil)
-        .accessibilityHidden(true)
     }
 
     @ViewBuilder private var glyph: some View {

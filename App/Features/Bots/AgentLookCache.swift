@@ -1,0 +1,154 @@
+import CryptoKit
+import Foundation
+import HermesCore
+import UIKit
+
+/// What a row needs to draw an agent's avatar: its title and the look fields of `ui_meta["hermes-bots"]` that decide
+/// shape, color and glyph. The Bots list keeps one per agent between launches (`AgentLookPersistence`), so the first frame
+/// of Chats, Bots and Schedules draws the final avatar instead of a generic one that morphs once `profiles.list` answers.
+nonisolated struct AgentLookSnapshot: Codable, Equatable, Sendable {
+    var name: String
+    /// What every list calls the agent ("Hermes" for the default one).
+    var title: String
+    var isDefault: Bool
+    /// The stored shape string (`circle`, `blobatar:ab12:organic`, …); `nil`: the shape Desktop derives from the name.
+    var shape: String?
+    /// The stored CSS color; `nil`: the color derived from the name (violet for an uncustomised default agent).
+    var color: String?
+    var emoji: String?
+    /// Desktop's flag for a hand-made look (the default agent is violet only while it is not).
+    var custom: Bool
+    /// The agent has a picture, loaded or not: it is drawn alone in a rounded square.
+    var hasPhoto: Bool
+
+    init(
+        name: String,
+        title: String,
+        isDefault: Bool = false,
+        shape: String? = nil,
+        color: String? = nil,
+        emoji: String? = nil,
+        custom: Bool = false,
+        hasPhoto: Bool = false
+    ) {
+        self.name = name
+        self.title = title
+        self.isDefault = isDefault
+        self.shape = shape
+        self.color = color
+        self.emoji = emoji
+        self.custom = custom
+        self.hasPhoto = hasPhoto
+    }
+
+    init(_ bot: BotProfile) {
+        let meta = bot.meta
+        self.init(
+            name: bot.name, title: bot.title, isDefault: bot.isDefault, shape: meta?.shape, color: meta?.color, emoji: meta?.emoji,
+            custom: meta?.custom == true, hasPhoto: bot.hasAvatar && meta?.imageKind != "shape" || meta?.image != nil
+        )
+    }
+}
+
+/// The agent roster of one server as it was last seen, kept in a small JSON file under Caches next to the downsampled
+/// pictures of the agents that have one (bounded, replaceable: losing it only means avatars settle once the Bots list
+/// loads, as on a first launch). Read once and synchronously when the Bots list is created, so the first frame already
+/// has the final look; written off the main actor.
+nonisolated struct AgentLookPersistence: Sendable {
+    /// Agents remembered per server, and how many of them keep a picture (a 256 px PNG of at most `maxPhotoBytes`).
+    static let maxAgents = 64
+    static let maxPhotos = 16
+    static let maxPhotoBytes = 400_000
+    static let version = 1
+
+    /// A picture on disk: the file and the digest of the source bytes it was decoded from, so the same bytes arriving
+    /// from the server later are recognised and nothing is decoded or swapped.
+    struct Photo: Codable, Equatable, Sendable {
+        var file: String
+        var digest: String
+    }
+
+    struct Roster: Codable, Equatable, Sendable {
+        var version = AgentLookPersistence.version
+        var agents: [AgentLookSnapshot] = []
+        var photos: [String: Photo] = [:]
+        /// Agents whose server-side picture is Desktop's raster of a generated face, not a photo (they are drawn from
+        /// their look), so a launch does not first take them for photos.
+        var faceRasters: [String] = []
+    }
+
+    struct Stored: Sendable {
+        var roster = Roster()
+        /// The encoded thumbnail of every picture still on disk, by agent name.
+        var photoData: [String: Data] = [:]
+    }
+
+    let directory: URL?
+
+    init(server: String, directory: URL? = nil) {
+        let base = directory ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+        let digest = SHA256.hash(data: Data(server.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
+        self.directory = base?.appendingPathComponent("AgentLooks", isDirectory: true).appendingPathComponent(digest, isDirectory: true)
+    }
+
+    private var rosterURL: URL? { directory?.appendingPathComponent("roster.json") }
+
+    func load() -> Stored {
+        guard let directory, let rosterURL, let data = try? Data(contentsOf: rosterURL),
+              let roster = try? JSONDecoder().decode(Roster.self, from: data), roster.version == Self.version
+        else { return Stored() }
+        var stored = Stored(roster: roster)
+        for (name, photo) in roster.photos.sorted(by: { $0.key < $1.key }).prefix(Self.maxPhotos) {
+            let url = directory.appendingPathComponent(photo.file)
+            guard let bytes = try? Data(contentsOf: url, options: .mappedIfSafe) else { continue }
+            stored.photoData[name] = bytes
+        }
+        stored.roster.photos = stored.roster.photos.filter { stored.photoData[$0.key] != nil }
+        return stored
+    }
+
+    /// Stores `roster` (capped) and the thumbnails in `photos` (encoded bytes by agent name), and removes every file the
+    /// roster does not refer to.
+    func save(_ roster: Roster, writing photos: [String: Data]) {
+        guard let directory, let rosterURL else { return }
+        let fileManager = FileManager.default
+        try? fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        var stored = roster
+        stored.agents = Array(stored.agents.prefix(Self.maxAgents))
+        for (name, data) in photos {
+            guard let photo = stored.photos[name] else { continue }
+            let url = directory.appendingPathComponent(photo.file)
+            // A thumbnail over the cap is not kept, and never leaves an older picture behind under the new digest.
+            if data.count <= Self.maxPhotoBytes { try? data.write(to: url, options: .atomic) } else { try? fileManager.removeItem(at: url) }
+        }
+        stored.photos = stored.photos.filter { fileManager.fileExists(atPath: directory.appendingPathComponent($0.value.file).path) }
+        if stored.photos.count > Self.maxPhotos {
+            let first = stored.photos.sorted { $0.key < $1.key }.prefix(Self.maxPhotos)
+            stored.photos = Dictionary(uniqueKeysWithValues: first.map { ($0.key, $0.value) })
+        }
+        guard let data = try? JSONEncoder().encode(stored) else { return }
+        try? data.write(to: rosterURL, options: .atomic)
+        let kept = Set(stored.photos.values.map(\.file) + [rosterURL.lastPathComponent])
+        for file in (try? fileManager.contentsOfDirectory(atPath: directory.path)) ?? [] where !kept.contains(file) {
+            try? fileManager.removeItem(at: directory.appendingPathComponent(file))
+        }
+    }
+
+    func erase() {
+        guard let directory else { return }
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    /// The file name of an agent's thumbnail (the name itself never becomes a path component).
+    static func photoFile(for name: String) -> String {
+        SHA256.hash(data: Data(name.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined() + ".png"
+    }
+
+    /// Identifies the source bytes of a picture.
+    static func digest(of data: Data) -> String {
+        SHA256.hash(data: data).prefix(12).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// The thumbnail as stored: PNG keeps transparency (an avatar is drawn over the row's own background).
+    static func encode(_ image: UIImage) -> Data? { image.pngData() }
+}

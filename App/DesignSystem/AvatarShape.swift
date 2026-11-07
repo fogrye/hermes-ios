@@ -114,20 +114,21 @@ struct AvatarLook: Equatable {
     }
 
     init(_ bot: BotProfile) {
-        let meta = bot.meta
-        let primary = bot.name == "default" && meta?.custom != true
-        seed = bot.name
+        self.init(AgentLookSnapshot(bot))
+    }
+
+    init(_ snapshot: AgentLookSnapshot) {
+        let primary = snapshot.name == "default" && !snapshot.custom
+        seed = snapshot.name
+        hasPhoto = snapshot.hasPhoto
         // A photo is drawn as a rounded square whatever the shape (Desktop does the same), also while it is on its way.
-        hasPhoto = bot.hasAvatar && meta?.imageKind != "shape" || meta?.image != nil
-        if hasPhoto {
-            shape = .squircle
-        } else if primary {
+        if hasPhoto || primary {
             shape = .squircle
         } else {
-            shape = AvatarShape(wire: meta?.shape, name: bot.name)
+            shape = AvatarShape(wire: snapshot.shape, name: snapshot.name)
         }
-        color = meta?.color.flatMap(Color.init(css:)) ?? (primary ? Self.primaryColor : nil)
-        emoji = meta?.emoji
+        color = snapshot.color.flatMap(Color.init(css:)) ?? (primary ? Self.primaryColor : nil)
+        emoji = snapshot.emoji
     }
 }
 

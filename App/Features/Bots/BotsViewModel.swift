@@ -7,10 +7,25 @@ import UIKit
 @MainActor
 @Observable
 final class BotsViewModel {
-    private(set) var bots: [BotProfile] = []
+    private(set) var bots: [BotProfile] = [] {
+        didSet { persistLooks() }
+    }
     var loadState: LoadState { live.state }
     /// Decoded, downsampled avatar thumbnails by profile name, ready for the rows.
-    private(set) var avatarImages: [String: UIImage] = [:]
+    private(set) var avatarImages: [String: UIImage] = [:] {
+        didSet { persistLooks() }
+    }
+    /// How each agent looked when the last launch saw it, by name: what rows draw until the list has loaded, so the first
+    /// frame already shows the final avatar. Seeded once, synchronously, when the model is created.
+    private(set) var cachedLooks: [String: AgentLookSnapshot] = [:]
+    /// The agent list has loaded in this launch: from here on an agent that is not in it is unknown, not "not loaded yet".
+    private(set) var hasLoadedRoster = false
+    /// Set once the first screens may draw their avatars: the list loaded and every picture it announced is here (or its
+    /// load failed), the load failed, or `firstPaintGrace` ran out. Lists that hold their rows back until then (a cold
+    /// start with nothing cached) never show a row whose avatar then changes.
+    private(set) var firstPaintReleased = false
+    /// Agents whose picture is being fetched from the server.
+    private(set) var pendingPhotos: Set<String> = []
     var toast: ToastMessage?
     /// The sections of the Bots tab (kept on this device; membership travels in each agent's metadata).
     let sections: BotSectionStore
@@ -48,26 +63,93 @@ final class BotsViewModel {
     @ObservationIgnored private var undoTask: Task<Void, Never>?
     /// Filing writes run one after the other (each reads the revision the previous one left).
     @ObservationIgnored private var writeChain: Task<Void, Never> = Task {}
+    /// Where the roster and the pictures of this server are kept between launches (`nil`: nowhere, as in previews and tests).
+    @ObservationIgnored private let looks: AgentLookPersistence?
+    /// What is on disk, so only a change is written.
+    @ObservationIgnored private var writtenRoster = AgentLookPersistence.Roster()
+    /// The digest of the source bytes of each `avatarImages` entry: the same bytes arriving again change nothing on screen.
+    @ObservationIgnored private var photoDigests: [String: String] = [:]
+    /// Roster writes run one after the other, off the main actor.
+    @ObservationIgnored private var persistChain: Task<Void, Never> = Task {}
+    @ObservationIgnored private var graceTask: Task<Void, Never>?
+    @ObservationIgnored private let firstPaintGrace: Duration
 
     init(
         gateway: any GatewayServicing,
         sections: BotSectionStore = BotSectionStore(),
+        looks: AgentLookPersistence? = nil,
         refreshCoalescing: Duration = .seconds(1),
         sleep: @escaping Sleep = Sleeper.real,
         now: @escaping () -> Date = Date.init,
         staleAfter: TimeInterval = 30,
-        undoWindow: Duration = .seconds(8)
+        undoWindow: Duration = .seconds(8),
+        firstPaintGrace: Duration = .seconds(3)
     ) {
         self.gateway = gateway
         self.sections = sections
+        self.looks = looks
         self.sleep = sleep
         self.undoWindow = undoWindow
+        self.firstPaintGrace = firstPaintGrace
         live = LiveRefresh(
             gateway: gateway, configuration: .init(coalescing: refreshCoalescing, staleAfter: staleAfter),
             sleep: sleep, now: now,
             isTrigger: { if case .sessionsChanged = $0 { true } else { false } }
         )
         live.fetch = { [weak self] _ in await self?.fetch() }
+        seedFromDisk()
+    }
+
+    /// The last launch's roster and pictures, read before the first frame (a few small files; the pictures decode lazily).
+    private func seedFromDisk() {
+        guard let looks else { return }
+        let stored = looks.load()
+        writtenRoster = stored.roster
+        cachedLooks = Dictionary(stored.roster.agents.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
+        faceRasters = Set(stored.roster.faceRasters)
+        for (name, photo) in stored.roster.photos {
+            guard let data = stored.photoData[name], let image = UIImage(data: data) else { continue }
+            avatarImages[name] = image
+            photoDigests[name] = photo.digest
+        }
+    }
+
+    // MARK: Looks
+
+    /// How an agent looks: from the loaded list, or from what the last launch saw until the list has loaded. A `nil` scope is
+    /// the default agent; a `nil` result means nobody knows the agent (never seen, or deleted).
+    func lookSnapshot(forProfile scope: String?) -> AgentLookSnapshot? {
+        if let scope {
+            if let bot = bots.first(where: { $0.name == scope }) { return AgentLookSnapshot(bot) }
+            return hasLoadedRoster ? nil : cachedLooks[scope]
+        }
+        if let bot = bots.first(where: \.isDefault) { return AgentLookSnapshot(bot) }
+        return hasLoadedRoster ? nil : cachedLooks.values.first(where: \.isDefault)
+    }
+
+    /// Whether rows of these agents (`nil`: the default agent) can draw their final avatars now. A cold start with
+    /// nothing cached answers no until the list and the pictures it announced have arrived (or `firstPaintReleased`), so
+    /// the list shows its skeleton for that moment instead of rows whose avatars then change.
+    func avatarsReady(forProfiles profiles: some Sequence<String?>) -> Bool {
+        if firstPaintReleased { return true }
+        for profile in profiles {
+            guard let snapshot = lookSnapshot(forProfile: ProfileScope.normalized(profile)) else {
+                if hasLoadedRoster { continue }  // a deleted agent: its neutral placeholder is final
+                return false
+            }
+            if snapshot.hasPhoto, avatarImages[snapshot.name] == nil { return false }
+        }
+        return true
+    }
+
+    private func releaseFirstPaint() {
+        firstPaintReleased = true
+        graceTask?.cancel()
+        graceTask = nil
+    }
+
+    private func releaseIfSettled() {
+        if hasLoadedRoster, pendingPhotos.isEmpty { releaseFirstPaint() }
     }
 
     // MARK: Derived
@@ -106,8 +188,7 @@ final class BotsViewModel {
         requestedAvatars[name] = bot(named: name)?.metaRevision ?? -1
         faceRasters.remove(name)
         guard let data else {
-            avatarImages[name] = nil
-            decodedSources[name] = nil
+            removeAvatar(name)
             return
         }
         await decode(data, for: name)
@@ -116,10 +197,15 @@ final class BotsViewModel {
     /// The agent was deleted: nothing about it stays on screen before the next fetch confirms.
     func forget(_ name: String) {
         bots.removeAll { $0.name == name }
-        avatarImages[name] = nil
-        decodedSources[name] = nil
+        removeAvatar(name)
         requestedAvatars[name] = nil
         faceRasters.remove(name)
+    }
+
+    private func removeAvatar(_ name: String) {
+        avatarImages[name] = nil
+        decodedSources[name] = nil
+        photoDigests[name] = nil
     }
 
     // MARK: Sections
@@ -215,17 +301,30 @@ final class BotsViewModel {
 
     // MARK: Loading
 
-    func start() { live.start() }
+    func start() {
+        live.start()
+        guard !firstPaintReleased, graceTask == nil else { return }
+        // A server that does not answer must not keep the lists back for long: after the grace period rows draw with
+        // what they have.
+        graceTask = Task { [weak self, sleep, firstPaintGrace] in
+            try? await sleep(firstPaintGrace)
+            guard !Task.isCancelled else { return }
+            self?.releaseFirstPaint()
+        }
+    }
 
     func stop() {
         live.stop()
         undoTask?.cancel()
         undoTask = nil
+        graceTask?.cancel()
+        graceTask = nil
         avatarTask?.cancel()
         avatarTask = nil
         // Names that never got an answer are asked for again after the next start.
         for name in avatarQueue { requestedAvatars[name] = nil }
         avatarQueue.removeAll()
+        pendingPhotos.removeAll()
     }
 
     func loadIfNeeded() async { await live.loadIfNeeded() }
@@ -253,15 +352,19 @@ final class BotsViewModel {
         let ticket = live.beginFetch()
         do {
             let profiles = try await gateway.listBots().map(normalized)
+            // Custom photos ride in `ui_meta`: they are decoded before the list is published, so a row never draws its
+            // photo after its first frame.
+            for bot in profiles {
+                if let data = Self.embeddedImage(bot) { await decode(data, for: bot.name) }
+            }
             // A newer fetch already landed: this answer is older data.
             guard live.accept(ticket) else { return }
+            hasLoadedRoster = true
             bots = profiles
             sections.adopt(from: profiles, excluding: pendingSectionDeletes, keeping: pendingSectionRenames)
             dropStaleAvatars(for: profiles)
             fetchAvatars(for: profiles)
-            for bot in profiles {
-                if let data = Self.embeddedImage(bot) { await decode(data, for: bot.name) }
-            }
+            releaseIfSettled()
         } catch {
             live.fail(error, message: "Couldn't load bots", hasData: !bots.isEmpty)
         }
@@ -271,6 +374,7 @@ final class BotsViewModel {
     private func normalized(_ profile: BotProfile) -> BotProfile {
         var bot = profile
         let isPhoto = bot.meta?.imageKind == "photo"
+        if isPhoto { faceRasters.remove(bot.name) }
         if !isPhoto, let data = Self.embeddedImage(bot), AvatarThumbnail.isFaceRaster(data) {
             bot.meta?.image = nil
             faceRasters.insert(bot.name)
@@ -282,10 +386,7 @@ final class BotsViewModel {
     /// A picture that is gone from the server (removed, replaced by a shape, agent deleted) leaves the screens.
     private func dropStaleAvatars(for profiles: [BotProfile]) {
         let withPicture = Set(profiles.filter { $0.hasAvatar || Self.embeddedImage($0) != nil }.map(\.name))
-        for name in avatarImages.keys where !withPicture.contains(name) {
-            avatarImages[name] = nil
-            decodedSources[name] = nil
-        }
+        for name in avatarImages.keys where !withPicture.contains(name) { removeAvatar(name) }
         for name in requestedAvatars.keys where !withPicture.contains(name) { requestedAvatars[name] = nil }
     }
 
@@ -303,6 +404,7 @@ final class BotsViewModel {
         }
         guard !pending.isEmpty else { return }
         avatarQueue.append(contentsOf: pending.map(\.name))
+        pendingPhotos.formUnion(pending.map(\.name))
         guard avatarTask == nil else { return }  // the running loader picks the new names up
         // One loader drains the queue in order; `stop()` cancels it.
         avatarTask = Task { [weak self] in
@@ -314,6 +416,8 @@ final class BotsViewModel {
                     // Allow a retry on the next refresh; the placeholder stands in meanwhile.
                     requestedAvatars[name] = nil
                 }
+                pendingPhotos.remove(name)
+                releaseIfSettled()
             }
             if !Task.isCancelled { self?.avatarTask = nil }  // a cancelled loader was already replaced by `stop()`
         }
@@ -324,8 +428,7 @@ final class BotsViewModel {
         if bot(named: name)?.meta?.imageKind != "photo", AvatarThumbnail.isFaceRaster(data) {
             faceRasters.insert(name)
             applyLocally(name) { $0.hasAvatar = false }
-            avatarImages[name] = nil
-            decodedSources[name] = nil
+            removeAvatar(name)
             return
         }
         await decode(data, for: name)
@@ -336,9 +439,53 @@ final class BotsViewModel {
     private func decode(_ data: Data, for name: String) async {
         guard decodedSources[name] != data else { return }
         decodedSources[name] = data
+        let digest = await AvatarThumbnail.digest(of: data)
+        guard decodedSources[name] == data else { return }
+        // The thumbnail kept from the last launch is this very picture: nothing is decoded and nothing on screen is swapped.
+        if photoDigests[name] == digest, avatarImages[name] != nil { return }
         let image = await AvatarThumbnail.make(from: data)
         guard decodedSources[name] == data else { return }
+        photoDigests[name] = image == nil ? nil : digest
         avatarImages[name] = image
+    }
+
+    /// Keeps the roster (every agent's look, which pictures are generated faces) and the thumbnails of this server on disk,
+    /// off the main actor, whenever one of them changed. Nothing is written before the list has loaded in this launch.
+    private func persistLooks() {
+        guard let looks, hasLoadedRoster else { return }
+        var photos: [String: AgentLookPersistence.Photo] = [:]
+        var writes: [String: UIImage] = [:]
+        for bot in bots.prefix(AgentLookPersistence.maxAgents) where photos.count < AgentLookPersistence.maxPhotos {
+            guard let image = avatarImages[bot.name], let digest = photoDigests[bot.name] else { continue }
+            photos[bot.name] = AgentLookPersistence.Photo(file: AgentLookPersistence.photoFile(for: bot.name), digest: digest)
+            if writtenRoster.photos[bot.name]?.digest != digest { writes[bot.name] = image }
+        }
+        let roster = AgentLookPersistence.Roster(
+            agents: bots.prefix(AgentLookPersistence.maxAgents).map(AgentLookSnapshot.init), photos: photos,
+            faceRasters: faceRasters.sorted()
+        )
+        guard roster != writtenRoster || !writes.isEmpty else { return }
+        writtenRoster = roster
+        let previous = persistChain
+        persistChain = Task {
+            await previous.value
+            await Self.write(looks, roster: roster, images: writes)
+        }
+    }
+
+    @concurrent private static func write(
+        _ looks: AgentLookPersistence, roster: AgentLookPersistence.Roster, images: [String: UIImage]
+    ) async {
+        var encoded: [String: Data] = [:]
+        for (name, image) in images {
+            if let data = AgentLookPersistence.encode(image) { encoded[name] = data }
+        }
+        looks.save(roster, writing: encoded)
+    }
+
+    /// Resolves once every roster write started so far is on disk.
+    func persistenceFlushed() async {
+        await persistChain.value
     }
 
     /// Custom photos live in `ui_meta` as a data URL.

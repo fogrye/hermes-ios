@@ -43,10 +43,13 @@ struct CronView: View {
 
     // MARK: States
 
-    /// Which screen the tab shows; a change crossfades (skeleton → rows), the first appearance never animates.
+    /// Which screen the tab shows; a change crossfades (skeleton → rows), the first appearance never animates. Rows whose
+    /// agents are not known yet (a cold start with nothing cached) stay behind the skeleton until the Bots list has
+    /// answered, so no row ever draws an avatar that then changes.
     private var stateKey: Int {
         if model.jobs.isEmpty, model.loadState == .idle || model.loadState == .loading { return 0 }
         if case .failed = model.loadState, model.jobs.isEmpty { return 1 }
+        if !model.jobs.isEmpty, !bots.firstPaintReleased, !bots.avatarsReady(forProfiles: model.jobs.map(\.profile)) { return 0 }
         return model.sections.isEmpty ? 2 : 3
     }
 

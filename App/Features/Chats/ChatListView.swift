@@ -77,10 +77,13 @@ struct ChatListView: View {
 
     // MARK: States
 
-    /// Which screen the list shows; a change crossfades (skeleton → rows), the first appearance never animates.
+    /// Which screen the list shows; a change crossfades (skeleton → rows), the first appearance never animates. Rows whose
+    /// agents are not known yet (a cold start with nothing cached) stay behind the skeleton until the Bots list has
+    /// answered, so no row ever draws an avatar that then changes.
     private var stateKey: Int {
         if !model.hasRows, model.loadState == .idle || model.loadState == .loading { return 0 }
         if case .failed = model.loadState, !model.hasRows { return 1 }
+        if model.hasRows, !bots.firstPaintReleased, !bots.avatarsReady(forProfiles: model.sessions.map(\.profile)) { return 0 }
         return model.isEmpty ? 2 : 3
     }
 
