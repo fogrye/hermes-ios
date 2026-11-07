@@ -1,5 +1,7 @@
 # Working agreement for agents
 
+> Hard rule: nothing the user is looking at may change size or position on its own after first paint (list rows growing when data arrives, headers appearing late, values flipping). Final layout comes from cached/known data on the first frame; late data replaces content in place. Every review and QA pass must check cold launch and first open of each screen for this, frame by frame.
+
 Read `README.md` first (architecture, testing gates, servers). These rules apply to every change.
 
 ## Done means verified
