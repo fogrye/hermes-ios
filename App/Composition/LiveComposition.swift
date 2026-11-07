@@ -3,6 +3,7 @@ import HermesCore
 import HermesGateway
 import HermesMedia
 import HermesNetworking
+import HermesShare
 
 /// Builds the production object graph. The only place that knows the concrete service types.
 enum LiveComposition {
@@ -14,7 +15,9 @@ enum LiveComposition {
             store: store,
             presenter: WebAuthPresenter(),
             proxyPresenter: ProxyAuthPresenter(),
-            options: options
+            options: options,
+            // The share sheet is told when nobody is signed in (the login screen, an expired session).
+            onSignedOut: Self.markShareSheetSignedOut
         ) { account, hooks in
             let dashboard = DashboardClient(account: account, store: hooks.store, onSessionExpired: hooks.onSessionExpired)
             let gateway = GatewayClient(connectionRequest: { try await dashboard.gatewayConnectionRequest() })
@@ -33,12 +36,21 @@ enum LiveComposition {
                 defaults: .standard,
                 previewPersistence: previews,
                 agentLooks: agentLooks,
+                shareContainer: .live(),
                 signOut: hooks.signOut
             )
         }
         // The Lock Screen's Allow Once / Deny buttons run in this process and answer through the session.
         LiveActivityIntentBridge.install(model: model)
         return model
+    }
+}
+
+extension LiveComposition {
+    /// The Share extension's sheet says "sign in" instead of offering destinations.
+    @MainActor
+    static func markShareSheetSignedOut() {
+        if let container = ShareContainer.live() { ShareContextPublisher.writeSignedOut(to: container) }
     }
 }
 

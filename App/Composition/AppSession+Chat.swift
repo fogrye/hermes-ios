@@ -1,8 +1,8 @@
 import HermesCore
 
 extension AppSession {
-    /// A chat screen model. Cheap and side-effect free (the chat attaches when its view appears): a chat seen before
-    /// starts with its cached transcript, so the screen is complete in its first frame.
+    /// A chat screen model. Cheap (the chat attaches when its view appears): a chat seen before starts with its cached
+    /// transcript, so the screen is complete in its first frame. A share that opened this chat is handed to it here.
     func makeChatViewModel(for target: ChatTarget) -> ChatViewModel {
         let media = media
         let dashboard = dashboard
@@ -20,7 +20,7 @@ extension AppSession {
             roster: { [weak bots] in bots?.bots ?? [] },
             knownSession: { [weak chatList] in chatList?.knownSession($0) }
         )
-        return ChatViewModel(
+        let model = ChatViewModel(
             target: target,
             dashboard: dashboard,
             gateway: gateway,
@@ -31,6 +31,12 @@ extension AppSession {
             fallbackModel: profile == nil ? settings.modelName : bots.bot(named: profile ?? "")?.model,
             fallbackProvider: profile == nil ? settings.modelInfo?.provider : bots.bot(named: profile ?? "")?.provider
         )
+        // A share that opened this chat: its text and files are in the composer from the first frame.
+        if let share = shareInbox.take(for: target) {
+            let inbox = shareInbox
+            model.prefill(with: share) { inbox.finish(share.shareID) }
+        }
+        return model
     }
 }
 

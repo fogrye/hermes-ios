@@ -33,6 +33,8 @@ packages:
     path: Packages/HermesMarkdown
   HermesMedia:
     path: Packages/HermesMedia
+  HermesShare:
+    path: Packages/HermesShare
 
 targets:
   Hermes:
@@ -106,7 +108,10 @@ targets:
       - package: HermesMarkdown
         product: HermesMarkdownUI
       - package: HermesMedia
+      - package: HermesShare
       - target: HermesWidgets
+        embed: true
+      - target: HermesShareExtension
         embed: true
 
   # Live Activity (Lock Screen, Dynamic Island) of a running turn, with the Allow Once / Deny buttons.
@@ -139,6 +144,51 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
+
+  # Share sheet: text, links (with the page's title), photos, PDFs and any file from other apps into a Hermes chat. Hands
+  # the share to the app through the App Group (a folder, no secrets, no network) and opens `hermes://share?id=…`.
+  HermesShareExtension:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: ShareExtension
+        type: group
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: xyz.kuvshynov.hermes.share
+        PRODUCT_NAME: HermesShareSheet
+        TARGETED_DEVICE_FAMILY: "1"
+        INFOPLIST_KEY_CFBundleDisplayName: Hermes
+        SKIP_INSTALL: "YES"
+        SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+        # The extension's own memory limit is about 120 MB: no app-extension-unsafe API is used.
+        APPLICATION_EXTENSION_API_ONLY: "YES"
+    entitlements:
+      path: ShareExtension/Supporting/HermesShareExtension.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.xyz.kuvshynov.hermes
+    info:
+      path: ShareExtension/Supporting/Info.plist
+      properties:
+        CFBundleDisplayName: $(INFOPLIST_KEY_CFBundleDisplayName)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            # Safari runs Preprocessor.js first: the page's title and the text selected on it.
+            NSExtensionJavaScriptPreprocessingFile: Preprocessor
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsText: true
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+              NSExtensionActivationSupportsWebPageWithMaxCount: 1
+              NSExtensionActivationSupportsImageWithMaxCount: 10
+              NSExtensionActivationSupportsMovieWithMaxCount: 10
+              NSExtensionActivationSupportsFileWithMaxCount: 10
+    dependencies:
+      - package: HermesShare
 
   HermesTests:
     type: bundle.unit-test

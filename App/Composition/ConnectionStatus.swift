@@ -89,6 +89,7 @@ struct ConnectionStatusLabel: View {
             if display.isBusy { ProgressView().controlSize(.small) }
             Text(display.text)
                 .font(.headline)
+                .fadeTruncation()
                 .lineLimit(1)
         }
         .accessibilityElement(children: .combine)

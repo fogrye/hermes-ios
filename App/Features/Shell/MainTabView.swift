@@ -1,4 +1,5 @@
 import HermesCore
+import HermesShare
 import SwiftUI
 
 enum AppTab: Hashable {
@@ -95,10 +96,15 @@ struct MainTabView: View {
             botsLedger.depthOfStack = { [$botsPath] in $botsPath.wrappedValue.count }
             scheduledLedger.depthOfStack = { [$scheduledPath] in $scheduledPath.wrappedValue.count }
         }
-        .onChange(of: scenePhase) { _, phase in session.scenePhaseChanged(isActive: phase == .active) }
+        .onChange(of: scenePhase) { _, phase in
+            session.scenePhaseChanged(isActive: phase == .active)
+            if phase == .active { openShare(id: nil) }
+        }
         .onOpenURL { openLink($0) }
         .environment(\.connectionStatus, session.status)
         .environment(\.awaitingInput, session.awaitingInput)
+        // A share that waited while the app was signed out or closed.
+        .task { openShare(id: nil) }
         .environment(\.chatPreviews, session.transcripts.previews)
         .environment(\.runningTools, session.runningTools)
         .environment(\.openChat, OpenChatAction { target, mode in openChat(target, mode: mode) })
@@ -192,6 +198,10 @@ struct ChatScreen: View {
         // Reported once per screen: the first evaluation is the push, so the stack is as deep as this screen sits.
         stack?.register(holder) { [weak model] in model?.storedSessionID }
         return ChatView(model: model)
+        if let share = ShareDeepLink.parse(url) {
+            openShare(id: share)
+            return
+        }
     }
 }
 
@@ -204,6 +214,19 @@ final class ChatModelHolder {
         if let created { return created }
         let model = make()
         created = model
+    /// What the Share extension left (`hermes://share?id=…`, or whatever waits when the app was opened by hand): the
+    /// chat it is for opens on top of the Chats tab and its composer starts with the shared text and files.
+    private func openShare(id: String?) {
+        Task {
+            guard let share = await session.shareInbox.claim(id: id) else { return }
+            let target = await session.shareTarget(for: share.manifest.destination)
+            session.shareInbox.register(share, for: target)
+            selection = .chats
+            chatsPath = NavigationPath()
+            chatsPath.append(target)
+        }
+    }
+
         return model
     }
 }

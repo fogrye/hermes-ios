@@ -1,5 +1,6 @@
 import Foundation
 import HermesCore
+import HermesShare
 import Observation
 
 /// Everything that exists while one account is signed in: services, the long-lived tab view models and the
@@ -42,6 +43,10 @@ final class AppSession {
     let runningTools: RunningTools
     /// The connection as the navigation bars show it (after a short grace delay) and as Settings states it.
     let status = ConnectionStatus()
+    /// Takes over what the Share extension handed over; its chat's composer starts with it.
+    let shareInbox: ShareInbox
+    /// Keeps the snapshot of agents and recent chats the share sheet reads (`nil` where the App Group is not available).
+    @ObservationIgnored let sharePublisher: ShareContextPublisher?
 
     @ObservationIgnored private var connectionTask: Task<Void, Never>?
     /// Agent pages by profile name, kept for the session so reopening one shows what it last knew at once.
@@ -65,6 +70,7 @@ final class AppSession {
         defaults: UserDefaults,
         previewPersistence: ChatPreviewPersistence? = nil,
         agentLooks: AgentLookPersistence? = nil,
+        shareContainer: ShareContainer? = nil,
         sleep: @escaping Sleep = Sleeper.real,
         signOut: @escaping () async -> Void
     ) {
@@ -110,12 +116,20 @@ final class AppSession {
         let environment = (gateway as? any RoomServicing).map { RoomsEnvironment(service: $0, bots: botsModel, sleep: sleep) }
         roomsEnvironment = environment
         rooms = environment?.makeRoomsViewModel()
+        shareInbox = ShareInbox(store: shareContainer.map(ShareImportStore.init(container:)))
+        let sharedChatList = chatList
+        let serverName = account.server.baseURL.host(percentEncoded: false)
+        sharePublisher = shareContainer.map {
+            ShareContextPublisher(container: $0, serverName: serverName, chatList: sharedChatList, bots: botsModel)
+        }
     }
 
     /// Opens the gateway and starts the long-lived subscriptions, then warms everything the tabs show (chat list,
     /// bots with avatars, settings facts, the newest transcripts) so no tab starts empty. Idempotent.
     func begin() {
         guard startTask == nil else { return }
+        sharePublisher?.publishNow()
+        shareInbox.purgeStale()
         let states = gateway.connectionStates()
         connectionTask = Task { [weak self] in
             for await state in states {
@@ -127,6 +141,7 @@ final class AppSession {
         chatList.onSessionsLoaded = { [weak self] sessions in
             guard let self else { return }
             let changed = transcripts.sessionsListed(sessions)
+            sharePublisher?.schedule()
             let candidates = HistoryPrefetcher.candidates(in: sessions)
             // A changed chat that is refetched keeps its old preview until the new one lands; any other drops it.
             transcripts.previews.reconcile(listed: sessions, dropping: changed.subtracting(candidates.map(\.key)))
@@ -170,6 +185,7 @@ final class AppSession {
     /// while suspended is replaced without waiting for the heartbeat) and refreshes what may have changed meanwhile;
     /// the slow poll for chats that wait for an answer runs only while the app is active.
     func scenePhaseChanged(isActive: Bool) {
+        if !isActive { sharePublisher?.publishNow() }
         awaitingInput.setForeground(isActive)
         liveActivity.scenePhaseChanged(isActive: isActive)
         guard isActive, startTask != nil else { return }
@@ -189,6 +205,7 @@ final class AppSession {
 
     /// Stops the gateway and every subscription.
     func end() async {
+        sharePublisher?.stop()
         connectionTask?.cancel()
         connectionTask = nil
         warmUpTask?.cancel()

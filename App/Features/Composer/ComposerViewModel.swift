@@ -211,6 +211,20 @@ final class ComposerViewModel {
         }
     }
 
+    /// Loads several attachments at once off the main actor and appends them in the order given (the chips of a share
+    /// keep their order whichever file is ready first). The returned task ends when every file has landed or failed.
+    @discardableResult
+    func attach(inOrder loads: [@concurrent @Sendable () async throws -> PendingAttachment]) -> Task<Void, Never> {
+        loadingAttachmentCount += loads.count
+        attachmentError = nil
+        return Task { [weak self] in
+            let loading = loads.map { load in Task { try await load() } }
+            for task in loading {
+                self?.finishLoading(await task.result)
+            }
+        }
+    }
+
     private func finishLoading(_ result: Result<PendingAttachment, any Error>) {
         loadingAttachmentCount = max(0, loadingAttachmentCount - 1)
         switch result {

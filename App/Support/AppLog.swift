@@ -9,4 +9,6 @@ nonisolated enum AppLog {
     static let pins = Logger(subsystem: subsystem, category: "pins")
     /// Live Activities (start, update, end, answers from the Lock Screen).
     static let liveActivity = Logger(subsystem: subsystem, category: "liveActivity")
+    /// Sharing into Hermes from other apps (the snapshot for the share sheet, taking over a share).
+    static let share = Logger(subsystem: subsystem, category: "share")
 }

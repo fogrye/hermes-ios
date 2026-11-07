@@ -41,6 +41,8 @@ final class AppModel {
     @ObservationIgnored private let proxyPresenter: any ProxyAuthPresenting
     @ObservationIgnored private let options: LaunchOptions
     @ObservationIgnored private let makeSession: SessionFactory
+    /// Tells whoever needs to know that nobody is signed in (the Share extension's snapshot).
+    @ObservationIgnored private let onSignedOut: @MainActor () -> Void
     @ObservationIgnored private let loginDebounce: Duration
     @ObservationIgnored private var sessionGeneration = 0
     @ObservationIgnored private var scopedStore: SessionScopedAccountStore?
@@ -54,6 +56,7 @@ final class AppModel {
         proxyPresenter: any ProxyAuthPresenting,
         options: LaunchOptions = .current,
         loginDebounce: Duration = .milliseconds(600),
+        onSignedOut: @escaping @MainActor () -> Void = {},
         makeSession: @escaping SessionFactory
     ) {
         self.auth = auth
@@ -62,6 +65,7 @@ final class AppModel {
         self.proxyPresenter = proxyPresenter
         self.options = options
         self.loginDebounce = loginDebounce
+        self.onSignedOut = onSignedOut
         self.makeSession = makeSession
     }
 
@@ -82,6 +86,7 @@ final class AppModel {
             return
         }
         guard let account = stored else {
+            onSignedOut()
             phase = .signedOut(makeLoginModel(initialURL: options.prefilledServer ?? "", notice: nil))
             return
         }
@@ -173,8 +178,9 @@ final class AppModel {
         scopedStore?.revoke()
         scopedStore = nil
         phase = .signedOut(makeLoginModel(initialURL: session.account.server.description, notice: notice))
-        let task = Task { [store] in
+        let task = Task { [store, onSignedOut] in
             await session.end()
+            onSignedOut()
             Self.clear(store)
         }
         teardown = task
