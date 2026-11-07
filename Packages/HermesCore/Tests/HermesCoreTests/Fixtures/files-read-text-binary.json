@@ -1,0 +1,9 @@
+{
+ "binary": true,
+ "byteSize": 1000,
+ "language": "text",
+ "mimeType": "application/octet-stream",
+ "path": "/private/tmp/hermes-ios/files-root/zeros.dat",
+ "text": "\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000",
+ "truncated": false
+}

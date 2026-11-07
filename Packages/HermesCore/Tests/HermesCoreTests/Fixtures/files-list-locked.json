@@ -1,0 +1,170 @@
+{
+ "path": "/private/tmp/hermes-ios/files-root",
+ "parent": null,
+ "entries": [
+  {
+   "name": ".git",
+   "path": "/private/tmp/hermes-ios/files-root/.git",
+   "is_directory": true,
+   "size": null,
+   "mtime": 1794077826.4369328,
+   "mime_type": null
+  },
+  {
+   "name": ".venv",
+   "path": "/private/tmp/hermes-ios/files-root/.venv",
+   "is_directory": true,
+   "size": null,
+   "mtime": 1794077826.4358087,
+   "mime_type": null
+  },
+  {
+   "name": "assets",
+   "path": "/private/tmp/hermes-ios/files-root/assets",
+   "is_directory": true,
+   "size": null,
+   "mtime": 1794077826.4440975,
+   "mime_type": null
+  },
+  {
+   "name": "dist",
+   "path": "/private/tmp/hermes-ios/files-root/dist",
+   "is_directory": true,
+   "size": null,
+   "mtime": 1794077826.4368706,
+   "mime_type": null
+  },
+  {
+   "name": "docs",
+   "path": "/private/tmp/hermes-ios/files-root/docs",
+   "is_directory": true,
+   "size": null,
+   "mtime": 1794077826.4444382,
+   "mime_type": null
+  },
+  {
+   "name": "empty-folder",
+   "path": "/private/tmp/hermes-ios/files-root/empty-folder",
+   "is_directory": true,
+   "size": null,
+   "mtime": 1794077826.4356763,
+   "mime_type": null
+  },
+  {
+   "name": "folder with spaces",
+   "path": "/private/tmp/hermes-ios/files-root/folder with spaces",
+   "is_directory": true,
+   "size": null,
+   "mtime": 1794077826.4370518,
+   "mime_type": null
+  },
+  {
+   "name": "nested",
+   "path": "/private/tmp/hermes-ios/files-root/nested",
+   "is_directory": true,
+   "size": null,
+   "mtime": 1794077826.435579,
+   "mime_type": null
+  },
+  {
+   "name": "node_modules",
+   "path": "/private/tmp/hermes-ios/files-root/node_modules",
+   "is_directory": true,
+   "size": null,
+   "mtime": 1794077826.435752,
+   "mime_type": null
+  },
+  {
+   "name": "src",
+   "path": "/private/tmp/hermes-ios/files-root/src",
+   "is_directory": true,
+   "size": null,
+   "mtime": 1794077826.4354868,
+   "mime_type": null
+  },
+  {
+   "name": "Ünïcode ✓",
+   "path": "/private/tmp/hermes-ios/files-root/Ünïcode ✓",
+   "is_directory": true,
+   "size": null,
+   "mtime": 1794077826.4371223,
+   "mime_type": null
+  },
+  {
+   "name": ".hidden-note",
+   "path": "/private/tmp/hermes-ios/files-root/.hidden-note",
+   "is_directory": false,
+   "size": 7,
+   "mtime": 1794077826.4367766,
+   "mime_type": "application/octet-stream"
+  },
+  {
+   "name": "big.log",
+   "path": "/private/tmp/hermes-ios/files-root/big.log",
+   "is_directory": false,
+   "size": 1488890,
+   "mtime": 1794077826.4424083,
+   "mime_type": "text/plain"
+  },
+  {
+   "name": "blob.bin",
+   "path": "/private/tmp/hermes-ios/files-root/blob.bin",
+   "is_directory": false,
+   "size": 4096,
+   "mtime": 1794077826.4432876,
+   "mime_type": "application/octet-stream"
+  },
+  {
+   "name": "broken-link",
+   "path": "/private/tmp/hermes-ios/files-root/broken-link",
+   "is_directory": false,
+   "broken_link": true,
+   "size": null,
+   "mtime": null,
+   "mime_type": null
+  },
+  {
+   "name": "hello.txt",
+   "path": "/private/tmp/hermes-ios/files-root/hello.txt",
+   "is_directory": false,
+   "size": 45,
+   "mtime": 1794077826.4360871,
+   "mime_type": "text/plain"
+  },
+  {
+   "name": "link-to-hello.txt",
+   "path": "/private/tmp/hermes-ios/files-root/hello.txt",
+   "is_directory": false,
+   "size": 45,
+   "mtime": 1794077826.4360871,
+   "mime_type": "text/plain"
+  },
+  {
+   "name": "package.json",
+   "path": "/private/tmp/hermes-ios/files-root/package.json",
+   "is_directory": false,
+   "size": 62,
+   "mtime": 1794077826.4363737,
+   "mime_type": "application/json"
+  },
+  {
+   "name": "README.md",
+   "path": "/private/tmp/hermes-ios/files-root/README.md",
+   "is_directory": false,
+   "size": 148,
+   "mtime": 1794077826.436173,
+   "mime_type": "text/markdown"
+  },
+  {
+   "name": "zeros.dat",
+   "path": "/private/tmp/hermes-ios/files-root/zeros.dat",
+   "is_directory": false,
+   "size": 1000,
+   "mtime": 1794077826.443397,
+   "mime_type": "application/octet-stream"
+  }
+ ],
+ "root": "/private/tmp/hermes-ios/files-root",
+ "locked_root": "/private/tmp/hermes-ios/files-root",
+ "can_change_path": false
+}

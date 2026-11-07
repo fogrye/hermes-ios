@@ -1,0 +1,9 @@
+{
+ "binary": false,
+ "byteSize": 45,
+ "language": "text",
+ "mimeType": "text/plain",
+ "path": "/private/tmp/hermes-ios/files-root/hello.txt",
+ "text": "Hello from the Files test tree.\nSecond line.\n",
+ "truncated": false
+}

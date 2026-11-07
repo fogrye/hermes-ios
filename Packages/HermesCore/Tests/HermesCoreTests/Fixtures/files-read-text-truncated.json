@@ -1,0 +1,9 @@
+{
+ "binary": false,
+ "byteSize": 1488890,
+ "language": "text",
+ "mimeType": "text/plain",
+ "path": "/private/tmp/hermes-ios/files-root/big.log",
+ "text": "2026-11-07T10:00:00 INFO line 0 lorem ipsum dolor sit amet consectetur\n2026-11-07T10:00:01 INFO line 1 lorem ipsum dolor sit amet consectetur\n2026-11-07T10:00:02 INFO line 2 lorem ipsum dolor sit amet consectetur\n2026-11-07T10:00:03 INFO li",
+ "truncated": true
+}

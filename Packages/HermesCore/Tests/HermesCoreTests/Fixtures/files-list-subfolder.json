@@ -1,0 +1,25 @@
+{
+ "path": "/private/tmp/hermes-ios/files-root/assets",
+ "parent": "/private/tmp/hermes-ios/files-root",
+ "entries": [
+  {
+   "name": "blue.png",
+   "path": "/private/tmp/hermes-ios/files-root/assets/blue.png",
+   "is_directory": false,
+   "size": 293,
+   "mtime": 1794077826.4443214,
+   "mime_type": "image/png"
+  },
+  {
+   "name": "red.png",
+   "path": "/private/tmp/hermes-ios/files-root/assets/red.png",
+   "is_directory": false,
+   "size": 509,
+   "mtime": 1794077826.4438233,
+   "mime_type": "image/png"
+  }
+ ],
+ "root": "/private/tmp/hermes-ios/files-root",
+ "locked_root": "/private/tmp/hermes-ios/files-root",
+ "can_change_path": false
+}
