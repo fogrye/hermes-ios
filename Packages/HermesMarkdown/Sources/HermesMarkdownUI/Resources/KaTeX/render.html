@@ -1,0 +1,60 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<link rel="stylesheet" href="katex.min.css">
+<style>
+  html, body { margin: 0; padding: 0; background: #fff; overflow: hidden; }
+  #stage { position: absolute; left: 0; top: 0; display: inline-block; white-space: nowrap; color: #000;
+           font-size: 20px; line-height: 1; padding: 4px; }
+  #stage .katex { font-size: 1em; text-rendering: geometricPrecision; }
+  #stage .katex-display { display: inline-block; margin: 0; text-align: center; }
+  #stage .katex-display > .katex { display: inline-block; white-space: nowrap; }
+</style>
+<script src="katex.min.js"></script>
+<script src="mhchem.min.js"></script>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+  // Renders one formula into #stage, magnified by `scale` (so it is rasterised at that size), and returns its box
+  // {x, y, w, h, b} in magnified pixels: (x, y) is the top-left corner of the ink box in the viewport and b the distance
+  // from its top to the text baseline.
+  window.renderMath = async function (source, display, scale) {
+    var stage = document.getElementById('stage');
+    stage.textContent = '';
+    stage.style.transformOrigin = '0 0';
+    stage.style.transform = 'scale(' + (scale || 1) + ')';
+    try {
+      katex.render(source, stage, {
+        displayMode: !!display, throwOnError: false, output: 'html', trust: false, strict: 'ignore',
+        maxSize: 40, maxExpand: 1000, errorColor: '#000000'
+      });
+    } catch (error) {
+      stage.textContent = source;
+    }
+    var host = stage.querySelector('.katex-html') || stage;
+    var probe = document.createElement('span');
+    probe.style.cssText = 'display:inline-block;width:0;height:0;vertical-align:baseline';
+    host.appendChild(probe);
+    void stage.offsetWidth;
+    await document.fonts.ready;
+    var left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+    var boxes = stage.querySelectorAll('.katex-base, .base, .katex-error');
+    for (var i = 0; i < boxes.length; i++) {
+      var r = boxes[i].getBoundingClientRect();
+      if (r.width === 0 && r.height === 0) { continue; }
+      left = Math.min(left, r.left); top = Math.min(top, r.top);
+      right = Math.max(right, r.right); bottom = Math.max(bottom, r.bottom);
+    }
+    if (!isFinite(left)) {
+      var s = stage.getBoundingClientRect();
+      left = s.left; top = s.top; right = s.right; bottom = s.bottom;
+    }
+    var baseline = probe.getBoundingClientRect().bottom;
+    return { x: left, y: top, w: right - left, h: bottom - top, b: baseline - top };
+  };
+</script>
+</body>
+</html>

@@ -1,13 +1,23 @@
 import Foundation
+import HermesMarkdown
 import SwiftUI
+
+/// Marks the run that stands for a formula (`$x^2$`): the run's own text is the plain-text rendering, shown until the
+/// typeset picture is available (and read by VoiceOver).
+enum InlineMathAttribute: AttributedStringKey {
+    typealias Value = MathSpan
+    static let name = "hermesInlineMath"
+}
 
 /// Converts the inline Markdown of one block into an `AttributedString`.
 enum InlineRenderer {
     static func render(_ source: String, codeFont: Font) -> AttributedString {
+        // Formulas are taken out first: Markdown would read `\(`, `_` and `*` inside them.
+        let (prepared, formulas) = InlineMath.substitutingPlaceholders(in: source)
         var result: AttributedString
         do {
             result = try AttributedString(
-                markdown: source,
+                markdown: prepared,
                 options: AttributedString.MarkdownParsingOptions(
                     allowsExtendedAttributes: false,
                     interpretedSyntax: .inlineOnlyPreservingWhitespace,
@@ -15,7 +25,7 @@ enum InlineRenderer {
                 )
             )
         } catch {
-            result = AttributedString(source)
+            result = AttributedString(prepared)
         }
 
         var codeRanges: [Range<AttributedString.Index>] = []
@@ -34,7 +44,29 @@ enum InlineRenderer {
         }
 
         if source.contains("http") { linkify(&result) }
+        if !formulas.isEmpty { putFormulas(formulas, into: &result) }
         return result
+    }
+
+    /// Replaces each placeholder scalar by the formula's plain-text rendering, tagged with the formula.
+    private static func putFormulas(_ formulas: [MathSpan], into result: inout AttributedString) {
+        var offsets: [(offset: Int, formula: MathSpan)] = []
+        var offset = 0
+        for character in result.characters {
+            if let scalar = character.unicodeScalars.first, let n = InlineMath.spanIndex(of: scalar), n < formulas.count {
+                offsets.append((offset, formulas[n]))
+            }
+            offset += 1
+        }
+        // From the end, so the offsets of the ones before stay valid.
+        for (offset, formula) in offsets.reversed() {
+            let lower = result.index(result.startIndex, offsetByCharacters: offset)
+            let upper = result.index(lower, offsetByCharacters: 1)
+            var piece = AttributedString(TeXPlainText.convert(formula.source))
+            if let attributes = result[lower..<upper].runs.first?.attributes { piece.mergeAttributes(attributes) }
+            piece[InlineMathAttribute.self] = formula
+            result.replaceSubrange(lower..<upper, with: piece)
+        }
     }
 
     /// Plain text (no Markdown) with its bare `http(s)://…` URLs turned into links: what a user typed stays verbatim.

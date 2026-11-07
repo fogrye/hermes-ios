@@ -16,6 +16,28 @@ extension MarkdownStyle {
         }
     }
 
+    /// The text style of `bodyFont`, which formulas and other inline pictures scale with.
+    var bodyTextStyle: Font.TextStyle {
+        switch self {
+        case .message: .body
+        case .reasoning: .footnote
+        }
+    }
+
+    /// The text style of `headingFont(level:)`.
+    func headingTextStyle(level: Int) -> Font.TextStyle {
+        switch self {
+        case .reasoning: .footnote
+        case .message:
+            switch level {
+            case 1: .title2
+            case 2: .title3
+            case 3: .headline
+            default: .subheadline
+            }
+        }
+    }
+
     /// Text style used for monospaced code (inline and blocks), relative to the body size.
     var codeTextStyle: Font.TextStyle {
         switch self {

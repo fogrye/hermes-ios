@@ -12,7 +12,12 @@ let package = Package(
     ],
     targets: [
         .target(name: "HermesMarkdown"),
-        .target(name: "HermesMarkdownUI", dependencies: ["HermesMarkdown"]),
+        .target(
+            name: "HermesMarkdownUI",
+            dependencies: ["HermesMarkdown"],
+            // Bundled KaTeX (MIT) and the page that renders one formula: no network is ever involved.
+            resources: [.copy("Resources/KaTeX")]
+        ),
         .testTarget(name: "HermesMarkdownTests", dependencies: ["HermesMarkdown", "HermesMarkdownUI"]),
     ],
     swiftLanguageModes: [.v6]

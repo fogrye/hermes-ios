@@ -47,6 +47,7 @@ public struct MarkdownView: View, Equatable {
         )
         .font(style.bodyFont)
         .foregroundStyle(style.foreground)
+        .environment(\.markdownIsStreaming, isStreaming)
         Group {
             if selectable {
                 content.textSelection(.enabled)
@@ -79,6 +80,7 @@ final class StreamingParseMemo {
         let result = MarkdownParseCache.cachedBlocks(for: markdown) ?? MarkdownParser.parse(markdown)
         text = markdown
         parsed = result
+        MathPrewarm.schedule(markdown: markdown, blocks: result, includeDisplayBlocks: false)
         return result
     }
 }
@@ -97,6 +99,7 @@ enum MarkdownParseCache {
         if let hit = cachedBlocks(for: markdown) { return hit }
         let parsed = ParsedMarkdown(MarkdownParser.parse(markdown))
         storage.cache.setObject(parsed, forKey: markdown as NSString, cost: markdown.utf8.count)
+        MathPrewarm.schedule(markdown: markdown, blocks: parsed.blocks, includeDisplayBlocks: true)
         return parsed.blocks
     }
 
@@ -136,12 +139,14 @@ struct MarkdownBlockView: View, Equatable {
     var body: some View {
         switch block {
         case .heading(let level, let text):
-            InlineText(source: text, style: style, font: style.headingFont(level: level))
+            InlineText(source: text, style: style, font: style.headingFont(level: level), textStyle: style.headingTextStyle(level: level))
                 .equatable()
                 .padding(.top, level <= 2 ? 4 : 2)
                 .accessibilityAddTraits(.isHeader)
         case .paragraph(let text):
-            InlineText(source: text, style: style, font: style.bodyFont).equatable()
+            InlineText(source: text, style: style, font: style.bodyFont, textStyle: style.bodyTextStyle).equatable()
+        case .codeBlock("math", let code):
+            MathBlockView(source: code).equatable()
         case .codeBlock(let language, let code):
             CodeBlockView(code: code, language: language, style: style).equatable()
         case .quote(let blocks):
@@ -167,9 +172,10 @@ struct InlineText: View, Equatable {
     let source: String
     let style: MarkdownStyle
     let font: Font
+    var textStyle: Font.TextStyle = .body
 
     var body: some View {
-        InlineContent(attributed: InlineRenderer.render(source, codeFont: style.codeFont))
+        InlineContent(attributed: InlineRenderer.render(source, codeFont: style.codeFont), textStyle: textStyle)
             .font(font)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)

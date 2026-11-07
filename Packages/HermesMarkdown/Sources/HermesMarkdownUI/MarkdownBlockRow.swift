@@ -11,16 +11,21 @@ public struct MarkdownBlockRow: View, Equatable {
     private let block: MarkdownBlock
     private let style: MarkdownStyle
     private let selectable: Bool
+    private let isStreaming: Bool
 
     /// - Parameter selectable: in-place text selection (off while the text is still streaming).
-    public init(block: MarkdownBlock, style: MarkdownStyle = .message, selectable: Bool = true) {
+    /// - Parameter isStreaming: the text is still receiving deltas, so rich renderers (formulas, previews) wait for the
+    ///   block to settle; defaults to `!selectable`, which is what the transcript passes while a reply streams.
+    public init(block: MarkdownBlock, style: MarkdownStyle = .message, selectable: Bool = true, isStreaming: Bool? = nil) {
         self.block = block
         self.style = style
         self.selectable = selectable
+        self.isStreaming = isStreaming ?? !selectable
     }
 
     nonisolated public static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.block == rhs.block && lhs.style == rhs.style && lhs.selectable == rhs.selectable
+            && lhs.isStreaming == rhs.isStreaming
     }
 
     public var body: some View {
@@ -28,6 +33,7 @@ public struct MarkdownBlockRow: View, Equatable {
             .equatable()
             .font(style.bodyFont)
             .foregroundStyle(style.foreground)
+            .environment(\.markdownIsStreaming, isStreaming)
         Group {
             if selectable {
                 content.textSelection(.enabled)
