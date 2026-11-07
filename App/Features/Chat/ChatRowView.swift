@@ -69,11 +69,9 @@ struct ChatRowView: View, Equatable {
                 canRewind: canRewind, onEdit: { actions.editMessage(message.id) }
             )
             .equatable()
-        case let .assistant(message):
-            AssistantMessageRow(message: message)
-                .equatable()
-                .contentShape(.rect)
-                .onTapGesture { actions.toggle("turn-\(message.id)") }
+        case .assistant:
+            // A reply is laid out block by block (`TranscriptEntry`, `AssistantBlockRow`), never as one row.
+            EmptyView()
         case let .reasoning(block):
             ReasoningRow(block: block, isExpanded: expansion.contains(block.id), onToggle: { actions.toggle(block.id) })
                 .equatable()

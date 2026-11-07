@@ -34,7 +34,7 @@ App icon: SVG sources live in `Design/`; `scripts/render-icon.sh` renders the th
 
 ## Architecture
 
-MVVM on top of five local SwiftPM packages. `@Observable` view models own state and talk to services only through protocols in `HermesCore`, so every view model is tested with fakes. Views are thin, except the chat transcript screen, which carries the scroll and anchoring logic.
+MVVM on top of five local SwiftPM packages. `@Observable` view models own state and talk to services only through protocols in `HermesCore`, so every view model is tested with fakes. Views are thin, except the chat transcript screen, which carries the scroll and anchoring logic. The transcript's lazy stack lays a reply out one Markdown block at a time (`TranscriptEntry`, `MarkdownBlockRow`), never as one row thousands of points tall: with a few such rows among rows of 50 pt the stack's estimated height swung by tens of thousands of points while it measured them, which left a long chat opening on a blank transcript. A chat screen reports itself to its tab's `ChatStackLedger`, so "Forked from X" goes back to X when X is already in the stack and replaces the fork otherwise.
 
 ```mermaid
 flowchart TB

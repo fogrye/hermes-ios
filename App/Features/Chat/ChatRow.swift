@@ -225,10 +225,19 @@ nonisolated struct RowPresentation {
     private var display = Display()
     private var windowRows: [ChatRow] = []
     private var windowHasEarlier = false
+    /// What the lazy stack lays out: `windowRows`, with every reply cut into one entry per Markdown block.
+    private var windowEntries: [TranscriptEntry] = []
+    private let replies = ReplyBlocks()
 
     /// The rows to render: the window's tail of `allRows` under the display preferences.
     func rows(_ display: Display) -> [ChatRow] {
         display == self.display ? windowRows : Self.window(of: allRows, anchorID: windowAnchorID, display: display).rows
+    }
+
+    /// What the transcript's lazy stack lays out (see `TranscriptEntry`): `rows(display)` with its replies cut into blocks.
+    func entries(_ display: Display) -> [TranscriptEntry] {
+        if display == self.display { return windowEntries }
+        return TranscriptEntry.entries(of: Self.window(of: allRows, anchorID: windowAnchorID, display: display).rows, replies: replies)
     }
 
     /// Older rows than the window's first exist and at least one of them shows: scrolling up pages them in.
@@ -268,6 +277,7 @@ nonisolated struct RowPresentation {
         }
         self.display = display
         (windowRows, windowHasEarlier) = Self.window(of: built, anchorID: windowAnchorID, display: display)
+        refreshEntries()
     }
 
     /// Moves the window back by one page of older rows.
@@ -278,6 +288,12 @@ nonisolated struct RowPresentation {
         windowAnchorID = allRows[next].id
         self.display = display
         (windowRows, windowHasEarlier) = Self.window(of: allRows, anchorID: windowAnchorID, display: display)
+        refreshEntries()
+    }
+
+    private mutating func refreshEntries() {
+        windowEntries = TranscriptEntry.entries(of: windowRows, replies: replies)
+        replies.retain(only: Set(windowRows.compactMap { if case let .assistant(message) = $0 { message.id } else { nil } }))
     }
 
     /// The window is cut among all rows and the preferences then hide rows inside it: cutting among the visible rows

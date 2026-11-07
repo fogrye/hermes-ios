@@ -15,6 +15,10 @@ struct MainTabView: View {
     @State private var scheduledPath = NavigationPath()
     @State private var newAgentSeed: NewAgentSeed?
     @State private var newRoomModel: NewRoomViewModel?
+    /// What each tab's stack shows (see `ChatStackLedger`).
+    @State private var chatsLedger = ChatStackLedger()
+    @State private var botsLedger = ChatStackLedger()
+    @State private var scheduledLedger = ChatStackLedger()
 
     /// A bot's waiting Bot Chat is hidden from the Chats list: it badges the Bots tab, whose row marks it.
     private var badges: (chats: Int, bots: Int) {
@@ -32,6 +36,7 @@ struct MainTabView: View {
                         .chatDestinations(session: session)
                         .agentDestinations(session: session)
                 }
+                .environment(\.chatStack, chatsLedger)
             }
             .badge(badges.chats)
             .accessibilityIdentifier("tab.chats")
@@ -59,6 +64,7 @@ struct MainTabView: View {
                         }
                     }
                 }
+                .environment(\.chatStack, botsLedger)
             }
             .badge(badges.bots)
             .accessibilityIdentifier("tab.bots")
@@ -70,6 +76,7 @@ struct MainTabView: View {
                         .chatDestinations(session: session)
                         .agentDestinations(session: session)
                 }
+                .environment(\.chatStack, scheduledLedger)
             }
             .accessibilityIdentifier("tab.scheduled")
 
@@ -83,13 +90,18 @@ struct MainTabView: View {
             .accessibilityIdentifier("tab.settings")
         }
         .tabBarMinimizeBehavior(.never)
+        .onAppear {
+            chatsLedger.depthOfStack = { [$chatsPath] in $chatsPath.wrappedValue.count }
+            botsLedger.depthOfStack = { [$botsPath] in $botsPath.wrappedValue.count }
+            scheduledLedger.depthOfStack = { [$scheduledPath] in $scheduledPath.wrappedValue.count }
+        }
         .onChange(of: scenePhase) { _, phase in session.scenePhaseChanged(isActive: phase == .active) }
         .onOpenURL { openLink($0) }
         .environment(\.connectionStatus, session.status)
         .environment(\.awaitingInput, session.awaitingInput)
         .environment(\.chatPreviews, session.transcripts.previews)
         .environment(\.runningTools, session.runningTools)
-        .environment(\.openChat, OpenChatAction { target, replacing in openChat(target, replacing: replacing) })
+        .environment(\.openChat, OpenChatAction { target, mode in openChat(target, mode: mode) })
         .environment(\.newAgent, NewAgentAction { cloneFrom in newAgentSeed = NewAgentSeed(cloneFrom: cloneFrom) })
         .environment(\.botsDirectory, session.bots)
         .environment(\.openAgent, OpenAgentAction { name in openAgent(name) })
@@ -107,16 +119,21 @@ struct MainTabView: View {
         }
     }
 
-    /// Pushes `target` onto the selected tab's stack; `replacing` swaps the chat that asked for it.
-    private func openChat(_ target: ChatTarget, replacing: Bool) {
-        func push(_ path: inout NavigationPath) {
-            if replacing, !path.isEmpty { path.removeLast() }
+    /// Pushes `target` onto the selected tab's stack; `.replaceCurrent` swaps the chat that asked for it, `.revealOrReplace`
+    /// goes back to the screen that already shows it (else swaps like `.replaceCurrent`).
+    private func openChat(_ target: ChatTarget, mode: OpenChatAction.Mode) {
+        func apply(_ path: inout NavigationPath, _ ledger: ChatStackLedger) {
+            if mode == .revealOrReplace, case let .session(summary) = target, let depth = ledger.depth(showing: summary.id) {
+                path.removeLast(ChatStackLedger.popCount(toDepth: depth, from: path.count))
+                return
+            }
+            if mode != .push, !path.isEmpty { path.removeLast() }
             path.append(target)
         }
         switch selection {
-        case .chats: push(&chatsPath)
-        case .bots: push(&botsPath)
-        case .scheduled: push(&scheduledPath)
+        case .chats: apply(&chatsPath, chatsLedger)
+        case .bots: apply(&botsPath, botsLedger)
+        case .scheduled: apply(&scheduledPath, scheduledLedger)
         case .settings: break
         }
     }
@@ -168,9 +185,13 @@ struct ChatScreen: View {
     let target: ChatTarget
     let session: AppSession
     @State private var holder = ChatModelHolder()
+    @Environment(\.chatStack) private var stack
 
     var body: some View {
-        ChatView(model: holder.model { session.makeChatViewModel(for: target) })
+        let model = holder.model { session.makeChatViewModel(for: target) }
+        // Reported once per screen: the first evaluation is the push, so the stack is as deep as this screen sits.
+        stack?.register(holder) { [weak model] in model?.storedSessionID }
+        return ChatView(model: model)
     }
 }
 

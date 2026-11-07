@@ -31,7 +31,7 @@ struct ForkBanner: View {
 
     var body: some View {
         if let parent = model.forkParent {
-            Button { openChat(.session(parent.summary)) } label: {
+            Button { openChat.revealOrReplace(.session(parent.summary)) } label: {
                 HStack(spacing: Theme.Spacing.s) {
                     Image(systemName: "arrow.triangle.branch").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                     label(of: parent).font(.footnote).lineLimit(1)

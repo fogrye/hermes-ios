@@ -104,8 +104,8 @@ enum MarkdownParseCache {
     private final class CacheBox: @unchecked Sendable { // guarded by NSCache's internal locking (the only stored state)
         let cache: NSCache<NSString, ParsedMarkdown> = {
             let cache = NSCache<NSString, ParsedMarkdown>()
-            cache.countLimit = 256
-            cache.totalCostLimit = 8 * 1024 * 1024
+            cache.countLimit = 1024
+            cache.totalCostLimit = 16 * 1024 * 1024
             return cache
         }()
     }

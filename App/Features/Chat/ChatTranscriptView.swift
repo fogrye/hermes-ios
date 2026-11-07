@@ -91,10 +91,13 @@ struct ChatTranscriptView: View {
 
     private func transcript(_ rows: [ChatRow], hasEarlier: Bool) -> some View {
         let retryID = retryNoticeID(in: rows)
+        let entries = model.entries
         return ScrollView {
-            LazyVStack(alignment: .leading, spacing: Theme.Spacing.l) {
-                ForEach(rows) { rowView($0, retryID: retryID) }
-                statusLine
+            // No spacing of the stack's own: every entry carries the space above it (`TranscriptEntry.gap`), so that the blocks
+            // of one reply sit closer together than separate rows.
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(entries) { entryView($0, retryID: retryID) }
+                statusLine(hasRows: !entries.isEmpty)
             }
             .padding(.horizontal, Theme.Spacing.l)
             .padding(.top, Theme.Spacing.s)
@@ -149,22 +152,41 @@ struct ChatTranscriptView: View {
         .accessibilityIdentifier("chat.transcript")
     }
 
-    private func rowView(_ row: ChatRow, retryID: String?) -> some View {
-        ChatRowView(
-            row: row, expansion: model.presentation.expansion(of: row),
-            isAnswering: Self.isAnswering(row, in: model.answeringRequestIDs),
-            offersRetry: row.id == retryID, animatesIn: model.presentation.freshIDs.contains(row.id),
-            isLanding: row.id == anchorRowID, canRewind: model.canRewind,
-            actions: actions
-        )
-        .equatable()
+    @ViewBuilder
+    private func entryView(_ entry: TranscriptEntry, retryID: String?) -> some View {
+        switch entry.content {
+        case let .row(row):
+            ChatRowView(
+                row: row, expansion: model.presentation.expansion(of: row),
+                isAnswering: Self.isAnswering(row, in: model.answeringRequestIDs),
+                offersRetry: row.id == retryID, animatesIn: model.presentation.freshIDs.contains(row.id),
+                isLanding: row.id == anchorRowID, canRewind: model.canRewind,
+                actions: actions
+            )
+            .equatable()
+            .padding(.top, entry.gap)
+        case let .block(messageID, _, block, isStreaming):
+            // A tap on any block of a reply shows or hides the actions under it. The reply fades in with its first block;
+            // the blocks that follow while it streams just grow it, as text growing in one row did.
+            AssistantBlockRow(block: block, isStreaming: isStreaming)
+                .equatable()
+                .contentShape(.rect)
+                .onTapGesture { toggleExpanded("turn-\(messageID)") }
+                .fadesIn(active: entry.isReplyStart && model.presentation.freshIDs.contains(messageID))
+                .padding(.top, entry.gap)
+        }
+    }
+
+    private func toggleExpanded(_ id: String) {
+        withAnimation(.smooth(duration: 0.25)) { model.toggleExpanded(id) }
     }
 
     @ViewBuilder
-    private var statusLine: some View {
+    private func statusLine(hasRows: Bool) -> some View {
         if model.showsStatusLine {
             StatusLine(text: model.statusLabel, startedAt: model.transcript.turnStartedAt)
                 .fadesIn()
+                .padding(.top, hasRows ? TranscriptEntry.rowGap : 0)
         }
     }
 
