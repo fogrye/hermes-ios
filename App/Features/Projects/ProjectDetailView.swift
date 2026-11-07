@@ -88,7 +88,6 @@ struct ProjectDetailView: View {
         let project = ref.project
         let isDefault = projects.lists[ProjectsModel.key(ref.profile)]?.activeID == project.id
         return List {
-            header(project, isDefault: isDefault)
             Section {
                 if let nodeID = projects.nodeID(of: project) {
                     NavigationLink(value: ProjectRoute.chats(nodeID: nodeID)) {
@@ -103,6 +102,8 @@ struct ProjectDetailView: View {
                     }
                     .accessibilityIdentifier("project.newChat")
                 }
+            } header: {
+                header(project, isDefault: isDefault)
             }
             foldersSection(project)
             if projects.isGit(project) { worktreesSection(ref) }
@@ -118,24 +119,24 @@ struct ProjectDetailView: View {
     }
 
     private func header(_ project: ProjectInfo, isDefault: Bool) -> some View {
-        Section {
-            HStack(alignment: .top, spacing: Theme.Spacing.m) {
-                ProjectAvatar(color: project.color, glyph: project.icon, isGit: projects.isGit(project), size: 56)
-                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                    HStack {
-                        Text(project.name).font(.title3.weight(.semibold)).lineLimit(3)
-                        if isDefault { DefaultTag() }
-                    }
-                    if let description = project.description, !description.isEmpty {
-                        Text(description).font(.subheadline).foregroundStyle(.secondary)
-                    }
-                    if project.archived {
-                        Label("Archived", systemImage: "archivebox").font(.footnote).foregroundStyle(.secondary)
-                    }
+        HStack(spacing: Theme.Spacing.m) {
+            ProjectAvatar(color: project.color, glyph: project.icon, isGit: projects.isGit(project), size: 56)
+            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                HStack {
+                    Text(project.name).font(.title3.weight(.semibold)).lineLimit(3)
+                    if isDefault { DefaultTag() }
+                }
+                if let description = project.description, !description.isEmpty {
+                    Text(description).font(.subheadline).foregroundStyle(.secondary)
+                }
+                if project.archived {
+                    Label("Archived", systemImage: "archivebox").font(.footnote).foregroundStyle(.secondary)
                 }
             }
-            .listRowBackground(Color.clear)
         }
+        .foregroundStyle(.primary)
+        .textCase(nil)
+        .padding(.bottom, Theme.Spacing.s)
     }
 
     private func foldersSection(_ project: ProjectInfo) -> some View {
@@ -265,12 +266,13 @@ struct ProjectDetailView: View {
         case .clean:
             return "The checkout in “\(folder)” is deleted from the host. Its branch stays."
         case let .dirty(status):
-            var parts: [String] = []
-            if status.changed > 0 { parts.append("\(status.changed) changed") }
-            if status.untracked > 0 { parts.append("\(status.untracked) untracked") }
-            if status.conflicted > 0 { parts.append("\(status.conflicted) conflicted") }
-            return "“\(folder)” has \(parts.joined(separator: ", ")) file\(status.changed + status.untracked + status.conflicted == 1 ? "" : "s"). "
-                + "Removing it discards them."
+            // `changed` is every file git lists, untracked and conflicted ones included.
+            let total = max(status.changed, status.untracked + status.conflicted)
+            var detail: [String] = []
+            if status.untracked > 0 { detail.append("\(status.untracked) untracked") }
+            if status.conflicted > 0 { detail.append("\(status.conflicted) conflicted") }
+            let suffix = detail.isEmpty ? "" : " (\(detail.joined(separator: ", ")))"
+            return "“\(folder)” has \(total) changed file\(total == 1 ? "" : "s")\(suffix). Removing it discards them."
         case .refused:
             return "Hermes found changes in “\(folder)”. Removing it discards them."
         }

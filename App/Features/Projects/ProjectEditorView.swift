@@ -158,10 +158,17 @@ private struct ColorSwatches: View {
             swatch(nil, label: "No color")
             if let custom { swatch(custom, label: "Current color") }
             ForEach(ProjectAppearance.swatchHues, id: \.self) { hue in
-                swatch(ProjectAppearance.swatchCSS(hue: hue), label: "Hue \(hue)")
+                swatch(ProjectAppearance.swatchCSS(hue: hue), label: Self.hueName(hue))
             }
         }
         .padding(.vertical, Theme.Spacing.xs)
+    }
+
+    /// The nearest named colour of a swatch hue, for VoiceOver.
+    private static func hueName(_ hue: Int) -> String {
+        let names = ["Red", "Orange", "Yellow", "Lime", "Green", "Mint", "Cyan", "Blue", "Indigo", "Purple", "Magenta", "Pink"]
+        let index = (hue / 30) % names.count
+        return names[index]
     }
 
     private func swatch(_ css: String?, label: String) -> some View {
@@ -174,7 +181,7 @@ private struct ColorSwatches: View {
                     Circle().fill(ProjectAppearance.color(css))
                 } else {
                     Circle().fill(Color(.systemGray5))
-                    Image(systemName: "circle.slash").foregroundStyle(.secondary)
+                    if !selected { Image(systemName: "circle.slash").foregroundStyle(.secondary) }
                 }
                 if selected {
                     Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(css == nil ? Color.primary : .white)
@@ -205,7 +212,7 @@ private struct GlyphGrid: View {
             cell(nil, symbol: "circle.slash", label: "No icon")
             if let custom { cell(custom, symbol: "folder.fill", label: custom) }
             ForEach(ProjectAppearance.glyphs, id: \.name) { glyph in
-                cell(glyph.name, symbol: glyph.symbol, label: glyph.name)
+                cell(glyph.name, symbol: glyph.symbol, label: glyph.name.replacingOccurrences(of: "-", with: " ").capitalized)
             }
         }
         .padding(.vertical, Theme.Spacing.xs)
