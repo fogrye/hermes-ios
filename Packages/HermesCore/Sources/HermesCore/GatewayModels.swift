@@ -314,6 +314,10 @@ public struct ActiveSession: Hashable, Sendable {
 
     /// The session waits for the user's answer to an approval or clarify request.
     public var isAwaitingInput: Bool { status == "waiting" }
+
+    /// A turn runs in the session (`working`, or `streaming` for a watched run). A session waiting for an answer is
+    /// reported as `waiting` instead (see `isAwaitingInput`); `starting`, `resuming` and `idle` run no turn.
+    public var isRunningTurn: Bool { status == "working" || status == "streaming" }
 }
 
 public enum GatewayError: Error, Equatable, Sendable {

@@ -20,6 +20,18 @@ import SwiftUI
 final class AwaitingInput {
     /// Stored ids of the chats that wait for an answer.
     private(set) var storedIDs: Set<String> = []
+    /// Stored ids of the chats whose turn runs right now (`session.active_list`: `working` or `streaming`).
+    private(set) var workingIDs: Set<String> = []
+
+    /// `session.active_list` has answered (and nothing has failed since): the live status below is the truth. Before that,
+    /// or while the gateway cannot be asked, a list falls back to the server's `is_active`, which stays set for minutes
+    /// after a turn ended and for a turn that was interrupted.
+    private(set) var hasLiveStatus = false
+
+    /// Whether the chat's turn runs now: the live status once known, `serverActive` (the list's `is_active`) before.
+    func isWorking(_ storedID: String, serverActive: Bool) -> Bool {
+        hasLiveStatus ? workingIDs.contains(storedID) : serverActive
+    }
 
     /// Number of chats that wait for an answer (the Chats tab badge).
     var count: Int { storedIDs.count }
@@ -126,6 +138,8 @@ final class AwaitingInput {
         tracked = [:]
         runtimeToStored = [:]
         serverWaiting = []
+        workingIDs = []
+        hasLiveStatus = false
         publish()
     }
 
@@ -159,10 +173,19 @@ final class AwaitingInput {
             forget(tracked.values.map(\.request).filter {
                 $0.isWithdrawn(byQueueIDs: requestIDs, sessionID: event.sessionID)
             }.map(\.id))
+        case .messageStart:
+            guard let runtime = event.sessionID, !runtime.isEmpty, let stored = runtimeToStored[runtime] else {
+                requestRefresh()
+                return
+            }
+            workingIDs.insert(stored)
+            requestRefresh()
         case .messageComplete, .error:
-            // A finished turn cannot still wait for an answer.
+            // A finished turn cannot still wait for an answer, and no longer runs.
             guard let runtime = event.sessionID, !runtime.isEmpty else { return }
+            if let stored = runtimeToStored[runtime] { workingIDs.remove(stored) }
             dropRequests(ofRuntime: runtime)
+            requestRefresh()
         case let .sessionTitle(stored, _):
             if let runtime = event.sessionID, let stored, !runtime.isEmpty { runtimeToStored[runtime] = stored }
         default:
@@ -208,14 +231,17 @@ final class AwaitingInput {
         let ticket = live.beginFetch()
         let startedAt = counter
         guard let sessions = try? await gateway.activeSessions() else {
+            hasLiveStatus = false
             live.markLoaded()
             return
         }
         // Cancelled (sign-out), or a newer answer already landed.
         guard !Task.isCancelled, live.accept(ticket) else { return }
         var waiting: Set<String> = []
+        var working: Set<String> = []
         for session in sessions {
             runtimeToStored[session.runtimeID] = session.storedID
+            if session.isRunningTurn { working.insert(session.storedID) }
             if session.isAwaitingInput {
                 waiting.insert(session.storedID)
             } else {
@@ -226,6 +252,8 @@ final class AwaitingInput {
             }
         }
         serverWaiting = waiting
+        workingIDs = working
+        hasLiveStatus = true
         publish()
     }
 
