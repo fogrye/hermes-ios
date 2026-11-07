@@ -11,6 +11,24 @@ struct ProjectDetailView: View {
         var plan: ProjectCheckouts.RemovalPlan
 
         var id: String { worktree.id }
+
+        /// What the confirmation says. `GitStatus.changed` is every file git lists, untracked and conflicted ones included.
+        var message: String {
+            let folder = ProjectPath.lastComponent(worktree.path)
+            switch plan {
+            case .clean:
+                return "The checkout in “\(folder)” is deleted from the host. Its branch stays."
+            case let .dirty(status):
+                let total = max(status.changed, status.untracked + status.conflicted)
+                var detail: [String] = []
+                if status.untracked > 0 { detail.append("\(status.untracked) untracked") }
+                if status.conflicted > 0 { detail.append("\(status.conflicted) conflicted") }
+                let suffix = detail.isEmpty ? "" : " (\(detail.joined(separator: ", ")))"
+                return "“\(folder)” has \(total) changed file\(total == 1 ? "" : "s")\(suffix). Removing it discards them."
+            case .refused:
+                return "Hermes found changes in “\(folder)”. Removing it discards them."
+            }
+        }
     }
 
     /// A line of the worktree list: from the project tree on the first frame, from the host's checkout list once read.
@@ -71,7 +89,7 @@ struct ProjectDetailView: View {
                 remove(pending)
             }
         } message: { pending in
-            Text(removalMessage(pending))
+            Text(pending.message)
         }
         .confirmationDialog("Delete project?", isPresented: $confirmingDelete, titleVisibility: .visible) {
             Button("Delete Project", role: .destructive) { deleteProject() }
@@ -258,24 +276,6 @@ struct ProjectDetailView: View {
     private var removalTitle: String {
         guard let removal else { return "Remove worktree?" }
         return "Remove “\(removal.worktree.title)”?"
-    }
-
-    private func removalMessage(_ pending: PendingRemoval) -> String {
-        let folder = ProjectPath.lastComponent(pending.worktree.path)
-        switch pending.plan {
-        case .clean:
-            return "The checkout in “\(folder)” is deleted from the host. Its branch stays."
-        case let .dirty(status):
-            // `changed` is every file git lists, untracked and conflicted ones included.
-            let total = max(status.changed, status.untracked + status.conflicted)
-            var detail: [String] = []
-            if status.untracked > 0 { detail.append("\(status.untracked) untracked") }
-            if status.conflicted > 0 { detail.append("\(status.conflicted) conflicted") }
-            let suffix = detail.isEmpty ? "" : " (\(detail.joined(separator: ", ")))"
-            return "“\(folder)” has \(total) changed file\(total == 1 ? "" : "s")\(suffix). Removing it discards them."
-        case .refused:
-            return "Hermes found changes in “\(folder)”. Removing it discards them."
-        }
     }
 
     // MARK: Actions

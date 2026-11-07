@@ -268,6 +268,15 @@ struct ProjectsManagerTests {
         #expect(h.service.state.withLock { $0.worktreeRemovals.map(\.force) } == [true])
     }
 
+    @Test func theRemovalMessageCountsEachDirtyFileOnce() {
+        let tree = GitWorktree(path: "/r/atlas-wt", branch: "login")
+        // The host's `changed` already includes the untracked and conflicted files.
+        let one = ProjectDetailView.PendingRemoval(worktree: tree, plan: .dirty(GitStatus(changed: 1, untracked: 1)))
+        #expect(one.message == "“atlas-wt” has 1 changed file (1 untracked). Removing it discards them.")
+        let three = ProjectDetailView.PendingRemoval(worktree: tree, plan: .dirty(GitStatus(changed: 3, untracked: 1, conflicted: 1)))
+        #expect(three.message == "“atlas-wt” has 3 changed files (1 untracked, 1 conflicted). Removing it discards them.")
+    }
+
     @Test func aWorktreeTheHostCallsDirtyAfterACleanStatusAsksAgainWithoutAnError() async {
         let h = await loaded()
         let checkouts = ProjectCheckouts(projects: h.model, repoPath: "/r/atlas")
