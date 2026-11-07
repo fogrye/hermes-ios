@@ -29,7 +29,7 @@ struct RoomView: View {
         .navigationTitle(model.title)
         .navigationSubtitle(model.statusLine)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarVisibility(.hidden, for: .tabBar)
+        .hidesTabBar()
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Details", systemImage: "info.circle") { showsDetails = true }

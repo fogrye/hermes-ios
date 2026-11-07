@@ -33,7 +33,7 @@ struct ChatView: View {
             .animation(.smooth(duration: 0.25), value: model.controls.goal)
             .sheet(isPresented: Bindable(model.controls).showsGoal) { GoalSheet(model: model) }
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarVisibility(.hidden, for: .tabBar)
+            .hidesTabBar()
             .navigationTitle(model.title)
             .toolbar { toolbar }
             .toast($toast)
