@@ -70,6 +70,11 @@ final class Preferences {
         didSet { defaults.set(busySend.rawValue, forKey: Key.busySend) }
     }
 
+    /// What Return does on a hardware keyboard (the composer reads the same key through `@AppStorage`).
+    var returnKey: ReturnKeyMode {
+        didSet { defaults.set(returnKey.rawValue, forKey: ReturnKeyMode.storageKey) }
+    }
+
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         showReasoning = defaults.object(forKey: Key.showReasoning) as? Bool ?? true
@@ -77,5 +82,6 @@ final class Preferences {
         dictationEngine = defaults.string(forKey: Key.dictationEngine).flatMap(DictationEngine.init(rawValue:)) ?? .onDevice
         liveActivitiesEnabled = defaults.object(forKey: Key.liveActivitiesEnabled) as? Bool ?? true
         busySend = defaults.string(forKey: Key.busySend).flatMap(BusySendBehavior.init(rawValue:)) ?? .deliverNow
+        returnKey = defaults.string(forKey: ReturnKeyMode.storageKey).flatMap(ReturnKeyMode.init(rawValue:)) ?? .default
     }
 }

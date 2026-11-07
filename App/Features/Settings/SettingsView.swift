@@ -51,16 +51,24 @@ struct SettingsView: View {
                     }
                 }
                 .accessibilityIdentifier("settings.busySend")
+                Picker("Return key (hardware keyboard)", selection: $preferences.returnKey) {
+                    ForEach(ReturnKeyMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                .accessibilityIdentifier("settings.returnKey")
             } header: {
                 Text("Chat")
             } footer: {
                 Text(
                     "While a reply is running, a button next to Send always adds your message to the queue. "
-                        + "Queued messages go out when the reply ends."
+                        + "Queued messages go out when the reply ends. \(preferences.returnKey.detail)"
                 )
             }
 
             LiveActivitySettingsSection(preferences: preferences)
+
+            LinkOpeningSettingsSection()
 
             Section {
                 editModelsRow
@@ -68,8 +76,6 @@ struct SettingsView: View {
                 Text("Models")
             } footer: {
                 Text("Choose which models the pickers list. This stays on this iPhone.")
-            LinkOpeningSettingsSection()
-
             }
 
             Section("About") {

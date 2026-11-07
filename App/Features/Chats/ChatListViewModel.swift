@@ -45,6 +45,9 @@ final class ChatListViewModel {
     private(set) var isSearchingServer = false
     var toast: ToastMessage?
 
+    /// Bumped by ⌘K / ⌘F: the list opens its search field.
+    var searchRequests = 0
+
     var searchText = "" {
         didSet { if searchText != oldValue { searchTextDidChange() } }
     }

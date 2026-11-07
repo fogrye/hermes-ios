@@ -10,7 +10,8 @@ import SwiftUI
 struct DraftField: View {
     @Bindable var model: ComposerViewModel
     var isFocused: FocusState<Bool>.Binding
-    let onTab: () -> Bool
+    /// Hardware keys the composer reacts to (Return, Tab, arrows, Escape): the view decides, see `ComposerKeyRouter`.
+    let onKey: (KeyPress) -> KeyPress.Result
 
     @State private var text = AttributedString()
     @State private var selection = AttributedTextSelection()
@@ -31,7 +32,9 @@ struct DraftField: View {
                     .focused(isFocused)
                     .padding(.horizontal, -Self.linePadding)
                     .padding(.vertical, -Self.slack)
-                    .onKeyPress(.tab) { onTab() ? .handled : .ignored }
+                    // Return is acted on once per press; the arrows repeat while held.
+                    .onKeyPress(keys: [.return, .tab, .escape], phases: .down) { onKey($0) }
+                    .onKeyPress(keys: [.upArrow, .downArrow], phases: [.down, .repeat]) { onKey($0) }
                     .accessibilityLabel("Message")
                     .accessibilityIdentifier("composer.text")
             }

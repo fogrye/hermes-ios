@@ -16,6 +16,9 @@ struct MainTabView: View {
     @State private var scheduledPath = NavigationPath()
     @State private var newAgentSeed: NewAgentSeed?
     @State private var newRoomModel: NewRoomViewModel?
+    @State private var showsAgentPicker = false
+    @State private var showsShortcuts = false
+    @State private var shellKeys = ShellKeyActions()
     /// What each tab's stack shows (see `ChatStackLedger`).
     @State private var chatsLedger = ChatStackLedger()
     @State private var botsLedger = ChatStackLedger()
@@ -95,6 +98,7 @@ struct MainTabView: View {
             chatsLedger.depthOfStack = { [$chatsPath] in $chatsPath.wrappedValue.count }
             botsLedger.depthOfStack = { [$botsPath] in $botsPath.wrappedValue.count }
             scheduledLedger.depthOfStack = { [$scheduledPath] in $scheduledPath.wrappedValue.count }
+            installShellKeys()
         }
         .onChange(of: scenePhase) { _, phase in
             session.scenePhaseChanged(isActive: phase == .active)
@@ -103,6 +107,13 @@ struct MainTabView: View {
         .onOpenURL { openLink($0) }
         // A share that waited while the app was signed out or closed.
         .task { openShare(id: nil) }
+        .focusedSceneValue(\.shellKeys, shellKeys)
+        .sheet(isPresented: $showsAgentPicker) {
+            NewChatAgentSheet(agents: NewChatAgentSheet.ordered(session.bots.bots)) { bot in
+                startChat(profile: bot.name)
+            }
+        }
+        .sheet(isPresented: $showsShortcuts) { ShortcutListView() }
         .environment(\.connectionStatus, session.status)
         .environment(\.awaitingInput, session.awaitingInput)
         .environment(\.chatPreviews, session.transcripts.previews)
@@ -122,6 +133,36 @@ struct MainTabView: View {
         }
         .sheet(isPresented: Binding(get: { newRoomModel != nil }, set: { if !$0 { newRoomModel = nil } })) {
             if let model = newRoomModel { NewRoomView(model: model) }
+        }
+    }
+
+    // MARK: Hardware keyboard
+
+    /// Installed once in `onAppear`; the scene value keeps one identity (see `ShellKeyActions`).
+    private func installShellKeys() {
+        shellKeys.newChat = { startChat(profile: nil) }
+        shellKeys.newChatWithAgent = { showsAgentPicker = true }
+        shellKeys.searchChats = { searchChats() }
+        shellKeys.select = { selection = $0 }
+        shellKeys.showShortcuts = { showsShortcuts = true }
+    }
+
+    /// ⌘N / ⇧⌘N: a new chat on the Chats tab, on top of the list.
+    private func startChat(profile: String?) {
+        selection = .chats
+        chatsPath = NavigationPath()
+        chatsPath.append(ChatTarget.newChat(profile: profile))
+    }
+
+    /// ⌘K / ⌘F: back to the Chats list with its search field open.
+    private func searchChats() {
+        let wasDeep = selection != .chats || !chatsPath.isEmpty
+        selection = .chats
+        chatsPath = NavigationPath()
+        Task {
+            // Let the list come back before the field opens.
+            if wasDeep { try? await Task.sleep(for: .milliseconds(400)) }
+            session.chatList.searchRequests += 1
         }
     }
 

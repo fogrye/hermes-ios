@@ -12,6 +12,7 @@ struct ChatListView: View {
     @State private var deleting: SessionSummary?
     /// Ages and date sections are recomputed every minute (and on midnight rollover) by `minuteClock`.
     @State private var now = Date()
+    @State private var isSearching = false
     /// The line counts of the rows on screen: a row keeps its height while it is visible.
     @State private var shapes = RowShapes<SessionKey, SessionRowShape>()
     @Environment(\.awaitingInput) private var awaitingInput
@@ -24,7 +25,11 @@ struct ChatListView: View {
             .navigationTitle("Chats")
             // `.always` plus a large title left the title collapsed (inline, the list 52 pt too high) on some cold launches;
             // the field under the large title scrolls away with the list instead.
-            .searchable(text: $model.searchText, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Search sessions")
+            .searchable(
+                text: $model.searchText, isPresented: $isSearching, placement: .navigationBarDrawer(displayMode: .automatic),
+                prompt: "Search sessions"
+            )
+            .onChange(of: model.searchRequests) { isSearching = true }
             .overlay(alignment: .bottomTrailing) { newChatButton }
             .contentMargins(.bottom, 72, for: .scrollContent)
             .task { await model.revalidate() }

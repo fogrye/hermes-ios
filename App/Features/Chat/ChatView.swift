@@ -16,6 +16,8 @@ struct ChatView: View {
     @State private var renameText = ""
     @State private var isConfirmingDelete = false
     @State private var showsContext = false
+    /// Published to the menu commands; one object for the life of the screen (see `ChatKeyActions`).
+    @State private var keys = ChatKeyActions()
 
     var body: some View {
         ChatTranscriptView(model: model, viewing: $viewing)
@@ -75,6 +77,9 @@ struct ChatView: View {
                 Text(confirmationMessage(for: confirmation))
             }
             .background { DraftPersistence(composer: model.composer, save: model.saveDraft) }
+            .focusedSceneValue(\.chatKeys, keys)
+            .onAppear(perform: installKeys)
+            .background { escapeShortcut }
             .toolbarVisibility(viewing == nil ? .automatic : .hidden, for: .navigationBar)
             .statusBarHidden(viewing != nil)
             .overlay {
@@ -137,8 +142,40 @@ struct ChatView: View {
         ComposerActions(
             send: model.send, queue: model.queueDraft, stop: model.stop, cancelEdit: model.cancelEdit,
             editQueued: model.editQueued, deleteQueued: model.deleteQueued, sendQueuedNow: model.sendQueuedNow,
-            resumeQueue: model.resumeQueue, dismissSide: model.dismissSideTask(id:)
+            resumeQueue: model.resumeQueue, dismissSide: model.dismissSideTask(id:),
+            lastSentText: { model.lastSentUserMessage?.text }
         )
+    }
+
+    // MARK: Hardware keyboard
+
+    /// ⌘W closes the chat (the image viewer first, when it is open), ⌘. stops the reply, ⌘R runs the last turn again.
+    /// Installed once: the closures read the live `@State` and the model, so they never go stale.
+    private func installKeys() {
+        keys.close = { closeTopmost() }
+        keys.stop = { if model.isRunningMirror { model.stop() } }
+        keys.regenerate = { model.retryLastTurn() }
+        keys.send = { model.send() }
+    }
+
+    private func closeTopmost() {
+        if viewing != nil { viewing = nil } else { dismiss() }
+    }
+
+    /// A sheet, dialog or alert of this screen is up: Escape belongs to it, not to the chat.
+    private var hasModal: Bool {
+        showsContext || model.controls.showsGoal || model.controls.commandOutput != nil || isConfirmingControl.wrappedValue
+            || isRenaming || isConfirmingDelete
+    }
+
+    /// Escape closes the chat (the image viewer first). Its button has no size and no look; it only owns the key.
+    private var escapeShortcut: some View {
+        Button("Close", action: closeTopmost)
+            .keyboardShortcut(.escape, modifiers: [])
+            .disabled(hasModal)
+            .frame(width: 1, height: 1)
+            .opacity(0.01)
+            .allowsHitTesting(false)
     }
 
     private var commandOutput: Binding<CommandOutput?> {

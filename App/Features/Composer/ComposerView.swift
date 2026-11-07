@@ -17,6 +17,9 @@ struct ComposerView: View {
     @State private var showsModelPicker = false
     @State private var showsFileImporter = false
     @Environment(\.openURL) private var openURL
+    @AppStorage(ReturnKeyMode.storageKey) private var returnKey = ReturnKeyMode.default
+    /// The suggestion the arrow keys are on (hardware keyboard); Tab and Return take it.
+    @State private var highlightedSuggestion: ComposerSuggestion.ID?
 
     private static let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
 
@@ -53,7 +56,7 @@ struct ComposerView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             if let suggestions = model.suggestions, suggestions.isVisible, model.dictationState == .idle {
-                SuggestionList(items: suggestions.items, onPick: accept)
+                SuggestionList(items: suggestions.items, highlighted: highlightedSuggestion, onPick: accept)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             VStack(spacing: Theme.Spacing.s) {
@@ -84,6 +87,9 @@ struct ComposerView: View {
         .animation(.smooth(duration: 0.25), value: showsQueueButton)
         .animation(.smooth(duration: 0.2), value: model.suggestions?.items.count ?? 0)
         .onChange(of: model.modelPickerRequests) { showsModelPicker = true }
+        .onChange(of: model.suggestions?.items.map(\.id) ?? []) { _, ids in
+            if let highlightedSuggestion, !ids.contains(highlightedSuggestion) { self.highlightedSuggestion = nil }
+        }
         .sheet(isPresented: $showsModelPicker) {
             if let controls = model.modelControls {
                 ModelPickerSheet(
@@ -147,7 +153,7 @@ struct ComposerView: View {
         case .idle:
             HStack(alignment: .bottom, spacing: Theme.Spacing.s) {
                 attachMenu
-                DraftField(model: model, isFocused: $isFocused, onTab: acceptFirstSuggestion)
+                DraftField(model: model, isFocused: $isFocused, onKey: handleKey)
                 if showsQueueButton { queueButton }
                 primaryButton
             }
@@ -242,11 +248,52 @@ struct ComposerView: View {
         isFocused = true
     }
 
-    /// Tab on a hardware keyboard takes the top suggestion.
-    private func acceptFirstSuggestion() -> Bool {
-        guard let first = model.suggestions?.items.first else { return false }
-        accept(first)
-        return true
+    // MARK: Hardware keys
+
+    /// A hardware key in the field: `ComposerKeyRouter` decides, this applies the answer. `.ignored` leaves the key to the
+    /// text editor (Shift-Return's new line, Up and Down inside text); the on-screen keyboard never gets here.
+    private func handleKey(_ press: KeyPress) -> KeyPress.Result {
+        let key: ComposerKey
+        switch press.key {
+        case .return: key = .return
+        case .tab: key = .tab
+        case .upArrow: key = .up
+        case .downArrow: key = .down
+        case .escape: key = .escape
+        default: return .ignored
+        }
+        let items = model.suggestions?.items ?? []
+        let context = ComposerKeyContext(
+            mode: returnKey,
+            canSend: model.isSendEnabled,
+            draftIsEmpty: !model.hasDraftText,
+            hasAttachments: !model.attachments.isEmpty || model.loadingAttachmentCount > 0,
+            isEditing: controls.editing != nil,
+            suggestionCount: model.dictationState == .idle ? items.count : 0,
+            highlighted: items.firstIndex { $0.id == highlightedSuggestion },
+            lastSent: actions.lastSentText
+        )
+        switch ComposerKeyRouter.action(for: key, modifiers: press.modifiers, context: context) {
+        case .system:
+            return .ignored
+        case .swallow:
+            break
+        case .send:
+            // A word still being composed (marked text) is confirmed by the key, not sent.
+            if !HardwareKeyboard.commitMarkedText() { actions.send() }
+        case let .acceptSuggestion(index):
+            accept(items[index])
+        case let .moveHighlight(move):
+            let current = items.firstIndex { $0.id == highlightedSuggestion }
+            highlightedSuggestion = SuggestionCursor.moved(move, from: current, count: items.count).map { items[$0].id }
+        case .dismissSuggestions:
+            model.suggestions?.dismiss(draft: model.draft)
+        case let .recall(text):
+            model.draft = text
+        case .cancelEdit:
+            actions.cancelEdit()
+        }
+        return .handled
     }
 
     private func background(for action: ComposerViewModel.PrimaryAction) -> AnyShapeStyle {

@@ -15,6 +15,8 @@ struct ComposerActions {
     var resumeQueue: () -> Void
     /// Stops waiting for a running side task (its card goes, a late result is dropped).
     var dismissSide: (String) -> Void
+    /// The text of the newest message this chat sent (Up in an empty composer brings it back).
+    var lastSentText: () -> String? = { nil }
 }
 
 // MARK: - Suggestions
@@ -22,6 +24,8 @@ struct ComposerActions {
 /// The native suggestion list above the composer: slash commands and skills, their arguments, `@` references.
 struct SuggestionList: View {
     let items: [ComposerSuggestion]
+    /// The row the arrow keys are on; Tab and Return take it.
+    var highlighted: ComposerSuggestion.ID?
     let onPick: (ComposerSuggestion) -> Void
 
     private static let maxHeight: CGFloat = 264
@@ -40,26 +44,32 @@ struct SuggestionList: View {
 
     var body: some View {
         let groups = groups
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(groups, id: \.title) { group in
-                    if groups.count > 1 {
-                        Text(group.title)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .textCase(.uppercase)
-                            .padding(.horizontal, Theme.Spacing.l)
-                            .padding(.top, Theme.Spacing.s)
-                            .padding(.bottom, Theme.Spacing.xs)
-                    }
-                    ForEach(group.items) { item in
-                        SuggestionRow(item: item) { onPick(item) }
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(groups, id: \.title) { group in
+                        if groups.count > 1 {
+                            Text(group.title)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .textCase(.uppercase)
+                                .padding(.horizontal, Theme.Spacing.l)
+                                .padding(.top, Theme.Spacing.s)
+                                .padding(.bottom, Theme.Spacing.xs)
+                        }
+                        ForEach(group.items) { item in
+                            SuggestionRow(item: item, isHighlighted: item.id == highlighted) { onPick(item) }
+                                .id(item.id)
+                        }
                     }
                 }
+                .padding(.vertical, Theme.Spacing.xs)
             }
-            .padding(.vertical, Theme.Spacing.xs)
+            .scrollBounceBehavior(.basedOnSize)
+            .onChange(of: highlighted) { _, id in
+                if let id { proxy.scrollTo(id) }
+            }
         }
-        .scrollBounceBehavior(.basedOnSize)
         .frame(maxHeight: Self.maxHeight)
         .fixedSize(horizontal: false, vertical: true)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -71,6 +81,7 @@ struct SuggestionList: View {
 
 private struct SuggestionRow: View {
     let item: ComposerSuggestion
+    var isHighlighted = false
     let action: () -> Void
 
     var body: some View {
@@ -110,10 +121,12 @@ private struct SuggestionRow: View {
             .padding(.vertical, Theme.Spacing.s)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(.rect)
+            .background(isHighlighted ? Color.accentColor.opacity(0.18) : .clear)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(item.summary.isEmpty ? item.title : "\(item.title), \(item.summary)")
         .accessibilityIdentifier("composer.suggestion.\(item.title)")
+        .accessibilityAddTraits(isHighlighted ? .isSelected : [])
     }
 
     static func symbol(for kind: ComposerSuggestion.Kind) -> String {

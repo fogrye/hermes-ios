@@ -13,5 +13,6 @@ struct HermesApp: App {
                 Color.clear
             }
         }
+        .commands { KeyboardCommands() }
     }
 }
