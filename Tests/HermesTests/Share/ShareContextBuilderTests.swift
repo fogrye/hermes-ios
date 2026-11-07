@@ -5,6 +5,7 @@ import Testing
 @testable import Hermes
 
 @Suite("Share sheet snapshot")
+@MainActor
 struct ShareContextBuilderTests {
     private func bot(_ name: String, isDefault: Bool = false) -> BotProfile {
         BotProfile(name: name, isDefault: isDefault)

@@ -274,10 +274,11 @@ struct ChatIdentityTests {
         #expect(dashboard.calls.filter { $0.hasPrefix("media(") }.count == 1)
     }
 
-    @Test("the staged image is the bubble's preview: the original data, not a thumbnail")
+    @Test("the staged attachment is the bubble's preview: the original data, not a thumbnail; a document keeps it for Quick Look")
     func previewKeepsTheOriginal() {
         let preview = ChatViewModel.preview(of: Fixture.image("a.jpg"))
         #expect(preview.kind == .image && preview.localPreview == Data([1, 2, 3]))
-        #expect(ChatViewModel.preview(of: Fixture.file()).localPreview == nil)
+        let document = ChatViewModel.preview(of: Fixture.file())
+        #expect(document.kind == .file && document.localPreview == Data("hello".utf8))
     }
 }
