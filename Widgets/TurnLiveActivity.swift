@@ -79,7 +79,8 @@ extension TurnActivityAttributes.ContentState.Phase {
     }
 }
 
-/// The agent's round avatar from the shared container, or its initial on a color until the file is there.
+/// The agent's avatar from the shared container, drawn as the app rendered it (its own shape, a photo in a rounded
+/// square, transparent outside), or its initial on a color until the file is there.
 struct TurnAvatar: View {
     let state: TurnActivityAttributes.ContentState
     let size: CGFloat
@@ -89,7 +90,7 @@ struct TurnAvatar: View {
             if let image = Self.image(named: state.avatarFile) {
                 Image(uiImage: image)
                     .resizable()
-                    .scaledToFill()
+                    .scaledToFit()
             } else {
                 ZStack {
                     Color.indigo
@@ -97,10 +98,10 @@ struct TurnAvatar: View {
                         .font(.system(size: size * 0.44, weight: .semibold, design: .rounded))
                         .foregroundStyle(.white)
                 }
+                .clipShape(Circle())
             }
         }
         .frame(width: size, height: size)
-        .clipShape(Circle())
         .accessibilityHidden(true)
     }
 

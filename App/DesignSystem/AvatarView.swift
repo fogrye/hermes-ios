@@ -16,10 +16,25 @@ enum AvatarThumbnail {
         else { return nil }
         return UIImage(cgImage: thumbnail)
     }
+
+    /// Desktop stores a 160 × 160 px PNG of every generated face or shape as the agent's server-side picture (for notices
+    /// and other devices). It is not a photo: the shape is drawn from its look instead. (Desktop's `isBackfilledFacePng`.)
+    nonisolated static func isFaceRaster(_ data: Data) -> Bool {
+        let signature: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+        guard data.count >= 24, data.prefix(8).elementsEqual(signature) else { return false }
+        let bytes = [UInt8](data[data.startIndex + 16..<data.startIndex + 24])
+        func value(_ offset: Int) -> UInt32 { bytes[offset..<offset + 4].reduce(0) { $0 << 8 | UInt32($1) } }
+        return value(0) == 160 && value(4) == 160
+    }
 }
 
 /// An agent's avatar: its picture when there is one, otherwise a colored shape (Desktop's circle, squircle, pill, triangle,
 /// hexagon, cloud, drop or a generated face) carrying an emoji or the name's initials.
+///
+/// A picture is drawn alone in a rounded square, as Desktop does: nothing sits behind it, so a transparent PNG shows the
+/// row's own background and never the agent's color, initials or eyes. While a picture is on its way (`hasPhoto`, no
+/// `image` yet) a neutral rounded square stands in, so the real picture fades in over it instead of replacing a loud
+/// colored placeholder.
 struct AvatarView: View {
     var name: String
     var image: UIImage?
@@ -30,6 +45,8 @@ struct AvatarView: View {
     var emoji: String?
     /// What the default color and a generated face's body derive from (the profile name); `name` when empty.
     var seed = ""
+    /// The agent has a picture, loaded or not.
+    var hasPhoto = false
 
     init(
         name: String,
@@ -38,7 +55,8 @@ struct AvatarView: View {
         size: CGFloat = 44,
         shape: AvatarShape = .circle,
         emoji: String? = nil,
-        seed: String = ""
+        seed: String = "",
+        hasPhoto: Bool = false
     ) {
         self.name = name
         self.image = image
@@ -47,37 +65,44 @@ struct AvatarView: View {
         self.shape = shape
         self.emoji = emoji
         self.seed = seed
+        self.hasPhoto = hasPhoto
     }
 
     init(name: String, image: UIImage?, look: AvatarLook, size: CGFloat = 44) {
-        self.init(name: name, image: image, color: look.color, size: size, shape: look.shape, emoji: look.emoji, seed: look.seed)
+        self.init(
+            name: name, image: image, color: look.color, size: size, shape: look.shape, emoji: look.emoji, seed: look.seed,
+            hasPhoto: look.hasPhoto
+        )
     }
 
     init(badge: AgentBadge, size: CGFloat) {
         self.init(
-            name: badge.name, image: badge.image, color: badge.color, size: size, shape: badge.shape, emoji: badge.emoji, seed: badge.seed
+            name: badge.name, image: badge.image, color: badge.color, size: size, shape: badge.shape, emoji: badge.emoji,
+            seed: badge.seed, hasPhoto: badge.hasPhoto
         )
     }
 
     private var outlineSeed: String { seed.isEmpty ? name : seed }
+    private var showsPhoto: Bool { image != nil || hasPhoto }
     /// A picture always sits in a rounded square, as in Desktop.
-    private var outline: AvatarOutline { AvatarOutline(shape: image == nil ? shape : .squircle, seed: outlineSeed) }
+    private var outline: AvatarOutline { AvatarOutline(shape: showsPhoto ? .squircle : shape, seed: outlineSeed) }
 
     var body: some View {
-        // The colored shape is always there; the picture fades in over it once it has decoded (no jump).
         ZStack {
-            (color ?? Color.avatarColor(for: outlineSeed))
-            glyph
             if let image {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFill()
-                    .transition(.opacity)
+            } else if hasPhoto {
+                Color.primary.opacity(0.06)
+            } else {
+                (color ?? Color.avatarColor(for: outlineSeed))
+                glyph
             }
         }
         .frame(width: size, height: size)
         .clipShape(outline)
-        .overlay(outline.stroke(.primary.opacity(0.08), lineWidth: 0.5))
+        .overlay { if !showsPhoto { outline.stroke(.primary.opacity(0.08), lineWidth: 0.5) } }
         .animation(.easeOut(duration: 0.2), value: image != nil)
         .accessibilityHidden(true)
     }
@@ -97,13 +122,34 @@ struct AvatarView: View {
         }
     }
 
-    /// The two eyes of a generated face.
+    /// The two eyes of a generated face: Desktop's blobatar draws two tall, slightly tilted slits close together and no
+    /// mouth. They are dark on a light body and light on a dark one.
     private var eyes: some View {
-        HStack(spacing: size * 0.2) {
-            Circle().fill(Color.black.opacity(0.75)).frame(width: size * 0.13, height: size * 0.17)
-            Circle().fill(Color.black.opacity(0.75)).frame(width: size * 0.13, height: size * 0.17)
+        HStack(spacing: size * 0.1) {
+            Capsule().fill(eyeColor).frame(width: size * 0.085, height: size * 0.24).rotationEffect(.degrees(-3))
+            Capsule().fill(eyeColor).frame(width: size * 0.085, height: size * 0.24).rotationEffect(.degrees(3))
         }
-        .offset(y: -size * 0.02)
+        .offset(y: size * eyeLift)
+    }
+
+    private var eyeColor: Color {
+        let body = UIColor(color ?? Color.avatarColor(for: outlineSeed))
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0
+        body.getRed(&red, green: &green, blue: &blue, alpha: nil)
+        let luminance = 0.299 * red + 0.587 * green + 0.114 * blue
+        return luminance < 0.4 ? Color(white: 0.96, opacity: 0.95) : Color(white: 0.08, opacity: 0.88)
+    }
+
+    /// Bodies that carry their weight low (triangle, drop, cloud) get their eyes lower, as the flat shapes' glyphs.
+    private var eyeLift: CGFloat {
+        guard case let .face(faceSeed, kind) = shape else { return 0 }
+        switch kind ?? AvatarOutline.faceKind(for: faceSeed.isEmpty ? outlineSeed : faceSeed) {
+        case .triangle: return 0.1
+        case .droplet: return 0.08
+        case .cloud: return 0.04
+        case .nub: return 0.03
+        default: return 0
+        }
     }
 
     /// Triangles and drops carry their weight low: the glyph sits on the centroid.

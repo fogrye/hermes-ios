@@ -88,6 +88,9 @@ struct AvatarShapeTests {
         #expect(loading.shape == .squircle)
         let dropped = AvatarLook(BotProfile(name: "scout", hasAvatar: true, meta: BotMeta(imageKind: "shape", shape: "cloud")))
         #expect(dropped.shape == .cloud, "a removed photo leaves the stored shape")
+        #expect(loading.hasPhoto)
+        #expect(!dropped.hasPhoto)
+        #expect(!AvatarLook(BotProfile(name: "scout", meta: BotMeta(shape: "cloud"))).hasPhoto)
     }
 
     @Test func metadataDecodesTheNewFieldsAndToleratesOddOnes() throws {

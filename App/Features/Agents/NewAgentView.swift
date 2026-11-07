@@ -10,6 +10,7 @@ struct NewAgentView: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var photoItem: PhotosPickerItem?
+    @State private var previewImage: UIImage?
     @State private var isPickingModel = false
     @State private var showsAdvanced = false
     @FocusState private var focus: Field?
@@ -54,12 +55,16 @@ struct NewAgentView: View {
                 guard let item = photoItem else { return }
                 defer { photoItem = nil }
                 guard let data = try? await item.loadTransferable(type: Data.self),
-                      let jpeg = await AvatarImageEncoder.jpeg(from: data)
+                      let photo = await AvatarImageEncoder.encode(from: data)
                 else {
                     model.errorMessage = "Couldn't read that photo."
                     return
                 }
-                model.photo = jpeg
+                model.photo = photo.data
+                model.photoMimeType = photo.mimeType
+            }
+            .task(id: model.photo) {
+                previewImage = if let photo = model.photo { await AvatarThumbnail.make(from: photo) } else { nil }
             }
             .sheet(isPresented: $isPickingModel) {
                 ModelPickerSheet(
@@ -113,9 +118,10 @@ struct NewAgentView: View {
 
     private var preview: some View {
         AvatarView(
-            name: previewName, image: model.photo.flatMap(UIImage.init(data:)),
+            name: previewName, image: previewImage,
             color: model.colorHex.flatMap(Color.init(css:)), size: 72,
-            shape: model.shape ?? AvatarShape.defaultShape(for: model.name), emoji: model.emoji.nonEmpty, seed: model.name
+            shape: model.shape ?? AvatarShape.defaultShape(for: model.name), emoji: model.emoji.nonEmpty, seed: model.name,
+            hasPhoto: model.photo != nil
         )
     }
 

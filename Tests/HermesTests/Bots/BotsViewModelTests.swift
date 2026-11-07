@@ -130,6 +130,91 @@ struct BotsViewModelTests {
         #expect(!gateway.calls.contains { $0.hasPrefix("botAvatar") }, "nothing was fetched")
     }
 
+    /// A PNG of exactly `side` × `side` pixels (the renderer's default scale is the screen's).
+    private static func pixelPNG(side: CGFloat) -> Data {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).pngData { context in
+            UIColor.systemPink.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: side, height: side))
+        }
+    }
+
+    @Test func desktopsFaceRasterIsNotAPhotoSoTheShapeIsDrawn() async {
+        let (model, gateway, _) = makeModel([bot("face", hasAvatar: true)])
+        gateway.update { $0.avatars["face"] = Self.pixelPNG(side: 160) }
+        await model.loadIfNeeded()
+        await model.avatarLoadsFinished()
+        #expect(model.avatar(for: model.bots[0]) == nil, "the 160 px raster of a face is never drawn as a picture")
+        #expect(!model.bots[0].hasAvatar && !AvatarLook(model.bots[0]).hasPhoto, "the look falls back to the shape")
+
+        await model.refresh()
+        await model.avatarLoadsFinished()
+        #expect(!model.bots[0].hasAvatar, "a later list does not bring the raster back")
+        #expect(gateway.calls.filter { $0 == "botAvatar(face)" }.count == 1)
+    }
+
+    @Test func aPhotoOfAnyOtherSizeOrMarkedAsPhotoIsKept() async {
+        let marked = BotProfile(name: "marked", hasAvatar: true, meta: BotMeta(imageKind: "photo"))
+        let (model, gateway, _) = makeModel([bot("big", hasAvatar: true), marked])
+        gateway.update {
+            $0.avatars["big"] = Self.pixelPNG(side: 256)
+            $0.avatars["marked"] = Self.pixelPNG(side: 160)
+        }
+        await model.loadIfNeeded()
+        await model.avatarLoadsFinished()
+        #expect(model.avatarImage(named: "big") != nil)
+        #expect(model.avatarImage(named: "marked") != nil, "an agent the user gave a 160 px photo keeps it")
+    }
+
+    @Test func aShapeAgentsServerPictureIsNeverFetched() async {
+        let shape = BotProfile(name: "shape", hasAvatar: true, meta: BotMeta(imageKind: "shape"))
+        let (model, gateway, _) = makeModel([shape])
+        await model.loadIfNeeded()
+        await model.avatarLoadsFinished()
+        #expect(!gateway.calls.contains { $0.hasPrefix("botAvatar") })
+        #expect(!AvatarLook(model.bots[0]).hasPhoto)
+    }
+
+    @Test func aPhotoRemovedOnTheServerLeavesEveryScreen() async {
+        let (model, gateway, _) = makeModel([bot("with", hasAvatar: true)])
+        gateway.update { $0.avatars["with"] = Self.pixelPNG(side: 256) }
+        await model.loadIfNeeded()
+        await model.avatarLoadsFinished()
+        #expect(model.avatarImage(named: "with") != nil)
+
+        let removed = bot("with", hasAvatar: false)
+        gateway.update { $0.bots = [removed] }
+        await model.refresh()
+        #expect(model.avatarImage(named: "with") == nil, "no stale picture stays behind for a name that has none now")
+    }
+
+    @Test func aPhotoChangedElsewhereIsFetchedAgain() async throws {
+        func profile(_ revision: Int) -> BotProfile {
+            BotProfile(name: "with", hasAvatar: true, meta: BotMeta(imageKind: "photo"), metaRevision: revision)
+        }
+        let (model, gateway, _) = makeModel([profile(1)])
+        gateway.update { $0.avatars["with"] = Self.pixelPNG(side: 256) }
+        await model.loadIfNeeded()
+        await model.avatarLoadsFinished()
+        let first = try #require(model.avatarImage(named: "with"))
+
+        gateway.update {
+            $0.bots = [profile(2)]
+            $0.avatars["with"] = Self.pixelPNG(side: 300)
+        }
+        await model.refresh()
+        await model.avatarLoadsFinished()
+        #expect(model.avatarImage(named: "with") !== first)
+        #expect(gateway.calls.filter { $0 == "botAvatar(with)" }.count == 2)
+    }
+
+    @Test func faceRasterDetectionReadsTheHeader() {
+        #expect(AvatarThumbnail.isFaceRaster(Self.pixelPNG(side: 160)))
+        #expect(!AvatarThumbnail.isFaceRaster(Self.pixelPNG(side: 256)))
+        #expect(!AvatarThumbnail.isFaceRaster(Data([1, 2, 3])))
+    }
+
     @Test func malformedEmbeddedImageIsIgnored() {
         #expect(BotsViewModel.embeddedImage(bot("x", image: "not a data url")) == nil)
         #expect(BotsViewModel.embeddedImage(bot("x", image: "data:image/png;base64")) == nil)

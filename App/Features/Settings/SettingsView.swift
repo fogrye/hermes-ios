@@ -189,6 +189,8 @@ struct SettingsView: View {
         }
         .frame(minHeight: avatarSize)
         .padding(.vertical, Theme.Spacing.xs)
+        // The separator starts at the name column, whatever the avatar holds (see `BotRow`).
+        .alignmentGuide(.listRowSeparatorLeading) { [inset = avatarSize + Theme.Spacing.m] _ in inset }
         .accessibilityElement(children: .combine)
     }
 
@@ -235,6 +237,8 @@ private struct AgentSettingsRow: View {
         }
         .frame(minHeight: size)
         .padding(.vertical, Theme.Spacing.xs)
+        // The separator starts at the name column, whatever the avatar holds (see `BotRow`).
+        .alignmentGuide(.listRowSeparatorLeading) { [inset = size + Theme.Spacing.m] _ in inset }
         .accessibilityElement(children: .combine)
     }
 

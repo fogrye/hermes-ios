@@ -27,8 +27,9 @@ final class NewAgentViewModel {
     var shape: AvatarShape?
     /// An emoji shown instead of the initials.
     var emoji = ""
-    /// A chosen photo, already a downscaled JPEG.
+    /// A chosen photo, already downscaled (JPEG, or PNG when it has transparency).
     var photo: Data?
+    var photoMimeType = "image/jpeg"
 
     // MARK: Advanced
 
@@ -153,7 +154,7 @@ final class NewAgentViewModel {
         if newProfile.model != nil, !created.modelSet { leftOut.append("its model") }
         if let photo {
             do {
-                try await gateway.setProfileAvatar(name: name, imageData: photo, mimeType: AvatarImageEncoder.mimeType)
+                try await gateway.setProfileAvatar(name: name, imageData: photo, mimeType: photoMimeType)
             } catch {
                 leftOut.append("its photo")
             }

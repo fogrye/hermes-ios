@@ -99,15 +99,18 @@ struct AvatarLook: Equatable {
     var emoji: String?
     /// What the name-derived parts (default hue, face body) are computed from: the profile name, as in Desktop.
     var seed: String
+    /// The agent has a picture (loaded or still on its way): it is drawn alone in a rounded square.
+    var hasPhoto: Bool
 
     /// The violet Desktop gives the primary profile unless the user customised it.
     private static let primaryColor = Color(red: 0x8B / 255, green: 0x5C / 255, blue: 0xF6 / 255)
 
-    init(shape: AvatarShape, color: Color?, emoji: String? = nil, seed: String) {
+    init(shape: AvatarShape, color: Color?, emoji: String? = nil, seed: String, hasPhoto: Bool = false) {
         self.shape = shape
         self.color = color
         self.emoji = emoji
         self.seed = seed
+        self.hasPhoto = hasPhoto
     }
 
     init(_ bot: BotProfile) {
@@ -115,8 +118,8 @@ struct AvatarLook: Equatable {
         let primary = bot.name == "default" && meta?.custom != true
         seed = bot.name
         // A photo is drawn as a rounded square whatever the shape (Desktop does the same), also while it is on its way.
-        let hasPhoto = bot.hasAvatar && meta?.imageKind != "shape"
-        if hasPhoto || meta?.image != nil {
+        hasPhoto = bot.hasAvatar && meta?.imageKind != "shape" || meta?.image != nil
+        if hasPhoto {
             shape = .squircle
         } else if primary {
             shape = .squircle

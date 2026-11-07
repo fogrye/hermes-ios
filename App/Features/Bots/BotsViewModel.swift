@@ -28,8 +28,11 @@ final class BotsViewModel {
 
     @ObservationIgnored private let gateway: any GatewayServicing
     @ObservationIgnored private let live: LiveRefresh
-    /// Profiles whose avatar was already requested, so list refreshes do not refetch images.
-    @ObservationIgnored private var requestedAvatars: Set<String> = []
+    /// The metadata revision each profile's avatar was requested at (`-1` without revisions), so list refreshes do not
+    /// refetch images but a photo changed from another device (a new revision) is fetched again.
+    @ObservationIgnored private var requestedAvatars: [String: Int] = [:]
+    /// Profiles whose server-side picture is Desktop's 160 px raster of a generated face, not a photo.
+    @ObservationIgnored private var faceRasters: Set<String> = []
     @ObservationIgnored private var avatarTask: Task<Void, Never>?
     @ObservationIgnored private var avatarQueue: [String] = []
     /// The bytes each `avatarImages` entry was (or is being) decoded from.
@@ -98,7 +101,8 @@ final class BotsViewModel {
 
     /// A new photo (or `nil`: the photo was removed) for `name`, shown at once.
     func setAvatar(_ data: Data?, for name: String) async {
-        requestedAvatars.insert(name)
+        requestedAvatars[name] = bot(named: name)?.metaRevision ?? -1
+        faceRasters.remove(name)
         guard let data else {
             avatarImages[name] = nil
             decodedSources[name] = nil
@@ -112,7 +116,8 @@ final class BotsViewModel {
         bots.removeAll { $0.name == name }
         avatarImages[name] = nil
         decodedSources[name] = nil
-        requestedAvatars.remove(name)
+        requestedAvatars[name] = nil
+        faceRasters.remove(name)
     }
 
     // MARK: Sections
@@ -217,7 +222,7 @@ final class BotsViewModel {
         avatarTask?.cancel()
         avatarTask = nil
         // Names that never got an answer are asked for again after the next start.
-        requestedAvatars.subtract(avatarQueue)
+        for name in avatarQueue { requestedAvatars[name] = nil }
         avatarQueue.removeAll()
     }
 
@@ -237,11 +242,12 @@ final class BotsViewModel {
     private func fetch() async {
         let ticket = live.beginFetch()
         do {
-            let profiles = try await gateway.listBots()
+            let profiles = try await gateway.listBots().map(normalized)
             // A newer fetch already landed: this answer is older data.
             guard live.accept(ticket) else { return }
             bots = profiles
             sections.adopt(from: profiles, excluding: pendingSectionDeletes, keeping: pendingSectionRenames)
+            dropStaleAvatars(for: profiles)
             fetchAvatars(for: profiles)
             for bot in profiles {
                 if let data = Self.embeddedImage(bot) { await decode(data, for: bot.name) }
@@ -251,9 +257,37 @@ final class BotsViewModel {
         }
     }
 
+    /// Desktop's 160 px raster of a generated face is not a photo: the agent is drawn from its look.
+    private func normalized(_ profile: BotProfile) -> BotProfile {
+        var bot = profile
+        let isPhoto = bot.meta?.imageKind == "photo"
+        if !isPhoto, let data = Self.embeddedImage(bot), AvatarThumbnail.isFaceRaster(data) {
+            bot.meta?.image = nil
+            faceRasters.insert(bot.name)
+        }
+        if !isPhoto, faceRasters.contains(bot.name) { bot.hasAvatar = false }
+        return bot
+    }
+
+    /// A picture that is gone from the server (removed, replaced by a shape, agent deleted) leaves the screens.
+    private func dropStaleAvatars(for profiles: [BotProfile]) {
+        let withPicture = Set(profiles.filter { $0.hasAvatar || Self.embeddedImage($0) != nil }.map(\.name))
+        for name in avatarImages.keys where !withPicture.contains(name) {
+            avatarImages[name] = nil
+            decodedSources[name] = nil
+        }
+        for name in requestedAvatars.keys where !withPicture.contains(name) { requestedAvatars[name] = nil }
+    }
+
     /// Profile pictures are fetched in the background, one at a time (custom photos come from `ui_meta` at once).
     private func fetchAvatars(for profiles: [BotProfile]) {
-        let pending = profiles.filter { $0.hasAvatar && Self.embeddedImage($0) == nil && requestedAvatars.insert($0.name).inserted }
+        let pending = profiles.filter { bot in
+            guard bot.hasAvatar, bot.meta?.imageKind != "shape", Self.embeddedImage(bot) == nil else { return false }
+            let revision = bot.metaRevision ?? -1
+            guard requestedAvatars[bot.name] != revision else { return false }
+            requestedAvatars[bot.name] = revision
+            return true
+        }
         guard !pending.isEmpty else { return }
         avatarQueue.append(contentsOf: pending.map(\.name))
         guard avatarTask == nil else { return }  // the running loader picks the new names up
@@ -262,14 +296,26 @@ final class BotsViewModel {
             while let self, !Task.isCancelled, !avatarQueue.isEmpty {
                 let name = avatarQueue.removeFirst()
                 do {
-                    if let data = try await gateway.botAvatar(profile: name) { await decode(data, for: name) }
+                    if let data = try await gateway.botAvatar(profile: name) { await receive(data, for: name) }
                 } catch {
-                    // Allow a retry on the next refresh; the colored initial stands in meanwhile.
-                    requestedAvatars.remove(name)
+                    // Allow a retry on the next refresh; the placeholder stands in meanwhile.
+                    requestedAvatars[name] = nil
                 }
             }
             if !Task.isCancelled { self?.avatarTask = nil }  // a cancelled loader was already replaced by `stop()`
         }
+    }
+
+    /// A fetched picture: a face raster means "no photo" (the shape is drawn), anything else is decoded.
+    private func receive(_ data: Data, for name: String) async {
+        if bot(named: name)?.meta?.imageKind != "photo", AvatarThumbnail.isFaceRaster(data) {
+            faceRasters.insert(name)
+            applyLocally(name) { $0.hasAvatar = false }
+            avatarImages[name] = nil
+            decodedSources[name] = nil
+            return
+        }
+        await decode(data, for: name)
     }
 
     /// Decodes an avatar once, downsampled and off the main actor, so rows never decode in `body`. An answer for bytes
