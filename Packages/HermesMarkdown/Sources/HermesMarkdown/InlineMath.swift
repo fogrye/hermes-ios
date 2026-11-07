@@ -104,7 +104,7 @@ public enum InlineMath {
     }
 
     private static func string(_ bytes: [UInt8], _ from: Int, _ to: Int) -> String {
-        String(decoding: bytes[from..<to], as: UTF8.self)
+        String(bytes: bytes[from..<to], encoding: .utf8) ?? ""
     }
 
     private static func isSpace(_ b: UInt8) -> Bool { b == 0x20 || b == 0x09 || b == 0x0A || b == 0x0D }

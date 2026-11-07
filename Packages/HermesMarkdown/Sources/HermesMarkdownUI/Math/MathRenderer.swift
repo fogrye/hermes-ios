@@ -405,13 +405,16 @@ private final class MathPageLoader: NSObject, WKNavigationDelegate {
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) { settle(loaded: false) }
 
     func webView(
-        _ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error
+        _ webView: WKWebView,
+        didFailProvisionalNavigation navigation: WKNavigation!,
+        withError error: any Error
     ) { settle(loaded: false) }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { settle(loaded: false) }
 
     func webView(
-        _ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+        _ webView: WKWebView,
+        decidePolicyFor navigationAction: WKNavigationAction,
         decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void
     ) {
         // Only the bundled page itself; a formula can never navigate anywhere.

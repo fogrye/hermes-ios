@@ -16,6 +16,7 @@ struct FormulaImage: View {
     @State private var drawn = 0
 
     var body: some View {
+        // swiftlint:disable:next redundant_discardable_let - a declaration, not an expression, inside a view builder
         let _ = drawn
         let renderer = MathRenderer.shared
         Group {
@@ -58,6 +59,7 @@ struct MathBlockView: View, Equatable {
     private var span: MathSpan { MathSpan(source: source.trimmingCharacters(in: .whitespacesAndNewlines), display: true) }
 
     var body: some View {
+        // swiftlint:disable:next redundant_discardable_let - a declaration, not an expression, inside a view builder
         let _ = drawn
         let renderer = MathRenderer.shared
         let fontSize = bodySize * Self.displayScale

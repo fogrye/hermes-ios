@@ -46,6 +46,7 @@ private struct InteractiveParagraph: View {
     }
 
     var body: some View {
+        // swiftlint:disable:next redundant_discardable_let - a declaration, not an expression, inside a view builder
         let _ = drawn
         let pieces = InlinePieces(attributed, fontSize: fontSize)
         let pending = pieces.pendingFormulas

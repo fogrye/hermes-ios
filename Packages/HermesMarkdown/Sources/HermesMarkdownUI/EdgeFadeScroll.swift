@@ -7,7 +7,7 @@ struct ScrollEdges: Equatable, Sendable {
 
     /// Edges are "left" and "right" on screen (scroll offsets are physical), whatever the layout direction.
     nonisolated static func edges(offset: CGFloat, content: CGFloat, container: CGFloat, tolerance: CGFloat = 1) -> Self {
-        ScrollEdges(leading: offset > tolerance, trailing: offset + container < content - tolerance)
+        Self(leading: offset > tolerance, trailing: offset + container < content - tolerance)
     }
 }
 

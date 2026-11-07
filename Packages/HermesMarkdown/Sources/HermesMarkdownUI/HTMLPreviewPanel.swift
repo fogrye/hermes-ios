@@ -61,7 +61,10 @@ struct HTMLPreviewPanel: View {
             Button {
                 withAnimation(.snappy(duration: 0.25)) { expanded.toggle() }
             } label: {
-                Label(expanded ? "Collapse" : "Expand", systemImage: expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                Label(
+                    expanded ? "Collapse" : "Expand",
+                    systemImage: expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right"
+                )
             }
             Button { fullScreen = true } label: {
                 Label("Full Screen", systemImage: "rectangle.expand.vertical")
@@ -156,7 +159,8 @@ private struct HTMLPreviewWebView: UIViewRepresentable {
         var loads = 0
 
         func webView(
-            _ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+            _ webView: WKWebView,
+            decidePolicyFor navigationAction: WKNavigationAction,
             decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void
         ) {
             // The page itself, loaded by us; a link, a form or a redirect goes nowhere.
