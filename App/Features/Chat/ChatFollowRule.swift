@@ -48,6 +48,21 @@ enum ChatFollowRule {
         }
     }
 
+    /// How long opening a chat keeps the end pinned at least (the lazily measured rows settle).
+    nonisolated static let openGrace = Duration.seconds(1.5)
+    /// The longest it keeps trying to reach the end of a long chat.
+    nonisolated static let openLimit = Duration.seconds(6)
+
+    /// Whether the opening grace period is over. After `openGrace` it ends once the end is reached: a long chat's rows
+    /// are measured lazily, so the estimated height keeps growing as they are, and a scroll to the end of a stale
+    /// estimate can be dropped; ending then would leave the view short of the end, over rows that are not laid out
+    /// (a blank transcript). Never later than `openLimit`. `distance` is `nil` before the first measurement.
+    nonisolated static func openSettled(elapsed: Duration, distance: CGFloat?) -> Bool {
+        if elapsed >= openLimit { return true }
+        guard elapsed >= openGrace, let distance else { return false }
+        return !extendsBelow(distance: distance)
+    }
+
     /// Whether `phase` is the user's own scrolling (a drag in progress or its momentum), as opposed to the programmatic
     /// scrolls and the layout settling that must never cancel following.
     nonisolated static func isUserScrolling(_ phase: ScrollPhase) -> Bool {

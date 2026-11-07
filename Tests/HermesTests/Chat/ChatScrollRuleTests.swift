@@ -71,6 +71,21 @@ struct ChatScrollRuleTests {
         #expect(!follow(true, [.pagedEarlier]))
     }
 
+    @Test("the grace period of opening ends only at the end of the content, or at the limit")
+    func openingEndsAtTheEnd() {
+        let grace = ChatFollowRule.openGrace
+        #expect(!ChatFollowRule.openSettled(elapsed: .milliseconds(300), distance: 0), "not before the grace period")
+        #expect(ChatFollowRule.openSettled(elapsed: grace, distance: 0))
+        #expect(ChatFollowRule.openSettled(elapsed: grace, distance: ChatFollowRule.belowThreshold), "margin and rounding")
+        // A long chat's rows are measured lazily: a scroll to the end of a stale estimate can be dropped, which left the
+        // view 14 000 pt short of the end over rows that were not laid out (a blank transcript).
+        #expect(!ChatFollowRule.openSettled(elapsed: grace, distance: 14_114), "still short of the end: keep scrolling on")
+        #expect(!ChatFollowRule.openSettled(elapsed: grace + .seconds(1), distance: 14_114))
+        #expect(!ChatFollowRule.openSettled(elapsed: grace, distance: nil), "nothing measured yet")
+        #expect(ChatFollowRule.openSettled(elapsed: ChatFollowRule.openLimit, distance: 14_114), "never longer than the limit")
+        #expect(ChatFollowRule.openSettled(elapsed: ChatFollowRule.openLimit, distance: nil))
+    }
+
     // MARK: Pure rules
 
     @Test("the landing offset puts the message below the navigation bar, whatever the keyboard does")

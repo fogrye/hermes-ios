@@ -13,8 +13,8 @@ struct ChatTranscriptView: View {
     private static let endMargin = Theme.Spacing.l
     /// Space between the navigation bar and the user message a send lands at the top.
     private static let anchorGap = Theme.Spacing.s
-    /// How long opening a chat keeps the end pinned while the lazily measured rows settle.
-    private static let openSettle = Duration.seconds(1.5)
+    /// How often opening a chat checks that the end is reached (and scrolls on when a scroll was dropped).
+    private static let openTick = Duration.milliseconds(150)
 
     let model: ChatViewModel
     @Binding var viewing: MessageAttachment?
@@ -142,10 +142,7 @@ struct ChatTranscriptView: View {
             tracker.size = extent.size
             if resized { repinIfFollowing() }
         }
-        .task {
-            try? await Task.sleep(for: Self.openSettle)
-            if followsFromOpen { apply(.openSettled) }
-        }
+        .task { await settleOpening() }
         .overlay {
             if rows.isEmpty, model.phase == .ready { EmptyChat(isBot: isBot) }
         }
@@ -205,6 +202,22 @@ struct ChatTranscriptView: View {
     }
 
     // MARK: Following
+
+    /// Opening a chat follows the end until the lazily measured rows have settled and the end is really reached (see
+    /// `ChatFollowRule.openSettled`): a scroll to the end of a stale height estimate can be dropped, and nothing else
+    /// would move the view again once the height stops changing, so every tick scrolls on from where the view is.
+    private func settleOpening() async {
+        let start = ContinuousClock.now
+        while followsFromOpen {
+            try? await Task.sleep(for: Self.openTick)
+            guard followsFromOpen, !Task.isCancelled else { return }
+            if ChatFollowRule.openSettled(elapsed: .now - start, distance: tracker.extent?.distance) {
+                apply(.openSettled)
+                return
+            }
+            repinIfFollowing()
+        }
+    }
 
     /// The jump button: scroll to the latest content and follow it until the user scrolls away.
     private func jumpToBottom() {

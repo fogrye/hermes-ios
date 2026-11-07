@@ -4,6 +4,14 @@ import HermesCore
 
 /// Answering the agent's approval and clarify requests.
 extension ChatViewModel {
+    /// An answer given elsewhere (the Lock Screen, another client) sends this chat no event. Becoming active again, an
+    /// open chat that still shows request cards asks the server what it still waits for (`session.resume`) and drops
+    /// the cards that were answered meanwhile.
+    func resyncRequests() async {
+        guard hasLoadedHistory, !transcript.pendingRequests.isEmpty, let stored = storedSessionID else { return }
+        _ = try? await resume(stored)
+    }
+
     func answer(_ request: ApprovalRequest, choice: ApprovalChoice) {
         guard answeringRequestIDs.insert(request.id).inserted else { return }
         // The call the card sits under now: it may finish before the answer's reply arrives.

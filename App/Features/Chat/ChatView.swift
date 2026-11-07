@@ -7,6 +7,7 @@ struct ChatView: View {
     let model: ChatViewModel
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openChat) private var openChat
     @State private var viewing: MessageAttachment?
     @State private var toast: ToastMessage?
@@ -20,6 +21,9 @@ struct ChatView: View {
             .environment(\.showToast, ShowToastAction { toast = $0 })
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 ComposerView(model: model.composer, controls: model.controls, actions: composerActions)
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { Task { await model.resyncRequests() } }
             }
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(spacing: 0) {
