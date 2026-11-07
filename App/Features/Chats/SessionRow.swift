@@ -46,6 +46,15 @@ extension BotsViewModel {
     }
 }
 
+/// The line counts that decide a chat row's height. Worked out once from what is known when the row is drawn and then
+/// kept while it is on screen (`RowShapes`): a preview that arrives later changes the text, not the number of lines.
+struct SessionRowShape: Equatable {
+    /// Lines of the title (more than one only at accessibility text sizes).
+    var title = 1
+    /// Lines under the title; 0 for a row with nothing to say there (its marks then sit on the title's line).
+    var subtitle = 0
+}
+
 /// One row of the chat list, laid out like Messages: the agent's avatar with the chat's status on it, the title with the
 /// age on its baseline, and under it up to two lines of what was last said, with the unread / pin marks on the trailing
 /// edge. A row has only the lines it has something for: no preview, no second line.
@@ -56,6 +65,9 @@ struct SessionRow: View, Equatable {
     var agent: AgentBadge?
     /// The chat waits for the user's answer to an approval or clarify request.
     var awaitingInput = false
+    /// A turn of the chat runs now: the gateway's live status (`AwaitingInput.isWorking`), or the list's `is_active`
+    /// while the gateway cannot say (the server keeps `is_active` set for minutes after a turn ended).
+    var isWorking = false
     /// The title of the chat this one was branched from, when it is known (`nil` for a fork whose parent is not loaded).
     var forkParentTitle: String?
     /// The last message of the chat, when its transcript has been fetched (`ChatPreviewStore`).
@@ -63,12 +75,16 @@ struct SessionRow: View, Equatable {
     /// What the running turns do. Read in the body only for a row the server calls active, so only those rows follow its
     /// changes; not part of equality (a reference).
     var tools: RunningTools?
+    /// Keeps the row's line counts while it is on screen, so a preview that arrives late changes text, not height. Without
+    /// one (previews) the row is laid out for what it holds. Not part of equality (a reference).
+    var shapes: RowShapes<SessionKey, SessionRowShape>?
     var formatter = RelativeTimeFormatter()
 
     /// Equal when what is drawn is equal: the session, its agent badge, its last message and its age text (`now` itself
     /// changes every tick).
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.session == rhs.session && lhs.agent == rhs.agent && lhs.age == rhs.age && lhs.awaitingInput == rhs.awaitingInput
+            && lhs.isWorking == rhs.isWorking
             && lhs.forkParentTitle == rhs.forkParentTitle && lhs.last == rhs.last
     }
 
@@ -82,19 +98,20 @@ struct SessionRow: View, Equatable {
 
     private var status: RowStatus? {
         if awaitingInput { return .needsInput }
-        if session.isActive { return .working }
+        if isWorking { return .working }
         return nil
     }
 
     /// The step of the running turn, when this socket sees it (an inactive row never asks).
     private var live: RunningTools.Status? {
-        guard session.isActive, !awaitingInput else { return nil }
+        guard isWorking, !awaitingInput else { return nil }
         return tools?.status(forStored: session.id)
     }
 
     var body: some View {
         let preview = RowPreview.resolve(title: session.title, serverPreview: session.preview, last: last)
         let live = live
+        let shape = shape(preview, live: live)
         Group {
             if isLargeText {
                 // Large text: stack everything so titles wrap instead of truncating to a few letters.
@@ -106,8 +123,8 @@ struct SessionRow: View, Equatable {
                         marks
                     }
                     VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                        title.lineLimit(3)
-                        subtitle(preview, live: live, lineLimit: 3)
+                        title.lineLimit(shape.title, reservesSpace: true)
+                        if shape.subtitle > 0 { subtitle(preview, live: live, lines: shape.subtitle) }
                     }
                 }
             } else {
@@ -118,12 +135,14 @@ struct SessionRow: View, Equatable {
                             title.lineLimit(1)
                             Spacer(minLength: 0)
                             ageLine
+                            // A row without a second line carries its marks here: they never add a line of their own.
+                            if shape.subtitle == 0 { marks }
                         }
-                        if hasSubtitle(preview, live: live) || hasMarks {
+                        if shape.subtitle > 0 {
                             HStack(alignment: .top, spacing: Theme.Spacing.s) {
-                                subtitle(preview, live: live, lineLimit: 2)
+                                subtitle(preview, live: live, lines: shape.subtitle)
                                     .frame(maxWidth: .infinity, alignment: .leading)
-                                marks.frame(height: lineHeight)
+                                if hasMarks { marks.frame(height: lineHeight) }
                             }
                         }
                     }
@@ -136,6 +155,43 @@ struct SessionRow: View, Equatable {
         .accessibilityLabel(accessibilityText(preview, live: live))
         // The separator starts at the text column, whatever the avatar holds (see `BotRow`).
         .alignmentGuide(.listRowSeparatorLeading) { [inset = separatorInset] _ in inset }
+        .onAppear { shapes?.appeared(session.key, size: dynamicTypeSize) }
+        .onDisappear { shapes?.disappeared(session.key, size: dynamicTypeSize) }
+    }
+
+    // MARK: Shape
+
+    /// The row's line counts: the ones it is pinned to while on screen, else those of what it holds now.
+    private func shape(_ preview: RowPreview?, live: RunningTools.Status?) -> SessionRowShape {
+        guard let shapes else { return idealShape(preview, live: live) }
+        return shapes.shape(for: session.key, size: dynamicTypeSize) { idealShape(preview, live: live) }
+    }
+
+    /// The lines the row needs for what is known now. A step (waiting for an answer, a running tool) shares the line of
+    /// the preview; it only gives a row without any other second line one.
+    private func idealShape(_ preview: RowPreview?, live: RunningTools.Status?) -> SessionRowShape {
+        let limit = isLargeText ? 3 : 2
+        var subtitle = 0
+        if preview != nil || isFork {
+            let text = (preview?.fromUser == true ? "You: " : "") + (isFork ? "• " : "") + (preview?.text ?? forkText)
+            subtitle = RowText.lines(text, font: RowText.subheadline(), width: subtitleWidth, limit: limit)
+        }
+        if awaitingInput || live != nil { subtitle = max(subtitle, 1) }
+        let title = isLargeText
+            ? RowText.lines(session.displayTitle, font: RowText.body(weight: .semibold), width: RowText.rowWidth, limit: 3) : 1
+        return SessionRowShape(title: max(title, 1), subtitle: subtitle)
+    }
+
+    /// The width the second line has: the row beside the avatar, less the marks on its trailing edge.
+    private var subtitleWidth: CGFloat {
+        if isLargeText { return RowText.rowWidth }
+        let avatar = RowAvatar.size(base: RowAvatar.defaultSize, scale: avatarScale) + Theme.Spacing.m
+        var marksWidth: CGFloat = 0
+        if hasMarks {
+            marksWidth = Theme.Spacing.s + (session.pinned ? 12 : 0) + (session.unread ? markSize : 0)
+                + (session.pinned && session.unread ? Theme.Spacing.xs : 0)
+        }
+        return RowText.rowWidth - avatar - marksWidth
     }
 
     private var separatorInset: CGFloat { isLargeText ? 0 : RowAvatar.separatorInset(scale: avatarScale) }
@@ -164,25 +220,21 @@ struct SessionRow: View, Equatable {
 
     private var isFork: Bool { session.forkParentID != nil }
 
-    private func hasSubtitle(_ preview: RowPreview?, live: RunningTools.Status?) -> Bool {
-        awaitingInput || live != nil || preview != nil || isFork
-    }
-
     /// What the chat last said (a fork: starting with its marker, or the marker alone), "Waiting for your answer" while
-    /// it needs an answer, the running step while a turn runs. The step is drawn over the preview, which keeps its space,
-    /// so a row does not change height every time a tool starts or ends.
-    @ViewBuilder private func subtitle(_ preview: RowPreview?, live: RunningTools.Status?, lineLimit: Int) -> some View {
+    /// it needs an answer, the running step while a turn runs. All of them have the row's `lines` of height: the step is
+    /// drawn over the preview, which keeps its space, so a row does not change height every time a tool starts or ends.
+    @ViewBuilder private func subtitle(_ preview: RowPreview?, live: RunningTools.Status?, lines: Int) -> some View {
         if awaitingInput {
             Text("Waiting for your answer")
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(.primary)
-                .lineLimit(lineLimit)
-        } else if hasSubtitle(preview, live: live) {
+                .lineLimit(lines, reservesSpace: true)
+        } else {
             ZStack(alignment: .topLeading) {
                 previewText(preview)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                    .lineLimit(lineLimit)
+                    .lineLimit(lines, reservesSpace: true)
                     .opacity(live == nil ? 1 : 0)
                 if let live {
                     Text(live.line)
@@ -240,7 +292,7 @@ struct SessionRow: View, Equatable {
     private func accessibilityText(_ preview: RowPreview?, live: RunningTools.Status?) -> String {
         var parts = [session.displayTitle]
         if awaitingInput { parts.append("Needs your input") }
-        if session.isActive { parts.append("Running") }
+        if isWorking { parts.append("Running") }
         if session.unread { parts.append("Unread") }
         if session.pinned { parts.append("Pinned") }
         if awaitingInput {
@@ -262,7 +314,7 @@ struct SessionRow: View, Equatable {
         SessionRow(
             session: SessionSummary(id: "1", title: "List two fruits", preview: "Apple and banana.", unread: true, isActive: true,
                                     lastActive: Date().addingTimeInterval(-300)),
-            now: .now
+            now: .now, isWorking: true
         )
         SessionRow(
             session: SessionSummary(id: "2", title: nil, preview: "", profile: "research", isDefaultProfile: false,

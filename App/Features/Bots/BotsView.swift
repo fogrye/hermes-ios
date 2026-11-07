@@ -20,6 +20,9 @@ struct BotsView: View {
     @State private var now = Date()
     @State private var sectionDialog: SectionDialog?
     @State private var sectionName = ""
+    /// The line counts of the rows on screen: a row keeps its height while it is visible.
+    @State private var botShapes = RowShapes<String, BotRowShape>()
+    @State private var roomShapes = RowShapes<String, RoomRowShape>()
 
     /// The one name dialog: a new section (filing an agent into it when it came from that agent's menu) or a rename.
     private enum SectionDialog: Identifiable {
@@ -74,6 +77,7 @@ struct BotsView: View {
                     .accessibilityIdentifier("bots.section.name")
                 Button("Cancel", role: .cancel) {}
                 Button(dialogConfirm) { commitDialog() }
+                    .disabled(sectionName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .accessibilityIdentifier("bots.section.confirm")
             }
     }
@@ -158,7 +162,7 @@ struct BotsView: View {
             Section {
                 ForEach(rooms.rooms) { row in
                     NavigationLink(value: RoomRoute(room: row.room)) {
-                        RoomRowView(row: row, resolver: roomResolver, now: now)
+                        RoomRowView(row: row, resolver: roomResolver, now: now, shapes: roomShapes)
                     }
                     .navigationLinkIndicatorVisibility(.hidden)
                     .accessibilityIdentifier("room.row.\(row.room.id)")
@@ -183,7 +187,8 @@ struct BotsView: View {
         NavigationLink(value: ChatTarget.bot(bot)) {
             BotRow(
                 bot: bot, avatar: model.avatar(for: bot), now: now,
-                awaitingInput: bot.canonicalSession.map { awaitingInput?.isAwaiting($0.id) ?? false } ?? false
+                awaitingInput: bot.canonicalSession.map { awaitingInput?.isAwaiting($0.id) ?? false } ?? false,
+                isWorking: isWorking(bot), shapes: botShapes
             )
             .opacity(dimmed ? 0.55 : 1)
         }
@@ -204,6 +209,12 @@ struct BotsView: View {
             .tint(.gray)
         }
         .contextMenu { menu(for: bot) }
+    }
+
+    /// The Bot Chat runs a turn now: the gateway's live status once known, the profile's `worker_session` before.
+    private func isWorking(_ bot: BotProfile) -> Bool {
+        guard let awaitingInput, let session = bot.canonicalSession else { return bot.isWorking }
+        return awaitingInput.isWorking(session.id, serverActive: bot.isWorking)
     }
 
     @ViewBuilder private func menu(for bot: BotProfile) -> some View {

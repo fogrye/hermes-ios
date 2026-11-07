@@ -92,7 +92,17 @@ extension ChatViewModel {
         }
         transcriptDidChange()
         // The turn changed the context window: ask the server for the new split.
-        if turnEnded { Task { await refreshMeter() } }
+        if turnEnded {
+            Task { await refreshMeter() }
+            publishLastMessage()
+        }
+    }
+
+    /// The turn is over: its last message is what this chat's row in the list quotes (and keeps between launches).
+    private func publishLastMessage() {
+        guard let stored = storedSessionID else { return }
+        let key = SessionKey(id: stored, profile: target.profile)
+        context.transcripts.noteLastMessage(ChatPreview.lastMessage(in: transcript.items), for: key)
     }
 
     private func resolve(requestID: String) {

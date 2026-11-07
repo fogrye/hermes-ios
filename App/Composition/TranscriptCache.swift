@@ -31,13 +31,17 @@ final class TranscriptCache {
     private var stamps: [SessionKey: Stamp] = [:]
     /// The stamp each chat's preview was read at (what gets persisted next to it).
     private var previewStamps: [SessionKey: Stamp] = [:]
+    /// Chats whose preview was set by a finished turn and awaits the stamp of the list that follows it.
+    private var adopting: Set<SessionKey> = []
     private let persistence: ChatPreviewPersistence?
     private var saveTask: Task<Void, Never>?
 
     /// `persistence` keeps the previews between launches: they are read here, so the first list a launch fetches already
     /// has them, and the stamps they were read at make `sessionsListed` report the chats that changed since.
     init(
-        capacity: Int = 20, rowBudget: Int = 4_000, previews: ChatPreviewStore = ChatPreviewStore(),
+        capacity: Int = 20,
+        rowBudget: Int = 4_000,
+        previews: ChatPreviewStore = ChatPreviewStore(),
         persistence: ChatPreviewPersistence? = nil
     ) {
         self.capacity = max(1, capacity)
@@ -66,12 +70,23 @@ final class TranscriptCache {
         entries[key] = StoredTranscript(rows: rows, projection: projection)
         previewStamps[key] = stamps[key]
         previews.set(ChatPreview.lastMessage(in: projection.items), for: key)
+        persistSoon()
         touch(key)
         var total = entries.values.reduce(0) { $0 + $1.rows.count }
         while order.count > 1, order.count > capacity || total > rowBudget {
             let evicted = order.removeFirst()
             total -= entries.removeValue(forKey: evicted)?.rows.count ?? 0
         }
+    }
+
+    /// A turn finished in an open chat: its last message is what the chat's row quotes now (before the list is fetched
+    /// again, so the row is right when the list comes back into view). The list's next answer for the chat is taken as
+    /// the state this preview belongs to instead of dropping it as a change.
+    func noteLastMessage(_ preview: ChatPreview?, for key: SessionKey) {
+        guard let preview else { return }
+        previewStamps[key] = nil
+        adopting.insert(key)
+        previews.set(preview, for: key)
     }
 
     func remove(_ key: SessionKey) {
@@ -85,6 +100,7 @@ final class TranscriptCache {
         doomed.forEach(remove)
         stamps = stamps.filter { $0.key.profile != (ProfileScope.normalized(profile) ?? "") }
         previewStamps = previewStamps.filter { $0.key.profile != (ProfileScope.normalized(profile) ?? "") }
+        adopting = adopting.filter { $0.profile != (ProfileScope.normalized(profile) ?? "") }
         previews.remove(profile: profile)
     }
 
@@ -93,6 +109,7 @@ final class TranscriptCache {
         order.removeAll()
         stamps.removeAll()
         previewStamps.removeAll()
+        adopting.removeAll()
         previews.removeAll()
         if let persistence { Task.detached(priority: .utility) { persistence.erase() } }
     }
@@ -123,11 +140,17 @@ final class TranscriptCache {
         for session in sessions {
             let key = session.key
             let stamp = Stamp(lastActive: session.lastActive, messageCount: session.messageCount)
-            if let known = stamps[key], known != stamp {
-                remove(key)
-                changed.insert(key)
-            }
+            let known = stamps[key]
             stamps[key] = stamp
+            let adopted = adopting.remove(key) != nil
+            if adopted {
+                previewStamps[key] = stamp
+                persistSoon()
+            }
+            if let known, known != stamp {
+                remove(key)
+                if !adopted { changed.insert(key) }
+            }
         }
         return changed
     }

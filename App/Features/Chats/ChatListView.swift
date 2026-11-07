@@ -12,6 +12,8 @@ struct ChatListView: View {
     @State private var deleting: SessionSummary?
     /// Ages and date sections are recomputed every minute (and on midnight rollover) by `minuteClock`.
     @State private var now = Date()
+    /// The line counts of the rows on screen: a row keeps its height while it is visible.
+    @State private var shapes = RowShapes<SessionKey, SessionRowShape>()
     @Environment(\.awaitingInput) private var awaitingInput
     @Environment(\.chatPreviews) private var previews
     @Environment(\.runningTools) private var runningTools
@@ -175,8 +177,10 @@ struct ChatListView: View {
     private func row(for session: SessionSummary, now: Date, loadsMore: Bool, forkParentTitle: String?) -> some View {
         SessionListRow(
             session: session, now: now, agent: bots.avatarBadge(forProfile: session.profile),
-            awaitingInput: awaitingInput?.isAwaiting(session.id) ?? false, forkParentTitle: forkParentTitle,
-            last: previews?.preview(for: session.key), tools: runningTools, loadsMore: loadsMore,
+            awaitingInput: awaitingInput?.isAwaiting(session.id) ?? false,
+            isWorking: awaitingInput?.isWorking(session.id, serverActive: session.isActive) ?? session.isActive,
+            forkParentTitle: forkParentTitle,
+            last: previews?.preview(for: session.key), tools: runningTools, shapes: shapes, loadsMore: loadsMore,
             model: model, renaming: $renaming, deleting: $deleting
         )
         .equatable()
@@ -198,12 +202,16 @@ private struct SessionListRow: View, Equatable {
     let agent: AgentBadge?
     /// The chat waits for an approval / clarify answer.
     let awaitingInput: Bool
+    /// A turn of the chat runs now (the gateway's live status, `is_active` as the fallback).
+    let isWorking: Bool
     /// The title of the chat this one was branched from, when known.
     let forkParentTitle: String?
     /// The last message of the chat when its transcript is cached.
     let last: ChatPreview?
     /// What running turns do (the live line): a stable reference, read by the row only while the chat is active.
     let tools: RunningTools?
+    /// Keeps the row's line counts while it is on screen (a reference, not part of what the row shows).
+    let shapes: RowShapes<SessionKey, SessionRowShape>
     /// One of the last rows: its appearance loads the next page.
     let loadsMore: Bool
     let model: ChatListViewModel
@@ -213,11 +221,11 @@ private struct SessionListRow: View, Equatable {
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.loadsMore == rhs.loadsMore
             && SessionRow(
-                session: lhs.session, now: lhs.now, agent: lhs.agent, awaitingInput: lhs.awaitingInput,
+                session: lhs.session, now: lhs.now, agent: lhs.agent, awaitingInput: lhs.awaitingInput, isWorking: lhs.isWorking,
                 forkParentTitle: lhs.forkParentTitle, last: lhs.last
             )
             == SessionRow(
-                session: rhs.session, now: rhs.now, agent: rhs.agent, awaitingInput: rhs.awaitingInput,
+                session: rhs.session, now: rhs.now, agent: rhs.agent, awaitingInput: rhs.awaitingInput, isWorking: rhs.isWorking,
                 forkParentTitle: rhs.forkParentTitle, last: rhs.last
             )
     }
@@ -225,8 +233,9 @@ private struct SessionListRow: View, Equatable {
     var body: some View {
         NavigationLink(value: ChatTarget.session(session)) {
             SessionRow(
-                session: session, now: now, agent: agent, awaitingInput: awaitingInput, forkParentTitle: forkParentTitle, last: last,
-                tools: tools
+                session: session, now: now, agent: agent, awaitingInput: awaitingInput, isWorking: isWorking,
+                forkParentTitle: forkParentTitle, last: last,
+                tools: tools, shapes: shapes
             )
         }
         // Content lists have no disclosure chevron (Messages, Mail): the row is the control.

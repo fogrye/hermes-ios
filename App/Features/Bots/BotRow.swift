@@ -2,6 +2,17 @@ import HermesCore
 import SwiftUI
 import UIKit
 
+/// The line counts that decide a bot row's height. Worked out once from what is known when the row is drawn and then kept
+/// while it is on screen (`RowShapes`): a message or description that arrives later changes text, not the number of lines.
+struct BotRowShape: Equatable {
+    /// Lines of the description; 0 for a bot without one.
+    var description = 0
+    /// Lines of what the bot's chat is doing or last said; 0 when there was nothing to say.
+    var activity = 0
+
+    var isEmpty: Bool { description == 0 && activity == 0 }
+}
+
 /// One bot (Hermes profile), laid out like the chat rows: avatar with its status, the name with the handle and the time
 /// of its last activity on one line, then the description and the newest message, one line each, and the pin on the
 /// trailing edge. A row has only the lines it has something for.
@@ -11,6 +22,11 @@ struct BotRow: View {
     var now: Date
     /// The bot's chat waits for the user's approval / clarify answer.
     var awaitingInput = false
+    /// The bot's chat runs a turn now: the gateway's live status, or the profile's `worker_session` while it cannot say.
+    var isWorking = false
+    /// Keeps the row's line counts while it is on screen, so a message that arrives late changes text, not height.
+    /// Without one the row is laid out for what it holds. Not part of what the row shows (a reference).
+    var shapes: RowShapes<String, BotRowShape>?
     var formatter = RelativeTimeFormatter()
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -21,6 +37,7 @@ struct BotRow: View {
     private var isLargeText: Bool { dynamicTypeSize.isAccessibilitySize }
 
     var body: some View {
+        let shape = shape
         Group {
             if isLargeText {
                 // Large text: one column, so names wrap at word boundaries instead of mid-word.
@@ -34,7 +51,7 @@ struct BotRow: View {
                     VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                         Text(bot.title).font(.body.weight(.semibold))
                         Text(handle).font(.subheadline).foregroundStyle(.secondary)
-                        lines(lineLimit: 4)
+                        lines(shape)
                     }
                 }
             } else {
@@ -52,11 +69,13 @@ struct BotRow: View {
                                 .layoutPriority(-1)
                             Spacer(minLength: 0)
                             timeText
+                            // A row without lines under the name carries its pin here: the pin never adds a line of its own.
+                            if shape.isEmpty { pin }
                         }
-                        if hasLines || bot.meta?.pinned == true {
+                        if !shape.isEmpty {
                             HStack(alignment: .top, spacing: Theme.Spacing.s) {
-                                lines(lineLimit: 1).frame(maxWidth: .infinity, alignment: .leading)
-                                pin.frame(height: lineHeight)
+                                lines(shape).frame(maxWidth: .infinity, alignment: .leading)
+                                if bot.meta?.pinned == true { pin.frame(height: lineHeight) }
                             }
                         }
                     }
@@ -69,6 +88,8 @@ struct BotRow: View {
         // The separator starts at the name column, whatever the avatar carries: left to itself the list puts it under the
         // first text it finds, so a row whose avatar holds initials or an emoji gets a different inset than one with a picture.
         .alignmentGuide(.listRowSeparatorLeading) { [inset = separatorInset] _ in inset }
+        .onAppear { shapes?.appeared(bot.name, size: dynamicTypeSize) }
+        .onDisappear { shapes?.disappeared(bot.name, size: dynamicTypeSize) }
     }
 
     private var separatorInset: CGFloat { isLargeText ? 0 : RowAvatar.separatorInset(scale: avatarScale) }
@@ -82,7 +103,7 @@ struct BotRow: View {
                 name: bot.title, image: avatar, color: look.color, shape: look.shape, emoji: look.emoji, seed: look.seed,
                 hasPhoto: look.hasPhoto
             ),
-            status: awaitingInput ? .needsInput : (bot.isWorking ? .working : nil)
+            status: awaitingInput ? .needsInput : (isWorking ? .working : nil)
         )
     }
 
@@ -98,45 +119,77 @@ struct BotRow: View {
 
     private var model: String? { bot.model.flatMap(nonEmpty) }
 
-    /// What the bot's chat is doing or last said; the model only for a bot with nothing else to show.
-    private var hasActivityLine: Bool {
-        awaitingInput || bot.isWorking || preview != nil || (description == nil && model != nil)
+    // MARK: Shape
+
+    /// The row's line counts: the ones it is pinned to while on screen, else those of what it holds now.
+    private var shape: BotRowShape {
+        guard let shapes else { return idealShape }
+        return shapes.shape(for: bot.name, size: dynamicTypeSize) { idealShape }
     }
 
-    private var hasLines: Bool { description != nil || hasActivityLine }
+    /// The lines the row needs for what is known now: one per slot, up to four of each at accessibility sizes.
+    private var idealShape: BotRowShape {
+        let limit = isLargeText ? 4 : 1
+        func count(_ text: String?, _ font: UIFont) -> Int {
+            guard let text else { return 0 }
+            return limit == 1 ? 1 : RowText.lines(text, font: font, width: RowText.rowWidth, limit: limit)
+        }
+        let activity: Int
+        if awaitingInput || isWorking {
+            activity = 1
+        } else if let preview {
+            activity = count(preview, RowText.footnote())
+        } else if description == nil, let model {
+            activity = count(model, RowText.footnote())
+        } else {
+            activity = 0
+        }
+        return BotRowShape(description: count(description, RowText.subheadline()), activity: activity)
+    }
 
-    @ViewBuilder private func lines(lineLimit: Int) -> some View {
+    /// The description and the activity line, each with the lines of its slot (a slot whose text is gone stays blank).
+    @ViewBuilder private func lines(_ shape: BotRowShape) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-            if let description {
-                Text(description)
+            if shape.description > 0 {
+                Text(description ?? " ")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                    .lineLimit(lineLimit)
+                    .lineLimit(shape.description, reservesSpace: true)
             }
-            if awaitingInput {
-                Text("Waiting for your answer")
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(.primary)
-                    .lineLimit(lineLimit)
-                    .accessibilityIdentifier("bot.awaitingInput")
-            } else if bot.isWorking {
-                Text("Working…")
-                    .font(.footnote)
-                    .foregroundStyle(Theme.working)
-                    .lineLimit(1)
-                    .accessibilityIdentifier("bot.working")
-            } else if let preview {
-                Text(preview)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(lineLimit)
-                    .accessibilityIdentifier("bot.preview")
-            } else if description == nil, let model {
-                Text(model)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(lineLimit)
+            if shape.activity > 0 {
+                activity(lines: shape.activity)
             }
+        }
+    }
+
+    @ViewBuilder private func activity(lines: Int) -> some View {
+        if awaitingInput {
+            Text("Waiting for your answer")
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(.primary)
+                .lineLimit(lines, reservesSpace: true)
+                .accessibilityIdentifier("bot.awaitingInput")
+        } else if isWorking {
+            Text("Working…")
+                .font(.footnote)
+                .foregroundStyle(Theme.working)
+                .lineLimit(lines, reservesSpace: true)
+                .accessibilityIdentifier("bot.working")
+        } else if let preview {
+            Text(preview)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .lineLimit(lines, reservesSpace: true)
+                .accessibilityIdentifier("bot.preview")
+        } else if description == nil, let model {
+            Text(model)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .lineLimit(lines, reservesSpace: true)
+        } else {
+            Text(" ")
+                .font(.footnote)
+                .lineLimit(lines, reservesSpace: true)
         }
     }
 

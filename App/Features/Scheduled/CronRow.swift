@@ -40,6 +40,13 @@ extension CronJob.LastStatus {
     }
 }
 
+/// The line counts that decide a job row's height: the lines of "schedule · next run". Worked out once from what is known
+/// when the row is drawn and kept while it is on screen (`RowShapes`): the next run's text changes every minute, and the
+/// line may not start wrapping (or stop) when it does.
+struct CronRowShape: Equatable {
+    var detail = 1
+}
+
 /// One scheduled job, laid out like the chat rows: the agent's avatar with the last run's status on it, the name with
 /// the age of the last run on its baseline, and the schedule with the next run behind it on one line (wrapping to a
 /// second only when it does not fit).
@@ -48,6 +55,9 @@ struct CronRow: View {
     var now: Date
     var running: Bool
     var agent: AgentBadge?
+    /// Keeps the row's line count while it is on screen. Without one the row is laid out for what it holds. Not part of
+    /// what the row shows (a reference).
+    var shapes: RowShapes<String, CronRowShape>?
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .body) private var avatarScale: CGFloat = 1
@@ -55,7 +65,8 @@ struct CronRow: View {
     private var isLargeText: Bool { dynamicTypeSize.isAccessibilitySize }
 
     var body: some View {
-        Group {
+        let shape = shape
+        return Group {
             if isLargeText {
                 VStack(alignment: .leading, spacing: Theme.Spacing.s) {
                     HStack(alignment: .center) {
@@ -65,7 +76,7 @@ struct CronRow: View {
                     }
                     VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                         name.lineLimit(3)
-                        detail.lineLimit(4)
+                        detail.lineLimit(shape.detail, reservesSpace: true)
                     }
                 }
             } else {
@@ -77,7 +88,7 @@ struct CronRow: View {
                             Spacer(minLength: 0)
                             ageLine
                         }
-                        detail.lineLimit(2)
+                        detail.lineLimit(shape.detail, reservesSpace: true)
                     }
                 }
             }
@@ -88,9 +99,25 @@ struct CronRow: View {
         .accessibilityLabel(accessibilityText)
         // The separator starts at the text column, whatever the avatar holds (see `BotRow`).
         .alignmentGuide(.listRowSeparatorLeading) { [inset = separatorInset] _ in inset }
+        .onAppear { shapes?.appeared(job.id, size: dynamicTypeSize) }
+        .onDisappear { shapes?.disappeared(job.id, size: dynamicTypeSize) }
     }
 
     private var separatorInset: CGFloat { isLargeText ? 0 : RowAvatar.separatorInset(scale: avatarScale) }
+
+    /// The row's line count: the one it is pinned to while on screen, else that of what it holds now.
+    private var shape: CronRowShape {
+        guard let shapes else { return idealShape }
+        return shapes.shape(for: job.id, size: dynamicTypeSize) { idealShape }
+    }
+
+    /// The lines "schedule · next run" needs at the width beside the avatar.
+    private var idealShape: CronRowShape {
+        let text = nextLine.map { "\(job.scheduleText) · \($0.text)" } ?? job.scheduleText
+        let beside = isLargeText ? 0 : RowAvatar.size(base: RowAvatar.defaultSize, scale: avatarScale) + Theme.Spacing.m
+        let lines = RowText.lines(text, font: RowText.subheadline(), width: RowText.rowWidth - beside, limit: isLargeText ? 4 : 2)
+        return CronRowShape(detail: max(lines, 1))
+    }
 
     /// The agent's avatar (Hermes when `agent` is nil) with the last run's status on it.
     private var avatar: some View {
