@@ -19,7 +19,7 @@ set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 simulator=${SIMULATOR:-"iPhone 18 Pro"}
 derived="$root/.build/DerivedData"
-packages="HermesCore HermesNetworking HermesChat HermesMarkdown HermesMedia"
+packages="HermesCore HermesNetworking HermesChat HermesMarkdown HermesMedia HermesShare"
 
 run_packages() {
     for package in $packages; do

@@ -72,6 +72,13 @@ public enum AttachmentLoader {
             type: UTType(filenameExtension: fileURL.pathExtension), imageSizeLimited: true)
     }
 
+    /// A file another app shared into Hermes, staged under the name the user knows it by. Like a picked photo, an image
+    /// is not rejected by its input size (it is shrunk); any other file is limited to `maxFileSize`.
+    public static func load(sharedFileAt url: URL, filename: String) throws -> PendingAttachment {
+        if (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true { throw AttachmentError.unsupported }
+        return try attachment(fileAt: url, filename: filename, type: UTType(filenameExtension: url.pathExtension), imageSizeLimited: false)
+    }
+
     #if canImport(UIKit)
     /// A camera capture: orientation is baked in, the long edge limited, and the result encoded exactly once.
     /// `nil` when the image can't be processed.

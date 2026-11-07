@@ -1,0 +1,190 @@
+import Foundation
+import Testing
+@testable import HermesShare
+
+/// A throwaway App Group folder.
+struct TestContainer {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("hermes-share-\(UUID().uuidString)", isDirectory: true)
+    var container: ShareContainer { ShareContainer(root: root) }
+    func remove() { try? FileManager.default.removeItem(at: root) }
+}
+
+@Suite("Share hand-off store")
+struct ShareStoreTests {
+    private func manifest(
+        id: String = UUID().uuidString,
+        created: Date = Date(timeIntervalSince1970: 1_000),
+        destination: ShareDestination = .init()
+    ) -> ShareImport {
+        ShareImport(
+            id: id, createdAt: created, destination: destination, text: "Look at this",
+            attachments: [
+                ShareAttachment(filename: "a.pdf", storedName: "1/a.pdf", typeIdentifier: "com.adobe.pdf", size: 3, isImage: false),
+            ],
+            autoSend: false
+        )
+    }
+
+    private func stage(_ store: ShareImportStore, _ manifest: ShareImport) throws {
+        let directory = try store.beginStaging(id: manifest.id)
+        try FileManager.default.createDirectory(at: directory.appendingPathComponent("1"), withIntermediateDirectories: true)
+        try Data("pdf".utf8).write(to: directory.appendingPathComponent("1/a.pdf"))
+        try store.commit(manifest)
+    }
+
+    @Test func aStagedShareIsInvisibleUntilCommitted() throws {
+        let test = TestContainer()
+        defer { test.remove() }
+        let store = ShareImportStore(container: test.container)
+        let item = manifest()
+        _ = try store.beginStaging(id: item.id)
+        #expect(store.pending().isEmpty)
+        try store.commit(item)
+        #expect(store.pending() == [item])
+    }
+
+    @Test func claimingMovesTheShareAndOnlyOneCallerGetsIt() throws {
+        let test = TestContainer()
+        defer { test.remove() }
+        let store = ShareImportStore(container: test.container)
+        let item = manifest(destination: .init(profile: "ops", sessionID: "s1"))
+        try stage(store, item)
+
+        let claimed = try #require(store.claim(id: item.id))
+        #expect(claimed.manifest == item)
+        #expect(FileManager.default.fileExists(atPath: claimed.url(of: item.attachments[0]).path))
+        #expect(store.pending().isEmpty)
+        #expect(store.claim(id: item.id) == nil)
+
+        store.finish(id: item.id)
+        #expect(!FileManager.default.fileExists(atPath: claimed.directory.path))
+    }
+
+    @Test func pendingSharesAreOldestFirst() throws {
+        let test = TestContainer()
+        defer { test.remove() }
+        let store = ShareImportStore(container: test.container)
+        let older = manifest(created: Date(timeIntervalSince1970: 1_000))
+        let newer = manifest(created: Date(timeIntervalSince1970: 2_000))
+        try stage(store, newer)
+        try stage(store, older)
+        #expect(store.pending().map(\.id) == [older.id, newer.id])
+    }
+
+    @Test func idsThatAreNotFileNamesAreRefused() throws {
+        let test = TestContainer()
+        defer { test.remove() }
+        let store = ShareImportStore(container: test.container)
+        #expect(throws: ShareImportStore.StoreError.invalidID) { try store.beginStaging(id: "../../Library") }
+        #expect(throws: ShareImportStore.StoreError.invalidID) { try store.beginStaging(id: "") }
+        #expect(store.claim(id: "../Pending") == nil)
+    }
+
+    @Test func abandonedStagingLeavesNothing() throws {
+        let test = TestContainer()
+        defer { test.remove() }
+        let store = ShareImportStore(container: test.container)
+        let id = UUID().uuidString
+        let directory = try store.beginStaging(id: id)
+        store.abandonStaging(id: id)
+        #expect(!FileManager.default.fileExists(atPath: directory.path))
+    }
+
+    @Test func purgeRemovesOnlyStaleShares() throws {
+        let test = TestContainer()
+        defer { test.remove() }
+        let store = ShareImportStore(container: test.container)
+        let stale = manifest()
+        let fresh = manifest()
+        try stage(store, stale)
+        try stage(store, fresh)
+        let old = Date().addingTimeInterval(-10 * 24 * 3600)
+        try FileManager.default.setAttributes(
+            [.modificationDate: old], ofItemAtPath: test.container.pending.appendingPathComponent(stale.id).path
+        )
+        store.purge()
+        #expect(store.pending().map(\.id) == [fresh.id])
+    }
+
+    @Test func aManifestFromANewerAppIsNotRead() throws {
+        let test = TestContainer()
+        defer { test.remove() }
+        let store = ShareImportStore(container: test.container)
+        var item = manifest()
+        item.version = ShareImport.currentVersion + 1
+        try stage(store, item)
+        #expect(store.pending().isEmpty)
+    }
+}
+
+@Suite("Share context and link")
+struct ShareContextTests {
+    @Test func theSnapshotRoundTrips() throws {
+        let test = TestContainer()
+        defer { test.remove() }
+        let store = ShareContextStore(container: test.container)
+        #expect(store.read() == nil)
+        let context = ShareContext(
+            signedIn: true, serverName: "kuvsh.pro",
+            agents: [.init(profile: nil, title: "Hermes"), .init(profile: "ops", title: "Ops", avatarFile: "avatar.ops.1.png")],
+            chats: [.init(sessionID: "s1", profile: "ops", title: "Deploy", agentTitle: "Ops", lastActive: Date(timeIntervalSince1970: 5))],
+            updatedAt: Date(timeIntervalSince1970: 10)
+        )
+        try store.write(context)
+        #expect(store.read() == context)
+        try store.write(.signedOut(at: Date(timeIntervalSince1970: 11)))
+        #expect(store.read()?.signedIn == false)
+    }
+
+    @Test func aSnapshotOfANewerVersionIsIgnored() throws {
+        let test = TestContainer()
+        defer { test.remove() }
+        let store = ShareContextStore(container: test.container)
+        var context = ShareContext(signedIn: true)
+        context.version = ShareContext.currentVersion + 1
+        try store.write(context)
+        #expect(store.read() == nil)
+    }
+
+    @Test func theLinkCarriesTheShareID() {
+        let url = ShareDeepLink.url(forShare: "ABC-123")
+        #expect(url.absoluteString == "hermes://share?id=ABC-123")
+        #expect(ShareDeepLink.parse(url) == .some("ABC-123"))
+        #expect(ShareDeepLink.parse(URL(string: "hermes://share")!) == .some(nil))
+        #expect(ShareDeepLink.parse(URL(string: "hermes://chat?session=1")!) == nil)
+        #expect(ShareDeepLink.parse(URL(string: "https://share?id=1")!) == nil)
+    }
+}
+
+@Suite("Share draft text")
+struct ShareDraftTests {
+    @Test func aLinkShowsItsTitleOverItsAddress() {
+        let link = SharedLink(url: URL(string: "https://example.com/a")!, title: "An article")
+        #expect(ShareDraft.compose(message: "", texts: [], links: [link]) == "An article\nhttps://example.com/a")
+    }
+
+    @Test func theNoteComesFirstAndPiecesAreSeparatedByABlankLine() {
+        let link = SharedLink(url: URL(string: "https://example.com")!)
+        let text = ShareDraft.compose(message: "  Summarize  ", texts: ["Quoted text\n"], links: [link])
+        #expect(text == "Summarize\n\nQuoted text\n\nhttps://example.com")
+    }
+
+    @Test func aTitleThatIsTheAddressIsNotRepeated() {
+        let link = SharedLink(url: URL(string: "https://example.com")!, title: "https://example.com")
+        #expect(ShareDraft.compose(message: "", texts: [], links: [link]) == "https://example.com")
+    }
+
+    @Test func aSelectionIsQuotedUnderTheLink() {
+        let link = SharedLink(url: URL(string: "https://example.com")!, title: "Page", selection: "one\ntwo")
+        #expect(ShareDraft.compose(message: "", texts: [], links: [link]) == "Page\nhttps://example.com\n\n> one\n> two")
+    }
+
+    @Test func nothingSharedIsEmpty() {
+        #expect(ShareDraft.compose(message: " ", texts: ["\n"], links: []).isEmpty)
+    }
+
+    @Test func hostsLoseTheirWWW() {
+        #expect(ShareDraft.displayHost(of: URL(string: "https://www.example.com/x")!) == "example.com")
+        #expect(ShareDraft.displayHost(of: URL(string: "https://docs.example.com/x")!) == "docs.example.com")
+    }
+}

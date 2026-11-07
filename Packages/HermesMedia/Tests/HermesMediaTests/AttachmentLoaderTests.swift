@@ -70,6 +70,32 @@ struct AttachmentLoaderTests {
         #expect(attachment.mimeType == "image/png")
     }
 
+    @Test func sharedFileKeepsTheNameTheUserKnowsItBy() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = try write(Data("%PDF-1.4".utf8), named: "paper.pdf", in: directory)
+        let attachment = try AttachmentLoader.load(sharedFileAt: url, filename: "Quarterly report.pdf")
+        #expect(attachment.filename == "Quarterly report.pdf")
+        #expect(attachment.mimeType == "application/pdf")
+    }
+
+    @Test func aSharedImageIsNotRejectedByItsSizeButAFileIs() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let png = try #require(TestImages.encode(TestImages.twoTone(width: 600, height: 400), as: .png))
+        let image = try write(png, named: "shot.png", in: directory)
+        #expect(try AttachmentLoader.load(sharedFileAt: image, filename: "Screenshot.png").kind == .image)
+
+        let huge = directory.appendingPathComponent("huge.bin")
+        FileManager.default.createFile(atPath: huge.path, contents: nil)
+        let handle = try FileHandle(forWritingTo: huge)
+        try handle.truncate(atOffset: UInt64(AttachmentLoader.maxFileSize + 1))
+        try handle.close()
+        #expect(throws: AttachmentError.tooLarge(limit: AttachmentLoader.maxFileSize)) {
+            try AttachmentLoader.load(sharedFileAt: huge, filename: "huge.bin")
+        }
+    }
+
     @Test func oversizedFileIsRejectedFromMetadataWithoutReadingIt() throws {
         let directory = try makeDirectory()
         let url = directory.appendingPathComponent("huge.bin")

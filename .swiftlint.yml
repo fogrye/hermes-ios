@@ -11,6 +11,9 @@ included:
   - Packages/HermesMarkdown/Tests
   - Packages/HermesMedia/Sources
   - Packages/HermesMedia/Tests
+  - Packages/HermesShare/Sources
+  - Packages/HermesShare/Tests
+  - ShareExtension
 excluded:
   - .build
   - Hermes.xcodeproj
