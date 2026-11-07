@@ -17,20 +17,34 @@ extension BotsViewModel {
     /// The badge of a chat or job that belongs to an agent other than the default one (`nil` for the default agent).
     func badge(forProfile profile: String?) -> AgentBadge? {
         guard let name = ProfileScope.normalized(profile) else { return nil }
-        guard let bot = bot(named: name) else { return AgentBadge(name: name, image: avatarImage(named: name), color: nil) }
+        return badge(forAgent: name)
+    }
+
+    /// The avatar of the agent that owns a chat or job, the default agent (Hermes) included.
+    func avatarBadge(forProfile profile: String?) -> AgentBadge {
+        if let name = ProfileScope.normalized(profile) { return badge(forAgent: name) }
+        guard let hermes = bots.first(where: \.isDefault) else {
+            return AgentBadge(name: "Hermes", image: nil, color: nil, seed: "default")
+        }
+        return badge(forAgent: hermes.name, bot: hermes, title: hermes.title)
+    }
+
+    private func badge(forAgent name: String, bot: BotProfile? = nil, title: String? = nil) -> AgentBadge {
+        guard let bot = bot ?? self.bot(named: name) else { return AgentBadge(name: name, image: avatarImage(named: name), color: nil) }
         let look = AvatarLook(bot)
         return AgentBadge(
-            name: bot.title, image: avatarImage(named: name), color: look.color, shape: look.shape, emoji: look.emoji, seed: look.seed,
-            hasPhoto: look.hasPhoto
+            name: title ?? bot.title, image: avatarImage(named: bot.name), color: look.color, shape: look.shape, emoji: look.emoji,
+            seed: look.seed, hasPhoto: look.hasPhoto
         )
     }
 }
 
-/// One row of the chat list: status gutter, title + preview, age.
+/// One row of the chat list: the agent's avatar with the chat's status on it, title, a two-line preview, the age and
+/// the unread / pin marks on the trailing edge, and one quiet line for the fork marker or the model and size.
 struct SessionRow: View, Equatable {
     var session: SessionSummary
     var now: Date
-    /// Set for chats of an agent other than the default one.
+    /// The agent that owns the chat; `nil` draws Hermes.
     var agent: AgentBadge?
     /// The chat waits for the user's answer to an approval or clarify request.
     var awaitingInput = false
@@ -45,60 +59,70 @@ struct SessionRow: View, Equatable {
     }
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @ScaledMetric(relativeTo: .body) private var dotSize = 8
-    @ScaledMetric(relativeTo: .body) private var badgeSize = 18
-    @ScaledMetric(relativeTo: .body) private var gutterWidth = 14
-    @ScaledMetric(relativeTo: .body) private var gutterHeight = 22
+    @ScaledMetric(relativeTo: .body) private var markSize = 10
+
+    private var isLargeText: Bool { dynamicTypeSize.isAccessibilitySize }
+
+    private var status: RowStatus? {
+        if awaitingInput { return .needsInput }
+        if session.isActive { return .working }
+        return nil
+    }
 
     var body: some View {
-        HStack(alignment: .top, spacing: Theme.Spacing.s) {
-            gutter
-            if dynamicTypeSize.isAccessibilitySize {
+        Group {
+            if isLargeText {
                 // Large text: stack everything so titles wrap instead of truncating to a few letters.
-                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                    titleLine(lineLimit: 3)
-                    previewLine(lineLimit: 2)
-                    forkLine
-                    ageLine
+                VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+                    HStack(alignment: .center) {
+                        RowAvatar(badge: agent, status: status, identifier: session.profile == nil ? "" : "chat.row.agent")
+                        Spacer(minLength: Theme.Spacing.s)
+                        ageLine
+                        marks
+                    }
+                    textColumn(titleLimit: 3, previewLimit: 3)
                 }
             } else {
-                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                    titleLine(lineLimit: 1)
-                    previewLine(lineLimit: 1)
-                    forkLine
+                HStack(alignment: .top, spacing: Theme.Spacing.m) {
+                    RowAvatar(badge: agent, status: status, identifier: session.profile == nil ? "" : "chat.row.agent")
+                    textColumn(titleLimit: 1, previewLimit: 2)
+                    VStack(alignment: .trailing, spacing: Theme.Spacing.xs) {
+                        ageLine
+                        marks
+                    }
                 }
-                Spacer(minLength: Theme.Spacing.s)
-                ageLine
             }
         }
         .padding(.vertical, Theme.Spacing.xs)
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityText)
+        // The separator starts at the text column, whatever the avatar holds (see `BotRow`).
+        .alignmentGuide(.listRowSeparatorLeading) { [inset = separatorInset] _ in inset }
     }
 
-    private func titleLine(lineLimit: Int) -> some View {
-        HStack(spacing: Theme.Spacing.s) {
+    @ScaledMetric(relativeTo: .body) private var avatarScale: CGFloat = 1
+    private var separatorInset: CGFloat { isLargeText ? 0 : RowAvatar.size(base: 48, scale: avatarScale) + Theme.Spacing.m }
+
+    private func textColumn(titleLimit: Int, previewLimit: Int) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
             Text(session.displayTitle)
-                .font(.body.weight(session.unread ? .semibold : .regular))
+                .font(.body.weight(session.unread ? .bold : .semibold))
                 .foregroundStyle(session.title == nil ? .secondary : .primary)
-                .lineLimit(lineLimit)
-            if let agent {
-                AvatarView(badge: agent, size: badgeSize)
-                    .accessibilityIdentifier("chat.row.agent")
-            }
+                .lineLimit(titleLimit)
+            Text(previewText)
+                .font(.subheadline)
+                .foregroundStyle(awaitingInput ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                .fontWeight(awaitingInput ? .medium : .regular)
+                // Two lines tall whatever the text, so every row has the same height.
+                .lineLimit(previewLimit, reservesSpace: !isLargeText)
+            captionLine
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func previewLine(lineLimit: Int) -> some View {
-        Text(previewText)
-            .font(.subheadline)
-            .foregroundStyle(awaitingInput ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
-            .lineLimit(lineLimit)
-    }
-
-    /// "Forked from <parent>" under a branched chat, as quiet as the age: a branch glyph and the parent's title.
-    @ViewBuilder private var forkLine: some View {
+    /// The fork marker ("Forked from <parent>"), else the model and the size of the chat: one quiet line, always there.
+    @ViewBuilder private var captionLine: some View {
         if session.forkParentID != nil {
             HStack(spacing: Theme.Spacing.xs) {
                 Image(systemName: "arrow.triangle.branch").font(.caption2.weight(.semibold))
@@ -107,11 +131,24 @@ struct SessionRow: View, Equatable {
             .font(.caption)
             .foregroundStyle(.tertiary)
             .accessibilityHidden(true)
+        } else {
+            Text(metaText ?? " ")
+                .font(.caption)
+                .foregroundStyle(.tertiary)
+                .lineLimit(1)
+                .accessibilityHidden(true)
         }
     }
 
     private var forkText: String {
         forkParentTitle.map { "Forked from \($0)" } ?? "Forked chat"
+    }
+
+    private var metaText: String? {
+        var parts: [String] = []
+        if let model = session.model, !model.isEmpty { parts.append(ModelDisplayName.displayName(model)) }
+        if session.messageCount > 0 { parts.append(session.messageCount == 1 ? "1 message" : "\(session.messageCount) messages") }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     @ViewBuilder private var ageLine: some View {
@@ -123,24 +160,21 @@ struct SessionRow: View, Equatable {
         }
     }
 
-    /// Waiting for the user: yellow dot; running: pulsing blue; unread: grey dot; pinned: a pin; otherwise the gutter
-    /// stays empty so titles align.
-    private var gutter: some View {
-        ZStack {
-            if awaitingInput {
-                StatusDot(color: Theme.needsInput, size: dotSize)
-            } else if session.isActive {
-                StatusDot(color: Theme.working, pulsing: true, size: dotSize)
-            } else if session.unread {
-                StatusDot(color: Theme.unread, size: dotSize)
-            } else if session.pinned {
-                Image(systemName: "pin.fill")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .rotationEffect(.degrees(35))
+    /// Unread: a neutral dot; pinned: a pin. Both may show.
+    @ViewBuilder private var marks: some View {
+        if session.unread || session.pinned {
+            HStack(spacing: Theme.Spacing.xs) {
+                if session.pinned {
+                    Image(systemName: "pin.fill")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(35))
+                }
+                if session.unread {
+                    Circle().fill(Theme.unread).frame(width: markSize, height: markSize)
+                }
             }
         }
-        .frame(width: gutterWidth, height: gutterHeight)
     }
 
     private var previewText: String {
@@ -165,7 +199,8 @@ struct SessionRow: View, Equatable {
             parts.append(preview)
         }
         if session.forkParentID != nil { parts.append(forkText) }
-        if let agent { parts.append("Agent \(agent.name)") }
+        parts.append("Agent \(agent?.name ?? "Hermes")")
+        if let metaText, session.forkParentID == nil { parts.append(metaText) }
         if let age { parts.append(age) }
         return parts.joined(separator: ", ")
     }

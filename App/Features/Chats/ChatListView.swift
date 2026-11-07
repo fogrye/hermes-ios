@@ -153,10 +153,7 @@ struct ChatListView: View {
                     }
                 } header: {
                     Text(section.title)
-                        .font(.subheadline.weight(.semibold))
-                        // Explicit colour: list headers are already secondary, and `.secondary` on top dims them twice.
-                        .foregroundStyle(Color(.secondaryLabel))
-                        .textCase(nil)
+                        .contentListHeader()
                         .accessibilityIdentifier("chats.section.\(section.key.identifier)")
                 }
             }
@@ -175,7 +172,7 @@ struct ChatListView: View {
 
     private func row(for session: SessionSummary, now: Date, loadsMore: Bool, forkParentTitle: String?) -> some View {
         SessionListRow(
-            session: session, now: now, agent: bots.badge(forProfile: session.profile),
+            session: session, now: now, agent: bots.avatarBadge(forProfile: session.profile),
             awaitingInput: awaitingInput?.isAwaiting(session.id) ?? false, forkParentTitle: forkParentTitle, loadsMore: loadsMore,
             model: model, renaming: $renaming, deleting: $deleting
         )

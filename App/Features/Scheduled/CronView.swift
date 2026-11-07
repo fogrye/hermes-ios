@@ -109,9 +109,7 @@ struct CronView: View {
                     ForEach(section.jobs) { job in row(for: job) }
                 } header: {
                     Text(section.title)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color(.secondaryLabel))
-                        .textCase(nil)
+                        .contentListHeader()
                         .accessibilityIdentifier("cron.section.\(section.title.lowercased())")
                 }
             }
@@ -124,7 +122,7 @@ struct CronView: View {
 
     private func row(for job: CronJob) -> some View {
         NavigationLink(value: CronRoute(jobID: job.id)) {
-            CronRow(job: job, now: now, running: model.isRunning(job), agent: bots.badge(forProfile: job.profile))
+            CronRow(job: job, now: now, running: model.isRunning(job), agent: bots.avatarBadge(forProfile: job.profile))
         }
         .accessibilityIdentifier("cron.row.\(job.id)")
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {

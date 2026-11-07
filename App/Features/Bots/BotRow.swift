@@ -12,7 +12,7 @@ struct BotRow: View {
     var formatter = RelativeTimeFormatter()
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @ScaledMetric(relativeTo: .body) private var avatarSize: CGFloat = 48
+    @ScaledMetric(relativeTo: .body) private var avatarScale: CGFloat = 1
 
     private var isLargeText: Bool { dynamicTypeSize.isAccessibilitySize }
 
@@ -42,10 +42,17 @@ struct BotRow: View {
         .alignmentGuide(.listRowSeparatorLeading) { [inset = separatorInset] _ in inset }
     }
 
-    private var separatorInset: CGFloat { isLargeText ? 0 : min(avatarSize, 64) + Theme.Spacing.m }
+    private var separatorInset: CGFloat { isLargeText ? 0 : RowAvatar.size(base: 48, scale: avatarScale) + Theme.Spacing.m }
 
     private var avatarView: some View {
-        AvatarView(name: bot.title, image: avatar, look: AvatarLook(bot), size: min(avatarSize, 64))
+        let look = AvatarLook(bot)
+        return RowAvatar(
+            badge: AgentBadge(
+                name: bot.title, image: avatar, color: look.color, shape: look.shape, emoji: look.emoji, seed: look.seed,
+                hasPhoto: look.hasPhoto
+            ),
+            status: awaitingInput ? .needsInput : (bot.isWorking ? .working : nil)
+        )
     }
 
     private var details: some View {
@@ -102,17 +109,15 @@ struct BotRow: View {
                 }
             }
             if awaitingInput {
-                HStack(spacing: Theme.Spacing.xs) {
-                    StatusDot(color: Theme.needsInput, size: 7)
-                    Text("Needs your input").font(.caption2).foregroundStyle(.secondary)
-                }
-                .accessibilityIdentifier("bot.awaitingInput")
+                Text("Needs your input")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("bot.awaitingInput")
             } else if bot.isWorking {
-                HStack(spacing: Theme.Spacing.xs) {
-                    StatusDot(color: Theme.working, pulsing: true, size: 7)
-                    Text("Working").font(.caption2).foregroundStyle(.secondary)
-                }
-                .accessibilityIdentifier("bot.working")
+                Text("Working")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("bot.working")
             }
         }
     }

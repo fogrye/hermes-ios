@@ -48,48 +48,57 @@ struct CronRow: View {
     var agent: AgentBadge?
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @ScaledMetric(relativeTo: .body) private var dotSize = 8
-    @ScaledMetric(relativeTo: .body) private var badgeSize = 18
-    @ScaledMetric(relativeTo: .body) private var gutterWidth = 14
-    @ScaledMetric(relativeTo: .body) private var gutterHeight = 22
+    @ScaledMetric(relativeTo: .body) private var avatarScale: CGFloat = 1
+
+    private var isLargeText: Bool { dynamicTypeSize.isAccessibilitySize }
 
     var body: some View {
-        HStack(alignment: .top, spacing: Theme.Spacing.s) {
-            gutter
-            if dynamicTypeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                    titleLine(lineLimit: 3)
-                    scheduleLine
-                    nextRunLine
-                    ageLine
+        Group {
+            if isLargeText {
+                VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+                    HStack(alignment: .center) {
+                        avatar
+                        Spacer(minLength: Theme.Spacing.s)
+                        ageLine
+                    }
+                    textColumn(titleLimit: 3)
                 }
             } else {
-                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                    titleLine(lineLimit: 1)
-                    scheduleLine
-                    nextRunLine
+                HStack(alignment: .top, spacing: Theme.Spacing.m) {
+                    avatar
+                    textColumn(titleLimit: 1)
+                    ageLine
                 }
-                Spacer(minLength: Theme.Spacing.s)
-                ageLine
             }
         }
         .padding(.vertical, Theme.Spacing.xs)
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityText)
+        // The separator starts at the text column, whatever the avatar holds (see `BotRow`).
+        .alignmentGuide(.listRowSeparatorLeading) { [inset = separatorInset] _ in inset }
     }
 
-    private func titleLine(lineLimit: Int) -> some View {
-        HStack(spacing: Theme.Spacing.s) {
+    private var separatorInset: CGFloat { isLargeText ? 0 : RowAvatar.size(base: 48, scale: avatarScale) + Theme.Spacing.m }
+
+    /// The agent's avatar (Hermes when `agent` is nil) with the last run's status on it.
+    private var avatar: some View {
+        RowAvatar(
+            badge: agent, status: status.map { RowStatus(color: $0.color, pulsing: $0 == .running) },
+            identifier: status.map { "cron.row.status.\($0.title.lowercased())" } ?? ""
+        )
+    }
+
+    private func textColumn(titleLimit: Int) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
             Text(job.displayName)
                 .font(.body.weight(.semibold))
                 .foregroundStyle(job.isPaused ? .secondary : .primary)
-                .lineLimit(lineLimit)
-            if let agent {
-                AvatarView(badge: agent, size: badgeSize)
-                    .accessibilityIdentifier("cron.row.agent")
-            }
+                .lineLimit(titleLimit)
+            scheduleLine
+            nextRunLine
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var scheduleLine: some View {
@@ -128,16 +137,6 @@ struct CronRow: View {
         running ? .running : job.lastStatus
     }
 
-    private var gutter: some View {
-        ZStack {
-            if let status {
-                StatusDot(color: status.color, pulsing: status == .running, size: dotSize)
-                    .accessibilityIdentifier("cron.row.status.\(status.title.lowercased())")
-            }
-        }
-        .frame(width: gutterWidth, height: gutterHeight)
-    }
-
     private var accessibilityText: String {
         var parts = [job.displayName, job.scheduleText]
         if let nextLine { parts.append(nextLine.text) }
@@ -152,9 +151,9 @@ struct CronRow: View {
 /// without moving anything (at any text size).
 struct CronSkeletonRow: View {
     var body: some View {
-        HStack(alignment: .top, spacing: Theme.Spacing.s) {
-            Color.clear.frame(width: 14, height: 22)
-            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+        HStack(alignment: .top, spacing: Theme.Spacing.m) {
+            RowAvatar(badge: AgentBadge(name: " ", image: nil, color: Color(.systemGray5)))
+            VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                 Text("Morning briefing").font(.body.weight(.semibold))
                 Text("Weekdays at 9:00").font(.subheadline)
                 Text("Next run in 2h").font(.footnote)

@@ -6,9 +6,11 @@ struct SkeletonRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: Theme.Spacing.m) {
+            RowAvatar(badge: AgentBadge(name: " ", image: nil, color: Color(.systemGray5)))
             VStack(alignment: .leading, spacing: Theme.Spacing.s) {
                 bar(height: 15, widthFraction: titleWidth)
                 bar(height: 12, widthFraction: 0.9)
+                bar(height: 12, widthFraction: 0.6)
             }
             Spacer(minLength: Theme.Spacing.l)
             bar(height: 12, widthFraction: 1).frame(width: 28)
