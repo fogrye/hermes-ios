@@ -439,6 +439,11 @@ final class ChatViewModel {
     func adopt(_ live: LiveSession) {
         runtime = live
         storedSessionID = live.storedID
+        if case .bot = target {
+            context.awaitingInput.learn(storedID: live.storedID, profile: target.profile, isBotChat: true)
+        } else {
+            context.awaitingInput.learn(storedID: live.storedID, profile: target.profile)
+        }
         modelControls.adopt(live)
         Task { await loadControls(runtimeID: live.runtimeID) }
     }

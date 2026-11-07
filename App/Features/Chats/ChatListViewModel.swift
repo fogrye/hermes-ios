@@ -34,6 +34,9 @@ final class ChatListViewModel {
     var sessions: [SessionSummary] { loadedRows.map(pins.applying(to:)) }
     /// The same rows as the server sent them (`pinned` is the server flag).
     private var loadedRows: [SessionSummary] = []
+    /// Rows the server marks hidden (a bot's Bot Chat) among the last first page: never shown in the list, but they say
+    /// which agent owns a session the list lacks (Live Activity, links, tab badges).
+    @ObservationIgnored private(set) var hiddenRows: [SessionSummary] = []
     /// Whether any session is loaded (no per-row work, unlike `sessions`).
     var hasRows: Bool { !loadedRows.isEmpty }
     var loadState: LoadState { live.state }
@@ -214,6 +217,7 @@ final class ChatListViewModel {
             let rows = visibleRows(from: page.sessions)
             // An identical answer (most `sessions.changed` refetches) must not invalidate the list.
             if rows != loadedRows { loadedRows = rows }
+            hiddenRows = page.sessions.filter(\.hidden)
             nextOffset = limit
             canLoadMore = !page.sessions.isEmpty && limit < page.total
             onSessionsLoaded?(sessions)

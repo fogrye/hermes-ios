@@ -68,6 +68,10 @@ final class LiveActivityCoordinator {
     @ObservationIgnored private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
     @ObservationIgnored private var heartbeat: Task<Void, Never>?
     @ObservationIgnored private var adoption: Task<Void, Never>?
+    /// Loads what naming and attributing a chat needs when nothing knows it yet (cold start); set by the composition root.
+    @ObservationIgnored var prepareIdentity: @MainActor (_ storedID: String) async -> Void = { _ in }
+    /// An approval was answered from outside the app (or found already answered): `(request id, stored session id)`.
+    @ObservationIgnored var onAnswered: ((_ requestID: String, _ storedID: String) -> Void)?
 
     init(
         gateway: any GatewayServicing,
@@ -257,6 +261,7 @@ final class LiveActivityCoordinator {
         guard isEnabled, canStart(), activityByRuntime[runtime] == nil,
               activityByRuntime.count < Self.maxActivities, tracker.turn(runtimeID: runtime) != nil else { return }
         if storedID(of: runtime) == nil { await learnSessions() }
+        if let stored = storedID(of: runtime) { await prepareIdentity(stored) }
         // Re-check what may have changed while the session list was asked.
         guard !Task.isCancelled, activityByRuntime[runtime] == nil, let turn = tracker.turn(runtimeID: runtime) else { return }
         let state = makeState(for: turn).fitted()
@@ -467,6 +472,7 @@ extension LiveActivityCoordinator {
                 handle(tracker.finish(runtime, .done(excerpt: nil)))
                 continue
             }
+            await prepareIdentity(stored)
             let profile = ProfileScope.normalized(identity(stored, titleByRuntime[runtime]).profile)
             guard let live = try? await gateway.resumeSession(storedID: stored, profile: profile) else { continue }
             if live.running || !live.openRequests.isEmpty {
@@ -527,6 +533,7 @@ extension LiveActivityCoordinator {
         for session in sessions where session.isAwaitingInput || Self.runningStatuses.contains(session.status) {
             guard tracker.turn(runtimeID: session.runtimeID) == nil else { continue }
             storedByRuntime[session.runtimeID] = session.storedID
+            await prepareIdentity(session.storedID)
             let profile = ProfileScope.normalized(identity(session.storedID, nil).profile)
             guard let live = try? await gateway.resumeSession(storedID: session.storedID, profile: profile),
                   live.running || !live.openRequests.isEmpty, tracker.turn(runtimeID: live.runtimeID) == nil else { continue }
@@ -562,9 +569,11 @@ extension LiveActivityCoordinator {
     func answer(_ answer: ApprovalAnswer) async -> AnswerOutcome {
         guard answering.insert(answer.requestID).inserted else { return .alreadyAnswered }
         defer { answering.remove(answer.requestID) }
-        let profile = ProfileScope.normalized(answer.profile)
         await gateway.reconnectNow()
         guard await waitConnected(timeout: .seconds(15)) else { return fail(answer, "Couldn't reach Hermes. Open the app to answer.") }
+        // An activity that was started before the agent was known carries no profile.
+        if ProfileScope.normalized(answer.profile) == nil { await prepareIdentity(answer.storedSessionID) }
+        let profile = ProfileScope.normalized(answer.profile) ?? identity(answer.storedSessionID, nil).profile
         let live: LiveSession
         do {
             live = try await gateway.resumeSession(storedID: answer.storedSessionID, profile: profile)
@@ -575,6 +584,7 @@ extension LiveActivityCoordinator {
         handle(tracker.replaceRequests(runtimeID: live.runtimeID, with: live.openRequests))
         guard let request = live.openRequests.first(where: { $0.id == answer.requestID }), case let .approval(approval) = request else {
             publish(live.runtimeID, force: true)
+            onAnswered?(answer.requestID, answer.storedSessionID)
             return .alreadyAnswered
         }
         let choice: ApprovalChoice = answer.choice == .once ? .once : .deny
@@ -587,6 +597,7 @@ extension LiveActivityCoordinator {
         }
         notices[live.runtimeID] = choice == .once ? "Allowed once · continuing" : "Denied · continuing"
         handle(tracker.resolve(requestID: approval.id))
+        onAnswered?(approval.id, answer.storedSessionID)
         publish(live.runtimeID)
         beginBackgroundTaskIfNeeded()
         return .answered

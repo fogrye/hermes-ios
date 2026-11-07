@@ -20,6 +20,8 @@ final class AppSession {
     let awaitingInput: AwaitingInput
     /// Shows running turns as Live Activities and answers approvals tapped on the Lock Screen.
     let liveActivity: LiveActivityCoordinator
+    /// Names and attributes chats for activities and links (which agent owns a stored session).
+    let identities: LiveActivityIdentityResolver
     let bots: BotsViewModel
     /// Group chats (rooms) of the gateway, when it can host them; `nil` for a gateway that is not a `RoomServicing`.
     let roomsEnvironment: RoomsEnvironment?
@@ -87,13 +89,15 @@ final class AppSession {
         let transcripts = TranscriptCache()
         self.transcripts = transcripts
         prefetcher = HistoryPrefetcher(dashboard: dashboard, cache: transcripts)
-        let identities = LiveActivityIdentityResolver(chatList: chatList, bots: bots)
+        let identities = LiveActivityIdentityResolver(chatList: chatList, bots: bots, awaitingInput: awaitingInput)
+        self.identities = identities
         let awaitingInput = awaitingInput
         liveActivity = LiveActivityCoordinator(
             gateway: gateway, host: ActivityKitHost(), preferences: preferences,
             storedIDLookup: { awaitingInput.storedID(forRuntime: $0) },
             identity: { identities.identity(storedID: $0, title: $1) }
         )
+        liveActivity.prepareIdentity = { await identities.prepare(storedID: $0) }
         let botsModel = bots
         let environment = (gateway as? any RoomServicing).map { RoomsEnvironment(service: $0, bots: botsModel, sleep: sleep) }
         roomsEnvironment = environment
@@ -121,6 +125,9 @@ final class AppSession {
         awaitingInput.onRequestResolved = { [weak self] in self?.liveActivity.requestResolved(id: $0) }
         awaitingInput.onRequestsReplaced = { [weak self] runtime, stored, open in
             self?.liveActivity.requestsReplaced(runtimeID: runtime, storedID: stored, with: open)
+        }
+        liveActivity.onAnswered = { [weak self] requestID, storedID in
+            self?.awaitingInput.answered(requestID: requestID, storedID: storedID)
         }
         liveActivity.start()
         awaitingInput.start()
@@ -155,7 +162,12 @@ final class AppSession {
         liveActivity.scenePhaseChanged(isActive: isActive)
         guard isActive, startTask != nil else { return }
         let gateway = gateway
-        Task { await gateway.reconnectNow() }
+        let awaitingInput = awaitingInput
+        Task {
+            await gateway.reconnectNow()
+            // The socket died while suspended: ask which chats still wait once it is back.
+            await awaitingInput.refresh()
+        }
         chatList.requestRefresh()
         Task {
             await bots.revalidate()
@@ -172,6 +184,7 @@ final class AppSession {
         prefetcher.cancelAll()
         awaitingInput.onRequestResolved = nil
         awaitingInput.onRequestsReplaced = nil
+        liveActivity.onAnswered = nil
         await liveActivity.stop()
         chatList.onSessionsLoaded = nil
         transcripts.removeAll()

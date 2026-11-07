@@ -16,6 +16,13 @@ struct MainTabView: View {
     @State private var newAgentSeed: NewAgentSeed?
     @State private var newRoomModel: NewRoomViewModel?
 
+    /// A bot's waiting Bot Chat is hidden from the Chats list: it badges the Bots tab, whose row marks it.
+    private var badges: (chats: Int, bots: Int) {
+        let botChats = session.bots.bots.compactMap(\.canonicalSession).flatMap { [$0.id, $0.openID] }
+            + session.chatList.hiddenRows.map(\.id)
+        return session.awaitingInput.badges(botSessionIDs: Set(botChats))
+    }
+
     var body: some View {
         TabView(selection: $selection) {
             Tab("Chats", systemImage: "bubble.left.and.bubble.right", value: AppTab.chats) {
@@ -26,7 +33,7 @@ struct MainTabView: View {
                         .agentDestinations(session: session)
                 }
             }
-            .badge(session.awaitingInput.count)
+            .badge(badges.chats)
             .accessibilityIdentifier("tab.chats")
 
             Tab("Bots", systemImage: "person.2", value: AppTab.bots) {
@@ -53,6 +60,7 @@ struct MainTabView: View {
                     }
                 }
             }
+            .badge(badges.bots)
             .accessibilityIdentifier("tab.bots")
 
             Tab("Scheduled", systemImage: "clock.arrow.circlepath", value: AppTab.scheduled) {
@@ -129,9 +137,12 @@ struct MainTabView: View {
         selection = .chats
         chatsPath = NavigationPath()
         guard let id = link.storedSessionID else { return }
-        let profile = ProfileScope.normalized(link.profile)
-        let known = session.chatList.sessions.first { $0.id == id && ProfileScope.normalized($0.profile) == profile }
-        chatsPath.append(ChatTarget.session(known ?? SessionSummary(id: id, profile: link.profile)))
+        Task {
+            let target = await session.chatTarget(storedID: id, profile: link.profile)
+            // Another link or a tap may have moved the stack while the lists loaded.
+            chatsPath = NavigationPath()
+            chatsPath.append(target)
+        }
     }
 
     /// Pushes an agent's page onto the selected tab's stack (from a Bot Chat's header).

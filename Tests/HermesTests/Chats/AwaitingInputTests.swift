@@ -157,4 +157,44 @@ struct AwaitingInputTests {
         tracker.stop()
         #expect(tracker.storedIDs.isEmpty)
     }
+
+    // MARK: Lock Screen answers and the tab badges
+
+    @Test func anAnswerFromTheLockScreenClearsAChatOnlyTheServerListKnew() async {
+        let (tracker, gateway, _) = make()
+        gateway.update { $0.activeSessions = [active("rt1", "stored1", "waiting")] }
+        tracker.start()
+        #expect(await eventually { tracker.count == 1 })
+        gateway.update { $0.activeSessions = [active("rt1", "stored1", "working")] }
+        tracker.answered(requestID: "srq-1", storedID: "stored1")
+        #expect(tracker.storedIDs.isEmpty, "no wait for the next poll, and nothing tracked is needed")
+        tracker.stop()
+    }
+
+    @Test func theForegroundReadingClearsARequestAnsweredWhileTheAppSlept() async {
+        let (tracker, gateway, _) = make()
+        tracker.replace(runtimeID: "rt1", storedID: "stored1", with: [approval()])
+        #expect(tracker.storedIDs == ["stored1"])
+        gateway.update { $0.activeSessions = [active("rt1", "stored1", "working")] }
+        tracker.start()
+        #expect(await eventually { tracker.storedIDs.isEmpty }, "the Lock Screen answered it; the list shows the chat working")
+        tracker.stop()
+    }
+
+    @Test func aBotsWaitingChatBadgesTheBotsTabNotTheChatsTab() {
+        let (tracker, _, _) = make()
+        tracker.replace(runtimeID: "rt1", storedID: "chat", with: [approval("srq-1", runtime: "rt1")])
+        tracker.replace(runtimeID: "rt2", storedID: "botchat", with: [approval("srq-2", runtime: "rt2", queueID: "q2")])
+        #expect(tracker.badges(botSessionIDs: ["botchat"]) == (chats: 1, bots: 1))
+        #expect(tracker.badges(botSessionIDs: []) == (chats: 2, bots: 0))
+    }
+
+    @Test func aChatRemembersTheProfileItWasOpenedUnder() {
+        let (tracker, _, _) = make()
+        #expect(tracker.knownProfile(forStored: "s") == nil)
+        tracker.learn(storedID: "s", profile: "shopper")
+        tracker.learn(storedID: "d", profile: nil)
+        #expect(tracker.knownProfile(forStored: "s") == .some("shopper"))
+        #expect(tracker.knownProfile(forStored: "d") == .some(nil))
+    }
 }

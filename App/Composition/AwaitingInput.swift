@@ -24,6 +24,46 @@ final class AwaitingInput {
     /// Number of chats that wait for an answer (the Chats tab badge).
     var count: Int { storedIDs.count }
 
+    /// What each tab's badge shows. A bot's waiting Bot Chat is hidden from the Chats list (it opens from the Bots tab,
+    /// whose row marks it), so it counts on the Bots tab and never on Chats: a badge counts what its tab can show.
+    /// `botSessionIDs` are the ids of every bot's Bot Chat.
+    func badges(botSessionIDs: Set<String>) -> (chats: Int, bots: Int) {
+        let bots = storedIDs.intersection(botSessionIDs.union(botChats)).count
+        return (storedIDs.count - bots, bots)
+    }
+
+    /// The profile a stored session was opened under (`""` = default agent), learned from chat screens.
+    @ObservationIgnored private var profileByStored: [String: String] = [:]
+
+    /// `nil` = never seen; `.some(nil)` = the default agent.
+    func knownProfile(forStored storedID: String) -> String?? {
+        profileByStored[storedID].map { $0.isEmpty ? nil : $0 }
+    }
+
+    /// A chat screen attached to `storedID` under `profile`; `isBotChat` when it is that agent's Bot Chat (which the
+    /// Bots list only learns about later).
+    func learn(storedID: String, profile: String?, isBotChat: Bool = false) {
+        profileByStored[storedID] = ProfileScope.normalized(profile) ?? ""
+        if isBotChat { botChats.insert(storedID) }
+    }
+
+    func isKnownBotChat(_ storedID: String) -> Bool { botChats.contains(storedID) }
+
+    @ObservationIgnored private var botChats: Set<String> = []
+
+    /// The Lock Screen (or the activity) answered `requestID`: the chat stops waiting at once, in the tracked state and
+    /// in the server's last `session.active_list` reading, and the server is asked again.
+    func answered(requestID: String, storedID: String?) {
+        forget([requestID])
+        if let storedID, !tracked.values.contains(where: { entry in
+            entry.request.sessionID.flatMap { runtimeToStored[$0] } == storedID
+        }) {
+            serverWaiting.remove(storedID)
+            publish()
+            requestRefresh()
+        }
+    }
+
     func isAwaiting(_ storedID: String) -> Bool { storedIDs.contains(storedID) }
 
     private struct Tracked {
