@@ -29,11 +29,28 @@ final class TranscriptCache {
     /// Keys, least recently used first.
     private var order: [SessionKey] = []
     private var stamps: [SessionKey: Stamp] = [:]
+    /// The stamp each chat's preview was read at (what gets persisted next to it).
+    private var previewStamps: [SessionKey: Stamp] = [:]
+    private let persistence: ChatPreviewPersistence?
+    private var saveTask: Task<Void, Never>?
 
-    init(capacity: Int = 20, rowBudget: Int = 4_000, previews: ChatPreviewStore = ChatPreviewStore()) {
+    /// `persistence` keeps the previews between launches: they are read here, so the first list a launch fetches already
+    /// has them, and the stamps they were read at make `sessionsListed` report the chats that changed since.
+    init(
+        capacity: Int = 20, rowBudget: Int = 4_000, previews: ChatPreviewStore = ChatPreviewStore(),
+        persistence: ChatPreviewPersistence? = nil
+    ) {
         self.capacity = max(1, capacity)
         self.rowBudget = max(1, rowBudget)
         self.previews = previews
+        self.persistence = persistence
+        for saved in persistence?.load() ?? [] {
+            let stamp = Stamp(lastActive: saved.lastActive, messageCount: saved.messageCount)
+            previews.seed(ChatPreview(text: saved.text, fromUser: saved.fromUser), for: saved.key)
+            stamps[saved.key] = stamp
+            previewStamps[saved.key] = stamp
+        }
+        previews.didChange = { [weak self] in self?.persistSoon() }
     }
 
     func contains(_ key: SessionKey) -> Bool { entries[key] != nil }
@@ -47,6 +64,7 @@ final class TranscriptCache {
 
     func store(_ rows: [RawMessage], projection: ProjectedHistory, for key: SessionKey) {
         entries[key] = StoredTranscript(rows: rows, projection: projection)
+        previewStamps[key] = stamps[key]
         previews.set(ChatPreview.lastMessage(in: projection.items), for: key)
         touch(key)
         var total = entries.values.reduce(0) { $0 + $1.rows.count }
@@ -66,6 +84,7 @@ final class TranscriptCache {
         let doomed = order.filter { $0.profile == (ProfileScope.normalized(profile) ?? "") }
         doomed.forEach(remove)
         stamps = stamps.filter { $0.key.profile != (ProfileScope.normalized(profile) ?? "") }
+        previewStamps = previewStamps.filter { $0.key.profile != (ProfileScope.normalized(profile) ?? "") }
         previews.remove(profile: profile)
     }
 
@@ -73,7 +92,27 @@ final class TranscriptCache {
         entries.removeAll()
         order.removeAll()
         stamps.removeAll()
+        previewStamps.removeAll()
         previews.removeAll()
+        if let persistence { Task.detached(priority: .utility) { persistence.erase() } }
+    }
+
+    /// Writes the previews (with the stamps they were read at) a moment after the last change.
+    private func persistSoon() {
+        guard let persistence, saveTask == nil else { return }
+        saveTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard let self else { return }
+            saveTask = nil
+            let entries = previews.previews.compactMap { key, preview in
+                previewStamps[key].map {
+                    PersistedPreview(
+                        key: key, text: preview.text, fromUser: preview.fromUser, lastActive: $0.lastActive, messageCount: $0.messageCount
+                    )
+                }
+            }
+            await Task.detached(priority: .utility) { persistence.save(entries) }.value
+        }
     }
 
     /// The chat list was fetched: a cached chat whose activity changed since the previous list is dropped, so it is

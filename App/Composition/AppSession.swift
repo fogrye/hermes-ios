@@ -63,6 +63,7 @@ final class AppSession {
         preferences: Preferences,
         media: MediaFactory,
         defaults: UserDefaults,
+        previewPersistence: ChatPreviewPersistence? = nil,
         sleep: @escaping Sleep = Sleeper.real,
         signOut: @escaping () async -> Void
     ) {
@@ -88,7 +89,7 @@ final class AppSession {
             account: account, dashboard: dashboard, preferences: preferences, catalog: models, filter: modelFilter,
             signOut: signOut
         )
-        let transcripts = TranscriptCache()
+        let transcripts = TranscriptCache(persistence: previewPersistence)
         self.transcripts = transcripts
         prefetcher = HistoryPrefetcher(dashboard: dashboard, cache: transcripts)
         let toolsAwaitingInput = awaitingInput

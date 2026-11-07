@@ -9,13 +9,22 @@ import SwiftUI
 @MainActor
 @Observable
 final class ChatPreviewStore {
-    private(set) var previews: [SessionKey: ChatPreview] = [:]
+    private(set) var previews: [SessionKey: ChatPreview] = [:] {
+        didSet { didChange?() }
+    }
+    /// Called after every change (the cache persists the previews).
+    @ObservationIgnored var didChange: (() -> Void)?
 
     func preview(for key: SessionKey) -> ChatPreview? { previews[key] }
 
     func set(_ preview: ChatPreview?, for key: SessionKey) {
         guard previews[key] != preview else { return }
         previews[key] = preview
+    }
+
+    /// A preview read back from disk: no change notification, it is already on disk.
+    func seed(_ preview: ChatPreview, for key: SessionKey) {
+        previews.updateValue(preview, forKey: key)
     }
 
     /// The chat list was fetched: previews of chats it no longer holds go, and so do those of `stale` chats (their

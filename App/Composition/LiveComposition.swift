@@ -18,6 +18,8 @@ enum LiveComposition {
         ) { account, hooks in
             let dashboard = DashboardClient(account: account, store: hooks.store, onSessionExpired: hooks.onSessionExpired)
             let gateway = GatewayClient(connectionRequest: { try await dashboard.gatewayConnectionRequest() })
+            let previews = ChatPreviewPersistence(server: account.server.description)
+            if options.resetState { previews.erase() }
             return AppSession(
                 account: account,
                 dashboard: dashboard,
@@ -27,6 +29,7 @@ enum LiveComposition {
                 preferences: preferences,
                 media: .live,
                 defaults: .standard,
+                previewPersistence: previews,
                 signOut: hooks.signOut
             )
         }
