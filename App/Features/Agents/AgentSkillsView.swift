@@ -62,7 +62,11 @@ struct AgentSkillsView: View {
                                 VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                                     Text(skill.name)
                                     if !skill.description.isEmpty {
-                                        Text(skill.description).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                                        Text(skill.description)
+                                            .font(.footnote)
+                                            .foregroundStyle(.secondary)
+                                            .fadeTruncation()
+                                            .lineLimit(2)
                                     }
                                 }
                             }
@@ -107,7 +111,11 @@ struct AgentToolsView: View {
                             VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                                 Text(toolset.label)
                                 if !toolset.description.isEmpty {
-                                    Text(toolset.description).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                                    Text(toolset.description)
+                                        .font(.footnote)
+                                        .foregroundStyle(.secondary)
+                                        .fadeTruncation()
+                                        .lineLimit(2)
                                 }
                             }
                         }

@@ -196,7 +196,7 @@ struct AgentPageView: View {
                 VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                     Text("Instructions")
                     if let preview = model.instructionsPreview {
-                        Text(preview).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                        Text(preview).font(.subheadline).foregroundStyle(.secondary).fadeTruncation().lineLimit(1)
                     } else if model.hasLoaded {
                         Text("None").font(.subheadline).foregroundStyle(.secondary)
                     } else {

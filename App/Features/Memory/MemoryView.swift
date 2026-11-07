@@ -210,9 +210,9 @@ private struct MemoryEntryRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-            Text(entry.title).font(.body).lineLimit(2)
+            Text(entry.title).font(.body).fadeTruncation().lineLimit(2)
             if let detail = entry.detail {
-                Text(detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                Text(detail).font(.subheadline).foregroundStyle(.secondary).fadeTruncation().lineLimit(2)
             }
         }
         .padding(.vertical, Theme.Spacing.xxs)

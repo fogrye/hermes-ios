@@ -86,19 +86,21 @@ struct RoomRowView: View {
     private func details(_ shape: RoomRowShape) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
             HStack(spacing: Theme.Spacing.s) {
-                Text(row.room.name).font(.body.weight(.semibold)).lineLimit(isLargeText ? 3 : 1)
-                Text("\(row.memberCount) bots").font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                Text(row.room.name).font(.body.weight(.semibold)).fadeTruncation().lineLimit(isLargeText ? 3 : 1)
+                Text("\(row.memberCount) bots").font(.footnote).foregroundStyle(.secondary).fadeTruncation().lineLimit(1)
             }
             if let preview = row.preview {
                 Text(preview)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+                    .fadeTruncation()
                     .lineLimit(shape.preview, reservesSpace: true)
                     .accessibilityIdentifier("room.preview")
             } else {
                 Text("No messages yet")
                     .font(.subheadline)
                     .foregroundStyle(.tertiary)
+                    .fadeTruncation()
                     .lineLimit(shape.preview, reservesSpace: true)
             }
         }

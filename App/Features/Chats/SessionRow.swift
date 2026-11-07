@@ -205,6 +205,7 @@ struct SessionRow: View, Equatable {
         Text(session.displayTitle)
             .font(.body.weight(session.unread ? .bold : .semibold))
             .foregroundStyle(session.title == nil ? .secondary : .primary)
+            .fadeTruncation()
     }
 
     @ViewBuilder private var ageLine: some View {
@@ -229,18 +230,21 @@ struct SessionRow: View, Equatable {
             Text("Waiting for your answer")
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(.primary)
+                .fadeTruncation()
                 .lineLimit(lines, reservesSpace: true)
         } else {
             ZStack(alignment: .topLeading) {
                 previewText(preview)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+                    .fadeTruncation()
                     .lineLimit(lines, reservesSpace: true)
                     .opacity(live == nil ? 1 : 0)
                 if let live {
                     Text(live.line)
                         .font(.subheadline)
                         .foregroundStyle(Theme.working)
+                        .fadeTruncation()
                         .lineLimit(1)
                         .transition(.opacity)
                 }

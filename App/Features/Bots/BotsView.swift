@@ -344,6 +344,7 @@ struct BotsView: View {
             HStack(spacing: Theme.Spacing.m) {
                 Text("Deleted “\(deleted.section.name)”")
                     .font(.subheadline)
+                    .fadeTruncation()
                     .lineLimit(1)
                 Button("Undo") { Task { await model.undoDeleteSection() } }
                     .font(.subheadline.weight(.semibold))

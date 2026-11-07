@@ -131,15 +131,16 @@ struct CronRow: View {
         Text(job.displayName)
             .font(.body.weight(.semibold))
             .foregroundStyle(job.isPaused ? .secondary : .primary)
+            .fadeTruncation()
     }
 
     /// "Weekdays at 9:00 · in 2h": the next run is orange when overdue.
     @ViewBuilder private var detail: some View {
         if let nextLine {
             let next = Text(nextLine.text).foregroundStyle(nextLine.overdue ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
-            Text("\(job.scheduleText) · \(next)").font(.subheadline).foregroundStyle(.secondary)
+            Text("\(job.scheduleText) · \(next)").font(.subheadline).foregroundStyle(.secondary).fadeTruncation()
         } else {
-            Text(job.scheduleText).font(.subheadline).foregroundStyle(.secondary)
+            Text(job.scheduleText).font(.subheadline).foregroundStyle(.secondary).fadeTruncation()
         }
     }
 

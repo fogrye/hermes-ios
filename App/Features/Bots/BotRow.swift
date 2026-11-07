@@ -61,10 +61,12 @@ struct BotRow: View {
                         HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
                             Text(bot.title)
                                 .font(.body.weight(.semibold))
+                                .fadeTruncation()
                                 .lineLimit(1)
                             Text(handle)
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
+                                .fadeTruncation()
                                 .lineLimit(1)
                                 .layoutPriority(-1)
                             Spacer(minLength: 0)
@@ -154,6 +156,7 @@ struct BotRow: View {
                 Text(description ?? " ")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+                    .fadeTruncation()
                     .lineLimit(shape.description, reservesSpace: true)
             }
             if shape.activity > 0 {
@@ -167,24 +170,28 @@ struct BotRow: View {
             Text("Waiting for your answer")
                 .font(.footnote.weight(.medium))
                 .foregroundStyle(.primary)
+                .fadeTruncation()
                 .lineLimit(lines, reservesSpace: true)
                 .accessibilityIdentifier("bot.awaitingInput")
         } else if isWorking {
             Text("Working…")
                 .font(.footnote)
                 .foregroundStyle(Theme.working)
+                .fadeTruncation()
                 .lineLimit(lines, reservesSpace: true)
                 .accessibilityIdentifier("bot.working")
         } else if let preview {
             Text(preview)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
+                .fadeTruncation()
                 .lineLimit(lines, reservesSpace: true)
                 .accessibilityIdentifier("bot.preview")
         } else if description == nil, let model {
             Text(model)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
+                .fadeTruncation()
                 .lineLimit(lines, reservesSpace: true)
         } else {
             Text(" ")

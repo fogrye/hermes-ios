@@ -244,8 +244,8 @@ private struct AgentSettingsRow: View {
         HStack(spacing: Theme.Spacing.m) {
             AvatarView(name: bot.title, image: avatar, look: AvatarLook(bot), size: size)
             VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                Text(bot.isDefault ? "\(bot.title) (Default)" : bot.title).font(.headline).lineLimit(1)
-                Text(subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                Text(bot.isDefault ? "\(bot.title) (Default)" : bot.title).font(.headline).fadeTruncation().lineLimit(1)
+                Text(subtitle).font(.subheadline).foregroundStyle(.secondary).fadeTruncation().lineLimit(1)
             }
         }
         .frame(minHeight: size)

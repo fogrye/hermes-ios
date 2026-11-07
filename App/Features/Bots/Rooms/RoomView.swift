@@ -189,6 +189,7 @@ private struct RoomComposer: View {
                     Label("Replying in thread: \(target.excerpt)", systemImage: "arrowshape.turn.up.left")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                        .fadeTruncation()
                         .lineLimit(1)
                     Spacer(minLength: 0)
                     Button("Cancel Thread Reply", systemImage: "xmark.circle.fill") { model.cancelThreadReply() }
