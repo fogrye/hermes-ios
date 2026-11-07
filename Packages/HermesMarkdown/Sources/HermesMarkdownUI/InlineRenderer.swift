@@ -11,7 +11,7 @@ enum InlineMathAttribute: AttributedStringKey {
 
 /// Converts the inline Markdown of one block into an `AttributedString`.
 enum InlineRenderer {
-    static func render(_ source: String, codeFont: Font) -> AttributedString {
+    static func render(_ source: String, codeFont: Font, files: MarkdownFileLinks? = nil) -> AttributedString {
         // Formulas are taken out first: Markdown would read `\(`, `_` and `*` inside them.
         let (prepared, formulas) = InlineMath.substitutingPlaceholders(in: source)
         var result: AttributedString
@@ -41,8 +41,13 @@ enum InlineRenderer {
         for range in codeRanges {
             result[range].font = codeFont
             result[range].backgroundColor = Color.primary.opacity(0.1)
+            // A span that is one file path opens that file: tinted like a link, tagged for the hit areas.
+            if let files, result[range].link == nil,
+               let target = files.resolve(String(result[range].characters)) {
+                result[range][InlineFileAttribute.self] = target
+                result[range].foregroundColor = .accentColor
+            }
         }
-
         if source.contains("http") { linkify(&result) }
         if !formulas.isEmpty { putFormulas(formulas, into: &result) }
         return result

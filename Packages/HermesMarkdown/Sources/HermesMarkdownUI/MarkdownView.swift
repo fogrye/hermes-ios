@@ -178,8 +178,14 @@ struct InlineText: View, Equatable {
     let font: Font
     var textStyle: Font.TextStyle = .body
 
+    @Environment(\.markdownFiles) private var files
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.source == rhs.source && lhs.style == rhs.style && lhs.font == rhs.font && lhs.textStyle == rhs.textStyle
+    }
+
     var body: some View {
-        InlineContent(attributed: InlineRenderer.render(source, codeFont: style.codeFont), textStyle: textStyle)
+        InlineContent(attributed: InlineRenderer.render(source, codeFont: style.codeFont, files: files), textStyle: textStyle)
             .font(font)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)

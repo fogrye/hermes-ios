@@ -6,6 +6,12 @@ struct MarkdownTableView: View, Equatable {
     let table: MarkdownTable
     let style: MarkdownStyle
 
+    @Environment(\.markdownFiles) private var files
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.table == rhs.table && lhs.style == rhs.style
+    }
+
     private var columnCount: Int { max(table.header.count, 1) }
     private var rowCount: Int { table.rows.count + 1 }
 
@@ -57,7 +63,7 @@ struct MarkdownTableView: View, Equatable {
         let isHeader = row == 0
         let isLastColumn = column == columnCount - 1
         let isLastRow = row == rowCount - 1
-        return InlineContent(attributed: InlineRenderer.render(text, codeFont: style.codeFont), textStyle: style.bodyTextStyle)
+        return InlineContent(attributed: InlineRenderer.render(text, codeFont: style.codeFont, files: files), textStyle: style.bodyTextStyle)
             .fontWeight(isHeader ? .semibold : nil)
             .multilineTextAlignment(textAlignment(for: column))
             .padding(.horizontal, 10)

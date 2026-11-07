@@ -23,7 +23,7 @@ struct InlineContent: View {
     var textStyle: Font.TextStyle = .body
 
     var body: some View {
-        if attributed.runs.contains(where: { $0.link != nil || $0[InlineMathAttribute.self] != nil }) {
+        if attributed.runs.contains(where: { $0.link != nil || $0[InlineMathAttribute.self] != nil || $0[InlineFileAttribute.self] != nil }) {
             InteractiveParagraph(attributed: attributed, textStyle: textStyle)
         } else {
             Text(attributed)
@@ -82,6 +82,7 @@ public struct LinkedText: View, Equatable {
 private enum InlineTarget {
     case link(URL)
     case formula(MathSpan)
+    case file(MarkdownFileTarget)
 }
 
 /// The paragraph as one concatenated `Text` plus the target of each tagged piece.
@@ -126,6 +127,9 @@ private struct InlinePieces {
             if let url = run.link {
                 piece = piece.customAttribute(InlineTag(index: targets.count))
                 targets.append(.link(url))
+            } else if let file = run[InlineFileAttribute.self] {
+                piece = piece.customAttribute(InlineTag(index: targets.count))
+                targets.append(.file(file))
             }
             text = Text("\(text)\(piece)")
         }
@@ -143,6 +147,7 @@ private struct InlineHitAreas: View {
     let fontSize: CGFloat
 
     @Environment(\.openURL) private var openURL
+    @Environment(\.markdownFiles) private var files
 
     private struct Area: Identifiable {
         let id: Int
@@ -199,7 +204,43 @@ private struct InlineHitAreas: View {
                     FormulaPreview(span: span, fontSize: fontSize)
                 }
                 .accessibilityHidden(true)
+        case .file(let target):
+            Color.clear
+                .frame(width: rect.width, height: rect.height)
+                .contentShape(.rect)
+                .onTapGesture { files?.open(target) }
+                .contextMenu {
+                    Button(target.isFolder ? "Open Folder" : "Open File", systemImage: target.isFolder ? "folder" : "doc.text") {
+                        files?.open(target)
+                    }
+                    Button("Copy Path", systemImage: "doc.on.doc") { CodeBlockView.copyToPasteboard(target.path) }
+                } preview: {
+                    FilePathPreview(target: target)
+                }
+                .accessibilityHidden(true)
         }
+    }
+}
+
+/// What the system lifts above a file path's menu: the file's name and its full path.
+private struct FilePathPreview: View {
+    let target: MarkdownFileTarget
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(target.path.split(separator: "/").last.map(String.init) ?? target.path, systemImage: target.isFolder ? "folder" : "doc.text")
+                .font(.headline)
+                .lineLimit(1)
+            Text(target.path)
+                .font(.footnote.monospaced())
+                .foregroundStyle(.secondary)
+                .lineLimit(5)
+                .multilineTextAlignment(.leading)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .frame(width: 300, alignment: .leading)
+        .background(.background.secondary)
     }
 }
 
