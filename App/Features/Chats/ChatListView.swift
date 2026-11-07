@@ -10,16 +10,16 @@ struct ChatListView: View {
     @Bindable var projects: ProjectsModel
     /// Pushes a chat screen on this tab's stack.
     var open: (ChatTarget) -> Void
-    @State var renaming: SessionSummary?
-    @State var deleting: SessionSummary?
-    @State var moving: SessionSummary?
+    @State private var renaming: SessionSummary?
+    @State private var deleting: SessionSummary?
+    @State private var moving: SessionSummary?
     /// "New Chat in…": the agent whose chat is about to start (the Run In sheet is up).
     @State private var runInRequest: RunInRequest?
     /// Ages and date sections are recomputed every minute (and on midnight rollover) by `minuteClock`.
-    @State var now = Date()
+    @State var now = Date() // swiftlint:disable:this private_swiftui_state - read by the grouped rows in ChatListView+Projects
     @State private var isSearching = false
     /// The line counts of the rows on screen: a row keeps its height while it is visible.
-    @State var shapes = RowShapes<SessionKey, SessionRowShape>()
+    @State private var shapes = RowShapes<SessionKey, SessionRowShape>()
     @Environment(\.awaitingInput) var awaitingInput
     @Environment(\.chatPreviews) var previews
     @Environment(\.runningTools) var runningTools

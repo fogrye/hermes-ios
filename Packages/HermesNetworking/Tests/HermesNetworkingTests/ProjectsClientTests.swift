@@ -20,7 +20,10 @@ private func makeClient(transport: FakeHTTPTransport) -> DashboardClient {
 struct ProjectsClientTests {
     @Test func theTreeIsOneReadForEveryAgent() async throws {
         let transport = FakeHTTPTransport { _ in
-            .json(#"{"projects":[{"id":"__no_project__","label":"Home","isNoProject":true,"sessionCount":2,"sessionIds":["a","b"]}],"active_id":null,"errors":[]}"#)
+            .json(
+                #"{"projects":[{"id":"__no_project__","label":"Home","isNoProject":true,"sessionCount":2,"sessionIds":["a","b"]}],"#
+                    + #""active_id":null,"errors":[]}"#
+            )
         }
         let tree = try await makeClient(transport: transport).projectTree(previewLimit: 3)
         let request = try #require(transport.requests.first)
@@ -34,8 +37,10 @@ struct ProjectsClientTests {
     @Test func worktreesAndBranchesAndStatusAskForOnePath() async throws {
         let transport = FakeHTTPTransport { request in
             switch request.path {
-            case "/api/git/worktrees": .json(#"{"worktrees":[{"path":"/r","branch":"main","isMain":true,"detached":false,"locked":false}]}"#)
-            case "/api/git/branches": .json(#"{"branches":[{"name":"main","checkedOut":true,"isDefault":true,"isRemote":false,"worktreePath":"/r"}]}"#)
+            case "/api/git/worktrees":
+                .json(#"{"worktrees":[{"path":"/r","branch":"main","isMain":true,"detached":false,"locked":false}]}"#)
+            case "/api/git/branches":
+                .json(#"{"branches":[{"name":"main","checkedOut":true,"isDefault":true,"isRemote":false,"worktreePath":"/r"}]}"#)
             default: .json(#"{"branch":"main","changed":2,"untracked":1,"conflicted":0}"#)
             }
         }

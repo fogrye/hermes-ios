@@ -117,7 +117,10 @@ struct ProjectSectionHeader: View {
             Menu {
                 Button(header.isNoProject ? "New Chat" : "New Chat Here", systemImage: "square.and.pencil", action: newChat)
                 if header.isDeclared {
-                    Button(isDefault ? "Clear Default" : "Make Default", systemImage: isDefault ? "star.slash" : "star", action: makeDefault)
+                    Button(
+                        isDefault ? "Clear Default" : "Make Default", systemImage: isDefault ? "star.slash" : "star",
+                        action: makeDefault
+                    )
                 }
             } label: {
                 Image(systemName: "ellipsis")

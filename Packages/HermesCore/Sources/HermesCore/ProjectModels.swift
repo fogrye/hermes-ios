@@ -61,8 +61,16 @@ public struct ProjectInfo: Hashable, Sendable, Codable, Identifiable {
     public var folders: [ProjectFolder]
 
     public init(
-        id: String, slug: String = "", name: String, description: String? = nil, icon: String? = nil, color: String? = nil,
-        boardSlug: String? = nil, primaryPath: String? = nil, archived: Bool = false, createdAt: Date? = nil,
+        id: String,
+        slug: String = "",
+        name: String,
+        description: String? = nil,
+        icon: String? = nil,
+        color: String? = nil,
+        boardSlug: String? = nil,
+        primaryPath: String? = nil,
+        archived: Bool = false,
+        createdAt: Date? = nil,
         folders: [ProjectFolder] = []
     ) {
         self.id = id
@@ -236,9 +244,19 @@ public struct ProjectTreeNode: Hashable, Sendable, Codable, Identifiable {
     public static let noProjectID = "__no_project__"
 
     public init(
-        id: String, label: String, path: String? = nil, color: String? = nil, icon: String? = nil, isAuto: Bool = false,
-        isNoProject: Bool = false, sessionCount: Int = 0, lastActive: Date? = nil, repos: [ProjectTreeRepo] = [],
-        previewSessions: [SessionSummary] = [], sessionIDs: [String] = [], mergeKey: String? = nil
+        id: String,
+        label: String,
+        path: String? = nil,
+        color: String? = nil,
+        icon: String? = nil,
+        isAuto: Bool = false,
+        isNoProject: Bool = false,
+        sessionCount: Int = 0,
+        lastActive: Date? = nil,
+        repos: [ProjectTreeRepo] = [],
+        previewSessions: [SessionSummary] = [],
+        sessionIDs: [String] = [],
+        mergeKey: String? = nil
     ) {
         self.id = id
         self.label = label
@@ -516,8 +534,13 @@ public struct NewProject: Hashable, Sendable {
     public var activate: Bool
 
     public init(
-        name: String, folders: [String], primaryPath: String? = nil, description: String? = nil, color: String? = nil,
-        icon: String? = nil, activate: Bool = false
+        name: String,
+        folders: [String],
+        primaryPath: String? = nil,
+        description: String? = nil,
+        color: String? = nil,
+        icon: String? = nil,
+        activate: Bool = false
     ) {
         self.name = name
         self.folders = folders

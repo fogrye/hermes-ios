@@ -66,7 +66,10 @@ struct ChatView: View {
                 case .replaceWithNewChat:
                     let instance = (model.target.newChatInstance ?? 0) + 1
                     openChat(
-                        .newChat(profile: model.target.profile, instance: instance, workspace: model.workspace.info?.workspace ?? model.target.newChatWorkspace),
+                        .newChat(
+                            profile: model.target.profile, instance: instance,
+                            workspace: model.workspace.info?.workspace ?? model.target.newChatWorkspace
+                        ),
                         replacingCurrent: true
                     )
                 case let .push(target): openChat(target)

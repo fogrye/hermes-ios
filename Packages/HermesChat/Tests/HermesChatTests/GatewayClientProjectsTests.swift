@@ -19,20 +19,25 @@ struct GatewayClientProjectsTests {
     }
 
     /// One line: the socket frames messages by newline.
-    private let atlas = #"{"id":"p_1","slug":"atlas","name":"Atlas","description":"Mapping","icon":"rocket","color":"hsl(210 68% 58%)","board_slug":null,"primary_path":"/r/atlas","archived":false,"created_at":1794075909,"folders":[{"path":"/r/atlas","label":null,"is_primary":true,"added_at":1794075909}]}"#
+    private let atlas = #"{"id":"p_1","slug":"atlas","name":"Atlas","description":"Mapping","icon":"rocket","#
+        + #""color":"hsl(210 68% 58%)","board_slug":null,"primary_path":"/r/atlas","archived":false,"created_at":1794075909,"#
+        + #""folders":[{"path":"/r/atlas","label":null,"is_primary":true,"added_at":1794075909}]}"#
 
     @Test("a new chat in a project goes out with its folder and cwd_explicit")
     func createWithFolder() async throws {
         let h = Harness()
         let socket = try await h.connect()
-        async let session = h.client.createSession(profile: "research", title: nil, hidden: false, overrides: SessionOverrides(cwd: "/r/atlas-wt"))
+        async let session = h.client.createSession(
+            profile: "research", title: nil, hidden: false, overrides: SessionOverrides(cwd: "/r/atlas-wt")
+        )
         let sent = try await nextFrame(socket, method: "session.create")
         #expect(sent.params == .object([
             "source": .string("gui"), "profile": .string("research"), "cwd": .string("/r/atlas-wt"), "cwd_explicit": .bool(true),
         ]))
         reply(
             socket, id: sent.id,
-            result: #"{"session_id":"rt","stored_session_id":"st","info":{"cwd":"/r/atlas-wt","branch":"login-flow","project":{"id":"p_1","slug":"atlas","name":"Atlas"}}}"#
+            result: #"{"session_id":"rt","stored_session_id":"st","#
+                + #""info":{"cwd":"/r/atlas-wt","branch":"login-flow","project":{"id":"p_1","slug":"atlas","name":"Atlas"}}}"#
         )
         let live = try await session
         #expect(live.cwd == "/r/atlas-wt")
@@ -87,7 +92,10 @@ struct GatewayClientProjectsTests {
         let h = Harness()
         let socket = try await h.connect()
         async let project = h.client.createProject(
-            NewProject(name: "Atlas", folders: ["/r/atlas", "/r/docs"], primaryPath: "/r/atlas", description: "Mapping", color: "#3366FF", icon: "rocket", activate: true),
+            NewProject(
+                name: "Atlas", folders: ["/r/atlas", "/r/docs"], primaryPath: "/r/atlas", description: "Mapping",
+                color: "#3366FF", icon: "rocket", activate: true
+            ),
             profile: nil
         )
         let sent = try await nextFrame(socket, method: "projects.create")
@@ -175,7 +183,8 @@ struct GatewayClientProjectsTests {
         #expect(sent.params == .object(["scan": .bool(true)]))
         reply(
             socket, id: sent.id,
-            result: #"{"repos":[{"root":"/r/atlas","label":"atlas","sessions":9,"last_active":1794075980.17}],"discovery_policy":{"enabled":true,"roots":[],"exclude_paths":[]}}"#
+            result: #"{"repos":[{"root":"/r/atlas","label":"atlas","sessions":9,"last_active":1794075980.17}],"#
+                + #""discovery_policy":{"enabled":true,"roots":[],"exclude_paths":[]}}"#
         )
         let found = try await repos
         #expect(found.map(\.root) == ["/r/atlas"])

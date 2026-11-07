@@ -232,7 +232,8 @@ final class ProjectsModel {
             index?.nodeID(forFolders: [cwd]).flatMap { id in tree.projects.first { $0.id == id } }
         }
         let main = node?.lanes.first(where: \.isMain)
-        let laneBranch = branch ?? (folder == nil || folder.map(ProjectPath.key) == project.workingDirectory.map(ProjectPath.key) ? main?.label : nil)
+        let atRoot = folder == nil || folder.map(ProjectPath.key) == project.workingDirectory.map(ProjectPath.key)
+        let laneBranch = branch ?? (atRoot ? main?.label : nil)
         return ChatWorkspace(
             cwd: cwd, projectID: project.id, projectName: project.name, color: project.color, icon: project.icon,
             branch: laneBranch, isGit: node?.isGit ?? false

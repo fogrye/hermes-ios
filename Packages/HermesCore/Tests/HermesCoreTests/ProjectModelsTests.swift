@@ -237,10 +237,12 @@ struct ProjectModelsTests {
     // MARK: Failures
 
     @Test func serverFailuresAreToldApart() {
-        #expect(ProjectFailure(GatewayError.rpc(code: 5063, message: "folder already belongs to project Atlas: /x")) == .folderTaken("folder already belongs to project Atlas: /x"))
+        let taken = "folder already belongs to project Atlas: /x"
+        #expect(ProjectFailure(GatewayError.rpc(code: 5063, message: taken)) == .folderTaken(taken))
         #expect(ProjectFailure(GatewayError.rpc(code: 5062, message: "no such project")) == .gone)
         #expect(ProjectFailure(GatewayError.rpc(code: 4007, message: "session not found")) == .gone)
-        #expect(ProjectFailure(GatewayError.rpc(code: 4017, message: "working directory does not exist: /x")) == .missingFolder("working directory does not exist: /x"))
+        let missing = "working directory does not exist: /x"
+        #expect(ProjectFailure(GatewayError.rpc(code: 4017, message: missing)) == .missingFolder(missing))
         #expect(ProjectFailure(GatewayError.rpc(code: 4023, message: "session busy")) == .busy)
         #expect(ProjectFailure(GatewayError.rpc(code: 4000, message: "the parent must be attached first")) == .needsAttach)
         #expect(ProjectFailure(GatewayError.rpc(code: 5063, message: "name required")) == .other("name required"))

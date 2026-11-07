@@ -110,7 +110,7 @@ final class WorkspacePickerModel {
 
 /// The Run In / Move to Project sheet.
 struct WorkspacePickerSheet: View {
-    @State var model: WorkspacePickerModel
+    @State private var model: WorkspacePickerModel
     let title: String
     /// `nil` is "No project" (only offered by Run In).
     let pick: (ChatWorkspace?) -> Void
@@ -140,6 +140,7 @@ struct WorkspacePickerSheet: View {
                                 if !model.hasDefault { DefaultTag() }
                             }
                         }
+                        .buttonStyle(.plain)
                         .accessibilityIdentifier("runin.none")
                         .contextMenu {
                             if model.hasDefault {
@@ -205,7 +206,7 @@ struct WorkspacePickerSheet: View {
                         Text(row.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                     Spacer(minLength: 0)
-                    if row.isDefault { DefaultTag() }
+                    if row.isDefault, model.mode == .runIn { DefaultTag() }
                     if row.isCurrent { Image(systemName: "checkmark").foregroundStyle(.tint) }
                 }
                 .contentShape(.rect)
@@ -255,7 +256,7 @@ struct WorkspacePickerSheet: View {
                     choose(model.choice(project: row.project, checkout: tree))
                 } label: {
                     HStack(spacing: Theme.Spacing.s) {
-                        Image(systemName: tree.isMain ? "arrow.triangle.branch" : "arrow.triangle.branch")
+                        Image(systemName: "arrow.triangle.branch")
                             .foregroundStyle(.secondary)
                             .frame(width: 28)
                         VStack(alignment: .leading, spacing: 2) {
