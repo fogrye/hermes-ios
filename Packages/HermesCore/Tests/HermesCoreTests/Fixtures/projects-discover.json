@@ -1,0 +1,33 @@
+{
+ "repos": [
+  {
+   "root": "/private/tmp/hermes-ios/projects-repos/delta",
+   "label": "delta",
+   "sessions": 1,
+   "last_active": 1794075987.588382
+  },
+  {
+   "root": "/private/tmp/hermes-ios/projects-repos/compass",
+   "label": "compass",
+   "sessions": 1,
+   "last_active": 1794075986.068018
+  },
+  {
+   "root": "/private/tmp/hermes-ios/projects-repos/beacon",
+   "label": "beacon",
+   "sessions": 3,
+   "last_active": 1794075983.658481
+  },
+  {
+   "root": "/private/tmp/hermes-ios/projects-repos/atlas",
+   "label": "atlas",
+   "sessions": 9,
+   "last_active": 1794075980.17269
+  }
+ ],
+ "discovery_policy": {
+  "enabled": true,
+  "roots": [],
+  "exclude_paths": []
+ }
+}

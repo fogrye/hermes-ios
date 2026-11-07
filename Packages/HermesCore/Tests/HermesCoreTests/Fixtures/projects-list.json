@@ -1,0 +1,85 @@
+{
+ "projects": [
+  {
+   "id": "p_7c5a53ed",
+   "slug": "atlas",
+   "name": "Atlas",
+   "description": "Mapping service",
+   "icon": "rocket",
+   "color": "hsl(210 68% 58%)",
+   "board_slug": null,
+   "primary_path": "/private/tmp/hermes-ios/projects-repos/atlas",
+   "archived": false,
+   "created_at": 1794076022,
+   "folders": [
+    {
+     "path": "/private/tmp/hermes-ios/projects-repos/atlas",
+     "label": null,
+     "is_primary": true,
+     "added_at": 1794076022
+    }
+   ]
+  },
+  {
+   "id": "p_d28a4772",
+   "slug": "beacon",
+   "name": "Beacon",
+   "description": null,
+   "icon": "broadcast",
+   "color": "hsl(30 68% 58%)",
+   "board_slug": null,
+   "primary_path": "/private/tmp/hermes-ios/projects-repos/beacon",
+   "archived": false,
+   "created_at": 1794076022,
+   "folders": [
+    {
+     "path": "/private/tmp/hermes-ios/projects-repos/beacon",
+     "label": null,
+     "is_primary": true,
+     "added_at": 1794076022
+    }
+   ]
+  },
+  {
+   "id": "p_d5dd68ff",
+   "slug": "field-notes",
+   "name": "Field Notes",
+   "description": null,
+   "icon": "book",
+   "color": null,
+   "board_slug": null,
+   "primary_path": "/private/tmp/hermes-ios/projects-repos/notes-plain",
+   "archived": false,
+   "created_at": 1794076022,
+   "folders": [
+    {
+     "path": "/private/tmp/hermes-ios/projects-repos/notes-plain",
+     "label": null,
+     "is_primary": true,
+     "added_at": 1794076022
+    }
+   ]
+  },
+  {
+   "id": "p_034019fe",
+   "slug": "compass",
+   "name": "Compass",
+   "description": null,
+   "icon": "target",
+   "color": "hsl(150 68% 58%)",
+   "board_slug": null,
+   "primary_path": "/private/tmp/hermes-ios/projects-repos/compass",
+   "archived": false,
+   "created_at": 1794076022,
+   "folders": [
+    {
+     "path": "/private/tmp/hermes-ios/projects-repos/compass",
+     "label": null,
+     "is_primary": true,
+     "added_at": 1794076022
+    }
+   ]
+  }
+ ],
+ "active_id": "p_7c5a53ed"
+}

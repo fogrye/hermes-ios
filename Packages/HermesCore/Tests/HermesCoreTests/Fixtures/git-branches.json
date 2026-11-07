@@ -1,0 +1,25 @@
+{
+ "branches": [
+  {
+   "name": "feature-search",
+   "checkedOut": true,
+   "isDefault": false,
+   "isRemote": false,
+   "worktreePath": "/private/tmp/hermes-ios/projects-repos/atlas-wt-search"
+  },
+  {
+   "name": "login-flow",
+   "checkedOut": true,
+   "isDefault": false,
+   "isRemote": false,
+   "worktreePath": "/private/tmp/hermes-ios/projects-repos/atlas-wt-login"
+  },
+  {
+   "name": "main",
+   "checkedOut": true,
+   "isDefault": true,
+   "isRemote": false,
+   "worktreePath": "/private/tmp/hermes-ios/projects-repos/atlas"
+  }
+ ]
+}

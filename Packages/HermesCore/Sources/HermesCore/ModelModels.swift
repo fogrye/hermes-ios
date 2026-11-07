@@ -174,21 +174,25 @@ public enum ReasoningEffort: String, CaseIterable, Hashable, Sendable {
     }
 }
 
-/// What a new chat starts with when the user picked a model, reasoning level or speed before the first message.
-/// `session.create` accepts them as `model`, `provider`, `reasoning_effort` and `fast`.
+/// What a new chat starts with when the user picked a model, reasoning level or speed (or a working folder) before the
+/// first message. `session.create` accepts them as `model`, `provider`, `reasoning_effort`, `fast` and `cwd`.
 public struct SessionOverrides: Hashable, Sendable {
     public var model: ModelSelection?
     public var reasoning: ReasoningEffort?
     /// `nil` inherits the profile; `true` pins fast mode, `false` pins normal speed.
     public var fast: Bool?
+    /// The folder the chat runs in, chosen through "Run In" (a project or one of its worktrees). Sent with
+    /// `cwd_explicit`, so it wins over the agent's configured working directory. `nil` lets the host decide.
+    public var cwd: String?
 
-    public init(model: ModelSelection? = nil, reasoning: ReasoningEffort? = nil, fast: Bool? = nil) {
+    public init(model: ModelSelection? = nil, reasoning: ReasoningEffort? = nil, fast: Bool? = nil, cwd: String? = nil) {
         self.model = model
         self.reasoning = reasoning
         self.fast = fast
+        self.cwd = cwd
     }
 
     public static let none = Self()
 
-    public var isEmpty: Bool { model == nil && reasoning == nil && fast == nil }
+    public var isEmpty: Bool { model == nil && reasoning == nil && fast == nil && cwd == nil }
 }

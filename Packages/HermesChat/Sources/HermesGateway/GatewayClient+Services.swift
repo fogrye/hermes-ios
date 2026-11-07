@@ -20,6 +20,10 @@ extension GatewayClient {
         }
         if let reasoning = overrides.reasoning { params["reasoning_effort"] = .string(reasoning.rawValue) }
         if let fast = overrides.fast { params["fast"] = .bool(fast) }
+        if let cwd = overrides.cwd {
+            params["cwd"] = .string(cwd)
+            params["cwd_explicit"] = .bool(true)
+        }
         let result = try await call("session.create", .object(params))
         guard let runtimeID = result["session_id"]?.stringValue else {
             throw GatewayError.decoding("session.create: missing session_id")
@@ -38,7 +42,10 @@ extension GatewayClient {
             provider: info?["provider"]?.stringValue,
             reasoningEffort: info?["reasoning_effort"]?.stringValue,
             fast: info?["fast"]?.boolValue,
-            openRequests: openRequests(in: result)
+            openRequests: openRequests(in: result),
+            cwd: info?["cwd"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 },
+            branch: info?["branch"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 },
+            projectName: info?["project"]?["name"]?.stringValue
         )
     }
 

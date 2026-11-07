@@ -1,0 +1,25 @@
+{
+ "worktrees": [
+  {
+   "path": "/private/tmp/hermes-ios/projects-repos/atlas",
+   "branch": "main",
+   "isMain": true,
+   "detached": false,
+   "locked": false
+  },
+  {
+   "path": "/private/tmp/hermes-ios/projects-repos/atlas-wt-login",
+   "branch": "login-flow",
+   "isMain": false,
+   "detached": false,
+   "locked": false
+  },
+  {
+   "path": "/private/tmp/hermes-ios/projects-repos/atlas-wt-search",
+   "branch": "feature-search",
+   "isMain": false,
+   "detached": false,
+   "locked": false
+  }
+ ]
+}

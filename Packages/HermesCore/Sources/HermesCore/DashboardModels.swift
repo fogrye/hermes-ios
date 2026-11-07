@@ -106,8 +106,9 @@ public struct ModelInfo: Hashable, Sendable, Decodable {
 
 // MARK: - Sessions
 
-/// One row of `GET /api/sessions` / `/api/sessions/search`.
-public struct SessionSummary: Hashable, Sendable, Decodable, Identifiable {
+/// One row of `GET /api/sessions` / `/api/sessions/search`. `Codable` so the project tree's preview rows can be kept on
+/// disk between launches.
+public struct SessionSummary: Hashable, Sendable, Codable, Identifiable {
     /// Stored session id (stable; used by REST and `session.resume`).
     public var id: String
     public var title: String?
@@ -128,6 +129,10 @@ public struct SessionSummary: Hashable, Sendable, Decodable, Identifiable {
     /// The chat this one was branched from (`_branched_from`, written by `session.branch`; Desktop nests these rows under
     /// their parent). `nil` for ordinary chats, `/new` resets (`_reset_from`) and compression continuations.
     public var forkParentID: String?
+    /// Where the chat runs (`cwd`), its git branch and the root of its repo, as the host last recorded them.
+    public var cwd: String?
+    public var gitBranch: String?
+    public var gitRepoRoot: String?
 
     public init(
         id: String,
@@ -145,7 +150,10 @@ public struct SessionSummary: Hashable, Sendable, Decodable, Identifiable {
         isDefaultProfile: Bool = true,
         startedAt: Date? = nil,
         lastActive: Date? = nil,
-        forkParentID: String? = nil
+        forkParentID: String? = nil,
+        cwd: String? = nil,
+        gitBranch: String? = nil,
+        gitRepoRoot: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -163,6 +171,9 @@ public struct SessionSummary: Hashable, Sendable, Decodable, Identifiable {
         self.startedAt = startedAt
         self.lastActive = lastActive
         self.forkParentID = forkParentID
+        self.cwd = cwd
+        self.gitBranch = gitBranch
+        self.gitRepoRoot = gitRepoRoot
     }
 
     enum CodingKeys: String, CodingKey {
@@ -176,6 +187,9 @@ public struct SessionSummary: Hashable, Sendable, Decodable, Identifiable {
         case sessionID = "session_id"
         case branchedFrom = "_branched_from"
         case resetFrom = "_reset_from"
+        case cwd
+        case gitBranch = "git_branch"
+        case gitRepoRoot = "git_repo_root"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -203,6 +217,32 @@ public struct SessionSummary: Hashable, Sendable, Decodable, Identifiable {
         let reset = (try? c.decodeIfPresent(String.self, forKey: .resetFrom))?.trimmingCharacters(in: .whitespaces)
         // A row stamped as a reset is a new conversation, never a fork (Desktop's `forkParentId`).
         forkParentID = (reset ?? "").isEmpty && !(branched ?? "").isEmpty ? branched : nil
+        cwd = (try? c.decodeIfPresent(String.self, forKey: .cwd))?.nonEmptyTrimmed
+        gitBranch = (try? c.decodeIfPresent(String.self, forKey: .gitBranch))?.nonEmptyTrimmed
+        gitRepoRoot = (try? c.decodeIfPresent(String.self, forKey: .gitRepoRoot))?.nonEmptyTrimmed
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encodeIfPresent(title, forKey: .title)
+        try c.encodeIfPresent(preview, forKey: .preview)
+        try c.encode(pinned, forKey: .pinned)
+        try c.encode(archived, forKey: .archived)
+        try c.encode(unread, forKey: .unread)
+        try c.encode(hidden, forKey: .hidden)
+        try c.encode(isActive, forKey: .isActive)
+        try c.encode(messageCount, forKey: .messageCount)
+        try c.encodeIfPresent(model, forKey: .model)
+        try c.encodeIfPresent(source, forKey: .source)
+        try c.encodeIfPresent(profile, forKey: .profile)
+        try c.encode(isDefaultProfile, forKey: .isDefaultProfile)
+        try c.encodeIfPresent(startedAt?.timeIntervalSince1970, forKey: .startedAt)
+        try c.encodeIfPresent(lastActive?.timeIntervalSince1970, forKey: .lastActive)
+        try c.encodeIfPresent(forkParentID, forKey: .branchedFrom)
+        try c.encodeIfPresent(cwd, forKey: .cwd)
+        try c.encodeIfPresent(gitBranch, forKey: .gitBranch)
+        try c.encodeIfPresent(gitRepoRoot, forKey: .gitRepoRoot)
     }
 }
 

@@ -236,6 +236,11 @@ public struct LiveSession: Hashable, Sendable {
     /// Approval / clarify requests the server still waits on for this session (`open_requests` of `session.resume`).
     /// Authoritative after a (re)attach: replace any locally pending requests with this list.
     public var openRequests: [ServerRequest]
+    /// Where the session runs and on which git branch (`info.cwd`, `info.branch`); `info.project` names the stored
+    /// project that owns the folder, when there is one.
+    public var cwd: String?
+    public var branch: String?
+    public var projectName: String?
 
     public init(
         runtimeID: String,
@@ -245,7 +250,10 @@ public struct LiveSession: Hashable, Sendable {
         provider: String? = nil,
         reasoningEffort: String? = nil,
         fast: Bool? = nil,
-        openRequests: [ServerRequest] = []
+        openRequests: [ServerRequest] = [],
+        cwd: String? = nil,
+        branch: String? = nil,
+        projectName: String? = nil
     ) {
         self.runtimeID = runtimeID
         self.storedID = storedID
@@ -255,6 +263,9 @@ public struct LiveSession: Hashable, Sendable {
         self.reasoningEffort = reasoningEffort
         self.fast = fast
         self.openRequests = openRequests
+        self.cwd = cwd
+        self.branch = branch
+        self.projectName = projectName
     }
 }
 

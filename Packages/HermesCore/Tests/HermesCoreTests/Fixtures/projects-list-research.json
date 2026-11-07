@@ -1,0 +1,25 @@
+{
+ "projects": [
+  {
+   "id": "p_59fd235c",
+   "slug": "research-lab",
+   "name": "Research Lab",
+   "description": null,
+   "icon": null,
+   "color": null,
+   "board_slug": null,
+   "primary_path": "/private/tmp/hermes-ios/projects-repos/compass",
+   "archived": false,
+   "created_at": 1794076023,
+   "folders": [
+    {
+     "path": "/private/tmp/hermes-ios/projects-repos/compass",
+     "label": null,
+     "is_primary": true,
+     "added_at": 1794076023
+    }
+   ]
+  }
+ ],
+ "active_id": null
+}
