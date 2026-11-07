@@ -19,4 +19,7 @@ struct ChatSessionContext {
     let sessionCreated: () -> Void
     /// The agents of the Bots list (what an `@agent` mention in a message resolves against).
     var roster: @MainActor () -> [BotProfile] = { [] }
+    /// The row the chat list holds for a stored session (`nil` when it is not among the loaded rows): where a chat opened
+    /// without a row learns its fork parent, and what a fork's "Forked from …" names.
+    var knownSession: @MainActor (SessionKey) -> SessionSummary? = { _ in nil }
 }

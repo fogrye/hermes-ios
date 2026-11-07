@@ -80,38 +80,34 @@ class ChatFlowUITests: LiveUITestCase {
         XCTAssertTrue(app.buttons["composer.dictate"].waitForExistence(timeout: 90), "after the turn the composer is idle again")
     }
 
-    /// Long-pressing an assistant message shows the compact preview and the menu Copy / Select Text / Share;
-    /// "Select Text" opens the full text in a sheet, "Copy" dismisses the menu.
-    func testLongPressOnAMessageOffersCopySelectTextAndShare() throws {
+    /// Long-pressing a reply selects its text in place (the system selection menu, with Look Up); there is no message
+    /// menu and no "Select Text" sheet any more. The turn row under the reply copies the whole message.
+    func testLongPressSelectsTextInPlaceAndTheTurnRowCopiesTheMessage() throws {
         try launchOnTestServer()
         startChat(sending: "Reply with exactly: pong")
         XCTAssertTrue(app.element("chat.message.assistant").waitForExistence(timeout: 120), "an assistant message should appear")
         XCTAssertTrue(app.buttons["composer.dictate"].waitForExistence(timeout: 60), "the turn finishes")
         // The newest assistant message is the one that is on screen.
-        func lastMessage() -> XCUIElement {
-            let all = app.descendants(matching: .any).matching(identifier: "chat.message.assistant")
-            return all.element(boundBy: max(0, all.count - 1))
-        }
+        let all = app.descendants(matching: .any).matching(identifier: "chat.message.assistant")
+        all.element(boundBy: max(0, all.count - 1)).press(forDuration: 1.2)
+        let lookUp = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Look Up'")).firstMatch
+        XCTAssertTrue(lookUp.waitForExistence(timeout: 5), "a long press selects the text in place")
+        XCTAssertFalse(app.buttons["Select Text"].exists, "the Select Text menu item is gone")
+        XCTAssertFalse(app.textViews["selectText.text"].exists, "and so is its sheet")
+        shot("selection")
 
-        lastMessage().press(forDuration: 1.2)
-        let copy = app.buttons["Copy"]
-        XCTAssertTrue(copy.waitForExistence(timeout: 5), "long press shows the menu")
-        XCTAssertTrue(app.buttons["Select Text"].exists)
-        XCTAssertTrue(app.buttons["Share"].exists)
-
-        app.buttons["Select Text"].tap()
-        XCTAssertTrue(app.textViews["selectText.text"].waitForExistence(timeout: 5), "the sheet shows the full selectable text")
-        app.buttons["selectText.done"].tap()
-        XCTAssertTrue(app.textViews["selectText.text"].waitForNonExistence(timeout: 5))
-
-        lastMessage().press(forDuration: 1.2)
-        XCTAssertTrue(copy.waitForExistence(timeout: 5))
+        let copy = app.buttons["chat.turn.copy"]
+        XCTAssertTrue(copy.waitForExistence(timeout: 5), "the turn row offers Copy for the whole message")
+        XCTAssertTrue(app.buttons["chat.turn.regenerate"].exists)
+        XCTAssertTrue(app.buttons["chat.turn.branch"].exists)
+        XCTAssertTrue(app.buttons["chat.turn.share"].exists)
         copy.tap()
-        XCTAssertTrue(copy.waitForNonExistence(timeout: 5), "Copy closes the menu")
+        let copied = app.buttons.matching(NSPredicate(format: "identifier == 'chat.turn.copy' AND label == 'Copied'")).firstMatch
+        XCTAssertTrue(copied.waitForExistence(timeout: 5), "Copy confirms with a checkmark")
     }
 
-    /// Long-pressing a link in a reply shows the link menu (Open / Copy Link / Share Link), not the message menu;
-    /// long-pressing the plain text next to it still shows the message menu.
+    /// Long-pressing a link in a reply shows the link menu (Open / Copy Link / Share Link); long-pressing the plain text
+    /// next to it selects the text in place.
     func testLongPressOnALinkOffersCopyLink() throws {
         try launchOnTestServer()
         startChat(sending: "Without tools, reply with two markdown links: [Apple](https://apple.com) and https://example.com")
@@ -133,9 +129,10 @@ class ChatFlowUITests: LiveUITestCase {
         copyLink.tap()
         XCTAssertTrue(copyLink.waitForNonExistence(timeout: 5), "Copy Link closes the menu")
 
-        // The text beside the link still belongs to the message menu.
+        // The text beside the link is selected in place.
         reply.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).press(forDuration: 1.2)
-        XCTAssertTrue(app.buttons["Select Text"].waitForExistence(timeout: 5), "long press on plain text shows the message menu")
+        let lookUp = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Look Up'")).firstMatch
+        XCTAssertTrue(lookUp.waitForExistence(timeout: 5), "long press on plain text selects it")
         XCTAssertFalse(app.buttons["Copy Link"].exists)
     }
 }

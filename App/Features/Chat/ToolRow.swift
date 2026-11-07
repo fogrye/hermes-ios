@@ -28,7 +28,6 @@ struct ToolRow: View, Equatable {
     let tool: ToolActivity
     let isExpanded: Bool
     let onToggle: () -> Void
-    let onSelectText: (SelectableText) -> Void
 
     @State private var memo = ToolPayloadMemo()
     @ScaledMetric(relativeTo: .subheadline) private var glyphWidth: CGFloat = 18
@@ -69,12 +68,7 @@ struct ToolRow: View, Equatable {
                     Button("Copy result", systemImage: "doc.on.clipboard") {
                         UIPasteboard.general.string = ChatFormat.fullPayload(tool.result)
                     }
-                    Button("Select Result", systemImage: "selection.pin.in.out") {
-                        onSelectText(SelectableText(title: description.title, text: ChatFormat.fullPayload(tool.result) ?? ""))
-                    }
                 }
-            } preview: {
-                MessagePreview(text: description.title, style: .plain)
             }
             .accessibilityLabel(description.title)
             .accessibilityHint(isExpanded ? "Hides details" : "Shows arguments and result")
@@ -175,7 +169,6 @@ struct ToolGroupRow: View, Equatable {
     /// The expanded ids among the group's own id and its tools' ids.
     let expanded: Set<String>
     let onToggle: (String) -> Void
-    let onSelectText: (SelectableText) -> Void
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.rowID == rhs.rowID && lhs.tools == rhs.tools && lhs.expanded == rhs.expanded
@@ -216,7 +209,6 @@ struct ToolGroupRow: View, Equatable {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .messageMenu(text: ToolPresentation.summarize(tools), title: "Tool calls", select: onSelectText)
             .accessibilityLabel(ToolPresentation.summarize(tools))
             .accessibilityHint(isExpanded ? "Collapses the tool calls" : "Shows the tool calls")
             .accessibilityIdentifier("chat.toolgroup")
@@ -224,10 +216,7 @@ struct ToolGroupRow: View, Equatable {
             if isExpanded {
                 VStack(alignment: .leading, spacing: Theme.Spacing.m) {
                     ForEach(tools) { tool in
-                        ToolRow(
-                            tool: tool, isExpanded: expanded.contains(tool.id), onToggle: { onToggle(tool.id) },
-                            onSelectText: onSelectText
-                        )
+                        ToolRow(tool: tool, isExpanded: expanded.contains(tool.id), onToggle: { onToggle(tool.id) })
                         .equatable()
                     }
                 }

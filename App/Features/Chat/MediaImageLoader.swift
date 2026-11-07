@@ -53,6 +53,12 @@ final class MediaImageLoader {
         cache.object(forKey: Self.key(for: attachment, maxPixel: maxPixel) as NSString)
     }
 
+    /// The picture's own bytes (not downsampled): what Copy, Save to Photos and Share hand on.
+    func originalData(for attachment: MessageAttachment) async -> Data? {
+        if let preview = attachment.localPreview { return preview }
+        return try? await dashboard.media(path: attachment.path)
+    }
+
     /// Width and height of the picture when it is known before it loads: from the local bytes of an image sent from
     /// this device (header only, no decoding), or from an earlier decode of the same attachment. Lets a row reserve
     /// the exact box for the thumbnail.

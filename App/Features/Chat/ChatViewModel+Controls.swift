@@ -440,7 +440,7 @@ extension ChatViewModel {
             let branched = try await gateway.branch(runtimeID: live.runtimeID, messageCount: messageCount)
             let summary = SessionSummary(
                 id: branched.storedID, title: branched.title.isEmpty ? nil : branched.title, messageCount: branched.messageCount,
-                profile: target.profile
+                profile: target.profile, forkParentID: branched.parentID ?? storedSessionID
             )
             context.sessionCreated()
             controls.navigation = .push(.session(summary))

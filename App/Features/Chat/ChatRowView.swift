@@ -15,7 +15,6 @@ struct ChatRowActions {
     var branchTurn: (TurnActions) -> Void
     var retrySide: (String) -> Void
     var answerClarify: (ClarifyRequest, [String: String]?) -> Void
-    var selectText: (SelectableText) -> Void
     /// The message a send is landing reports where its top is, in transcript content coordinates.
     var landingTopChanged: (CGFloat) -> Void
     let images: MediaImageLoader
@@ -64,37 +63,29 @@ struct ChatRowView: View, Equatable {
         case let .user(message):
             UserMessageRow(
                 message: message, images: actions.images, onOpenImage: actions.openImage,
-                onRetry: { actions.retryMessage(message.id) }, onSelectText: actions.selectText,
+                onRetry: { actions.retryMessage(message.id) },
+                isExpanded: expansion.contains(RowPresentation.userActionsKey(message.id)),
+                onToggleActions: { actions.toggle(RowPresentation.userActionsKey(message.id)) },
                 canRewind: canRewind, onEdit: { actions.editMessage(message.id) }
             )
             .equatable()
         case let .assistant(message):
-            AssistantMessageRow(
-                message: message, onSelectText: actions.selectText, canRewind: canRewind,
-                onRegenerate: { actions.regenerate(message.id) }
-            )
-            .equatable()
-            .onTapGesture { actions.toggle("turn-\(message.id)") }
+            AssistantMessageRow(message: message)
+                .equatable()
+                .contentShape(.rect)
+                .onTapGesture { actions.toggle("turn-\(message.id)") }
         case let .reasoning(block):
-            ReasoningRow(
-                block: block, isExpanded: expansion.contains(block.id), onToggle: { actions.toggle(block.id) },
-                onSelectText: actions.selectText
-            )
-            .equatable()
+            ReasoningRow(block: block, isExpanded: expansion.contains(block.id), onToggle: { actions.toggle(block.id) })
+                .equatable()
         case let .tools(id, tools):
             if tools.count > 2 {
-                ToolGroupRow(
-                    rowID: id, tools: tools, expanded: expansion, onToggle: actions.toggle, onSelectText: actions.selectText
-                )
-                .equatable()
+                ToolGroupRow(rowID: id, tools: tools, expanded: expansion, onToggle: actions.toggle)
+                    .equatable()
             } else {
                 VStack(alignment: .leading, spacing: Theme.Spacing.m) {
                     ForEach(tools) { tool in
-                        ToolRow(
-                            tool: tool, isExpanded: expansion.contains(tool.id), onToggle: { actions.toggle(tool.id) },
-                            onSelectText: actions.selectText
-                        )
-                        .equatable()
+                        ToolRow(tool: tool, isExpanded: expansion.contains(tool.id), onToggle: { actions.toggle(tool.id) })
+                            .equatable()
                     }
                 }
             }
@@ -109,15 +100,12 @@ struct ChatRowView: View, Equatable {
         case let .turn(turn):
             TurnActionsRow(
                 turn: turn, canRewind: canRewind, onBranch: { actions.branchTurn(turn) },
-                onRegenerate: { actions.regenerate(turn.itemID) }, onSelectText: actions.selectText
+                onRegenerate: { actions.regenerate(turn.itemID) }
             )
             .equatable()
         case let .side(task):
-            SideTaskCard(
-                task: task, onDismiss: { actions.dismissSide(task.id) }, onRetry: { actions.retrySide(task.id) },
-                onSelectText: actions.selectText
-            )
-            .equatable()
+            SideTaskCard(task: task, onDismiss: { actions.dismissSide(task.id) }, onRetry: { actions.retrySide(task.id) })
+                .equatable()
         }
     }
 }

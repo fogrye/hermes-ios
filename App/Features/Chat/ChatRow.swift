@@ -290,6 +290,9 @@ nonisolated struct RowPresentation {
 
     // MARK: Disclosure
 
+    /// The disclosure id of the action row under a user message (a tap on the message opens it).
+    static func userActionsKey(_ messageID: String) -> String { "actions-\(messageID)" }
+
     /// The expanded ids among the ones a row owns (its own id and, for tool groups, its tools'), so a row only
     /// re-renders when its own disclosure state changes.
     func expansion(of row: ChatRow) -> Set<String> {
@@ -298,6 +301,8 @@ nonisolated struct RowPresentation {
             expandedIDs.intersection([id] + tools.map(\.id))
         case let .reasoning(block):
             expandedIDs.contains(block.id) ? [block.id] : []
+        case let .user(message):
+            expandedIDs.contains(Self.userActionsKey(message.id)) ? [Self.userActionsKey(message.id)] : []
         default:
             []
         }

@@ -136,6 +136,23 @@ final class ChatListViewModel {
         DateGrouping.group(pins.ordered(visibleSessions), now: date, calendar: calendar)
     }
 
+    /// The title of the chat each fork row was branched from, for the rows whose parent is among the loaded ones (a fork
+    /// whose parent is not loaded has no entry: its row says "Forked chat").
+    func forkParentTitles() -> [SessionKey: String] {
+        guard loadedRows.contains(where: { $0.forkParentID != nil }) else { return [:] }
+        let titles = Dictionary(loadedRows.compactMap { row in row.title.map { (row.key, $0) } }, uniquingKeysWith: { first, _ in first })
+        var result: [SessionKey: String] = [:]
+        for row in loadedRows {
+            if let parent = row.forkParentID, let title = titles[SessionKey(id: parent, profile: row.profile)] { result[row.key] = title }
+        }
+        return result
+    }
+
+    /// The loaded row of a chat, for screens that name another chat (a fork's parent).
+    func knownSession(_ key: SessionKey) -> SessionSummary? {
+        loadedRows.first { $0.key == key }
+    }
+
     var isSearching: Bool { !trimmedQuery.isEmpty }
     var isEmpty: Bool { visibleSessions.isEmpty }
 

@@ -405,6 +405,8 @@ struct ChatPowerFlowTests {
             return
         }
         #expect(summary.id == "stored-branch")
+        #expect(summary.forkParentID == h.model.storedSessionID, "the child knows where it was branched from")
+        #expect(summary.forkParentID != nil)
         #expect(h.gateway.calls.contains("branch(rt-s1,nil)"))
     }
 

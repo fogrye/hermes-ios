@@ -8,7 +8,6 @@ struct SideTaskCard: View, Equatable {
     let task: SideTask
     let onDismiss: () -> Void
     let onRetry: () -> Void
-    let onSelectText: (SelectableText) -> Void
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.task == rhs.task
@@ -93,7 +92,6 @@ struct SideTaskCard: View, Equatable {
             MarkdownText(text: answer)
                 .equatable()
                 .contentShape(.rect)
-                .messageMenu(text: answer, title: Self.title(of: task.kind), actions: [], select: onSelectText)
                 .accessibilityIdentifier("chat.side.answer")
         case let .failed(reason):
             VStack(alignment: .leading, spacing: Theme.Spacing.s) {

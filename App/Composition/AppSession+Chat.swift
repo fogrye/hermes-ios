@@ -17,7 +17,8 @@ extension AppSession {
             modelFilter: modelFilter,
             modelSnapshots: modelSnapshots,
             sessionCreated: { [weak chatList] in chatList?.requestRefresh() },
-            roster: { [weak bots] in bots?.bots ?? [] }
+            roster: { [weak bots] in bots?.bots ?? [] },
+            knownSession: { [weak chatList] in chatList?.knownSession($0) }
         )
         return ChatViewModel(
             target: target,

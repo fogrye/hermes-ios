@@ -144,11 +144,12 @@ struct ChatListView: View {
     private var list: some View {
         let sections = model.sections(now: now)
         let trigger = model.prefetchTrigger(in: sections)
+        let forkTitles = model.forkParentTitles()
         return List {
             ForEach(sections) { section in
                 Section {
                     ForEach(section.sessions, id: \.key) { session in
-                        row(for: session, now: now, loadsMore: trigger.contains(session.key))
+                        row(for: session, now: now, loadsMore: trigger.contains(session.key), forkParentTitle: forkTitles[session.key])
                     }
                 } header: {
                     Text(section.title)
@@ -172,10 +173,10 @@ struct ChatListView: View {
         .accessibilityIdentifier("chats.list")
     }
 
-    private func row(for session: SessionSummary, now: Date, loadsMore: Bool) -> some View {
+    private func row(for session: SessionSummary, now: Date, loadsMore: Bool, forkParentTitle: String?) -> some View {
         SessionListRow(
             session: session, now: now, agent: bots.badge(forProfile: session.profile),
-            awaitingInput: awaitingInput?.isAwaiting(session.id) ?? false, loadsMore: loadsMore,
+            awaitingInput: awaitingInput?.isAwaiting(session.id) ?? false, forkParentTitle: forkParentTitle, loadsMore: loadsMore,
             model: model, renaming: $renaming, deleting: $deleting
         )
         .equatable()
@@ -197,6 +198,8 @@ private struct SessionListRow: View, Equatable {
     let agent: AgentBadge?
     /// The chat waits for an approval / clarify answer.
     let awaitingInput: Bool
+    /// The title of the chat this one was branched from, when known.
+    let forkParentTitle: String?
     /// One of the last rows: its appearance loads the next page.
     let loadsMore: Bool
     let model: ChatListViewModel
@@ -205,13 +208,19 @@ private struct SessionListRow: View, Equatable {
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.loadsMore == rhs.loadsMore
-            && SessionRow(session: lhs.session, now: lhs.now, agent: lhs.agent, awaitingInput: lhs.awaitingInput)
-            == SessionRow(session: rhs.session, now: rhs.now, agent: rhs.agent, awaitingInput: rhs.awaitingInput)
+            && SessionRow(
+                session: lhs.session, now: lhs.now, agent: lhs.agent, awaitingInput: lhs.awaitingInput,
+                forkParentTitle: lhs.forkParentTitle
+            )
+            == SessionRow(
+                session: rhs.session, now: rhs.now, agent: rhs.agent, awaitingInput: rhs.awaitingInput,
+                forkParentTitle: rhs.forkParentTitle
+            )
     }
 
     var body: some View {
         NavigationLink(value: ChatTarget.session(session)) {
-            SessionRow(session: session, now: now, agent: agent, awaitingInput: awaitingInput)
+            SessionRow(session: session, now: now, agent: agent, awaitingInput: awaitingInput, forkParentTitle: forkParentTitle)
         }
         .accessibilityIdentifier("chat.row.\(session.id)")
         .onAppear { if loadsMore { Task { await model.nearEndAppeared() } } }

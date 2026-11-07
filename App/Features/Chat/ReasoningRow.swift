@@ -6,7 +6,6 @@ struct ReasoningRow: View, Equatable {
     let block: ReasoningBlock
     let isExpanded: Bool
     let onToggle: () -> Void
-    let onSelectText: (SelectableText) -> Void
 
     /// Height of the live preview (about six lines of the small reasoning type).
     private static let previewHeight: CGFloat = 112
@@ -55,7 +54,6 @@ struct ReasoningRow: View, Equatable {
             }
         }
         .animation(.smooth(duration: 0.25), value: showsBody)
-        .messageMenu(text: block.text, title: "Reasoning", select: onSelectText)
     }
 
     @ViewBuilder

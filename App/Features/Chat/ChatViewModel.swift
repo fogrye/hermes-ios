@@ -65,6 +65,9 @@ final class ChatViewModel {
     var isPinned: Bool
     private(set) var connection: GatewayConnectionState = .connecting
     private(set) var storedSessionID: String?
+    /// The chat this one was branched from (`nil` for an ordinary chat): from the list row that opened it, or from the
+    /// branch made here. A chat opened without that knowledge asks the chat list (`forkParent`).
+    private(set) var forkParentID: String?
     /// The rows, which of them fade in, the rendered window and the disclosure state (see `RowPresentation`).
     private(set) var presentation = RowPresentation()
     var answeringRequestIDs: Set<String> = []
@@ -148,6 +151,7 @@ final class ChatViewModel {
             model = summary.model
             provider = nil  // a stored row names no provider: the snapshot or the resumed session tells
             stored = summary.id
+            forkParentID = summary.forkParentID
         case .newChat:
             untitled = "New chat"
             title = untitled

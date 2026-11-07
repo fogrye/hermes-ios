@@ -2,18 +2,21 @@ import HermesChat
 import HermesMarkdownUI
 import SwiftUI
 
-/// Right-aligned user bubble with attachments above the text and a delivery footer.
+/// Right-aligned user bubble with attachments above the text and a delivery footer. The text is selectable in place (a
+/// long press); a tap on the bubble opens the row of Copy / Edit & Resend / Share under it.
 struct UserMessageRow: View, Equatable {
     let message: UserMessage
     let images: MediaImageLoader
     let onOpenImage: (MessageAttachment) -> Void
     let onRetry: () -> Void
-    let onSelectText: (SelectableText) -> Void
+    /// The action row under the bubble is open.
+    var isExpanded = false
+    var onToggleActions: () -> Void = {}
     var canRewind = false
     var onEdit: () -> Void = {}
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.message == rhs.message && lhs.canRewind == rhs.canRewind
+        lhs.message == rhs.message && lhs.canRewind == rhs.canRewind && lhs.isExpanded == rhs.isExpanded
     }
 
     private var imageAttachments: [MessageAttachment] { message.attachments.filter { $0.kind == .image } }
@@ -31,6 +34,7 @@ struct UserMessageRow: View, Equatable {
                                 AttachmentThumbnail(attachment: attachment, images: images, maxSide: side)
                             }
                             .buttonStyle(.plain)
+                            .imageMenu(attachment: attachment, images: images, maxSide: side)
                             .accessibilityLabel("Image attachment \(attachment.name)")
                             .accessibilityAddTraits(.isButton)
                         }
@@ -41,25 +45,23 @@ struct UserMessageRow: View, Equatable {
                 }
                 if !message.text.isEmpty {
                     LinkedText(message.text)
+                        .textSelection(.enabled)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
                         .background(Theme.userBubble, in: RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))
-                        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))
-                        .messageMenu(
-                            text: message.text, title: "Message", style: .user,
-                            actions: [
-                                MessageMenuAction(
-                                    title: "Edit & Resend", systemImage: "pencil", identifier: "chat.message.edit",
-                                    isEnabled: canRewind && !message.isUnsent, perform: onEdit
-                                ),
-                            ],
-                            select: onSelectText
-                        )
+                        .contentShape(.rect)
+                        .onTapGesture(perform: onToggleActions)
+                        .accessibilityAction(named: isExpanded ? "Hide message actions" : "Show message actions", onToggleActions)
+                    if isExpanded {
+                        UserMessageActionsRow(text: message.text, canEdit: canRewind && !message.isUnsent, onEdit: onEdit)
+                            .disclosureTransition()
+                    }
                 }
                 footer
             }
             .opacity(message.delivery == .sending ? 0.7 : 1)
             .animation(.smooth(duration: 0.2), value: message.delivery)
+            .animation(.smooth(duration: 0.25), value: isExpanded)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chat.message.user")

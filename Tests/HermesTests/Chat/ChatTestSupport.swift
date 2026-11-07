@@ -21,7 +21,8 @@ extension ChatSessionContext {
         transcripts: TranscriptCache = TranscriptCache(),
         modelSnapshots: ModelSnapshotStore? = nil,
         sessionCreated: @escaping () -> Void = {},
-        roster: [BotProfile] = []
+        roster: [BotProfile] = [],
+        knownSession: @escaping @MainActor (SessionKey) -> SessionSummary? = { _ in nil }
     ) -> ChatSessionContext {
         let defaults = UserDefaults(suiteName: "hermes.tests.\(UUID().uuidString)")!
         let server = "http://127.0.0.1:1"
@@ -34,7 +35,8 @@ extension ChatSessionContext {
             modelFilter: ModelFilterStore(server: server, defaults: defaults),
             modelSnapshots: modelSnapshots ?? ModelSnapshotStore(server: server, defaults: defaults),
             sessionCreated: sessionCreated,
-            roster: { roster }
+            roster: { roster },
+            knownSession: knownSession
         )
     }
 }
@@ -72,6 +74,7 @@ final class ChatHarness {
         fallbackProvider: String? = nil,
         configure: (FakeDashboard, FakeGateway) -> Void = { _, _ in },
         roster: [BotProfile] = [],
+        knownSession: @escaping @MainActor (SessionKey) -> SessionSummary? = { _ in nil },
         sleep: @escaping Sleep = { _ in }
     ) {
         let suite = "hermes.tests.\(UUID().uuidString)"
@@ -87,7 +90,7 @@ final class ChatHarness {
         creations = counter
         context = .testing(
             dashboard: dashboard, gateway: gateway, drafts: drafts, transcripts: transcripts,
-            modelSnapshots: modelSnapshots, sessionCreated: { counter.count += 1 }, roster: roster
+            modelSnapshots: modelSnapshots, sessionCreated: { counter.count += 1 }, roster: roster, knownSession: knownSession
         )
         model = ChatViewModel(
             target: target, dashboard: dashboard, gateway: gateway, preferences: preferences, context: context,

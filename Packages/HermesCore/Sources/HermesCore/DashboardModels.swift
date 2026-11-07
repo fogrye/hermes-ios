@@ -125,6 +125,9 @@ public struct SessionSummary: Hashable, Sendable, Decodable, Identifiable {
     public var isDefaultProfile: Bool
     public var startedAt: Date?
     public var lastActive: Date?
+    /// The chat this one was branched from (`_branched_from`, written by `session.branch`; Desktop nests these rows under
+    /// their parent). `nil` for ordinary chats, `/new` resets (`_reset_from`) and compression continuations.
+    public var forkParentID: String?
 
     public init(
         id: String,
@@ -141,7 +144,8 @@ public struct SessionSummary: Hashable, Sendable, Decodable, Identifiable {
         profile: String? = nil,
         isDefaultProfile: Bool = true,
         startedAt: Date? = nil,
-        lastActive: Date? = nil
+        lastActive: Date? = nil,
+        forkParentID: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -158,6 +162,7 @@ public struct SessionSummary: Hashable, Sendable, Decodable, Identifiable {
         self.isDefaultProfile = isDefaultProfile
         self.startedAt = startedAt
         self.lastActive = lastActive
+        self.forkParentID = forkParentID
     }
 
     enum CodingKeys: String, CodingKey {
@@ -169,6 +174,8 @@ public struct SessionSummary: Hashable, Sendable, Decodable, Identifiable {
         case lastActive = "last_active"
         case lastActivityAt = "last_activity_at"
         case sessionID = "session_id"
+        case branchedFrom = "_branched_from"
+        case resetFrom = "_reset_from"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -192,6 +199,10 @@ public struct SessionSummary: Hashable, Sendable, Decodable, Identifiable {
         isDefaultProfile = (try? c.decodeIfPresent(Bool.self, forKey: .isDefaultProfile)) ?? true
         startedAt = c.unixDate(.startedAt)
         lastActive = c.unixDate(.lastActive) ?? c.unixDate(.lastActivityAt) ?? startedAt
+        let branched = (try? c.decodeIfPresent(String.self, forKey: .branchedFrom))?.trimmingCharacters(in: .whitespaces)
+        let reset = (try? c.decodeIfPresent(String.self, forKey: .resetFrom))?.trimmingCharacters(in: .whitespaces)
+        // A row stamped as a reset is a new conversation, never a fork (Desktop's `forkParentId`).
+        forkParentID = (reset ?? "").isEmpty && !(branched ?? "").isEmpty ? branched : nil
     }
 }
 

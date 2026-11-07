@@ -10,6 +10,7 @@ nonisolated struct AgentBadge: Equatable {
     var shape: AvatarShape = .circle
     var emoji: String?
     var seed = ""
+    var hasPhoto = false
 }
 
 extension BotsViewModel {
@@ -19,7 +20,8 @@ extension BotsViewModel {
         guard let bot = bot(named: name) else { return AgentBadge(name: name, image: avatarImage(named: name), color: nil) }
         let look = AvatarLook(bot)
         return AgentBadge(
-            name: bot.title, image: avatarImage(named: name), color: look.color, shape: look.shape, emoji: look.emoji, seed: look.seed
+            name: bot.title, image: avatarImage(named: name), color: look.color, shape: look.shape, emoji: look.emoji, seed: look.seed,
+            hasPhoto: look.hasPhoto
         )
     }
 }
@@ -32,11 +34,14 @@ struct SessionRow: View, Equatable {
     var agent: AgentBadge?
     /// The chat waits for the user's answer to an approval or clarify request.
     var awaitingInput = false
+    /// The title of the chat this one was branched from, when it is known (`nil` for a fork whose parent is not loaded).
+    var forkParentTitle: String?
     var formatter = RelativeTimeFormatter()
 
     /// Equal when what is drawn is equal: the session, its agent badge and its age text (`now` itself changes every tick).
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.session == rhs.session && lhs.agent == rhs.agent && lhs.age == rhs.age && lhs.awaitingInput == rhs.awaitingInput
+            && lhs.forkParentTitle == rhs.forkParentTitle
     }
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -53,12 +58,14 @@ struct SessionRow: View, Equatable {
                 VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                     titleLine(lineLimit: 3)
                     previewLine(lineLimit: 2)
+                    forkLine
                     ageLine
                 }
             } else {
                 VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                     titleLine(lineLimit: 1)
                     previewLine(lineLimit: 1)
+                    forkLine
                 }
                 Spacer(minLength: Theme.Spacing.s)
                 ageLine
@@ -88,6 +95,23 @@ struct SessionRow: View, Equatable {
             .font(.subheadline)
             .foregroundStyle(awaitingInput ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
             .lineLimit(lineLimit)
+    }
+
+    /// "Forked from <parent>" under a branched chat, as quiet as the age: a branch glyph and the parent's title.
+    @ViewBuilder private var forkLine: some View {
+        if session.forkParentID != nil {
+            HStack(spacing: Theme.Spacing.xs) {
+                Image(systemName: "arrow.triangle.branch").font(.caption2.weight(.semibold))
+                Text(forkText).lineLimit(1)
+            }
+            .font(.caption)
+            .foregroundStyle(.tertiary)
+            .accessibilityHidden(true)
+        }
+    }
+
+    private var forkText: String {
+        forkParentTitle.map { "Forked from \($0)" } ?? "Forked chat"
     }
 
     @ViewBuilder private var ageLine: some View {
@@ -140,6 +164,7 @@ struct SessionRow: View, Equatable {
         } else if let preview = session.preview, !preview.isEmpty {
             parts.append(preview)
         }
+        if session.forkParentID != nil { parts.append(forkText) }
         if let agent { parts.append("Agent \(agent.name)") }
         if let age { parts.append(age) }
         return parts.joined(separator: ", ")

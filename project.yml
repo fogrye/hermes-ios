@@ -77,6 +77,7 @@ targets:
         NSMicrophoneUsageDescription: Hermes records voice notes that are transcribed into your message.
         NSCameraUsageDescription: Hermes uses the camera to attach photos to a message.
         NSSpeechRecognitionUsageDescription: Hermes transcribes your voice notes on this device.
+        NSPhotoLibraryAddUsageDescription: Hermes saves pictures from a chat to your photo library when you choose Save to Photos.
         NSLocalNetworkUsageDescription: Hermes connects to a Hermes gateway running on a computer in your local network.
         # Plain http is limited in code (ServerAddress.allowsPlainHTTP) to private hosts; ATS mirrors that:
         # local networking covers IP literals, unqualified names and .local; ts.net covers Tailscale MagicDNS.

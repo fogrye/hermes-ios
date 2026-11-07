@@ -366,13 +366,25 @@ struct LoadingPolishTests {
         #expect(loader.knownSize(of: MessageAttachment(kind: .image, path: "/remote.png", name: "r")) == nil)
     }
 
-    @Test("the long-press preview is capped to a dozen lines and a bounded number of characters")
-    func previewExcerpt() {
-        let long = (1...200).map { "line \($0)" }.joined(separator: "\n")
-        let excerpt = MessagePreview.excerpt(of: long)
-        #expect(excerpt.split(separator: "\n").count <= MessagePreview.lineLimit)
-        #expect(excerpt.hasSuffix("…"))
-        #expect(MessagePreview.excerpt(of: "short") == "short")
-        #expect(MessagePreview.excerpt(of: String(repeating: "x", count: 5_000)).count <= MessagePreview.characterLimit + 1)
+    @Test("Copy, Save and Share read the picture's own bytes: the local copy first, else the host's")
+    func originalDataPrefersTheLocalCopy() async {
+        let dashboard = FakeDashboard()
+        dashboard.update { $0.mediaResult = .success(Data([9, 9])) }
+        let loader = MediaImageLoader(dashboard: dashboard)
+        let local = MessageAttachment(kind: .image, path: "/a.png", name: "a.png", localPreview: Data([1, 2, 3]))
+        #expect(await loader.originalData(for: local) == Data([1, 2, 3]))
+        #expect(await loader.originalData(for: MessageAttachment(kind: .image, path: "/b.png", name: "b.png")) == Data([9, 9]))
+        dashboard.update { $0.mediaResult = .failure(URLError(.notConnectedToInternet)) }
+        #expect(await loader.originalData(for: MessageAttachment(kind: .image, path: "/c.png", name: "c.png")) == nil)
+    }
+
+    @Test("a shared picture is named like the attachment, with the extension of its real format")
+    func sharedImageFileName() {
+        let png = UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4), format: .init()).pngData { context in
+            context.fill(CGRect(x: 0, y: 0, width: 4, height: 4))
+        }
+        #expect(SharedImage.fileName(for: MessageAttachment(kind: .image, path: "/x", name: "photo.jpeg"), data: png) == "photo.png")
+        #expect(SharedImage.fileName(for: MessageAttachment(kind: .image, path: "/x", name: "photo"), data: png) == "photo.png")
+        #expect(SharedImage.fileName(for: MessageAttachment(kind: .image, path: "/x", name: "raw.bin"), data: Data([1, 2])) == "raw.bin")
     }
 }

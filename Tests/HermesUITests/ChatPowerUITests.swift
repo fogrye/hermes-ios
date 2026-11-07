@@ -158,21 +158,24 @@ class ChatPowerUITests: LiveUITestCase {
         waitUntilIdle()
         XCTAssertEqual(userMessages.count, 2)
 
-        // Regenerate the last reply: the turn runs again, nothing is duplicated.
-        assistantMessages.element(boundBy: 1).press(forDuration: 1.2)
-        let regenerate = app.buttons["chat.message.regenerate"]
-        XCTAssertTrue(regenerate.waitForExistence(timeout: 5), "an assistant message offers Regenerate")
-        shot("assistant-menu")
+        // Regenerate the last reply from the turn row under it: the turn runs again, nothing is duplicated.
+        let regenerate = app.buttons["chat.turn.regenerate"]
+        XCTAssertTrue(regenerate.waitForExistence(timeout: 5), "the newest reply offers Regenerate in its turn row")
+        shot("turn-actions")
         regenerate.tap()
         waitUntilIdle()
         XCTAssertEqual(userMessages.count, 2, "regenerate replaces the turn")
         XCTAssertEqual(assistantMessages.count, 2)
 
-        // Edit & Resend: the banner, cancel, then the real edit with the older-turns confirmation.
-        userMessages.element(boundBy: 0).press(forDuration: 1.2)
+        // Edit & Resend: a tap on the message opens its action row (a long press selects text in place); the banner,
+        // cancel, then the real edit with the older-turns confirmation.
         let edit = app.buttons["chat.message.edit"]
-        XCTAssertTrue(edit.waitForExistence(timeout: 5), "a user message offers Edit & Resend")
-        edit.tap()
+        func openEdit() {
+            if !edit.exists { userMessages.element(boundBy: 0).tap() }
+            XCTAssertTrue(edit.waitForExistence(timeout: 5), "a tapped user message offers Edit & Resend")
+            edit.tap()
+        }
+        openEdit()
         XCTAssertTrue(app.element("composer.edit").waitForExistence(timeout: 5), "the Editing message banner")
         XCTAssertTrue(draft.hasPrefix("Reply with exactly: one"))
         shot("editing")
@@ -180,9 +183,7 @@ class ChatPowerUITests: LiveUITestCase {
         XCTAssertTrue(app.element("composer.edit").waitForNonExistence(timeout: 5))
         XCTAssertEqual(draft, "")
 
-        userMessages.element(boundBy: 0).press(forDuration: 1.2)
-        XCTAssertTrue(edit.waitForExistence(timeout: 5))
-        edit.tap()
+        openEdit()
         XCTAssertTrue(app.element("composer.edit").waitForExistence(timeout: 5))
         composer.tap()
         composer.typeText(" please")
@@ -244,6 +245,18 @@ class ChatPowerUITests: LiveUITestCase {
         )
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { self.userMessages.count == 1 }, "it carries the history")
         shot("branch")
+
+        // The branch is marked as a fork; the banner opens the chat it came from.
+        let fork = app.buttons["chat.fork"]
+        XCTAssertTrue(fork.waitForExistence(timeout: 10), "a branched chat names its parent")
+        XCTAssertTrue(fork.label.hasPrefix("Forked from"))
+        shot("fork-banner")
+        fork.tap()
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 30) { app.element("chat.title").exists && app.element("chat.title").label == title },
+            "the banner opens the parent chat"
+        )
+        XCTAssertFalse(app.buttons["chat.fork"].exists, "the parent is not a fork itself")
     }
 
     // MARK: Slash and @ autocomplete, typed commands

@@ -81,6 +81,21 @@ struct FixtureDecodingTests {
         #expect(row.messageCount == 0)  // a malformed count does not fail the whole row
     }
 
+    @Test("a branched chat names its parent; a /new reset, a plain parent link and an empty marker do not")
+    func sessionRowForkParent() throws {
+        func row(_ json: String) throws -> SessionSummary {
+            try JSONDecoder().decode(SessionSummary.self, from: Data(json.utf8))
+        }
+        #expect(try row(#"{"id":"c","_branched_from":"p","parent_session_id":"p"}"#).forkParentID == "p")
+        #expect(try row(#"{"id":"c","_branched_from":" p "}"#).forkParentID == "p")
+        #expect(try row(#"{"id":"c","_branched_from":"p","_reset_from":"q"}"#).forkParentID == nil)
+        // Compression continuations and resets keep `parent_session_id` without being forks.
+        #expect(try row(#"{"id":"c","parent_session_id":"p"}"#).forkParentID == nil)
+        #expect(try row(#"{"id":"c","_branched_from":"","parent_session_id":"p"}"#).forkParentID == nil)
+        #expect(try row(#"{"id":"c","_branched_from":null}"#).forkParentID == nil)
+        #expect(try row(#"{"id":"c","_branched_from":7}"#).forkParentID == nil)
+    }
+
     @Test func mutationSnapshot() throws {
         let json = #"{"session_id":"s","exists":true,"runtime_revision":7,"runtime_generation":3}"#
         let snapshot = try JSONDecoder().decode(MutationSnapshot.self, from: Data(json.utf8))

@@ -18,7 +18,6 @@ struct ChatTranscriptView: View {
 
     let model: ChatViewModel
     @Binding var viewing: MessageAttachment?
-    @Binding var selecting: SelectableText?
 
     @Environment(\.displayScale) private var displayScale
     @State private var scrollPosition = ScrollPosition()
@@ -185,7 +184,6 @@ struct ChatTranscriptView: View {
             branchTurn: { model.branchTurn($0) },
             retrySide: { model.retrySideTask(id: $0) },
             answerClarify: { model.answer($0, answers: $1) },
-            selectText: { selecting = $0 },
             landingTopChanged: { [tracker] in tracker.anchorTop = $0 },
             images: model.images
         )

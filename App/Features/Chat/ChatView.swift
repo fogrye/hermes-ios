@@ -9,7 +9,6 @@ struct ChatView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openChat) private var openChat
     @State private var viewing: MessageAttachment?
-    @State private var selecting: SelectableText?
     @State private var toast: ToastMessage?
     @State private var isRenaming = false
     @State private var renameText = ""
@@ -17,14 +16,18 @@ struct ChatView: View {
     @State private var showsContext = false
 
     var body: some View {
-        ChatTranscriptView(model: model, viewing: $viewing, selecting: $selecting)
+        ChatTranscriptView(model: model, viewing: $viewing)
+            .environment(\.showToast, ShowToastAction { toast = $0 })
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 ComposerView(model: model.composer, controls: model.controls, actions: composerActions)
             }
             .safeAreaInset(edge: .top, spacing: 0) {
-                if let goal = model.controls.goal {
-                    GoalPill(goal: goal) { model.controls.showsGoal = true }
-                        .transition(.move(edge: .top).combined(with: .opacity))
+                VStack(spacing: 0) {
+                    ForkBanner(model: model)
+                    if let goal = model.controls.goal {
+                        GoalPill(goal: goal) { model.controls.showsGoal = true }
+                            .transition(.move(edge: .top).combined(with: .opacity))
+                    }
                 }
             }
             .animation(.smooth(duration: 0.25), value: model.controls.goal)
@@ -34,7 +37,6 @@ struct ChatView: View {
             .navigationTitle(model.title)
             .toolbar { toolbar }
             .toast($toast)
-            .sheet(item: $selecting) { SelectTextSheet(item: $0) }
             .task { await model.run() }
             .onChange(of: model.errorMessage) { _, message in
                 guard let message else { return }
