@@ -1,0 +1,305 @@
+import HermesCore
+import SwiftUI
+import UIKit
+
+/// One stored project: its look, folders, checkouts (worktrees of a git project, added for a branch and removed) and the
+/// actions on it (edit, default, archive, delete).
+struct ProjectDetailView: View {
+    /// A checkout the user asked to remove, with what removing it would lose.
+    struct PendingRemoval: Identifiable, Equatable {
+        var worktree: GitWorktree
+        var plan: ProjectCheckouts.RemovalPlan
+
+        var id: String { worktree.id }
+    }
+
+    /// A line of the worktree list: from the project tree on the first frame, from the host's checkout list once read.
+    private struct CheckoutRow: Identifiable {
+        var path: String
+        var title: String
+        var isMain: Bool
+        var worktree: GitWorktree?
+
+        var id: String { path }
+        var canRemove: Bool { worktree.map { !$0.isMain && !$0.locked } ?? false }
+    }
+
+    let projectID: String
+    let session: AppSession
+    @State private var manager: ProjectsManager
+    @State private var checkouts: ProjectCheckouts?
+    @State private var editor: ProjectEditorRequest?
+    @State private var addingWorktree = false
+    @State private var removal: PendingRemoval?
+    @State private var confirmingDelete = false
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openChat) private var openChat
+
+    init(projectID: String, session: AppSession) {
+        self.projectID = projectID
+        self.session = session
+        _manager = State(initialValue: ProjectsManager(projects: session.projects))
+    }
+
+    private var projects: ProjectsModel { session.projects }
+    private var ref: ProjectsModel.ProjectRef? { manager.ref(forProjectID: projectID) }
+
+    var body: some View {
+        Group {
+            if let ref {
+                content(ref)
+            } else {
+                ContentUnavailableView("Project Not Found", systemImage: "folder.badge.questionmark")
+            }
+        }
+        .navigationTitle(ref?.project.name ?? "Project")
+        .navigationBarTitleDisplayMode(.inline)
+        .toast(Bindable(projects).toast)
+        .sheet(item: $editor) { request in
+            ProjectEditorView(request: request, manager: manager, projects: projects, agents: session.bots.bots)
+        }
+        .sheet(isPresented: $addingWorktree) {
+            if let checkouts { NewWorktreeSheet(checkouts: checkouts, projects: projects) }
+        }
+        .confirmationDialog(
+            removalTitle,
+            isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } }),
+            titleVisibility: .visible,
+            presenting: removal
+        ) { pending in
+            Button(pending.plan == .clean ? "Remove Worktree" : "Remove and Discard Changes", role: .destructive) {
+                remove(pending)
+            }
+        } message: { pending in
+            Text(removalMessage(pending))
+        }
+        .confirmationDialog("Delete project?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+            Button("Delete Project", role: .destructive) { deleteProject() }
+        } message: {
+            Text("“\(ref?.project.name ?? "")” is removed from Hermes. Its folders and chats stay where they are.")
+        }
+        .task(id: gitPath) { await loadCheckouts() }
+        .accessibilityIdentifier("project.detail")
+    }
+
+    // MARK: Content
+
+    private func content(_ ref: ProjectsModel.ProjectRef) -> some View {
+        let project = ref.project
+        let isDefault = projects.lists[ProjectsModel.key(ref.profile)]?.activeID == project.id
+        return List {
+            header(project, isDefault: isDefault)
+            Section {
+                if let nodeID = projects.nodeID(of: project) {
+                    NavigationLink(value: ProjectRoute.chats(nodeID: nodeID)) {
+                        Label("Chats", systemImage: "bubble.left.and.bubble.right")
+                            .badge(projects.chatCount(of: project))
+                    }
+                    .accessibilityIdentifier("project.chats.link")
+                }
+                if !project.archived, let workspace = projects.workspace(of: project, folder: nil) {
+                    Button("New Chat Here", systemImage: "square.and.pencil") {
+                        openChat(.newChat(profile: ref.profile, workspace: workspace))
+                    }
+                    .accessibilityIdentifier("project.newChat")
+                }
+            }
+            foldersSection(project)
+            if projects.isGit(project) { worktreesSection(ref) }
+            actionsSection(ref, isDefault: isDefault)
+        }
+        .listStyle(.insetGrouped)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Edit") { editor = ProjectEditorRequest(kind: .edit(ref)) }
+                    .accessibilityIdentifier("project.edit")
+            }
+        }
+    }
+
+    private func header(_ project: ProjectInfo, isDefault: Bool) -> some View {
+        Section {
+            HStack(alignment: .top, spacing: Theme.Spacing.m) {
+                ProjectAvatar(color: project.color, glyph: project.icon, isGit: projects.isGit(project), size: 56)
+                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                    HStack {
+                        Text(project.name).font(.title3.weight(.semibold)).lineLimit(3)
+                        if isDefault { DefaultTag() }
+                    }
+                    if let description = project.description, !description.isEmpty {
+                        Text(description).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    if project.archived {
+                        Label("Archived", systemImage: "archivebox").font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .listRowBackground(Color.clear)
+        }
+    }
+
+    private func foldersSection(_ project: ProjectInfo) -> some View {
+        let primary = project.workingDirectory.map(ProjectPath.key)
+        return Section {
+            if project.folders.isEmpty {
+                Text("No folders. Edit the project to add one.").foregroundStyle(.secondary)
+            }
+            ForEach(project.folders) { folder in
+                HStack(spacing: Theme.Spacing.m) {
+                    Image(systemName: "folder").foregroundStyle(.secondary).frame(width: 28)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(folder.displayName).lineLimit(1)
+                        Text(folder.path)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    Spacer(minLength: 0)
+                    if ProjectPath.key(folder.path) == primary { Text("Primary").font(.caption).foregroundStyle(.secondary) }
+                }
+                .contextMenu {
+                    Button("Copy Path", systemImage: "doc.on.doc") { UIPasteboard.general.string = folder.path }
+                }
+            }
+        } header: {
+            Text("Folders").contentListHeader()
+        }
+    }
+
+    // MARK: Worktrees
+
+    /// The project's git folder: where its checkouts are read and added.
+    private var gitPath: String? {
+        guard let project = ref?.project, projects.isGit(project) else { return nil }
+        return project.workingDirectory
+    }
+
+    private func loadCheckouts() async {
+        guard let path = gitPath else {
+            checkouts = nil
+            return
+        }
+        let model = ProjectCheckouts(projects: projects, repoPath: path)
+        checkouts = model
+        await model.load()
+    }
+
+    private func checkoutRows(_ project: ProjectInfo) -> [CheckoutRow] {
+        if case let .loaded(trees)? = checkouts?.phase {
+            return trees.map { CheckoutRow(path: $0.path, title: $0.title, isMain: $0.isMain, worktree: $0) }
+        }
+        guard let nodeID = projects.nodeID(of: project), let node = projects.node(id: nodeID) else { return [] }
+        return node.lanes.filter { !$0.isKanban && $0.path != nil }.map {
+            CheckoutRow(path: $0.path ?? $0.id, title: $0.label, isMain: $0.isMain, worktree: nil)
+        }
+    }
+
+    private func worktreesSection(_ ref: ProjectsModel.ProjectRef) -> some View {
+        let project = ref.project
+        let rows = checkoutRows(project)
+        return Section {
+            ForEach(rows) { row in
+                HStack(spacing: Theme.Spacing.m) {
+                    Image(systemName: "arrow.triangle.branch").foregroundStyle(.secondary).frame(width: 28)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(row.title).lineLimit(1)
+                        Text(row.isMain ? "Main checkout" : ProjectPath.lastComponent(row.path))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                    if row.worktree?.locked == true { Image(systemName: "lock.fill").font(.caption).foregroundStyle(.secondary) }
+                }
+                .swipeActions(edge: .trailing) {
+                    if row.canRemove, let worktree = row.worktree {
+                        Button("Remove", systemImage: "trash", role: .destructive) { requestRemoval(worktree) }
+                    }
+                }
+                .contextMenu {
+                    if let workspace = projects.workspace(of: project, folder: row.path, branch: row.worktree?.branch ?? row.title) {
+                        Button("New Chat Here", systemImage: "square.and.pencil") {
+                            openChat(.newChat(profile: ref.profile, workspace: workspace))
+                        }
+                    }
+                    Button("Copy Path", systemImage: "doc.on.doc") { UIPasteboard.general.string = row.path }
+                    if row.canRemove, let worktree = row.worktree {
+                        Button("Remove Worktree", systemImage: "trash", role: .destructive) { requestRemoval(worktree) }
+                    }
+                }
+                .accessibilityIdentifier("project.worktree.\(row.title)")
+            }
+            if checkouts != nil {
+                Button("New Worktree…", systemImage: "plus") { addingWorktree = true }
+                    .accessibilityIdentifier("project.worktree.new")
+            }
+        } header: {
+            Text("Worktrees").contentListHeader()
+        }
+    }
+
+    private func requestRemoval(_ worktree: GitWorktree) {
+        guard let checkouts else { return }
+        Task { removal = PendingRemoval(worktree: worktree, plan: await checkouts.plan(removing: worktree)) }
+    }
+
+    private func remove(_ pending: PendingRemoval) {
+        guard let checkouts else { return }
+        Task {
+            let force = pending.plan != .clean
+            if await checkouts.remove(pending.worktree, force: force) == .needsForce {
+                removal = PendingRemoval(worktree: pending.worktree, plan: .refused)
+            }
+        }
+    }
+
+    private var removalTitle: String {
+        guard let removal else { return "Remove worktree?" }
+        return "Remove “\(removal.worktree.title)”?"
+    }
+
+    private func removalMessage(_ pending: PendingRemoval) -> String {
+        let folder = ProjectPath.lastComponent(pending.worktree.path)
+        switch pending.plan {
+        case .clean:
+            return "The checkout in “\(folder)” is deleted from the host. Its branch stays."
+        case let .dirty(status):
+            var parts: [String] = []
+            if status.changed > 0 { parts.append("\(status.changed) changed") }
+            if status.untracked > 0 { parts.append("\(status.untracked) untracked") }
+            if status.conflicted > 0 { parts.append("\(status.conflicted) conflicted") }
+            return "“\(folder)” has \(parts.joined(separator: ", ")) file\(status.changed + status.untracked + status.conflicted == 1 ? "" : "s"). "
+                + "Removing it discards them."
+        case .refused:
+            return "Hermes found changes in “\(folder)”. Removing it discards them."
+        }
+    }
+
+    // MARK: Actions
+
+    private func actionsSection(_ ref: ProjectsModel.ProjectRef, isDefault: Bool) -> some View {
+        let archived = ref.project.archived
+        return Section {
+            if !archived {
+                Button(isDefault ? "Clear Default" : "Make Default", systemImage: isDefault ? "star.slash" : "star") {
+                    Task { await manager.setDefault(ref, isDefault: !isDefault) }
+                }
+                .accessibilityIdentifier("project.default")
+            }
+            Button(archived ? "Restore" : "Archive", systemImage: archived ? "arrow.uturn.backward" : "archivebox") {
+                Task { await manager.setArchived(ref, archived: !archived) }
+            }
+            .accessibilityIdentifier("project.archive")
+            Button("Delete Project", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+                .accessibilityIdentifier("project.delete")
+        }
+    }
+
+    private func deleteProject() {
+        guard let ref else { return }
+        Task {
+            if await manager.delete(ref) { dismiss() }
+        }
+    }
+}

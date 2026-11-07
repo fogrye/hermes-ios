@@ -22,6 +22,10 @@ struct ProjectsModelTests {
         )
     }
 
+    private static let docsWorkspace = ChatWorkspace(
+        cwd: "/r/docs", projectID: "p_2", projectName: "Docs", color: nil, icon: nil, branch: nil, isGit: false
+    )
+
     /// Atlas (stored, a git repo with a linked worktree), Docs (stored, a plain folder), an auto-discovered repo inside Atlas's
     /// folder tree's neighbour, and Home.
     private static func tree(atlasIDs: [String] = [], atlasPreview: [SessionSummary] = [], atlasCount: Int = 0) -> ProjectTree {
@@ -35,7 +39,9 @@ struct ProjectsModelTests {
         )
         let docs = ProjectTreeNode(
             id: "p_2", label: "Docs", path: "/r/docs",
-            repos: [ProjectTreeRepo(id: "/r/docs", label: "docs", path: "/r/docs", groups: [lane("docs", "/r/docs", main: true, git: false)])]
+            repos: [ProjectTreeRepo(
+                id: "/r/docs", label: "docs", path: "/r/docs", groups: [lane("docs", "/r/docs", main: true, git: false)]
+            )]
         )
         let auto = ProjectTreeNode(
             id: "/r/auto", label: "auto", path: "/r/auto", isAuto: true,
@@ -164,7 +170,8 @@ struct ProjectsModelTests {
 
     @Test func aMacsPrivatePrefixIsTheSameFolder() async {
         let h = await loaded(Self.tree())
-        #expect(h.model.layout(rows: [Self.session("a", cwd: "/private/r/docs")], pinned: [])?.sections.first { $0.id == "p_2" }?.rows.count == 1)
+        let layout = h.model.layout(rows: [Self.session("a", cwd: "/private/r/docs")], pinned: [])
+        #expect(layout?.sections.first { $0.id == "p_2" }?.rows.count == 1)
     }
 
     // MARK: Run In
@@ -190,7 +197,8 @@ struct ProjectsModelTests {
     }
 
     @Test func noActiveProjectMeansTheHostDecides() async {
-        let h = await loaded(Self.tree(), lists: ["": ProjectList(projects: [ProjectInfo(id: "p_1", name: "Atlas", primaryPath: "/r/atlas")])])
+        let atlas = ProjectInfo(id: "p_1", name: "Atlas", primaryPath: "/r/atlas")
+        let h = await loaded(Self.tree(), lists: ["": ProjectList(projects: [atlas])])
         #expect(h.model.activeWorkspace(forProfile: nil) == nil)
         guard case let .newChat(_, _, target) = h.model.newChatTarget(profile: nil) else {
             Issue.record("not a new chat")
@@ -207,7 +215,9 @@ struct ProjectsModelTests {
     }
 
     @Test func aWorktreeCheckoutRunsInItsOwnFolderWithItsBranch() async {
-        let atlas = ProjectInfo(id: "p_1", name: "Atlas", primaryPath: "/r/atlas", folders: [ProjectFolder(path: "/r/atlas", isPrimary: true)])
+        let atlas = ProjectInfo(
+            id: "p_1", name: "Atlas", primaryPath: "/r/atlas", folders: [ProjectFolder(path: "/r/atlas", isPrimary: true)]
+        )
         let h = await loaded(Self.tree())
         let workspace = h.model.workspace(of: atlas, folder: "/r/atlas-wt", branch: "login")
         #expect(workspace?.cwd == "/r/atlas-wt")
@@ -237,7 +247,7 @@ struct ProjectsModelTests {
         h.service.update { $0.moveResults = [.success(WorkspaceMove(cwd: "/r/docs", branch: nil, gitRepoRoot: nil))] }
         var moved: (SessionSummary, WorkspaceMove)?
         h.model.onSessionMoved = { moved = ($0, $1) }
-        let workspace = ChatWorkspace(cwd: "/r/docs", projectID: "p_2", projectName: "Docs", color: nil, icon: nil, branch: nil, isGit: false)
+        let workspace = Self.docsWorkspace
         let result = await h.model.move(chat, to: workspace)
         #expect(result?.cwd == "/r/docs")
         #expect(h.service.state.withLock { $0.moves.map(\.cwd) } == ["/r/docs"])
@@ -251,7 +261,7 @@ struct ProjectsModelTests {
         let h = await loaded(Self.tree())
         h.service.update { $0.moveResults = [.failure(GatewayError.rpc(code: 4023, message: "session busy"))] }
         let chat = Self.session("c1", cwd: "/tmp/scratch")
-        let workspace = ChatWorkspace(cwd: "/r/docs", projectID: "p_2", projectName: "Docs", color: nil, icon: nil, branch: nil, isGit: false)
+        let workspace = Self.docsWorkspace
         let result = await h.model.move(chat, to: workspace)
         #expect(result == nil)
         #expect(h.model.toast?.text.contains("working") == true)
@@ -267,7 +277,7 @@ struct ProjectsModelTests {
             ]
         }
         let chat = Self.session("c1", cwd: "/tmp/scratch")
-        let workspace = ChatWorkspace(cwd: "/r/docs", projectID: "p_2", projectName: "Docs", color: nil, icon: nil, branch: nil, isGit: false)
+        let workspace = Self.docsWorkspace
         let result = await h.model.move(chat, to: workspace)
         #expect(result?.cwd == "/r/docs")
         #expect(h.gateway.calls.contains("resume(c1)"))

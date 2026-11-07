@@ -2,6 +2,10 @@ import SwiftUI
 
 /// Where the Projects feature navigates to. Pushed onto the stack of the tab the user is in.
 enum ProjectRoute: Hashable {
+    /// The Projects screen: stored projects (active and archived), New Project, repositories found on the host.
+    case projects
+    /// One stored project: its folders, checkouts and actions.
+    case project(id: String)
     /// The chats of one node of the project tree, grouped by branch and worktree.
     case chats(nodeID: String)
 }
@@ -26,6 +30,10 @@ struct ProjectRouteView: View {
 
     var body: some View {
         switch route {
+        case .projects:
+            ProjectsView(session: session)
+        case let .project(id):
+            ProjectDetailView(projectID: id, session: session)
         case let .chats(nodeID):
             ProjectChatsView(nodeID: nodeID, session: session)
         }

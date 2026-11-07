@@ -94,6 +94,9 @@ struct ChatListView: View {
                             .accessibilityIdentifier("chats.group.project")
                     }
                     .pickerStyle(.inline)
+                    Divider()
+                    Button("Projects", systemImage: "folder.badge.gearshape") { openProject(.projects) }
+                        .accessibilityIdentifier("chats.projects")
                 } label: {
                     Image(systemName: "line.3.horizontal.decrease")
                 }

@@ -213,6 +213,18 @@ final class ProjectsModel {
         return node(id: id)?.isGit ?? false
     }
 
+    /// The tree node a stored project is drawn as: its own, else the one that holds its folder (a folder two agents share).
+    func nodeID(of project: ProjectInfo) -> String? {
+        if node(id: project.id) != nil { return project.id }
+        guard let cwd = project.workingDirectory else { return nil }
+        return index?.nodeID(forFolders: [cwd])
+    }
+
+    /// How many chats the tree counts for a stored project (0 while the tree is unknown).
+    func chatCount(of project: ProjectInfo) -> Int {
+        nodeID(of: project).flatMap { node(id: $0) }?.sessionCount ?? 0
+    }
+
     /// Whether an agent has any stored project: a new chat's header then offers "Run In".
     func hasProjects(forProfile profile: String?) -> Bool {
         isSupported && (lists[Self.key(profile)]?.projects.contains { !$0.archived } ?? false)
