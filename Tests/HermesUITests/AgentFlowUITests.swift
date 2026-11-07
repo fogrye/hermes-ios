@@ -303,8 +303,7 @@ class AgentFlowUITests: LiveUITestCase {
         )
         shot("chats-badge")
 
-        let search = app.searchFields.firstMatch
-        XCTAssertTrue(search.waitForExistence(timeout: 5), "the chat list has no search field")
+        let search = app.revealChatSearch()
         search.tap()
         search.typeText("scout chat")
         XCTAssertTrue(

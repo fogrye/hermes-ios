@@ -12,10 +12,7 @@ final class LoginAndNavigationUITests: LiveUITestCase {
             "chat list missing (login screen, error state or slow load?)"
         )
 
-        let searchField = app.searchFields["Search sessions"]
-        let plainField = app.textFields["Search sessions"]
-        XCTAssertTrue(searchField.waitForExistence(timeout: 5) || plainField.waitForExistence(timeout: 2), "search field missing")
-        let search = searchField.exists ? searchField : plainField
+        let search = app.revealChatSearch()
         // On the iOS 26.5 simulator the first tap can be swallowed while the tab bar settles: tap until the keyboard is up.
         for _ in 0..<4 where !app.keyboards.firstMatch.exists {
             search.tap()
@@ -30,14 +27,15 @@ final class LoginAndNavigationUITests: LiveUITestCase {
         XCTAssertEqual(app.elements(withIdentifierPrefix: "chat.row.").count, 0)
     }
 
-    /// The Chats tab keeps its search field (under a large title) on first show and when re-selected; Bots has none.
+    /// The Chats tab hides its search field under a large title until the list is pulled down, on first show and when
+    /// re-selected; Bots has none.
     func testSearchFieldsSurviveTabSwitches() throws {
         try launchOnTestServer()
         XCTAssertTrue(app.element("chats.list").waitForExistence(timeout: 20), "chat list missing")
         func hasField(_ name: String) -> Bool {
             app.searchFields[name].waitForExistence(timeout: 5) || app.textFields[name].waitForExistence(timeout: 2)
         }
-        XCTAssertTrue(hasField("Search sessions"), "Chats search field missing on first show")
+        XCTAssertTrue(app.revealChatSearch().exists, "Chats search field missing on first show")
         for _ in 0..<2 {
             app.selectTab("bots")
             XCTAssertTrue(app.element("bots.list").waitForExistence(timeout: 15), "bots list did not load")
@@ -46,7 +44,7 @@ final class LoginAndNavigationUITests: LiveUITestCase {
                            "Bots must keep a large title")
             app.selectTab("chats")
             XCTAssertTrue(app.element("chats.list").waitForExistence(timeout: 10))
-            XCTAssertTrue(hasField("Search sessions"), "Chats search field missing after re-selecting the tab")
+            XCTAssertTrue(app.revealChatSearch().exists, "Chats search field missing after re-selecting the tab")
         }
     }
 

@@ -122,6 +122,25 @@ extension XCUIApplication {
         descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", prefix))
     }
 
+    /// The Chats search field. The list hides it under the large title until it is pulled down (like Mail and Messages),
+    /// so this pulls the list down until the field can be tapped.
+    func revealChatSearch(file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        let list = element("chats.list")
+        XCTAssertTrue(list.waitForExistence(timeout: 20), "chat list missing", file: file, line: line)
+        let search = searchFields["Search sessions"]
+        let plain = textFields["Search sessions"]
+        for _ in 0..<5 {
+            if search.isHittable { return search }
+            if plain.isHittable { return plain }
+            list.swipeDown()
+            _ = search.waitForExistence(timeout: 1)
+        }
+        XCTAssertTrue(
+            search.isHittable || plain.isHittable, "pulling the chat list down did not reveal the search field", file: file, line: line
+        )
+        return search.exists ? search : plain
+    }
+
     /// A main tab (`chats`, `bots`, `settings`) by its accessibility identifier: works for the iPhone tab bar at the
     /// bottom and for the floating tab bar at the top on iPad, which `tabBars.buttons[...]` does not reliably match.
     func tab(_ name: String) -> XCUIElement {

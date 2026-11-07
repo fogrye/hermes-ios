@@ -22,7 +22,9 @@ struct ChatListView: View {
         content
             .animation(.easeOut(duration: 0.2), value: stateKey)
             .navigationTitle("Chats")
-            .searchable(text: $model.searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search sessions")
+            // `.always` plus a large title left the title collapsed (inline, the list 52 pt too high) on some cold launches;
+            // the field under the large title scrolls away with the list instead.
+            .searchable(text: $model.searchText, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Search sessions")
             .overlay(alignment: .bottomTrailing) { newChatButton }
             .contentMargins(.bottom, 72, for: .scrollContent)
             .task { await model.revalidate() }
