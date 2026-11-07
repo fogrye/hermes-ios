@@ -250,14 +250,16 @@ final class ChatListViewModel {
         await loadMore()
     }
 
-    func loadMore() async {
+    func loadMore() async { await loadMore(pageSize: configuration.pageSize) }
+
+    private func loadMore(pageSize: Int) async {
         guard canLoadMore, !isLoadingMore, loadState == .loaded else { return }
         isLoadingMore = true
         defer { isLoadingMore = false }
         let offset = nextOffset
         let startedAt = live.fetchesStarted
         do {
-            let page = try await dashboard.listSessions(profile: ProfileScope.all, limit: configuration.pageSize, offset: offset)
+            let page = try await dashboard.listSessions(profile: ProfileScope.all, limit: pageSize, offset: offset)
             // A head fetch that began after this page was asked for has landed since: its rows are fresher.
             let headLanded = live.fetchesApplied > startedAt
             var updated = loadedRows
@@ -269,7 +271,7 @@ final class ChatListViewModel {
                 }
             }
             loadedRows = updated
-            nextOffset = offset + configuration.pageSize
+            nextOffset = offset + pageSize
             canLoadMore = !page.sessions.isEmpty && nextOffset < page.total
         } catch {
             if Self.isSessionExpiry(error) { return }
@@ -296,6 +298,29 @@ final class ChatListViewModel {
             if !removed { result.append(row) }
         }
         return result
+    }
+
+    // MARK: Projects
+
+    /// The pinned rows, in pin order (the grouped list shows them above the projects, as the date list does above its dates).
+    var pinnedRows: [SessionSummary] { pins.ordered(sessions).filter(\.pinned) }
+
+    /// Loads further pages (the server's biggest, 500 rows) until `isComplete` holds, no page is left, or `limit` rows are
+    /// loaded: a project whose chats are older than the first page still lists all of them.
+    func loadMore(until isComplete: () -> Bool, limit: Int = 2000) async {
+        while !isComplete(), canLoadMore, !isLoadingMore, loadedRows.count < limit {
+            let before = nextOffset
+            await loadMore(pageSize: 500)
+            if nextOffset == before { break }
+        }
+    }
+
+    /// A chat was moved to another folder: its row takes the new folder and branch at once (the next fetch confirms).
+    func applyWorkspace(_ move: WorkspaceMove, to session: SessionSummary) {
+        guard let index = loadedRows.firstIndex(where: { $0.key == session.key }) else { return }
+        loadedRows[index].cwd = move.cwd
+        loadedRows[index].gitBranch = move.branch
+        loadedRows[index].gitRepoRoot = move.gitRepoRoot
     }
 
     // MARK: Search

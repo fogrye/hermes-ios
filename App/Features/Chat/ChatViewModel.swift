@@ -56,6 +56,8 @@ final class ChatViewModel {
     let modelControls: ModelControls
     /// Context usage, busy-turn policy, the local queue, an edit in progress, command output and confirmations.
     let controls = ChatControlState()
+    /// The project and branch the header chip shows, and whether a move is under way.
+    let workspace: ChatWorkspaceState
 
     private(set) var phase: Phase
     private(set) var transcript = ChatTranscript()
@@ -118,12 +120,14 @@ final class ChatViewModel {
         makeTranscriber: @escaping () -> any SpeechTranscribing,
         fallbackModel: String? = nil,
         fallbackProvider: String? = nil,
+        workspace: ChatWorkspaceState = ChatWorkspaceState(),
         haptics: ComposerHaptics = .live,
         sleep: @escaping Sleep = Sleeper.real,
         coalescingInterval: Duration = .milliseconds(33),
         now: @escaping () -> Date = Date.init
     ) {
         self.target = target
+        self.workspace = workspace
         self.dashboard = dashboard
         self.gateway = gateway
         self.preferences = preferences

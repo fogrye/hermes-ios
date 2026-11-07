@@ -18,6 +18,7 @@ struct ChatView: View {
     @State private var showsContext = false
     /// Published to the menu commands; one object for the life of the screen (see `ChatKeyActions`).
     @State private var keys = ChatKeyActions()
+    @State private var picker: WorkspacePickerKind?
 
     var body: some View {
         ChatTranscriptView(model: model, viewing: $viewing)
@@ -31,6 +32,7 @@ struct ChatView: View {
             }
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(spacing: 0) {
+                    WorkspaceChipRow(model: model, runIn: { picker = .runIn }, move: { picker = .move })
                     ForkBanner(model: model)
                     if let goal = model.controls.goal {
                         GoalPill(goal: goal) { model.controls.showsGoal = true }
@@ -45,6 +47,7 @@ struct ChatView: View {
             .navigationTitle(model.title)
             .toolbar { toolbar }
             .toast($toast)
+            .workspacePicker($picker, model: model)
             .task { await model.run() }
             .onChange(of: model.errorMessage) { _, message in
                 guard let message else { return }
@@ -62,7 +65,10 @@ struct ChatView: View {
                 switch navigation {
                 case .replaceWithNewChat:
                     let instance = (model.target.newChatInstance ?? 0) + 1
-                    openChat(.newChat(profile: model.target.profile, instance: instance), replacingCurrent: true)
+                    openChat(
+                        .newChat(profile: model.target.profile, instance: instance, workspace: model.workspace.info?.workspace ?? model.target.newChatWorkspace),
+                        replacingCurrent: true
+                    )
                 case let .push(target): openChat(target)
                 }
             }
@@ -130,7 +136,8 @@ struct ChatView: View {
                         renameText = model.title == SessionSummary.untitledTitle ? "" : model.title
                         isRenaming = true
                     },
-                    confirmDelete: { isConfirmingDelete = true }
+                    confirmDelete: { isConfirmingDelete = true },
+                    moveToProject: { picker = .move }
                 )
             }
         }
@@ -260,6 +267,7 @@ private struct ChatOptionsMenu: View {
     let showContext: () -> Void
     let rename: () -> Void
     let confirmDelete: () -> Void
+    let moveToProject: () -> Void
     @Environment(\.openAgent) private var openAgent
 
     var body: some View {
@@ -287,6 +295,9 @@ private struct ChatOptionsMenu: View {
                 Button(model.isPinned ? "Unpin" : "Pin", systemImage: model.isPinned ? "pin.slash" : "pin") {
                     Task { await model.togglePinned() }
                 }
+                Button("Move to Project…", systemImage: "folder", action: moveToProject)
+                    .disabled(model.workspace.isMoving)
+                    .accessibilityIdentifier("chat.menu.move")
                 Divider()
                 Button("Delete", systemImage: "trash", role: .destructive, action: confirmDelete)
             }

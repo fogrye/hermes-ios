@@ -25,18 +25,22 @@ enum LiveComposition {
             if options.resetState { previews.erase() }
             let agentLooks = AgentLookPersistence(server: account.server.description)
             if options.resetState { agentLooks.erase() }
+            let projectsCache = ProjectsPersistence(server: account.server.description)
+            if options.resetState { projectsCache.erase() }
             return AppSession(
                 account: account,
                 dashboard: dashboard,
                 gateway: gateway,
                 cron: dashboard,
                 memory: dashboard,
+                projects: LiveProjects(rest: dashboard, gateway: gateway),
                 preferences: preferences,
                 media: .live,
                 defaults: .standard,
                 previewPersistence: previews,
                 agentLooks: agentLooks,
                 shareContainer: .live(),
+                projectsPersistence: projectsCache,
                 signOut: hooks.signOut
             )
         }

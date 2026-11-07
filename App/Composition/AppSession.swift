@@ -29,6 +29,8 @@ final class AppSession {
     let rooms: RoomsViewModel?
     /// The scheduled jobs (Scheduled tab).
     let cron: CronViewModel
+    /// The project tree behind the grouped Chats list, each agent's active project (where its new chats start) and moving chats.
+    let projects: ProjectsModel
     let settings: SettingsViewModel
     /// The host's model catalog, shared by every chat and Settings.
     let models: ModelCatalog
@@ -65,12 +67,14 @@ final class AppSession {
         gateway: any GatewayServicing,
         cron: any CronServicing,
         memory: any MemoryServicing,
+        projects: any ProjectsServicing,
         preferences: Preferences,
         media: MediaFactory,
         defaults: UserDefaults,
         previewPersistence: ChatPreviewPersistence? = nil,
         agentLooks: AgentLookPersistence? = nil,
         shareContainer: ShareContainer? = nil,
+        projectsPersistence: ProjectsPersistence? = nil,
         sleep: @escaping Sleep = Sleeper.real,
         signOut: @escaping () async -> Void
     ) {
@@ -89,6 +93,9 @@ final class AppSession {
             gateway: gateway, sections: BotSectionStore(server: server, defaults: defaults), looks: agentLooks, sleep: sleep
         )
         self.cron = CronViewModel(cron: cron, gateway: gateway, sleep: sleep)
+        self.projects = ProjectsModel(
+            service: projects, gateway: gateway, preferences: preferences, persistence: projectsPersistence, sleep: sleep
+        )
         let models = ModelCatalog(dashboard: dashboard)
         self.models = models
         let modelFilter = ModelFilterStore(server: server, defaults: defaults)
@@ -148,6 +155,8 @@ final class AppSession {
             prefetcher.prefetch(candidates)
         }
         chatList.start()
+        projects.onSessionMoved = { [weak chatList] session, move in chatList?.applyWorkspace(move, to: session) }
+        projects.start()
         awaitingInput.onRequestResolved = { [weak self] in self?.liveActivity.requestResolved(id: $0) }
         awaitingInput.onRequestsReplaced = { [weak self] runtime, stored, open in
             self?.liveActivity.requestsReplaced(runtimeID: runtime, storedID: stored, with: open)
@@ -169,6 +178,7 @@ final class AppSession {
         let models = models
         let cron = cron
         let rooms = rooms
+        let projects = projects
         warmUpTask = Task {
             await start.value  // gateway requests (bots) need the socket to have been started
             async let list: Void = chatList.loadIfNeeded()
@@ -176,7 +186,8 @@ final class AppSession {
             async let facts: Void = settings.load()
             async let modelOptions: Void = models.load(profile: nil)
             async let jobs: Void = cron.loadIfNeeded()
-            _ = await (list, botList, facts, modelOptions, jobs)
+            async let projectTree: Void = projects.loadIfNeeded()
+            _ = await (list, botList, facts, modelOptions, jobs, projectTree)
             await rooms?.loadIfNeeded()
         }
     }
@@ -200,6 +211,7 @@ final class AppSession {
         Task {
             await bots.revalidate()
             await cron.revalidate()
+            await projects.revalidate()
         }
     }
 
@@ -218,6 +230,8 @@ final class AppSession {
         chatList.onSessionsLoaded = nil
         transcripts.removeAll()
         chatList.stop()
+        projects.onSessionMoved = nil
+        projects.stop()
         awaitingInput.stop()
         runningTools.stop()
         bots.stop()

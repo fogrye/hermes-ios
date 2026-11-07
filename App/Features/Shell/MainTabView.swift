@@ -35,7 +35,7 @@ struct MainTabView: View {
         TabView(selection: $selection) {
             Tab("Chats", systemImage: "bubble.left.and.bubble.right", value: AppTab.chats) {
                 NavigationStack(path: $chatsPath) {
-                    ChatListView(model: session.chatList, bots: session.bots, open: { chatsPath.append($0) })
+                    ChatListView(model: session.chatList, bots: session.bots, projects: session.projects, open: { chatsPath.append($0) })
                         .connectionStatusTitle(session.status)
                         .chatDestinations(session: session)
                         .agentDestinations(session: session)
@@ -122,6 +122,8 @@ struct MainTabView: View {
         .environment(\.newAgent, NewAgentAction { cloneFrom in newAgentSeed = NewAgentSeed(cloneFrom: cloneFrom) })
         .environment(\.botsDirectory, session.bots)
         .environment(\.openAgent, OpenAgentAction { name in openAgent(name) })
+        .environment(\.openProject, OpenProjectAction { route in openProject(route) })
+        .environment(\.projectsModel, session.projects)
         .sheet(item: $newAgentSeed) { seed in
             NewAgentView(model: session.makeNewAgentModel(cloneFrom: seed.cloneFrom)) { agent, notice in
                 newAgentSeed = nil
@@ -181,6 +183,16 @@ struct MainTabView: View {
         case .chats: apply(&chatsPath, chatsLedger)
         case .bots: apply(&botsPath, botsLedger)
         case .scheduled: apply(&scheduledPath, scheduledLedger)
+        case .settings: break
+        }
+    }
+
+    /// Pushes a project screen (the Projects list, a project's chats) onto the selected tab's stack.
+    private func openProject(_ route: ProjectRoute) {
+        switch selection {
+        case .chats: chatsPath.append(route)
+        case .bots: botsPath.append(route)
+        case .scheduled: scheduledPath.append(route)
         case .settings: break
         }
     }
@@ -279,6 +291,9 @@ extension View {
             // The id gives a chat that replaces another at the same stack position (`/new`) its own view model.
             ChatScreen(target: target, session: session)
                 .id(target.id)
+        }
+        .navigationDestination(for: ProjectRoute.self) { route in
+            ProjectRouteView(route: route, session: session)
         }
     }
 }

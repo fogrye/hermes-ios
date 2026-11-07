@@ -172,6 +172,7 @@ extension ChatViewModel {
         let task = Task { () throws -> LiveSession in
             let live = try await self.createSession()
             self.adopt(live)
+            if let branch = live.branch { self.workspace.update(branch: branch) }
             self.hasLoadedHistory = true // a session created here has nothing stored to load; a later reattach just refreshes
             self.context.sessionCreated()
             return live
@@ -184,13 +185,15 @@ extension ChatViewModel {
     private func createSession() async throws -> LiveSession {
         switch target {
         case let .bot(bot):
-            try await gateway.createSession(
+            return try await gateway.createSession(
                 profile: bot.name, title: Self.botChatTitle, hidden: true, overrides: modelControls.overrides
             )
-        case let .newChat(profile, _):
-            try await gateway.createSession(profile: profile, title: nil, hidden: false, overrides: modelControls.overrides)
+        case let .newChat(profile, _, workspace):
+            var overrides = modelControls.overrides
+            overrides.cwd = workspace?.cwd
+            return try await gateway.createSession(profile: profile, title: nil, hidden: false, overrides: overrides)
         case let .session(summary):
-            try await gateway.resumeSession(storedID: summary.id, profile: summary.profile)
+            return try await gateway.resumeSession(storedID: summary.id, profile: summary.profile)
         }
     }
 

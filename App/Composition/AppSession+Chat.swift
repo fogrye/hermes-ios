@@ -29,7 +29,8 @@ extension AppSession {
             makeRecorder: { media.makeRecorder() },
             makeTranscriber: { media.makeTranscriber(preferences.dictationEngine, dashboard, profile) },
             fallbackModel: profile == nil ? settings.modelName : bots.bot(named: profile ?? "")?.model,
-            fallbackProvider: profile == nil ? settings.modelInfo?.provider : bots.bot(named: profile ?? "")?.provider
+            fallbackProvider: profile == nil ? settings.modelInfo?.provider : bots.bot(named: profile ?? "")?.provider,
+            workspace: workspaceState(for: target)
         )
         // A share that opened this chat: its text and files are in the composer from the first frame.
         if let share = shareInbox.take(for: target) {
@@ -37,6 +38,22 @@ extension AppSession {
             model.prefill(with: share) { inbox.finish(share.shareID) }
         }
         return model
+    }
+
+    /// The project chip a chat shows in its first frame: from the cached project tree and the newest row of the chat (a new
+    /// chat: from the folder it was started in).
+    private func workspaceInfo(for target: ChatTarget) -> ChatWorkspaceInfo? {
+        switch target {
+        case let .session(summary): projects.workspaceInfo(for: chatList.knownSession(summary.key) ?? summary)
+        case let .newChat(_, _, workspace): workspace?.info
+        case .bot: nil
+        }
+    }
+
+    private func workspaceState(for target: ChatTarget) -> ChatWorkspaceState {
+        var offersRunIn = false
+        if case let .newChat(profile, _, _) = target { offersRunIn = projects.hasProjects(forProfile: profile) }
+        return ChatWorkspaceState(workspaceInfo(for: target), offersRunIn: offersRunIn)
     }
 }
 

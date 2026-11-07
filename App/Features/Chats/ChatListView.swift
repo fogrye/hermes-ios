@@ -1,23 +1,29 @@
 import HermesCore
 import SwiftUI
 
-/// Root of the Chats tab: pinned + date-grouped sessions with search, swipe actions and context menus.
+/// Root of the Chats tab: pinned + date-grouped (or project-grouped) sessions with search, swipe actions and context menus.
 struct ChatListView: View {
     @Bindable var model: ChatListViewModel
     /// Names, colors and pictures of the agents (badges and the "New Chat with…" menu).
     let bots: BotsViewModel
+    /// The project tree behind "Group by → Project", the default project of new chats and moving chats.
+    @Bindable var projects: ProjectsModel
     /// Pushes a chat screen on this tab's stack.
     var open: (ChatTarget) -> Void
-    @State private var renaming: SessionSummary?
-    @State private var deleting: SessionSummary?
+    @State var renaming: SessionSummary?
+    @State var deleting: SessionSummary?
+    @State var moving: SessionSummary?
+    /// "New Chat in…": the agent whose chat is about to start (the Run In sheet is up).
+    @State private var runInRequest: RunInRequest?
     /// Ages and date sections are recomputed every minute (and on midnight rollover) by `minuteClock`.
-    @State private var now = Date()
+    @State var now = Date()
     @State private var isSearching = false
     /// The line counts of the rows on screen: a row keeps its height while it is visible.
-    @State private var shapes = RowShapes<SessionKey, SessionRowShape>()
-    @Environment(\.awaitingInput) private var awaitingInput
-    @Environment(\.chatPreviews) private var previews
-    @Environment(\.runningTools) private var runningTools
+    @State var shapes = RowShapes<SessionKey, SessionRowShape>()
+    @Environment(\.awaitingInput) var awaitingInput
+    @Environment(\.chatPreviews) var previews
+    @Environment(\.runningTools) var runningTools
+    @Environment(\.openProject) var openProject
 
     var body: some View {
         content
@@ -30,14 +36,34 @@ struct ChatListView: View {
                 prompt: "Search sessions"
             )
             .onChange(of: model.searchRequests) { isSearching = true }
+            .toolbar { groupingMenu }
             .overlay(alignment: .bottomTrailing) { newChatButton }
             .contentMargins(.bottom, 72, for: .scrollContent)
             .task { await model.revalidate() }
+            .task { await projects.revalidate() }
             .minuteClock($now)
             .toast($model.toast)
+            .toast($projects.toast)
             .sheet(item: $renaming) { session in
                 RenameSheet(session: session) { title in
                     Task { await model.rename(session, to: title) }
+                }
+            }
+            .sheet(item: $moving) { session in
+                WorkspacePickerSheet(
+                    model: WorkspacePickerModel(projects: projects, profile: session.profile, mode: .move(currentFolder: session.cwd)),
+                    title: "Move to Project"
+                ) { choice in
+                    guard let choice else { return }
+                    Task { await projects.move(session, to: choice) }
+                }
+            }
+            .sheet(item: $runInRequest) { request in
+                WorkspacePickerSheet(
+                    model: WorkspacePickerModel(projects: projects, profile: request.profile, mode: .runIn),
+                    title: "Run In"
+                ) { choice in
+                    open(.newChat(profile: request.profile, workspace: choice))
                 }
             }
             .confirmationDialog(
@@ -54,15 +80,44 @@ struct ChatListView: View {
             }
     }
 
-    /// A floating glass button above the tab bar, within thumb reach. A tap starts a chat with Hermes; a long press
-    /// offers every agent. The overlay lives in the safe area, so it moves with the minimizing tab bar.
+    // MARK: Toolbar
+
+    /// "Group by" (Date / Project, remembered). Withdrawn on a host without projects.
+    @ToolbarContentBuilder private var groupingMenu: some ToolbarContent {
+        if projects.isSupported {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Picker("Group by", selection: $projects.grouping) {
+                        Label("Date", systemImage: "calendar").tag(ChatGrouping.date)
+                            .accessibilityIdentifier("chats.group.date")
+                        Label("Project", systemImage: "folder").tag(ChatGrouping.project)
+                            .accessibilityIdentifier("chats.group.project")
+                    }
+                    .pickerStyle(.inline)
+                } label: {
+                    Image(systemName: "line.3.horizontal.decrease")
+                }
+                .accessibilityLabel("List options")
+                .accessibilityIdentifier("chats.menu")
+            }
+        }
+    }
+
+    /// A floating glass button above the tab bar, within thumb reach. A tap starts a chat (in the agent's default project,
+    /// when it has one); a long press offers every agent and "Run In…". The overlay lives in the safe area, so it moves
+    /// with the minimizing tab bar.
     private var newChatButton: some View {
         Menu {
             Section("New Chat with…") {
                 ForEach(newChatAgents) { bot in
-                    Button(bot.title) { open(.newChat(profile: bot.name)) }
+                    Button(bot.title) { open(projects.newChatTarget(profile: bot.name)) }
                         .accessibilityIdentifier("chats.newWith.\(bot.name)")
                 }
+            }
+            if projects.isSupported {
+                Divider()
+                Button("New Chat in…", systemImage: "folder") { runInRequest = RunInRequest(profile: nil) }
+                    .accessibilityIdentifier("chats.newIn")
             }
         } label: {
             Image(systemName: "square.and.pencil")
@@ -70,7 +125,7 @@ struct ChatListView: View {
                 .frame(width: 56, height: 56)
                 .contentShape(.circle)
         } primaryAction: {
-            open(.newChat(profile: nil))
+            open(projects.newChatTarget(profile: nil))
         }
         .buttonStyle(.plain)
         .glassEffect(.regular.interactive(), in: .circle)
@@ -82,13 +137,20 @@ struct ChatListView: View {
 
     // MARK: States
 
+    /// Whether the list is grouped by project: asked for, supported, and not while a search shows its own flat result.
+    var groupsByProject: Bool {
+        projects.isSupported && projects.grouping == .project && !model.isSearching
+    }
+
     /// Which screen the list shows; a change crossfades (skeleton → rows), the first appearance never animates. Rows whose
     /// agents are not known yet (a cold start with nothing cached) stay behind the skeleton until the Bots list has
-    /// answered, so no row ever draws an avatar that then changes.
+    /// answered, so no row ever draws an avatar that then changes. Grouped by project, the rows also wait for the project
+    /// tree (cached from the last launch, so normally not at all).
     private var stateKey: Int {
         if !model.hasRows, model.loadState == .idle || model.loadState == .loading { return 0 }
         if case .failed = model.loadState, !model.hasRows { return 1 }
         if model.hasRows, !bots.firstPaintReleased, !bots.avatarsReady(forProfiles: model.sessions.map(\.profile)) { return 0 }
+        if model.hasRows, groupsByProject, projects.tree == nil, projects.loadState == .idle || projects.loadState == .loading { return 0 }
         return model.isEmpty ? 2 : 3
     }
 
@@ -141,7 +203,7 @@ struct ChatListView: View {
                 ContentUnavailableView {
                     Label("No sessions yet.", systemImage: "bubble.left.and.bubble.right")
                 } actions: {
-                    NavigationLink(value: ChatTarget.newChat(profile: nil)) {
+                    NavigationLink(value: projects.newChatTarget(profile: nil)) {
                         Text("New session").onAccentLabel()
                     }
                     .buttonStyle(.glassProminent)
@@ -154,8 +216,17 @@ struct ChatListView: View {
 
     // MARK: List
 
-    /// The grouped rows; their ages and the date sections follow `now`.
-    private var list: some View {
+    /// The rows, grouped by date or by project (when the tree is there); their ages follow `now`.
+    @ViewBuilder private var list: some View {
+        if groupsByProject, let layout = projects.layout(rows: model.sessions, pinned: model.pinnedRows) {
+            projectList(layout)
+        } else {
+            dateList
+        }
+    }
+
+    /// The date-grouped rows; their ages and the date sections follow `now`.
+    private var dateList: some View {
         let sections = model.sections(now: now)
         let trigger = model.prefetchTrigger(in: sections)
         let forkTitles = model.forkParentTitles()
@@ -178,20 +249,28 @@ struct ChatListView: View {
             }
         }
         .listStyle(.plain)
-        .refreshable { await model.refresh() }
+        .refreshable { await refreshAll() }
         // Changes whenever rows are inserted, removed, moved between sections or re-pinned, so those animate.
         .animation(.snappy, value: sections.flatMap { section in section.sessions.map { "\(section.key):\($0.key.storageKey)" } })
         .accessibilityIdentifier("chats.list")
     }
 
-    private func row(for session: SessionSummary, now: Date, loadsMore: Bool, forkParentTitle: String?) -> some View {
+    /// Pull to refresh reloads the chats and the project tree together.
+    func refreshAll() async {
+        async let chats: Void = model.refresh()
+        async let tree: Void = projects.refresh()
+        _ = await (chats, tree)
+    }
+
+    func row(for session: SessionSummary, now: Date, loadsMore: Bool, forkParentTitle: String?) -> some View {
         SessionListRow(
             session: session, now: now, agent: bots.avatarBadge(forProfile: session.profile),
             awaitingInput: awaitingInput?.isAwaiting(session.id) ?? false,
             isWorking: awaitingInput?.isWorking(session.id, serverActive: session.isActive) ?? session.isActive,
             forkParentTitle: forkParentTitle,
             last: previews?.preview(for: session.key), tools: runningTools, shapes: shapes, loadsMore: loadsMore,
-            model: model, renaming: $renaming, deleting: $deleting
+            canMove: projects.isSupported,
+            model: model, renaming: $renaming, deleting: $deleting, moving: $moving
         )
         .equatable()
     }
@@ -203,10 +282,16 @@ struct ChatListView: View {
     }
 }
 
+/// The agent whose new chat the "Run In" sheet is choosing a folder for.
+struct RunInRequest: Identifiable {
+    let id = UUID()
+    var profile: String?
+}
+
 /// One list row with its navigation, swipe actions and context menu. Equatable on what it shows (the session and its age
 /// text), so a refetch or the minute tick re-evaluates only the rows whose content changed; the model and the bindings
 /// it holds are stable references, so skipping a body never leaves a stale action behind.
-private struct SessionListRow: View, Equatable {
+struct SessionListRow: View, Equatable {
     let session: SessionSummary
     let now: Date
     let agent: AgentBadge?
@@ -224,12 +309,15 @@ private struct SessionListRow: View, Equatable {
     let shapes: RowShapes<SessionKey, SessionRowShape>
     /// One of the last rows: its appearance loads the next page.
     let loadsMore: Bool
+    /// The host has projects: the row offers "Move to Project…".
+    let canMove: Bool
     let model: ChatListViewModel
     @Binding var renaming: SessionSummary?
     @Binding var deleting: SessionSummary?
+    @Binding var moving: SessionSummary?
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.loadsMore == rhs.loadsMore
+        lhs.loadsMore == rhs.loadsMore && lhs.canMove == rhs.canMove
             && SessionRow(
                 session: lhs.session, now: lhs.now, agent: lhs.agent, awaitingInput: lhs.awaitingInput, isWorking: lhs.isWorking,
                 forkParentTitle: lhs.forkParentTitle, last: lhs.last
@@ -278,6 +366,14 @@ private struct SessionListRow: View, Equatable {
                 Label("Archive", systemImage: "archivebox")
             }
             .tint(.indigo)
+            if canMove {
+                Button {
+                    moving = session
+                } label: {
+                    Label("Move", systemImage: "folder")
+                }
+                .tint(.teal)
+            }
         }
         .contextMenu {
             Button {
@@ -294,6 +390,13 @@ private struct SessionListRow: View, Equatable {
                 Task { await model.setUnread(!session.unread, for: session) }
             } label: {
                 Label(session.unread ? "Mark as read" : "Mark as unread", systemImage: session.unread ? "envelope.open" : "envelope.badge")
+            }
+            if canMove {
+                Button {
+                    moving = session
+                } label: {
+                    Label("Move to Project…", systemImage: "folder")
+                }
             }
             Button {
                 Task { await model.archive(session) }

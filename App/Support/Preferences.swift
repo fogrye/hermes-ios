@@ -44,6 +44,7 @@ final class Preferences {
         static let dictationEngine = "preferences.dictationEngine"
         static let liveActivitiesEnabled = "preferences.liveActivitiesEnabled"
         static let busySend = "preferences.busySend"
+        static let chatGrouping = "preferences.chatGrouping"
     }
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -75,6 +76,11 @@ final class Preferences {
         didSet { defaults.set(returnKey.rawValue, forKey: ReturnKeyMode.storageKey) }
     }
 
+    /// How the Chats list groups its rows: by date (the default) or by project, as Desktop's "Group by".
+    var chatGrouping: ChatGrouping {
+        didSet { defaults.set(chatGrouping.rawValue, forKey: Key.chatGrouping) }
+    }
+
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         showReasoning = defaults.object(forKey: Key.showReasoning) as? Bool ?? true
@@ -83,5 +89,6 @@ final class Preferences {
         liveActivitiesEnabled = defaults.object(forKey: Key.liveActivitiesEnabled) as? Bool ?? true
         busySend = defaults.string(forKey: Key.busySend).flatMap(BusySendBehavior.init(rawValue:)) ?? .deliverNow
         returnKey = defaults.string(forKey: ReturnKeyMode.storageKey).flatMap(ReturnKeyMode.init(rawValue:)) ?? .default
+        chatGrouping = defaults.string(forKey: Key.chatGrouping).flatMap(ChatGrouping.init(rawValue:)) ?? .date
     }
 }
