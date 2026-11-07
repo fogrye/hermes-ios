@@ -5,6 +5,8 @@ import Foundation
 public struct CodeToken: Hashable, Sendable {
     public enum Kind: Hashable, Sendable {
         case keyword, string, comment, number, type, plain
+        /// Diff output only (`diff` / `patch`): an added line, a removed line, and hunk/file header lines.
+        case inserted, deleted, meta
     }
 
     public var kind: Kind

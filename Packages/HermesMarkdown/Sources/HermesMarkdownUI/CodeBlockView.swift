@@ -122,6 +122,9 @@ public struct CodeBlockView: View, Equatable {
         case .number: .blue
         case .type: .teal
         case .plain: nil
+        case .inserted: .green
+        case .deleted: .red
+        case .meta: .purple
         }
     }
 }
