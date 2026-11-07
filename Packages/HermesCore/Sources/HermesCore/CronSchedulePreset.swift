@@ -96,7 +96,7 @@ public enum CronSchedulePreset {
         guard let minute = number(fields[0], in: 0...59) else { return nil }
         if fields[1...].allSatisfy({ $0 == "*" }) { return "Every hour at :\(twoDigits(minute))" }
         if fields[2...].allSatisfy({ $0 == "*" }), fields[1].hasPrefix("*/"),
-           let step = number(String(fields[1].dropFirst(2)), in: 1...23), 24 % step == 0 {
+           let step = number(String(fields[1].dropFirst(2)), in: 1...23), 24.isMultiple(of: step) {
             let base = step == 1 ? "Every hour" : "Every \(step) hours"
             return minute == 0 ? base : "\(base) at :\(twoDigits(minute))"
         }
