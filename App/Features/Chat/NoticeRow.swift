@@ -58,6 +58,7 @@ struct StatusLine: View {
     var body: some View {
         HStack(spacing: Theme.Spacing.s) {
             ShimmerText(text)
+                .fadeTruncation()
                 .lineLimit(1)
             if let startedAt {
                 TimelineView(.periodic(from: startedAt, by: 1)) { context in
