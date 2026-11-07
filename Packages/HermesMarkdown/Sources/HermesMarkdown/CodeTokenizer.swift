@@ -20,12 +20,21 @@ public struct CodeToken: Hashable, Sendable {
 
 public typealias CodeTokenKind = CodeToken.Kind
 
-/// Lightweight, regex-free syntax highlighter. It is a single forward pass over the UTF-8 bytes,
-/// never drops or reorders characters, and degrades to one `.plain` token for unknown languages.
+/// Lightweight, regex-free syntax highlighter. It is a single forward pass over the UTF-8 bytes (linear
+/// time, no backtracking on unterminated strings or comments), never drops, reorders or splits characters,
+/// and degrades to one `.plain` token for unknown languages.
 ///
-/// Supported (with aliases): swift, python, js/jsx/ts/tsx, json, bash/sh/zsh/shell, go, rust,
-/// yaml/yml, html/xml, sql, and the C family (c, cpp, objc, java, kotlin, csharp).
-/// JSON/YAML object keys are reported as `.type`.
+/// Supported languages (canonical id; see `CodeLanguages.supportedLanguageNames` and
+/// `CodeLanguages.aliases(for:)` for the aliases, matching is case-insensitive and ignores a `language-` prefix):
+/// - Compiled: swift, c, cpp, objc, java, kotlin, csharp, go, rust, dart, scala, zig, protobuf.
+/// - Scripting: python, javascript, typescript, ruby, php, lua, r, elixir, haskell, nix, graphql.
+/// - Shell: shell (bash/sh/zsh), fish, powershell, dockerfile, makefile.
+/// - Data and markup: json, yaml, toml, ini, html, xml, css, scss, sass, less, markdown, sql.
+/// - diff (patch, udiff): line-level `.inserted` / `.deleted` / `.meta` tokens that exclude the newline;
+///   see `DiffParser` for the same classification as plain values.
+///
+/// JSON/YAML/TOML/INI keys, CSS properties, Makefile targets and shell/PHP/PowerShell variables are reported
+/// as `.type`; Ruby/Elixir symbols and atoms as `.string`.
 public enum CodeTokenizer {
     public static func tokenize(_ code: String, language: String?) -> [CodeToken] {
         if code.isEmpty { return [] }
