@@ -50,6 +50,7 @@ struct ChatTranscriptView: View {
                 }
             }
             .onChange(of: model.sendCount) { landSentMessage() }
+            .onChange(of: model.newestRequestRowID) { _, id in revealRequest(id) }
             .onDisappear { tracker.cancelTasks() }
     }
 
@@ -118,6 +119,7 @@ struct ChatTranscriptView: View {
             // The user's own drag or fling: nothing follows or lands from here on, wherever the view is.
             if ChatFollowRule.isUserScrolling(newPhase) {
                 anchorRowID = nil
+                tracker.userMoved = true
                 apply(.userScrolled)
             }
             scrollPhase = newPhase
@@ -128,9 +130,7 @@ struct ChatTranscriptView: View {
         // Every change of the scrollable extent (a taller or shorter row, a composer that grew or shrank, the keyboard)
         // lands here: while following at rest the view re-pins to the end without animation. Not following, nothing here
         // moves the view.
-        .onScrollGeometryChange(for: ScrollExtent.self) { [displayScale] in
-            ScrollExtent($0, scale: displayScale)
-        } action: { _, extent in
+        .onSettledScrollGeometry(scale: displayScale) { extent in
             tracker.offset = extent.offset
             tracker.isNearTop = extent.offset < extent.size.containerHeight * Self.prefetchScreens
             compensatePrepend(extent)
@@ -231,6 +231,7 @@ struct ChatTranscriptView: View {
     private func landSentMessage() {
         followsFromOpen = false
         tracker.anchorTop = nil
+        tracker.userMoved = false
         anchorRowID = model.rows.newestUserRowID
         apply(.sent)
     }
@@ -259,6 +260,22 @@ struct ChatTranscriptView: View {
               )
         else { return }
         scrollTo(offset: target)
+    }
+
+    /// A request that arrives while nothing follows the end (a reply streaming below a sent message that has landed) would
+    /// sit under the composer and the keyboard, and the turn waits for the answer. The view is scrolled to the end once
+    /// (the card is the newest row), unless the reader has moved the transcript since the send: then the jump button (with
+    /// its orange dot) stays the way to it. The follow state is not touched.
+    private func revealRequest(_ id: String?) {
+        guard id != nil, !isFollowing, !tracker.userMoved else { return }
+        Task { @MainActor in
+            // Twice: the card's own height is only known once its row has been laid out.
+            for delay in [150, 500] {
+                try? await Task.sleep(for: .milliseconds(delay))
+                guard !isFollowing, !tracker.userMoved else { return }
+                withAnimation(.smooth) { scrollToEnd() }
+            }
+        }
     }
 
     /// Puts the view back at the end while following, at rest, and short of it (see `ChatFollowRule.repinTarget`).

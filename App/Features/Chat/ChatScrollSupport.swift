@@ -15,6 +15,12 @@ nonisolated struct ScrollExtent: Equatable {
     var distance: CGFloat
     var offset: CGFloat
 
+    init(size: ScrollSize, distance: CGFloat, offset: CGFloat) {
+        self.size = size
+        self.distance = distance
+        self.offset = offset
+    }
+
     init(_ geometry: ScrollGeometry, scale: CGFloat) {
         size = ScrollSize(
             contentHeight: geometry.contentSize.height, bottomInset: geometry.contentInsets.bottom,
@@ -33,6 +39,45 @@ nonisolated struct ScrollExtent: Equatable {
     /// `value` rounded to a whole pixel.
     static func snap(_ value: CGFloat, _ scale: CGFloat) -> CGFloat {
         (value * scale).rounded() / scale
+    }
+}
+
+extension ScrollExtent {
+    /// What is reported before a scroll view has settled; never a real measurement (a real one has a container height).
+    nonisolated static let zero = ScrollExtent(
+        size: ScrollSize(contentHeight: 0, bottomInset: 0, containerHeight: 0), distance: 0, offset: 0
+    )
+}
+
+/// `onScrollGeometryChange` that starts reporting a moment after the scroll view has appeared. While a lazy stack lays out
+/// for the first time, the height it reports (an estimate, then the measured rows) and the offset the initial anchor
+/// picks change twice within one frame, which SwiftUI logs as a fault ("OnScrollGeometryChange tried to update multiple
+/// times per frame"). The modifier's state belongs to the scroll view it is applied to, so a scroll view that replaces
+/// another one (the transcript after its skeleton) settles on its own.
+private struct SettledScrollGeometry: ViewModifier {
+    nonisolated static let settleDelay = Duration.milliseconds(120)
+
+    let scale: CGFloat
+    let action: (ScrollExtent) -> Void
+    @State private var isSettled = false
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollGeometryChange(for: ScrollExtent.self) { [scale, isSettled] geometry in
+                isSettled ? ScrollExtent(geometry, scale: scale) : .zero
+            } action: { _, extent in
+                if extent != .zero { action(extent) }
+            }
+            .task {
+                try? await Task.sleep(for: Self.settleDelay)
+                isSettled = true
+            }
+    }
+}
+
+extension View {
+    func onSettledScrollGeometry(scale: CGFloat, action: @escaping (ScrollExtent) -> Void) -> some View {
+        modifier(SettledScrollGeometry(scale: scale, action: action))
     }
 }
 
@@ -56,6 +101,8 @@ final class ScrollTracker {
     var cooldownUntil = ContinuousClock.Instant.now
     /// The wait that asks for the next page once the cooldown is over.
     var cooldownTask: Task<Void, Never>?
+    /// The user has dragged the transcript since the last send (a request arriving then is not scrolled into view).
+    var userMoved = false
 
     func cancelTasks() {
         cooldownTask?.cancel()

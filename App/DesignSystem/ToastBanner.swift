@@ -8,6 +8,8 @@ struct ToastBanner: View {
             .font(.subheadline.weight(.medium))
             .foregroundStyle(message.style == .error ? Color.red : Color.primary)
             .labelStyle(.titleAndIcon)
+            .lineLimit(3)
+            .multilineTextAlignment(.leading)
             .padding(.horizontal, Theme.Spacing.l)
             .padding(.vertical, Theme.Spacing.m)
             .glassEffect(.regular, in: .capsule)

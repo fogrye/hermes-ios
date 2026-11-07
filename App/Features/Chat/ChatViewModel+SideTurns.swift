@@ -10,15 +10,14 @@ import HermesCore
 extension ChatViewModel {
     // MARK: Side tasks
 
-    /// Starts a side task: its card shows at once under the newest transcript item, the RPC follows, the answer lands in
-    /// the card. Works while a turn runs and while the chat is idle (a chat without a session creates it).
+    /// Starts a side task: it shows in the strip above the composer at once, the RPC follows, the answer lands as a card
+    /// under the newest transcript item. Works while a turn runs and while the chat is idle (a chat without a session creates it).
     func startSideTask(_ kind: SideTaskKind, text: String) {
         let prompt = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !prompt.isEmpty else { return }
         let localID = "side-\(UUID().uuidString)"
         controls.side.begin(id: localID, kind: kind, prompt: prompt, afterItemID: transcript.items.last?.id, at: now())
         animateNewRows()
-        sendCount += 1
         transcriptDidChange()
         Task { await requestSideTask(localID: localID, kind: kind, prompt: prompt) }
     }

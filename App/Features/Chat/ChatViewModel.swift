@@ -73,6 +73,8 @@ final class ChatViewModel {
     /// The transcript holds a user message the server has (Undo needs one). Mirrored in `transcriptDidChange` so the
     /// "…" menu does not read the whole transcript, which changes with every streamed batch.
     private(set) var hasSentUserMessage = false
+    /// The row of the newest approval or clarify card, `nil` while none waits (the transcript scrolls a new one into view).
+    private(set) var newestRequestRowID: String?
     /// One-shot error text for a toast (set by failed actions).
     var errorMessage: String?
 
@@ -449,9 +451,11 @@ final class ChatViewModel {
     // MARK: Rows
 
     func transcriptDidChange() {
+        // A side task that still runs shows in the strip above the composer (always on screen, with its prompt); its card
+        // appears in the transcript with the answer, so one task is never drawn twice.
         presentation.update(
-            items: transcript.items, answered: answered, sideTasks: controls.side.tasks, requests: transcript.pendingRequests,
-            display: display, pinsWindow: hasLoadedHistory, isRunning: transcript.isRunning
+            items: transcript.items, answered: answered, sideTasks: controls.side.tasks.filter { !$0.isRunning },
+            requests: transcript.pendingRequests, display: display, pinsWindow: hasLoadedHistory, isRunning: transcript.isRunning
         )
         composer.isTurnRunning = transcript.isRunning
         controls.isBlockedOnRequest = !transcript.pendingRequests.isEmpty
@@ -461,6 +465,8 @@ final class ChatViewModel {
             composer.hasConversation = transcript.items.contains { if case .user = $0 { true } else { false } }
         }
         hasSentUserMessage = lastSentUserMessage != nil
+        let newestRequest = transcript.pendingRequests.last.map { "request-\($0.id)" }
+        if newestRequest != newestRequestRowID { newestRequestRowID = newestRequest }
         drainQueueIfIdle()
     }
 
