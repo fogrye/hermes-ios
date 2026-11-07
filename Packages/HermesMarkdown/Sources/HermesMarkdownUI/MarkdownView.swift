@@ -144,7 +144,11 @@ struct MarkdownBlockView: View, Equatable {
                 .padding(.top, level <= 2 ? 4 : 2)
                 .accessibilityAddTraits(.isHeader)
         case .paragraph(let text):
-            InlineText(source: text, style: style, font: style.bodyFont, textStyle: style.bodyTextStyle).equatable()
+            if MediaTags.mightContainTags(text), let parts = MediaTags.parts(in: text) {
+                MediaParagraphView(parts: parts, style: style)
+            } else {
+                InlineText(source: text, style: style, font: style.bodyFont, textStyle: style.bodyTextStyle).equatable()
+            }
         case .codeBlock("math", let code):
             MathBlockView(source: code).equatable()
         case .codeBlock(let language, let code):
