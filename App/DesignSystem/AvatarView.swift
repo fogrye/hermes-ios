@@ -4,17 +4,15 @@ import UIKit
 
 /// Downsampled avatar decoding. Runs off the main actor; callers keep the result so views never decode in `body`.
 enum AvatarThumbnail {
+    /// The picture's centered square, as Desktop crops it (see `AvatarSquare`), at most 256 px on a side. A stored picture
+    /// that is not square (an older upload, another client's) shows the same region as on Desktop, whichever way the
+    /// avatar is laid out.
     @concurrent
     static func make(from data: Data) async -> UIImage? {
-        let options: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: 256,
-        ]
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+              let square = AvatarSquare.image(from: source, edge: 256)
         else { return nil }
-        return UIImage(cgImage: thumbnail)
+        return UIImage(cgImage: square)
     }
 
     /// Desktop stores a 160 × 160 px PNG of every generated face or shape as the agent's server-side picture (for notices
@@ -84,8 +82,14 @@ struct AvatarView: View {
 
     private var outlineSeed: String { seed.isEmpty ? name : seed }
     private var showsPhoto: Bool { image != nil || hasPhoto }
-    /// A picture always sits in a rounded square, as in Desktop.
-    private var outline: AvatarOutline { AvatarOutline(shape: showsPhoto ? .squircle : shape, seed: outlineSeed) }
+    /// A picture fills the whole frame in a plain rounded square with a 22 % radius, as Desktop draws it
+    /// (`border-radius: 22%`, `object-fit: cover`): not the inset superellipse of the flat squircle, whose smaller box and
+    /// continuous corners would cut the picture's edges and corners away.
+    private var outline: AnyShape {
+        showsPhoto
+            ? AnyShape(RoundedRectangle(cornerRadius: size * 0.22, style: .circular))
+            : AnyShape(AvatarOutline(shape: shape, seed: outlineSeed))
+    }
 
     var body: some View {
         ZStack {

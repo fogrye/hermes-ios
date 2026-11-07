@@ -120,7 +120,7 @@ struct AgentPageView: View {
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
             .listRowInsets(EdgeInsets())
-            .frame(minHeight: 88)
+            .padding(.vertical, Theme.Spacing.m)
             LabeledContent("Name") {
                 TextField(model.isDefault ? "Hermes" : model.name, text: $titleDraft)
                     .multilineTextAlignment(.trailing)
