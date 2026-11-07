@@ -1,0 +1,24 @@
+# Working agreement for agents
+
+Read `README.md` first (architecture, testing gates, servers). These rules apply to every change.
+
+## Done means verified
+- `scripts/lint.sh` clean, `scripts/test.sh packages` green, `xcodebuild test -only-testing:HermesTests` green, zero build warnings.
+- Every user-visible change is exercised on a simulator and checked with screenshots or video. Report only what you observed; mark the rest unverified.
+- Do not trust your memory of Swift or SDK APIs: check the installed SDK (`xcrun --sdk iphonesimulator --show-sdk-path` swiftinterfaces) or compile a probe.
+
+## Motion and performance are part of done
+Any change that adds or alters UI must also pass a slow, deliberate motion and performance check:
+1. **Slow animations.** Turn on Simulator slow animations and record every transition the change touches (push/pop, sheets, tab switches, list insert/remove, expand/collapse, streaming, keyboard). Step through the frames: no pops, jumps, elements appearing after the transition ends, double animations, flicker, layout shift, or content moving under the reader.
+2. **Redraw scope.** Confirm only the views that should change re-evaluate their body (SwiftUI instrument / `Self._printChanges()` in a throwaway debug build, removed before commit). Typing, streaming deltas, timers and pulses must not invalidate whole lists, the navigation chrome or the composer.
+3. **Main thread.** Profile with Time Profiler / Hangs on a Release build for anything that loads data or opens a screen: no main-thread blocks over ~50 ms caused by our code (decoding, parsing, image decode, cache I/O run off the main actor).
+4. **Idle cost.** No per-frame work when nothing changes: no `TimelineView(.animation)` or timers driving large subtrees, polls stop when their screen is gone, repeating animations run on the render server.
+5. Record what you measured (before/after numbers, video paths) in your report.
+
+## Servers and data
+- Never mutate the user's real `~/.hermes`. Writes and model turns go to an isolated dashboard (`HERMES_HOME=/tmp/...`, `--isolated`) with a no-credentials mock provider. Mutating UI tests run only with `HERMES_UITEST_MUTATE_URL` pointing at such a server.
+- Never invent an endpoint, RPC or JSON shape: verify against the Hermes source or a running server, and decode tolerantly.
+
+## Collaboration
+- Commit only your own paths, in small commits that build. Shared hot files (`ChatViewModel*`, `ComposerView`, `TranscriptModels`, `GatewayModels`, `ServiceProtocols`, `project.yml`, `FakeServices`) change additively; tell other agents when you land.
+- Clean up simulator clones, DerivedData, isolated homes and scratch you create.
