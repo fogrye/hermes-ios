@@ -102,8 +102,9 @@ nonisolated enum FadeTruncation {
     }
 }
 
-/// Draws a `Text` and replaces its ellipsis with a fade. Use `View.fadeTruncation()`.
-struct FadeTruncationRenderer: TextRenderer {
+/// Draws a `Text` and replaces its ellipsis with a fade. Use `View.fadeTruncation()`. `nonisolated`: SwiftUI draws text on
+/// its render thread (iOS 26 renders off the main thread), where a main-actor closure here traps in `dispatch_assert_queue`.
+nonisolated struct FadeTruncationRenderer: TextRenderer {
     func draw(layout: Text.Layout, in ctx: inout GraphicsContext) {
         let lastIndex = layout.count - 1
         for (index, line) in layout.enumerated() {
