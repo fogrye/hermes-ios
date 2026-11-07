@@ -46,9 +46,11 @@ struct FileSortTests {
     @Test("hidden items stay out unless asked for; the filter wants every word, ignoring case and accents")
     func hiddenAndFilter() {
         let entries = [entry(".git", dir: true), entry("node_modules", dir: true), entry("Résumé final.pdf"), entry("notes.txt")]
-        #expect(entries.presented(key: .name, reversed: false, showsHidden: false, query: "").map(\.name) == ["notes.txt", "Résumé final.pdf"])
+        let visible = entries.presented(key: .name, reversed: false, showsHidden: false, query: "")
+        #expect(visible.map(\.name) == ["notes.txt", "Résumé final.pdf"])
         #expect(entries.presented(key: .name, reversed: false, showsHidden: true, query: "").count == 4)
-        #expect(entries.presented(key: .name, reversed: false, showsHidden: false, query: "resume FINAL").map(\.name) == ["Résumé final.pdf"])
+        let found = entries.presented(key: .name, reversed: false, showsHidden: false, query: "resume FINAL")
+        #expect(found.map(\.name) == ["Résumé final.pdf"])
         #expect(entries.presented(key: .name, reversed: false, showsHidden: false, query: "resume nothing").isEmpty)
     }
 
@@ -393,7 +395,8 @@ struct FilePreviewModelTests {
     func markdown() async throws {
         let fake = FakeFiles()
         fake.update { $0.texts["/x/README.md"] = text("# Title\n\nbody") }
-        let model = FilePreviewModel(entry: FileEntry(name: "README.md", path: "/x/README.md", isDirectory: false), service: fake, profile: nil)
+        let entry = FileEntry(name: "README.md", path: "/x/README.md", isDirectory: false)
+        let model = FilePreviewModel(entry: entry, service: fake, profile: nil)
         await model.load()
         guard case .markdown? = model.document?.body else { Issue.record("expected rendered blocks"); return }
         await model.setShowsSource(true)
@@ -425,7 +428,8 @@ struct FilePreviewModelTests {
     func binary() async {
         let fake = FakeFiles()
         fake.update { $0.texts["/x/blob.weird"] = text("\u{0}\u{0}", binary: true) }
-        let probed = FilePreviewModel(entry: FileEntry(name: "blob.weird", path: "/x/blob.weird", isDirectory: false), service: fake, profile: nil)
+        let blob = FileEntry(name: "blob.weird", path: "/x/blob.weird", isDirectory: false)
+        let probed = FilePreviewModel(entry: blob, service: fake, profile: nil)
         await probed.load()
         guard case .binary = probed.content else { Issue.record("expected the binary card"); return }
         let archive = FilePreviewModel(entry: FileEntry(name: "a.zip", path: "/x/a.zip", isDirectory: false), service: fake, profile: nil)
@@ -461,7 +465,7 @@ struct FilePreviewModelTests {
 
     @Test("the highlighter's chunks cover every line once, long lines are cut, blank lines keep their height")
     func chunks() {
-        let source = (1...130).map { $0 % 10 == 0 ? "" : "line \($0)" }.joined(separator: "\n") + "\n"
+        let source = (1...130).map { $0.isMultiple(of: 10) ? "" : "line \($0)" }.joined(separator: "\n") + "\n"
         let lines = HighlightedLines.make(source, language: nil, chunkLines: 60)
         #expect(lines.lineCount == 130)
         #expect(lines.chunks.map(\.lineCount) == [60, 60, 10])
@@ -509,7 +513,8 @@ struct FilePreviewModelTests {
         session.mention(FileEntry(name: "notes a", path: "/w/notes a", isDirectory: true))
         #expect(received == ["@file:src/m.swift", "@folder:`notes a`"])
         #expect(closed == 2)
-        let plain = FilesSession(store: store, navigator: FilesNavigator(root: "/w"), launch: FilesLaunch(start: .profileDefault), dismiss: {})
+        let plainLaunch = FilesLaunch(start: .profileDefault)
+        let plain = FilesSession(store: store, navigator: FilesNavigator(root: "/w"), launch: plainLaunch, dismiss: {})
         #expect(!plain.canMention)
     }
 }

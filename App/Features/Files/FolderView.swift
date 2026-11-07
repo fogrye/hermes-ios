@@ -71,7 +71,7 @@ struct FolderView: View {
         List {
             if !model.hasLoaded {
                 if case let .failed(message) = model.loadState {
-                    Section { failure(message).listRowBackground(Color.clear) }
+                    Section { failure(message).listRowBackground(Color.clear).listRowSeparator(.hidden) }
                 } else {
                     ForEach(0..<9, id: \.self) { _ in
                         FileRowView(entry: FileRowView.placeholder)
@@ -82,7 +82,7 @@ struct FolderView: View {
                     .listRowSeparator(.hidden)
                 }
             } else if visible.isEmpty {
-                Section { emptyState.listRowBackground(Color.clear) }
+                Section { emptyState.listRowBackground(Color.clear).listRowSeparator(.hidden) }
             } else {
                 ForEach(visible) { entry in row(entry) }
                 footer(count: visible.count)

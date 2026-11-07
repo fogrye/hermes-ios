@@ -117,7 +117,7 @@ private final class RedirectPolicy: NSObject, URLSessionTaskDelegate, Sendable {
 }
 
 /// Per-task delegate of a file transfer: reports bytes sent (uploads) or received (downloads) and never follows a redirect.
-private final class TransferDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable { // guarded by: immutable state
+private final class TransferDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable { // guarded by: set once in didCreateTask
     private let progress: @Sendable (TransferProgress) -> Void
     /// Held for the life of the task: dropping a key-value observation stops it.
     private var observations: [NSKeyValueObservation] = []
