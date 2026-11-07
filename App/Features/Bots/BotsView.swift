@@ -146,7 +146,7 @@ struct BotsView: View {
             hiddenSection
         }
         .listStyle(.plain)
-        .refreshable { await model.refresh() }
+        .refreshable { await model.pullToRefresh() }
         .animation(.snappy, value: blocks.flatMap { [$0.id] + $0.bots.map(\.name) })
         .animation(.snappy, value: model.sections.collapsed)
         .accessibilityIdentifier("bots.list")
@@ -243,29 +243,41 @@ struct BotsView: View {
 
     private func header(of block: BotSectionBlock) -> some View {
         let collapsed = model.sections.isCollapsed(block.id)
-        return Button {
-            model.sections.toggleCollapsed(block.id)
-        } label: {
-            HStack(spacing: Theme.Spacing.xs) {
-                Image(systemName: "chevron.right")
-                    .font(.caption2.weight(.bold))
-                    .rotationEffect(.degrees(collapsed ? 0 : 90))
-                Text(block.section?.name ?? "Unassigned")
-                Text("\(block.bots.count)")
-                    .foregroundStyle(.tertiary)
-                    .monospacedDigit()
-                Spacer(minLength: 0)
+        return HStack(spacing: 0) {
+            Button {
+                model.sections.toggleCollapsed(block.id)
+            } label: {
+                HStack(spacing: Theme.Spacing.xs) {
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.bold))
+                        .rotationEffect(.degrees(collapsed ? 0 : 90))
+                    Text(block.section?.name ?? "Unassigned")
+                    Text("\(block.bots.count)")
+                        .foregroundStyle(.tertiary)
+                        .monospacedDigit()
+                    Spacer(minLength: 0)
+                }
+                .contentShape(.rect)
             }
-            .contentShape(.rect)
-            .contentListHeader()
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(block.section?.name ?? "Unassigned"), \(block.bots.count) agents")
+            .accessibilityHint(collapsed ? "Collapsed. Double tap to expand." : "Expanded. Double tap to collapse.")
+            .accessibilityIdentifier("bots.section.\(block.section?.name ?? "unassigned")")
+            .contextMenu {
+                if let section = block.section { sectionMenu(section) }
+            }
+            // A long press on a list header does not reach the context menu, so the section's actions are also here.
+            if let section = block.section {
+                Menu { sectionMenu(section) } label: {
+                    Image(systemName: "ellipsis")
+                        .frame(width: 44, height: 32)
+                        .contentShape(.rect)
+                }
+                .accessibilityLabel("Options for \(section.name)")
+                .accessibilityIdentifier("bots.section.options.\(section.name)")
+            }
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(block.section?.name ?? "Unassigned"), \(block.bots.count) agents")
-        .accessibilityHint(collapsed ? "Collapsed. Double tap to expand." : "Expanded. Double tap to collapse.")
-        .accessibilityIdentifier("bots.section.\(block.section?.name ?? "unassigned")")
-        .contextMenu {
-            if let section = block.section { sectionMenu(section) }
-        }
+        .contentListHeader()
     }
 
     @ViewBuilder private func sectionMenu(_ section: BotSection) -> some View {
