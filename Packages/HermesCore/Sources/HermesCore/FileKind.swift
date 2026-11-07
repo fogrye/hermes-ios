@@ -70,15 +70,15 @@ public enum FileKind: Hashable, Sendable {
         return .unknown
     }
 
-    private static let byFileName: [String: FileKind] = [
+    private static let byFileName: [String: Self] = [
         "dockerfile": .code, "makefile": .code, "gemfile": .code, "rakefile": .code, "podfile": .code, "procfile": .code,
         "license": .text, "readme": .text, "changelog": .text, "authors": .text, "notice": .text, "cmakelists.txt": .code,
         ".gitignore": .text, ".gitattributes": .text, ".editorconfig": .text, ".dockerignore": .text,
     ]
 
-    private static let byExtension: [String: FileKind] = {
-        var table: [String: FileKind] = [:]
-        func add(_ kind: FileKind, _ extensions: String) {
+    private static let byExtension: [String: Self] = {
+        var table: [String: Self] = [:]
+        func add(_ kind: Self, _ extensions: String) {
             for item in extensions.split(separator: " ") { table[String(item)] = kind }
         }
         add(.markdown, "md markdown mdx")

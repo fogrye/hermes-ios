@@ -22,12 +22,14 @@ private func makeClient(
 // Captured from a live 0.22.7 dashboard (managed root locked to a test tree).
 private let listingJSON = #"""
 {"path":"/private/tmp/files-root/assets","parent":"/private/tmp/files-root","entries":[
- {"name":"blue.png","path":"/private/tmp/files-root/assets/blue.png","is_directory":false,"size":293,"mtime":1794077707.795603,"mime_type":"image/png"}],
+ {"name":"blue.png","path":"/private/tmp/files-root/assets/blue.png","is_directory":false,"size":293,
+  "mtime":1794077707.795603,"mime_type":"image/png"}],
  "root":"/private/tmp/files-root","locked_root":"/private/tmp/files-root","can_change_path":false}
 """#
 
 private let writtenJSON = #"""
-{"ok":true,"entry":{"name":"up.txt","path":"/private/tmp/files-root/up.txt","is_directory":false,"size":22,"mtime":1794077829.49,"mime_type":"text/plain"},
+{"ok":true,"entry":{"name":"up.txt","path":"/private/tmp/files-root/up.txt","is_directory":false,"size":22,
+ "mtime":1794077829.49,"mime_type":"text/plain"},
  "path":"/private/tmp/files-root/up.txt","root":"/private/tmp/files-root","locked_root":"/private/tmp/files-root","can_change_path":false}
 """#
 
@@ -84,7 +86,10 @@ struct FilesClientTests {
     @Test("text is read through read-text for the named profile")
     func readText() async throws {
         let transport = FakeHTTPTransport { _ in
-            .json(#"{"binary":false,"byteSize":45,"language":"text","mimeType":"text/plain","path":"/p/hello.txt","text":"Hello","truncated":false}"#)
+            .json(
+                #"{"binary":false,"byteSize":45,"language":"text","mimeType":"text/plain","#
+                    + #""path":"/p/hello.txt","text":"Hello","truncated":false}"#
+            )
         }
         let text = try await makeClient(transport: transport).readText(path: "/p/hello.txt", profile: nil)
         #expect(transport.requests[0].path == "/api/fs/read-text")
@@ -146,7 +151,8 @@ struct FilesClientTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let progress = Mutex<[TransferProgress]>([])
         let entry = FileEntry(name: "paper.pdf", path: "/p/paper.pdf", isDirectory: false, size: 8)
-        let url = try await makeClient(transport: transport).download(entry, into: directory) { value in progress.withLock { $0.append(value) } }
+        let client = makeClient(transport: transport)
+        let url = try await client.download(entry, into: directory) { value in progress.withLock { $0.append(value) } }
         #expect(url == directory.appendingPathComponent("paper.pdf"))
         #expect(try Data(contentsOf: url) == Data("%PDF-1.4".utf8))
         let request = try #require(transport.requests.first)
@@ -206,7 +212,8 @@ struct FilesClientTests {
                 refreshes.increment()
                 return .json(#"{"access_token":"NEW","refresh_token":"RT2","expires_in":3600,"token_type":"Bearer","provider":"basic"}"#)
             }
-            return request.header("Authorization") == "Bearer NEW" ? FakeHTTPTransport.Reply(status: 200, body: Data("ok".utf8)) : .json(401, "{}")
+            let authorized = request.header("Authorization") == "Bearer NEW"
+            return authorized ? FakeHTTPTransport.Reply(status: 200, body: Data("ok".utf8)) : .json(401, "{}")
         }
         let directory = scratchDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -235,7 +242,8 @@ struct FilesClientTests {
         let transport = FakeHTTPTransport { _ in .json(writtenJSON) }
         let source = try scratchFile(bytes: 200)
         defer { try? FileManager.default.removeItem(at: source.deletingLastPathComponent()) }
-        let entry = try await makeClient(transport: transport).upload(fileAt: source, to: "/private/tmp/files-root/up.txt", overwrite: false) { _ in }
+        let entry = try await makeClient(transport: transport)
+            .upload(fileAt: source, to: "/private/tmp/files-root/up.txt", overwrite: false) { _ in }
         let request = try #require(transport.requests.first)
         #expect(request.method == "POST")
         #expect(request.path == "/api/files/upload")
@@ -264,7 +272,7 @@ struct FilesClientTests {
         #expect(contentType.hasPrefix("multipart/form-data; boundary="))
         let boundary = String(contentType.dropFirst("multipart/form-data; boundary=".count))
         let body = try #require(request.request.httpBody)
-        let text = String(decoding: body.prefix(400), as: UTF8.self)
+        let text = String(data: body.prefix(400), encoding: .utf8) ?? ""
         #expect(text.hasPrefix("--\(boundary)\r\nContent-Disposition: form-data; name=\"path\"\r\n\r\n/srv/in/big.bin\r\n"))
         #expect(text.contains("name=\"overwrite\"\r\n\r\ntrue\r\n"))
         #expect(text.contains("name=\"file\"; filename=\"big.bin\"\r\nContent-Type: application/octet-stream\r\n\r\n"))
@@ -322,7 +330,10 @@ struct FilesClientTests {
     @Test("a new folder posts its absolute path and returns the entry")
     func makeFolder() async throws {
         let transport = FakeHTTPTransport { _ in
-            .json(#"{"ok":true,"entry":{"name":"made","path":"/p/made","is_directory":true,"size":null,"mtime":1.0,"mime_type":null},"path":"/p/made"}"#)
+            .json(
+                #"{"ok":true,"entry":{"name":"made","path":"/p/made","is_directory":true,"size":null,"#
+                    + #""mtime":1.0,"mime_type":null},"path":"/p/made"}"#
+            )
         }
         let entry = try await makeClient(transport: transport).makeFolder(at: "/p/made")
         let request = try #require(transport.requests.first)

@@ -1,0 +1,267 @@
+import HermesCore
+import HermesMedia
+import PhotosUI
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// One folder of the file browser: the path bar, the rows (sorted, filtered), pull to refresh, the menus for sorting, new
+/// folder and upload. Opens in its first frame with the listing the store already has, if any.
+struct FolderView: View {
+    @State private var model: FolderViewModel
+    let isRoot: Bool
+
+    @Environment(\.filesSession) private var session
+    @State private var photoItems: [PhotosPickerItem] = []
+    @State private var showsPhotoPicker = false
+    @State private var showsFileImporter = false
+    @State private var showsCamera = false
+
+    init(path: String, store: FilesStore, isRoot: Bool) {
+        _model = State(initialValue: FolderViewModel(path: path, store: store))
+        self.isRoot = isRoot
+    }
+
+    private var store: FilesStore? { session?.store }
+
+    var body: some View {
+        content
+            .navigationTitle(model.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .safeAreaInset(edge: .top, spacing: 0) { pathBar }
+            .safeAreaInset(edge: .bottom, spacing: 0) { uploadBar }
+            .searchable(text: $model.query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Filter this folder")
+            .toolbar { toolbar }
+            .task { await model.revalidate() }
+            .refreshable { await model.refresh() }
+            .onChange(of: store?.changeCount(of: model.path) ?? 0) { Task { await model.load() } }
+            .onChange(of: model.refusal) { _, refusal in
+                if isRoot, refusal != nil { session?.rootUnavailable(requested: model.requestedPath) }
+            }
+            .toast($model.toast)
+            .photosPicker(
+                isPresented: $showsPhotoPicker, selection: $photoItems, maxSelectionCount: 20, matching: .any(of: [.images, .videos])
+            )
+            .onChange(of: photoItems) { _, items in
+                guard !items.isEmpty else { return }
+                photoItems = []
+                Task { await model.stage(photos: items) }
+            }
+            .fileImporter(isPresented: $showsFileImporter, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+                if case let .success(urls) = result { Task { await model.stage(files: urls) } }
+            }
+            .fullScreenCover(isPresented: $showsCamera) {
+                CameraPicker { image in model.stage(image: image) }.ignoresSafeArea()
+            }
+            .alert("New Folder", isPresented: $model.isNamingFolder) {
+                TextField("Name", text: $model.newFolderName)
+                    .textInputAutocapitalization(.words)
+                Button("Cancel", role: .cancel) {}
+                Button("Create") { Task { await create() } }
+                    .disabled(!model.canCreateFolder)
+            } message: {
+                Text("In \(model.title).")
+            }
+            .accessibilityIdentifier("files.folder")
+    }
+
+    // MARK: Content
+
+    @ViewBuilder private var content: some View {
+        let visible = model.visibleEntries
+        List {
+            if !model.hasLoaded {
+                if case let .failed(message) = model.loadState {
+                    Section { failure(message).listRowBackground(Color.clear) }
+                } else {
+                    ForEach(0..<9, id: \.self) { _ in
+                        FileRowView(entry: FileRowView.placeholder)
+                            .redacted(reason: .placeholder)
+                            .shimmering()
+                            .accessibilityHidden(true)
+                    }
+                    .listRowSeparator(.hidden)
+                }
+            } else if visible.isEmpty {
+                Section { emptyState.listRowBackground(Color.clear) }
+            } else {
+                ForEach(visible) { entry in row(entry) }
+                footer(count: visible.count)
+                    .listRowSeparator(.hidden)
+            }
+        }
+        .listStyle(.plain)
+    }
+
+    private func row(_ entry: FileEntry) -> some View {
+        Button { open(entry) } label: {
+            FileRowView(entry: entry, download: store?.downloads[entry.path])
+        }
+        .buttonStyle(.plain)
+        .contextMenu { FileMenu(entry: entry, actions: actions, session: session) }
+        .accessibilityIdentifier(entry.isDirectory ? "files.row.folder" : "files.row.file")
+        .accessibilityLabel(entry.name)
+    }
+
+    private func footer(count: Int) -> some View {
+        Text(count == 1 ? "1 item" : "\(count) items")
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity)
+            .accessibilityIdentifier("files.count")
+    }
+
+    @ViewBuilder private var emptyState: some View {
+        if model.isFiltering {
+            ContentUnavailableView.search(text: model.query)
+        } else if model.hiddenCount > 0 {
+            ContentUnavailableView {
+                Label("Only Hidden Items", systemImage: "eye.slash")
+            } description: {
+                Text("This folder has \(model.hiddenCount) hidden item\(model.hiddenCount == 1 ? "" : "s").")
+            } actions: {
+                Button("Show Hidden Items") { store?.preferences.showsHidden = true }
+            }
+        } else {
+            ContentUnavailableView {
+                Label("Empty Folder", systemImage: "folder")
+            } description: {
+                Text("Nothing here yet. Use + to upload files or make a folder.")
+            }
+            .accessibilityIdentifier("files.empty")
+        }
+    }
+
+    private func failure(_ message: String) -> some View {
+        ContentUnavailableView {
+            Label("Can't Open Folder", systemImage: "exclamationmark.triangle")
+        } description: {
+            Text(message)
+        } actions: {
+            Button("Try Again") { Task { await model.load() } }
+                .accessibilityIdentifier("files.retry")
+        }
+    }
+
+    // MARK: Chrome
+
+    @ViewBuilder private var pathBar: some View {
+        if let store {
+            PathBar(path: model.path, top: store.policy.topFolder) { session?.navigator.go(to: $0) }
+        }
+    }
+
+    @ViewBuilder private var uploadBar: some View {
+        if let store {
+            UploadBar(center: store.uploads, folder: model.path)
+        }
+    }
+
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        if isRoot {
+            ToolbarItem(placement: .topBarLeading) {
+                Button("Done") { session?.dismiss() }
+                    .accessibilityIdentifier("files.done")
+            }
+        }
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            Menu {
+                Button("New Folder…", systemImage: "folder.badge.plus") { model.beginNewFolder() }
+                    .accessibilityIdentifier("files.new.folder")
+                Divider()
+                Button("Photo Library", systemImage: "photo.on.rectangle") { showsPhotoPicker = true }
+                    .accessibilityIdentifier("files.upload.photos")
+                Button("Choose Files…", systemImage: "doc.badge.plus") { showsFileImporter = true }
+                    .accessibilityIdentifier("files.upload.files")
+                if CameraPicker.isAvailable {
+                    Button("Take Photo", systemImage: "camera") { showsCamera = true }
+                        .accessibilityIdentifier("files.upload.camera")
+                }
+            } label: {
+                Image(systemName: "plus")
+            }
+            .accessibilityLabel("Add")
+            .accessibilityIdentifier("files.add")
+            if let store {
+                SortMenu(preferences: store.preferences)
+            }
+        }
+    }
+
+    // MARK: Actions
+
+    private var actions: FileActions? {
+        store.map { store in FileActions(store: store) { model.toast = .error($0) } }
+    }
+
+    private func open(_ entry: FileEntry) {
+        guard let session else { return }
+        switch entry.kind.preview {
+        case .quickLook:
+            if session.store.isDownloading(entry.path) {
+                session.store.cancelDownload(entry.path)
+            } else {
+                Task { await actions?.quickLook(entry) }
+            }
+        case .text, .downloadOnly, .none:
+            session.navigator.open(entry)
+        }
+    }
+
+    private func create() async {
+        if let entry = await model.createFolder() { session?.navigator.open(entry) }
+    }
+}
+
+/// The sort order, the order's direction and the hidden-files switch.
+private struct SortMenu: View {
+    @Bindable var preferences: FilesPreferences
+
+    var body: some View {
+        Menu {
+            Section("Sort By") {
+                ForEach(FileSortKey.allCases) { key in
+                    Button { preferences.choose(key) } label: {
+                        if preferences.sortKey == key {
+                            Label(
+                                "\(key.title) · \(preferences.isReversed ? key.reversedOrderText : key.naturalOrderText)",
+                                systemImage: preferences.isReversed ? "chevron.down" : "chevron.up"
+                            )
+                        } else {
+                            Text(key.title)
+                        }
+                    }
+                    .accessibilityIdentifier("files.sort.\(key.rawValue)")
+                }
+            }
+            Toggle(isOn: $preferences.showsHidden) {
+                Label("Show Hidden Items", systemImage: "eye")
+            }
+            .accessibilityIdentifier("files.hidden")
+        } label: {
+            Image(systemName: "arrow.up.arrow.down")
+        }
+        .accessibilityLabel("Sort and filter")
+        .accessibilityIdentifier("files.sort")
+    }
+}
+
+/// The menu of a row (long press) and of a file's screen.
+struct FileMenu: View {
+    let entry: FileEntry
+    let actions: FileActions?
+    let session: FilesSession?
+
+    var body: some View {
+        if entry.isDirectory {
+            Button("Open", systemImage: "folder") { session?.navigator.open(entry) }
+        } else if entry.kind.preview != .none, !entry.isBrokenLink {
+            Button("Share", systemImage: "square.and.arrow.up") { Task { await actions?.share(entry) } }
+            Button("Save to Files", systemImage: "folder.badge.plus") { Task { await actions?.saveToFiles(entry) } }
+        }
+        Button("Copy Path", systemImage: "doc.on.doc") { actions?.copyPath(entry) }
+        if session?.canMention == true {
+            Button("Mention in Chat", systemImage: "at") { session?.mention(entry) }
+                .accessibilityIdentifier("files.mention")
+        }
+    }
+}

@@ -13,6 +13,8 @@ struct SettingsView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .headline) private var avatarSize = 44
     @Environment(\.newAgent) private var newAgent
+    @Environment(\.openFiles) private var openFiles
+    @Environment(\.filesStore) private var filesStore
 
     var body: some View {
         @Bindable var preferences = model.preferences
@@ -64,6 +66,28 @@ struct SettingsView: View {
                     "While a reply is running, a button next to Send always adds your message to the queue. "
                         + "Queued messages go out when the reply ends. \(preferences.returnKey.detail)"
                 )
+            }
+
+            if filesStore != nil {
+                Section {
+                    Button { openFiles(FilesLaunch(start: .profileDefault)) } label: {
+                        HStack {
+                            Label("Files", systemImage: "folder")
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("settings.files")
+                } header: {
+                    Text("Files")
+                } footer: {
+                    Text("""
+                        Browse, preview and upload files in the folders your Hermes server shares. \
+                        Opens in Hermes' default working folder.
+                        """)
+                }
             }
 
             LiveActivitySettingsSection(preferences: preferences)

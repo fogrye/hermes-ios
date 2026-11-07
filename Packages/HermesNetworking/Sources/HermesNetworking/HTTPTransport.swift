@@ -117,7 +117,7 @@ private final class RedirectPolicy: NSObject, URLSessionTaskDelegate, Sendable {
 }
 
 /// Per-task delegate of a file transfer: reports bytes sent (uploads) or received (downloads) and never follows a redirect.
-private final class TransferDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+private final class TransferDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable { // guarded by: immutable state
     private let progress: @Sendable (TransferProgress) -> Void
     /// Held for the life of the task: dropping a key-value observation stops it.
     private var observations: [NSKeyValueObservation] = []
@@ -139,14 +139,19 @@ private final class TransferDelegate: NSObject, URLSessionTaskDelegate, @uncheck
     }
 
     func urlSession(
-        _ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64, totalBytesSent: Int64,
+        _ session: URLSession,
+        task: URLSessionTask,
+        didSendBodyData bytesSent: Int64,
+        totalBytesSent: Int64,
         totalBytesExpectedToSend: Int64
     ) {
         progress(TransferProgress(completed: totalBytesSent, total: totalBytesExpectedToSend > 0 ? totalBytesExpectedToSend : nil))
     }
 
     func urlSession(
-        _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
         newRequest request: URLRequest
     ) async -> URLRequest? {
         nil

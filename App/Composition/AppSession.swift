@@ -49,6 +49,8 @@ final class AppSession {
     let shareInbox: ShareInbox
     /// Keeps the snapshot of agents and recent chats the share sheet reads (`nil` where the App Group is not available).
     @ObservationIgnored let sharePublisher: ShareContextPublisher?
+    /// The file browser's state (listings, downloads, uploads); `nil` for a dashboard that is not a `FilesServicing`.
+    let files: FilesStore?
 
     @ObservationIgnored private var connectionTask: Task<Void, Never>?
     /// Agent pages by profile name, kept for the session so reopening one shows what it last knew at once.
@@ -85,6 +87,7 @@ final class AppSession {
         self.media = media
         self.memory = memory
         let server = account.server.description
+        files = (dashboard as? any FilesServicing).map { FilesStore(service: $0, server: server, defaults: defaults) }
         chatList = ChatListViewModel(
             dashboard: dashboard, gateway: gateway, pins: LocalPinStore(server: server, defaults: defaults), sleep: sleep
         )

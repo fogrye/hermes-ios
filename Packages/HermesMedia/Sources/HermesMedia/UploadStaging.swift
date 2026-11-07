@@ -42,7 +42,8 @@ extension UploadStagingError: LocalizedError {
 public enum UploadStaging {
     /// A photo or video picked from the library, as the original file.
     public static func stage(_ item: PhotosPickerItem) async throws -> StagedUpload {
-        let type = item.supportedContentTypes.first { $0.conforms(to: .image) || $0.conforms(to: .movie) } ?? item.supportedContentTypes.first
+        let type = item.supportedContentTypes.first { $0.conforms(to: .image) || $0.conforms(to: .movie) }
+            ?? item.supportedContentTypes.first
         do {
             if let picked = try await item.loadTransferable(type: PickedMedia.self) {
                 let name = picked.url.pathExtension.isEmpty
@@ -87,7 +88,11 @@ public enum UploadStaging {
 
     static func makeDirectory() throws -> URL {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("hermes-upload-source-\(UUID().uuidString)", isDirectory: true)
-        do { try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true) } catch { throw UploadStagingError.unreadable }
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        } catch {
+            throw UploadStagingError.unreadable
+        }
         return directory
     }
 

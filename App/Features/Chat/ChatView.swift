@@ -272,6 +272,8 @@ private struct ChatOptionsMenu: View {
     let confirmDelete: () -> Void
     let moveToProject: () -> Void
     @Environment(\.openAgent) private var openAgent
+    @Environment(\.openFiles) private var openFiles
+    @Environment(\.filesStore) private var filesStore
 
     var body: some View {
         Menu {
@@ -284,6 +286,10 @@ private struct ChatOptionsMenu: View {
                 .accessibilityIdentifier("chat.menu.context")
             Button("Goal…", systemImage: "target") { Task { await model.showGoal() } }
                 .accessibilityIdentifier("chat.menu.goal")
+            if filesStore != nil {
+                Button("Files", systemImage: "folder") { openFiles(model.filesLaunch) }
+                    .accessibilityIdentifier("chat.menu.files")
+            }
             Button("Compress Context…", systemImage: "arrow.down.right.and.arrow.up.left") { model.requestCompress() }
                 .disabled(model.isRunningMirror || model.controls.isCompressing)
                 .accessibilityIdentifier("chat.menu.compress")

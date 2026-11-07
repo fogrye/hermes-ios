@@ -19,6 +19,8 @@ struct MainTabView: View {
     @State private var showsAgentPicker = false
     @State private var showsShortcuts = false
     @State private var shellKeys = ShellKeyActions()
+    /// The file browser's sheet (opened from a chat's menu, a project, Settings).
+    @State private var filesLaunch: FilesLaunch?
     /// What each tab's stack shows (see `ChatStackLedger`).
     @State private var chatsLedger = ChatStackLedger()
     @State private var botsLedger = ChatStackLedger()
@@ -124,6 +126,8 @@ struct MainTabView: View {
         .environment(\.openAgent, OpenAgentAction { name in openAgent(name) })
         .environment(\.openProject, OpenProjectAction { route in openProject(route) })
         .environment(\.projectsModel, session.projects)
+        .environment(\.openFiles, OpenFilesAction { launch in filesLaunch = launch })
+        .environment(\.filesStore, session.files)
         .sheet(item: $newAgentSeed) { seed in
             NewAgentView(model: session.makeNewAgentModel(cloneFrom: seed.cloneFrom)) { agent, notice in
                 newAgentSeed = nil
@@ -135,6 +139,9 @@ struct MainTabView: View {
         }
         .sheet(isPresented: Binding(get: { newRoomModel != nil }, set: { if !$0 { newRoomModel = nil } })) {
             if let model = newRoomModel { NewRoomView(model: model) }
+        }
+        .sheet(item: $filesLaunch) { launch in
+            if let store = session.files { FilesSheet(launch: launch, store: store) }
         }
     }
 

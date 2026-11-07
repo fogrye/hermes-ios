@@ -23,10 +23,16 @@ public struct FileEntry: Identifiable, Hashable, Sendable, Codable {
     public var modified: Date?
     public var mimeType: String?
 
-    public var id: String { path }
+    /// Name and path: a symbolic link lists under its own name but carries its target's path, so the path alone is not unique.
+    public var id: String { "\(path)\u{0}\(name)" }
 
     public init(
-        name: String, path: String, isDirectory: Bool, isBrokenLink: Bool = false, size: Int64? = nil, modified: Date? = nil,
+        name: String,
+        path: String,
+        isDirectory: Bool,
+        isBrokenLink: Bool = false,
+        size: Int64? = nil,
+        modified: Date? = nil,
         mimeType: String? = nil
     ) {
         self.name = name
@@ -89,7 +95,7 @@ public struct FilesPolicy: Hashable, Sendable, Codable {
     }
 
     /// What a client assumes until the first listing answers: no lock.
-    public static let open = FilesPolicy(lockedRoot: nil, canChangePath: true)
+    public static let open = Self(lockedRoot: nil, canChangePath: true)
 
     /// `path` as the server would accept it: inside the locked root, or anywhere when there is none.
     public func allows(_ path: String) -> Bool {

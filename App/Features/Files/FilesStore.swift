@@ -1,0 +1,216 @@
+import Foundation
+import HermesCore
+import Observation
+
+/// Where a Files screen opens.
+enum FilesStart: Hashable {
+    /// A folder the caller knows (the chat's working folder, a project's folder).
+    case folder(String)
+    /// The agent's default working folder (`/api/fs/default-cwd`), clamped to the server's managed root.
+    case profileDefault
+}
+
+/// What the file browser keeps for the signed-in account, for as long as the session lives: the server's policy, the folders
+/// it has listed (a revisited folder is on screen in its first frame while it is refreshed silently), the downloads in
+/// flight and the uploads.
+@MainActor
+@Observable
+final class FilesStore {
+    let service: any FilesServicing
+    let preferences: FilesPreferences
+    let uploads: UploadCenter
+    /// Whether the server confines the browser to one root. Remembered per server, so a locked install's first frame already
+    /// starts its path bar at the root.
+    private(set) var policy: FilesPolicy
+    /// Downloads in flight by file path (a row shows their progress).
+    private(set) var downloads: [String: FileDownload] = [:]
+    /// Bumped when a folder's contents changed on the server (an upload landed, a folder was made): its screen reloads.
+    private(set) var changes: [String: Int] = [:]
+
+    @ObservationIgnored private let policyStore: PerServerDefaults<FilesPolicy>
+    @ObservationIgnored private let startStore: PerServerDefaults<[String: String]>
+    @ObservationIgnored private var listings: [String: FileListing] = [:]
+    /// Requested path → canonical path, for folders the server resolved to another name (`/tmp` → `/private/tmp`).
+    @ObservationIgnored private var aliases: [String: String] = [:]
+    @ObservationIgnored private var order: [String] = []
+    @ObservationIgnored private var downloadTasks: [String: Task<URL, any Error>] = [:]
+    @ObservationIgnored private let cacheLimit: Int
+
+    init(service: any FilesServicing, server: String, defaults: UserDefaults, cacheLimit: Int = 64) {
+        self.service = service
+        self.cacheLimit = cacheLimit
+        preferences = FilesPreferences(defaults: defaults)
+        policyStore = PerServerDefaults(prefix: "files.policy.", server: server, defaults: defaults)
+        startStore = PerServerDefaults(prefix: "files.start.", server: server, defaults: defaults)
+        policy = policyStore.load() ?? .open
+        uploads = UploadCenter(service: service)
+        uploads.onFolderChanged = { [weak self] folder in self?.invalidate(folder) }
+        FileStaging.purgeAbandoned()
+    }
+
+    // MARK: Listings
+
+    /// The folder as last listed, if it was. `path` may be the name the caller used or the canonical one.
+    func cachedListing(_ path: String) -> FileListing? {
+        listings[aliases[path] ?? path]
+    }
+
+    /// The name the server resolved `path` to, when it has listed it (`/tmp/x` is `/private/tmp/x` on a Mac).
+    func canonicalPath(_ path: String) -> String { aliases[path] ?? path }
+
+    /// Lists `path` (`nil`: the server's default folder), remembers the answer and the policy it carries.
+    @discardableResult
+    func list(path: String?) async throws -> FileListing {
+        let listing = try await service.listFiles(path: path)
+        remember(listing, requested: path)
+        return listing
+    }
+
+    private func remember(_ listing: FileListing, requested: String?) {
+        if listing.policy != policy {
+            policy = listing.policy
+            policyStore.save(listing.policy)
+        }
+        if let requested, requested != listing.path { aliases[requested] = listing.path }
+        listings[listing.path] = listing
+        order.removeAll { $0 == listing.path }
+        order.append(listing.path)
+        while order.count > cacheLimit {
+            let evicted = order.removeFirst()
+            listings[evicted] = nil
+            aliases = aliases.filter { $0.value != evicted }
+        }
+    }
+
+    /// A folder's contents changed on the server: its screen loads again.
+    func invalidate(_ folder: String) {
+        let canonical = aliases[folder] ?? folder
+        changes[canonical, default: 0] += 1
+    }
+
+    func changeCount(of folder: String) -> Int { changes[aliases[folder] ?? folder] ?? 0 }
+
+    /// Makes a folder and tells its parent's screen.
+    func makeFolder(named name: String, in folder: String) async throws -> FileEntry {
+        let entry = try await service.makeFolder(at: FilePaths.join(folder, name))
+        invalidate(folder)
+        return entry
+    }
+
+    // MARK: Start
+
+    /// The folder `start` is known to name without asking the server: a caller's folder, or the default folder resolved on an
+    /// earlier visit. A screen that has it opens in its first frame.
+    func knownStart(_ start: FilesStart, profile: String?) -> String? {
+        switch start {
+        case let .folder(path): path
+        case .profileDefault: startStore.load()?[profile ?? ""]
+        }
+    }
+
+    struct ResolvedStart: Equatable {
+        var folder: String
+        /// Said when the folder asked for is not available here and the browser opened somewhere else.
+        var note: String?
+    }
+
+    /// The folder `start` opens, listed (and so cached). A folder the server refuses (outside the managed root, gone, not a
+    /// folder, unreadable) falls back to the server's default folder with a note; anything else (no network) throws.
+    func resolve(_ start: FilesStart, profile: String?) async throws -> ResolvedStart {
+        let wanted: String?
+        switch start {
+        case let .folder(path):
+            wanted = path
+        case .profileDefault:
+            let cwd = try? await service.defaultDirectory(profile: profile)
+            // A hosted install keeps agents' folders and the browser's root apart: the default folder may be outside it.
+            wanted = cwd.flatMap { policy.allows($0) ? $0 : nil }
+        }
+        do {
+            let listing = try await list(path: wanted)
+            if case .profileDefault = start { rememberStart(listing.path, profile: profile) }
+            return ResolvedStart(folder: listing.path, note: nil)
+        } catch let error as FilesError where wanted != nil && Self.isFolderUnavailable(error) {
+            let listing = try await list(path: nil)
+            // The agent's default folder is normally outside a hosted install's root: that is not worth a note.
+            guard case .folder = start else { return ResolvedStart(folder: listing.path, note: nil) }
+            let note = "\(FilePaths.name(of: wanted ?? "")) isn't available here. Showing \(FilePaths.name(of: listing.path))."
+            return ResolvedStart(folder: listing.path, note: note)
+        }
+    }
+
+    private func rememberStart(_ folder: String, profile: String?) {
+        var all = startStore.load() ?? [:]
+        guard all[profile ?? ""] != folder else { return }
+        all[profile ?? ""] = folder
+        startStore.save(all)
+    }
+
+    static func isFolderUnavailable(_ error: FilesError) -> Bool {
+        switch error {
+        case .notFound, .outsideRoot, .denied, .notADirectory, .invalidPath: true
+        default: false
+        }
+    }
+
+    // MARK: Downloads
+
+    /// Downloads `entry` into its own temporary folder and returns the file. A download already running for the same file is
+    /// joined. Cancelling the caller does not stop it; `cancelDownload` does.
+    func download(_ entry: FileEntry) async throws -> URL {
+        if let running = downloadTasks[entry.path] { return try await running.value }
+        downloads[entry.path] = FileDownload()
+        let service = service
+        let task = Task { [weak self] in
+            let directory = FileStaging.makeDirectory()
+            do {
+                return try await service.download(entry, into: directory) { progress in
+                    Task { @MainActor in self?.downloadProgressed(entry.path, progress) }
+                }
+            } catch {
+                try? FileManager.default.removeItem(at: directory)
+                throw error
+            }
+        }
+        downloadTasks[entry.path] = task
+        defer {
+            downloadTasks[entry.path] = nil
+            downloads[entry.path] = nil
+        }
+        return try await task.value
+    }
+
+    private func downloadProgressed(_ path: String, _ progress: TransferProgress) {
+        // Progress arrives in bursts; a row only needs to move when the fraction visibly does.
+        guard let current = downloads[path] else { return }
+        if let new = progress.fraction, let before = current.progress?.fraction, new - before < 0.01 { return }
+        downloads[path] = FileDownload(progress: progress)
+    }
+
+    func cancelDownload(_ path: String) {
+        downloadTasks[path]?.cancel()
+    }
+
+    func isDownloading(_ path: String) -> Bool { downloads[path] != nil }
+}
+
+/// A download in flight; `progress` is `nil` until the server says how much to expect.
+struct FileDownload: Equatable {
+    var progress: TransferProgress?
+}
+
+/// Where downloaded files wait to be shown or shared.
+nonisolated enum FileStaging {
+    static var root: URL { FileManager.default.temporaryDirectory.appendingPathComponent("hermes-files", isDirectory: true) }
+
+    static func makeDirectory() -> URL {
+        let directory = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory
+    }
+
+    /// Files a previous run left behind (a share sheet that never reported back, a killed app).
+    static func purgeAbandoned() {
+        try? FileManager.default.removeItem(at: root)
+    }
+}

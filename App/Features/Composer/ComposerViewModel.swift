@@ -362,6 +362,12 @@ final class ComposerViewModel {
         transcribeTask = nil
     }
 
+    /// Puts a context reference (`@file:src/main.swift`) at the end of the draft, followed by a space so typing carries on, and
+    /// asks the view for the keyboard.
+    func mention(_ reference: String) {
+        insert(reference + " ")
+    }
+
     private func insert(_ text: String) {
         if draft.isEmpty || draft.last?.isWhitespace == true {
             draft += text

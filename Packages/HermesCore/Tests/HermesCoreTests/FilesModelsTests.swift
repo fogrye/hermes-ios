@@ -40,6 +40,16 @@ struct FilesModelsTests {
         #expect(broken.kind.preview == .downloadOnly)
     }
 
+    @Test("a symbolic link lists under its own name with its target's path, and its row stays distinct")
+    func symlinkIdentity() throws {
+        let entries = try Fixture.decode(FileListing.self, from: "files-list-locked").entries
+        let target = try #require(entries.first { $0.name == "hello.txt" })
+        let link = try #require(entries.first { $0.name == "link-to-hello.txt" })
+        #expect(link.path == target.path)
+        #expect(link.id != target.id)
+        #expect(Set(entries.map(\.id)).count == entries.count)
+    }
+
     @Test("an unlocked install lists with a parent and no root, and may change path")
     func openListing() throws {
         let listing = try Fixture.decode(FileListing.self, from: "files-list-open")
@@ -94,7 +104,10 @@ struct FilesModelsTests {
     @Test("one malformed row does not hide the folder; a missing policy reads as unlocked")
     func tolerantListing() throws {
         let json = """
-        {"path":"/p","entries":[{"name":"a","path":"/p/a","is_directory":false,"size":3,"mtime":1.5},{"path":7},{"path":"/p/b","is_directory":true}]}
+        {"path":"/p","entries":[
+        {"name":"a","path":"/p/a","is_directory":false,"size":3,"mtime":1.5},
+        {"path":7},
+        {"path":"/p/b","is_directory":true}]}
         """
         let listing = try JSONDecoder().decode(FileListing.self, from: Data(json.utf8))
         #expect(listing.entries.map(\.name) == ["a", "b"], "the name falls back to the path's last component")
@@ -106,12 +119,20 @@ struct FilesModelsTests {
     @Test("a lock without can_change_path cannot change the path")
     func lockImpliesNoChange() throws {
         let json = #"{"path":"/data","entries":[],"locked_root":"/data"}"#
-        #expect(try JSONDecoder().decode(FileListing.self, from: Data(json.utf8)).policy == FilesPolicy(lockedRoot: "/data", canChangePath: false))
+        let listing = try JSONDecoder().decode(FileListing.self, from: Data(json.utf8))
+        #expect(listing.policy == FilesPolicy(lockedRoot: "/data", canChangePath: false))
     }
 
     @Test("an entry survives a round trip through the cache encoding")
     func entryRoundTrip() throws {
-        let entry = FileEntry(name: "a b.txt", path: "/x/a b.txt", isDirectory: false, size: 12, modified: Date(timeIntervalSince1970: 100), mimeType: "text/plain")
+        let entry = FileEntry(
+            name: "a b.txt",
+            path: "/x/a b.txt",
+            isDirectory: false,
+            size: 12,
+            modified: Date(timeIntervalSince1970: 100),
+            mimeType: "text/plain"
+        )
         let decoded = try JSONDecoder().decode(FileEntry.self, from: JSONEncoder().encode(entry))
         #expect(decoded == entry)
     }
@@ -181,9 +202,9 @@ struct FileKindTests {
 
     @Test("a dot-file has no extension")
     func dotFiles() {
-        #expect(FilePaths.extension(of: ".zshrc") == "")
+        #expect(FilePaths.extension(of: ".zshrc").isEmpty)
         #expect(FilePaths.extension(of: "a.tar.GZ") == "gz")
-        #expect(FilePaths.extension(of: "trailing.") == "")
+        #expect(FilePaths.extension(of: "trailing.").isEmpty)
     }
 
     @Test("path arithmetic")

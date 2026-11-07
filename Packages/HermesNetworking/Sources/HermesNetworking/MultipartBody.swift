@@ -11,9 +11,15 @@ struct MultipartBody {
     /// Writes `fields` as text parts and the file at `source` as the part named `fileField`, in that order (the server
     /// reads the form fields before the file). The copy runs in `chunkSize` pieces.
     static func write(
-        fields: [(name: String, value: String)], fileField: String, fileName: String, mimeType: String, source: URL,
-        to destination: URL, boundary: String = "hermes-\(UUID().uuidString)", chunkSize: Int = 256 * 1024
-    ) throws -> MultipartBody {
+        fields: [(name: String, value: String)],
+        fileField: String,
+        fileName: String,
+        mimeType: String,
+        source: URL,
+        to destination: URL,
+        boundary: String = "hermes-\(UUID().uuidString)",
+        chunkSize: Int = 256 * 1024
+    ) throws -> Self {
         guard FileManager.default.createFile(atPath: destination.path, contents: nil) else {
             throw CocoaError(.fileWriteUnknown)
         }
@@ -33,11 +39,14 @@ struct MultipartBody {
             try output.write(contentsOf: chunk)
         }
         try output.write(contentsOf: Data("\r\n--\(boundary)--\r\n".utf8))
-        return MultipartBody(boundary: boundary, fileURL: destination)
+        return Self(boundary: boundary, fileURL: destination)
     }
 
     /// A header parameter value: quotes and line breaks cannot appear inside it.
     private static func quoted(_ value: String) -> String {
-        value.replacingOccurrences(of: "\"", with: "%22").replacingOccurrences(of: "\r", with: "%0D").replacingOccurrences(of: "\n", with: "%0A")
+        value
+            .replacingOccurrences(of: "\"", with: "%22")
+            .replacingOccurrences(of: "\r", with: "%0D")
+            .replacingOccurrences(of: "\n", with: "%0A")
     }
 }

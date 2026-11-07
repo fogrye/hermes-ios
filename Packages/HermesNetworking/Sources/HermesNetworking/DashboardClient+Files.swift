@@ -79,7 +79,9 @@ extension DashboardClient: FilesServicing {
                     return request
                 },
                 deliver: { request in
-                    try await deliverTransfer(request) { try await transport.upload(request, bodyFile: multipart.fileURL, progress: progress) }
+                    try await deliverTransfer(request) {
+                        try await transport.upload(request, bodyFile: multipart.fileURL, progress: progress)
+                    }
                 }
             )
         }
@@ -100,7 +102,12 @@ extension DashboardClient: FilesServicing {
     private static let uploadTimeout: TimeInterval = 10 * 60
 
     private func transferRequest(_ method: HTTPMethod, _ path: String, query: [URLQueryItem]) -> URLRequest {
-        URLRequest.make(method, account.server.url(path, query: query), headers: account.credential.authorizationHeaders, timeout: Self.uploadTimeout)
+        URLRequest.make(
+            method,
+            account.server.url(path, query: query),
+            headers: account.credential.authorizationHeaders,
+            timeout: Self.uploadTimeout
+        )
     }
 
     /// One transfer attempt with the account's proxy cookies. A sign-in proxy answering instead of the gateway ends the session
