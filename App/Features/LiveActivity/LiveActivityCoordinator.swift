@@ -67,6 +67,10 @@ final class LiveActivityCoordinator {
     @ObservationIgnored private var isActive: Bool
     @ObservationIgnored private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
     @ObservationIgnored private var heartbeat: Task<Void, Never>?
+    /// The gateway socket is up. While it is down the heartbeat stays quiet, so an activity that cannot be updated
+    /// goes stale on its own instead of being kept fresh by a process that knows nothing new.
+    @ObservationIgnored private var isConnected = true
+    @ObservationIgnored private var isReconciling = false
     @ObservationIgnored private var adoption: Task<Void, Never>?
     /// Loads what naming and attributing a chat needs when nothing knows it yet (cold start); set by the composition root.
     @ObservationIgnored var prepareIdentity: @MainActor (_ storedID: String) async -> Void = { _ in }
@@ -116,12 +120,24 @@ final class LiveActivityCoordinator {
         guard tasks.isEmpty else { return }
         let events = gateway.events()
         let requests = gateway.serverRequests()
+        let states = gateway.connectionStates()
         tasks = [
             Task { [weak self] in
                 for await event in events { self?.receive(event) }
             },
             Task { [weak self] in
                 for await request in requests { self?.receive(request) }
+            },
+            Task { [weak self] in
+                var previous: GatewayConnectionState?
+                for await state in states {
+                    guard let self else { return }
+                    isConnected = state == .connected
+                    // The socket is back after a drop (server restart, lost network): a turn this coordinator still shows
+                    // may have died with the old connection, and nothing else would ever tell the activity.
+                    if state == .connected, let previous, previous != .connected { await reconcile(reconnect: false) }
+                    previous = state
+                }
             },
         ]
         observePreference()
@@ -336,7 +352,7 @@ final class LiveActivityCoordinator {
             while !Task.isCancelled {
                 do { try await sleep(.seconds(staleAfter / 2)) } catch { return }
                 guard let self else { return }
-                for runtime in activityByRuntime.keys { publish(runtime, force: true) }
+                if isConnected { for runtime in activityByRuntime.keys { publish(runtime, force: true) } }
                 if activityByRuntime.isEmpty { heartbeat = nil; return }
             }
         }
@@ -456,14 +472,17 @@ final class LiveActivityCoordinator {
 extension LiveActivityCoordinator {
     // MARK: Reconciling
 
-    /// Back in the foreground (or cold start): the socket may have died and turns may have ended while the process
-    /// slept. The server's `session.resume` is the truth about each turn this coordinator still shows.
-    func reconcile() async {
+    /// Back in the foreground (or cold start) or the socket came back after a drop: turns may have ended while the
+    /// process slept or the server was away. The server's `session.resume` is the truth about each turn this
+    /// coordinator still shows.
+    func reconcile(reconnect: Bool = true) async {
         for runtime in Array(activityByRuntime.keys) where tracker.turn(runtimeID: runtime) != nil {
             notices[runtime] = nil
         }
-        guard !activityByRuntime.isEmpty || !tracker.turns.isEmpty else { return }
-        await gateway.reconnectNow()
+        guard !activityByRuntime.isEmpty || !tracker.turns.isEmpty, !isReconciling else { return }
+        isReconciling = true
+        defer { isReconciling = false }
+        if reconnect { await gateway.reconnectNow() }
         guard await waitConnected(timeout: .seconds(10)) else { return }
         if tracker.turns.keys.contains(where: { storedID(of: $0) == nil }) { await learnSessions() }
         for (runtime, turn) in tracker.turns {

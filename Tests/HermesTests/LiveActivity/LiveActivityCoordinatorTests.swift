@@ -1,0 +1,89 @@
+import Foundation
+import HermesCore
+import Testing
+import UIKit
+@testable import Hermes
+
+@MainActor
+private final class FakeActivityHost: ActivityHosting {
+    var areActivitiesEnabled = true
+    private(set) var activities: [HostedActivity] = []
+    private(set) var ended: [(id: String, state: TurnActivityAttributes.ContentState, dismissAt: Date?)] = []
+    private var counter = 0
+
+    func start(attributes: TurnActivityAttributes, state: TurnActivityAttributes.ContentState, staleDate: Date) throws -> String {
+        counter += 1
+        let id = "activity-\(counter)"
+        activities.append(HostedActivity(id: id, attributes: attributes, state: state, isActive: true))
+        return id
+    }
+
+    func update(id: String, state: TurnActivityAttributes.ContentState, staleDate: Date?, alert: ActivityAlert?) async {
+        guard let index = activities.firstIndex(where: { $0.id == id }) else { return }
+        activities[index].state = state
+    }
+
+    func end(id: String, state: TurnActivityAttributes.ContentState, dismissAt: Date?) async {
+        ended.append((id, state, dismissAt))
+        activities.removeAll { $0.id == id }
+    }
+}
+
+@MainActor
+private final class FakeBackgroundTasks: BackgroundTasking {
+    func begin(name: String, expiration: @escaping @MainActor () -> Void) -> UIBackgroundTaskIdentifier {
+        UIBackgroundTaskIdentifier(rawValue: 1)
+    }
+
+    func end(_ task: UIBackgroundTaskIdentifier) {}
+}
+
+@Suite("Live Activity coordinator")
+@MainActor
+struct LiveActivityCoordinatorTests {
+    private func make(gateway: FakeGateway, host: FakeActivityHost) -> LiveActivityCoordinator {
+        LiveActivityCoordinator(
+            gateway: gateway, host: host, preferences: Preferences(defaults: TestDefaults.make()),
+            isActive: true, canStart: { true }, backgroundTasks: FakeBackgroundTasks(),
+            // Only the start delay (8 s) passes at once; the heartbeat and the connect timeouts really wait.
+            sleep: { duration in if duration != .seconds(8) { try await Task.sleep(for: duration) } },
+            storedIDLookup: { $0 == "rt" ? "stored1" : nil },
+            identity: { _, title in .init(title: title ?? "Chat", agentName: "Hermes", avatarFile: nil, profile: nil) }
+        )
+    }
+
+    /// The server restarted mid-turn: no event ever says the turn ended, so the socket coming back is the only cue.
+    @Test func reconnectEndsTheActivityOfATurnThatDiedWithTheServer() async throws {
+        let gateway = FakeGateway()
+        let host = FakeActivityHost()
+        let coordinator = make(gateway: gateway, host: host)
+        coordinator.start()
+        #expect(await eventually { gateway.hasEventSubscribers })
+        gateway.emit(GatewayEvent(sessionID: "rt", seq: nil, kind: .messageStart(turnID: "t1")))
+        #expect(await eventually { host.activities.count == 1 })
+
+        gateway.setConnectionState(.reconnecting(attempt: 1, retryIn: 1))
+        gateway.setConnectionState(.connected)
+
+        #expect(await eventually { host.activities.isEmpty })
+        #expect(host.ended.first?.state.phase == .done)
+    }
+
+    @Test func reconnectKeepsTheActivityOfATurnThatStillRuns() async throws {
+        let gateway = FakeGateway()
+        gateway.update { $0.resumeRunning = true }
+        let host = FakeActivityHost()
+        let coordinator = make(gateway: gateway, host: host)
+        coordinator.start()
+        #expect(await eventually { gateway.hasEventSubscribers })
+        gateway.emit(GatewayEvent(sessionID: "rt", seq: nil, kind: .messageStart(turnID: "t1")))
+        #expect(await eventually { host.activities.count == 1 })
+
+        gateway.setConnectionState(.reconnecting(attempt: 1, retryIn: 1))
+        gateway.setConnectionState(.connected)
+
+        #expect(await eventually { gateway.calls.contains("resume(stored1)") })
+        #expect(host.activities.count == 1)
+        #expect(host.ended.isEmpty)
+    }
+}
