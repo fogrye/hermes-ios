@@ -83,7 +83,8 @@ public enum CronSchedulePreset {
     }
 
     /// "Daily at 9:00", "Weekdays at 9:00", "Weekly on Monday at 9:00", "Monthly on the 1st at 9:00", "Hourly",
-    /// "Every 15 minutes"; `nil` for an expression with no plain reading.
+    /// "Every 15 minutes", "Every 6 hours" (a step that divides the day evenly), "Weekends at 10:00", "Monday to
+    /// Wednesday at 9:00"; `nil` for an expression with no plain reading.
     public static func humanized(_ expression: String) -> String? {
         let fields = expression.split(whereSeparator: \.isWhitespace).map(String.init)
         guard fields.count == 5 else { return nil }
@@ -94,17 +95,40 @@ public enum CronSchedulePreset {
         }
         guard let minute = number(fields[0], in: 0...59) else { return nil }
         if fields[1...].allSatisfy({ $0 == "*" }) { return "Every hour at :\(twoDigits(minute))" }
+        if fields[2...].allSatisfy({ $0 == "*" }), fields[1].hasPrefix("*/"),
+           let step = number(String(fields[1].dropFirst(2)), in: 1...23), 24 % step == 0 {
+            let base = step == 1 ? "Every hour" : "Every \(step) hours"
+            return minute == 0 ? base : "\(base) at :\(twoDigits(minute))"
+        }
         guard let hour = number(fields[1], in: 0...23) else { return nil }
         let time = timeText(hour: hour, minute: minute)
         switch (fields[2], fields[3], fields[4]) {
         case ("*", "*", "*"): return "Daily at \(time)"
         case ("*", "*", "1-5"): return "Weekdays at \(time)"
         case ("1", "*", "*"): return "Monthly on the 1st at \(time)"
-        case ("*", "*", let day):
-            guard let weekday = number(day, in: 0...7) else { return nil }
-            return "Weekly on \(weekdayNames[weekday % 7]) at \(time)"
+        case ("*", "*", let days):
+            guard let text = weekdaysText(days) else { return nil }
+            return "\(text) at \(time)"
         default: return nil
         }
+    }
+
+    /// The day-of-week field in words: one day ("Weekly on Monday"), a range ("Monday to Wednesday"), a list
+    /// ("Weekly on Monday, Wednesday and Friday"), the weekend, or every day; `nil` for anything else.
+    private static func weekdaysText(_ field: String) -> String? {
+        if let day = number(field, in: 0...7) { return "Weekly on \(weekdayNames[day % 7])" }
+        let range = field.split(separator: "-", omittingEmptySubsequences: false).map(String.init)
+        if range.count == 2, let first = number(range[0], in: 0...7), let last = number(range[1], in: 0...7), first < last {
+            if last - first == 6 { return "Daily" }
+            return "\(weekdayNames[first % 7]) to \(weekdayNames[last % 7])"
+        }
+        let list = field.split(separator: ",", omittingEmptySubsequences: false).map { number(String($0), in: 0...7) }
+        guard list.count >= 2, !list.contains(nil) else { return nil }
+        let days = Set(list.compactMap { $0.map { $0 % 7 } }).sorted()
+        guard days.count == list.count else { return nil }
+        if days == [0, 6] { return "Weekends" }
+        let names = days.map { weekdayNames[$0] }
+        return "Weekly on \(names.dropLast().joined(separator: ", ")) and \(names[names.count - 1])"
     }
 
     /// "Every 15 minutes", "Every 2 hours", "Every day".

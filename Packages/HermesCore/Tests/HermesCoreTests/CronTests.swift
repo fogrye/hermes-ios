@@ -245,6 +245,21 @@ struct CronSchedulePresetTests {
         #expect(CronSchedulePreset.humanized("20 * * * *") == "Every hour at :20")
     }
 
+    @Test func humanizesStepsAndRanges() {
+        #expect(CronSchedulePreset.humanized("0 */6 * * *") == "Every 6 hours")
+        #expect(CronSchedulePreset.humanized("0 */2 * * *") == "Every 2 hours")
+        #expect(CronSchedulePreset.humanized("0 */1 * * *") == "Every hour")
+        #expect(CronSchedulePreset.humanized("30 */4 * * *") == "Every 4 hours at :30")
+        #expect(CronSchedulePreset.humanized("5 */12 * * *") == "Every 12 hours at :05")
+        #expect(CronSchedulePreset.humanized("0 9 * * 0,6") == "Weekends at 9:00")
+        #expect(CronSchedulePreset.humanized("30 10 * * 6,7") == "Weekends at 10:30")
+        #expect(CronSchedulePreset.humanized("0 9 * * 1-3") == "Monday to Wednesday at 9:00")
+        #expect(CronSchedulePreset.humanized("0 9 * * 5-7") == "Friday to Sunday at 9:00")
+        #expect(CronSchedulePreset.humanized("0 9 * * 0-6") == "Daily at 9:00")
+        #expect(CronSchedulePreset.humanized("0 9 * * 1,3,5") == "Weekly on Monday, Wednesday and Friday at 9:00")
+        #expect(CronSchedulePreset.humanized("0 9 * * 5,1") == "Weekly on Monday and Friday at 9:00")
+    }
+
     @Test func leavesTheRestAlone() {
         #expect(CronSchedulePreset.humanized("0 9,17 * * *") == nil)
         #expect(CronSchedulePreset.humanized("0 9 15 * *") == nil)
@@ -256,6 +271,14 @@ struct CronSchedulePresetTests {
             scheduleDisplay: "0 9,17 * * *"
         )
         #expect(odd.scheduleText == "0 9,17 * * *")
+        #expect(CronSchedulePreset.humanized("0 */5 * * *") == nil, "5 does not divide the day: it is not every 5 hours")
+        #expect(CronSchedulePreset.humanized("0 */24 * * *") == nil)
+        #expect(CronSchedulePreset.humanized("0 */0 * * *") == nil)
+        #expect(CronSchedulePreset.humanized("0 9-17 * * *") == nil)
+        #expect(CronSchedulePreset.humanized("0 */6 * * 1") == nil)
+        #expect(CronSchedulePreset.humanized("0 9 * * 1,1") == nil)
+        #expect(CronSchedulePreset.humanized("0 9 * * 3-1") == nil)
+        #expect(CronSchedulePreset.humanized("0 9 * * 1,8") == nil)
     }
 
     @Test func humanizesIntervals() {
