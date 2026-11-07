@@ -82,6 +82,21 @@ struct HistoryProjectionTests {
         #expect(transcript.items.map(\.id) == ["row-2", "row-4"])
     }
 
+    @Test("backend-authored rows become info notes, not user bubbles")
+    func machineNoticesAreNotUserMessages() {
+        let marker = "[System: The active model for this chat has changed to k3.]"
+        let transcript = ChatTranscript(history: [
+            row(1, .user, "hi"),
+            row(2, .assistant, "hello"),
+            row(3, .user, marker, display: "model_switch"),
+            row(4, .user, "again"),
+        ])
+        #expect(transcript.items.map(\.id) == ["row-1", "row-2", "row-3", "row-4"])
+        guard case let .notice(notice) = transcript.items[2] else { return fail("notice expected") }
+        #expect(notice.kind == .info)
+        #expect(notice.message == "Model changed")
+    }
+
     @Test("tool failure detection from result text")
     func failureClassification() {
         func status(for content: String) -> ToolActivity.Status {

@@ -7,6 +7,15 @@ import HermesCore
 /// folded into the call they answer. A call that never received a result is `.running` only while nothing newer follows
 /// it (the turn may still be in flight); once a later user/assistant row exists it was abandoned and shows as `.failed`.
 enum HistoryProjection {
+    /// `display_kind` of rows the gateway writes itself, with the note Desktop shows for them.
+    private static let machineNotices: [String: String] = [
+        "model_switch": "Model changed",
+        "personality_switch": "Personality changed",
+        "auto_continue": "Resumed interrupted turn",
+        "async_delegation_complete": "Background agent work finished",
+        "process_complete": "Background process finished",
+    ]
+
     static func project(_ rows: [RawMessage]) -> [TranscriptItem] {
         var items: [TranscriptItem] = []
         var toolIndex: [String: Int] = [:]
@@ -24,6 +33,13 @@ enum HistoryProjection {
         for (position, row) in rows.enumerated() {
             if row.displayKind == "hidden" || row.role == .system { continue }
             let rowKey = row.rowID.map(String.init) ?? "n\(position)"
+            // Backend-authored rows (the model-switch marker, a finished background job, …) are not something the user said:
+            // Desktop shows them as a short note, never as a bubble.
+            if let kind = row.displayKind, let message = machineNotices[kind] {
+                abandonUnmatched()
+                items.append(.notice(TranscriptNotice(id: "row-\(rowKey)", kind: .info, message: message)))
+                continue
+            }
 
             switch row.role {
             case .user:
