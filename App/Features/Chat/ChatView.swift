@@ -160,12 +160,17 @@ struct ChatView: View {
     // MARK: Hardware keyboard
 
     /// ⌘W closes the chat (the image viewer first, when it is open), ⌘. stops the reply, ⌘R runs the last turn again.
-    /// Installed once: the closures read the live `@State` and the model, so they never go stale.
+    /// Installed once. The closures hold the model weakly and nothing of this view: the scene's focused values live in
+    /// UIKit trait collections that caches keep for a long time, and a strong capture (the model, or this struct, whose
+    /// `@State` holds `keys` itself) kept every chat's view model alive after its screen was popped.
     private func installKeys() {
-        keys.close = { closeTopmost() }
-        keys.stop = { if model.isRunningMirror { model.stop() } }
-        keys.regenerate = { model.retryLastTurn() }
-        keys.send = { model.send() }
+        let viewing = $viewing
+        keys.close = { [dismiss] in
+            if viewing.wrappedValue != nil { viewing.wrappedValue = nil } else { dismiss() }
+        }
+        keys.stop = { [weak model] in if let model, model.isRunningMirror { model.stop() } }
+        keys.regenerate = { [weak model] in model?.retryLastTurn() }
+        keys.send = { [weak model] in model?.send() }
     }
 
     private func closeTopmost() {
