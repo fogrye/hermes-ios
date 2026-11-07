@@ -15,6 +15,10 @@ public struct CodeBlockView: View, Equatable {
 
     @State private var copied = false
     @State private var copyGeneration = 0
+    @State private var showsPreview = false
+    @State private var expanded = false
+    @State private var fullScreen = false
+    @State private var allowsNetwork = false
 
     public init(code: String, language: String?, style: MarkdownStyle = .message) {
         self.code = code
@@ -30,7 +34,7 @@ public struct CodeBlockView: View, Equatable {
         VStack(spacing: 0) {
             header
             Divider().opacity(0.6)
-            FadingHorizontalScroll { codeText }
+            bodyContent
         }
         .background(Color.primary.opacity(0.06))
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -41,6 +45,49 @@ public struct CodeBlockView: View, Equatable {
         .accessibilityElement(children: .contain)
     }
 
+    private var previewKind: HTMLSandbox.Kind? {
+        HTMLSandbox.isPreviewable(language: language, source: code) ? HTMLSandbox.kind(forLanguage: language) : nil
+    }
+
+    private var isDiff: Bool { CodeLanguages.canonicalName(for: language) == "diff" }
+
+    @ViewBuilder
+    private var bodyContent: some View {
+        if showsPreview, let kind = previewKind {
+            HTMLPreviewPanel(
+                source: code, kind: kind, expanded: $expanded, fullScreen: $fullScreen, allowsNetwork: $allowsNetwork
+            )
+        } else if isDiff {
+            FadingHorizontalScroll { DiffBodyView(code: code, style: style) }
+        } else {
+            FadingHorizontalScroll { codeText }
+        }
+    }
+
+    /// "Code | Preview" for html and svg blocks.
+    private var previewToggle: some View {
+        HStack(spacing: 2) {
+            toggleButton("Code", selected: !showsPreview) { showsPreview = false }
+            toggleButton("Preview", selected: showsPreview) { showsPreview = true }
+        }
+        .padding(2)
+        .background(Color.primary.opacity(0.08), in: Capsule())
+    }
+
+    private func toggleButton(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            withAnimation(.snappy(duration: 0.2)) { action() }
+        } label: {
+            Text(title)
+                .font(.caption.weight(.medium))
+                .padding(.horizontal, 10)
+                .frame(minHeight: 24)
+                .background(selected ? AnyShapeStyle(.background) : AnyShapeStyle(.clear), in: Capsule())
+                .foregroundStyle(selected ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
     /// Highlighted code in a single non-wrapping text; `body` only adds horizontal scrolling.
     /// An `Equatable` child: toggling the Copy feedback never re-tokenises the code.
     var codeText: some View {
@@ -53,6 +100,8 @@ public struct CodeBlockView: View, Equatable {
                 .font(.caption.weight(.medium))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
+            Spacer(minLength: 8)
+            if previewKind != nil { previewToggle }
             Spacer(minLength: 8)
             Button(action: copy) {
                 HStack(spacing: 4) {
