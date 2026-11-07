@@ -18,12 +18,16 @@ public struct CodeBlockView: View, Equatable {
     @State private var showsPreview = false
     @State private var expanded = false
     @State private var fullScreen = false
-    @State private var allowsNetwork = false
+    /// This block's network choice for the preview, once the reader made one (see `HTMLNetworkChoices`).
+    @State private var networkChoice: Bool?
+    @AppStorage(HTMLNetworkChoices.defaultKey) private var allowsNetworkByDefault = false
 
-    public init(code: String, language: String?, style: MarkdownStyle = .message) {
+    /// `startsInPreview` opens an html or svg block on its Preview instead of its Code; other blocks ignore it.
+    public init(code: String, language: String?, style: MarkdownStyle = .message, startsInPreview: Bool = false) {
         self.code = code
         self.language = language
         self.style = style
+        _showsPreview = State(initialValue: startsInPreview)
     }
 
     nonisolated public static func == (lhs: Self, rhs: Self) -> Bool {
@@ -43,6 +47,10 @@ public struct CodeBlockView: View, Equatable {
                 .strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5)
         }
         .accessibilityElement(children: .contain)
+        .onChange(of: code) {
+            // A reply that is still streaming changes the block's fingerprint: the choice follows it.
+            if let networkChoice { HTMLNetworkChoices().record(networkChoice, forBlock: blockKey) }
+        }
     }
 
     private var previewKind: HTMLSandbox.Kind? {
@@ -51,11 +59,24 @@ public struct CodeBlockView: View, Equatable {
 
     private var isDiff: Bool { CodeLanguages.canonicalName(for: language) == "diff" }
 
+    private var blockKey: String { HTMLNetworkChoices.blockKey(language: language, source: code) }
+
+    /// The preview's network switch: this block's remembered choice, else the Settings default (off).
+    private var allowsNetwork: Binding<Bool> {
+        Binding(
+            get: { networkChoice ?? HTMLNetworkChoices().choice(forBlock: blockKey) ?? allowsNetworkByDefault },
+            set: { allowed in
+                networkChoice = allowed
+                HTMLNetworkChoices().record(allowed, forBlock: blockKey)
+            }
+        )
+    }
+
     @ViewBuilder
     private var bodyContent: some View {
         if showsPreview, let kind = previewKind {
             HTMLPreviewPanel(
-                source: code, kind: kind, expanded: $expanded, fullScreen: $fullScreen, allowsNetwork: $allowsNetwork
+                source: code, kind: kind, expanded: $expanded, fullScreen: $fullScreen, allowsNetwork: allowsNetwork
             )
         } else if isDiff {
             FadingHorizontalScroll { DiffBodyView(code: code, style: style) }

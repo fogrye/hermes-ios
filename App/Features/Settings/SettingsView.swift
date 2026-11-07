@@ -1,4 +1,5 @@
 import HermesCore
+import HermesMarkdown
 import SwiftUI
 
 /// Settings tab: account, the agents (each configured on its own page), chat preferences, models, about, sign out.
@@ -15,6 +16,7 @@ struct SettingsView: View {
     @Environment(\.newAgent) private var newAgent
     @Environment(\.openFiles) private var openFiles
     @Environment(\.filesStore) private var filesStore
+    @AppStorage(HTMLNetworkChoices.defaultKey) private var htmlPreviewNetworkByDefault = false
 
     var body: some View {
         @Bindable var preferences = model.preferences
@@ -59,12 +61,16 @@ struct SettingsView: View {
                     }
                 }
                 .accessibilityIdentifier("settings.returnKey")
+                Toggle("HTML previews: Allow network by default", isOn: $htmlPreviewNetworkByDefault)
+                    .accessibilityIdentifier("settings.htmlPreviewNetwork")
             } header: {
                 Text("Chat")
             } footer: {
                 Text(
                     "While a reply is running, a button next to Send always adds your message to the queue. "
-                        + "Queued messages go out when the reply ends. \(preferences.returnKey.detail)"
+                        + "Queued messages go out when the reply ends. \(preferences.returnKey.detail) "
+                        + "HTML and SVG previews run without network access unless you allow it, per preview or here; "
+                        + "with it a page can load images, scripts, videos and embeds from the internet."
                 )
             }
 

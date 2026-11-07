@@ -49,16 +49,38 @@ public enum HTMLSandbox {
     ///
     /// Without network (the default): inline script and style run, `data:` and `blob:` images, media and fonts load,
     /// and nothing else leaves the page: no requests (`connect-src`), frames, plugins, form posts or `<base>`.
-    /// With network the page may load what it asks for, but still no frames, plugins or form posts.
+    /// With network the page may load what it asks for from the internet: scripts, styles, fonts, images, media,
+    /// `fetch`/XHR/WebSocket and frames (an embedded video player is a frame). Plugins, form posts and `<base>` stay off.
     public static func contentSecurityPolicy(allowNetwork: Bool) -> String {
         if allowNetwork {
-            return "default-src * data: blob: 'unsafe-inline' 'unsafe-eval'; frame-src 'none'; object-src 'none'; form-action 'none'"
+            return [
+                "default-src * data: blob: 'unsafe-inline' 'unsafe-eval'",
+                "script-src * data: blob: 'unsafe-inline' 'unsafe-eval'", "style-src * data: blob: 'unsafe-inline'",
+                "img-src * data: blob:", "media-src * data: blob:", "font-src * data: blob:",
+                "connect-src * data: blob:", "frame-src * data: blob:", "child-src * data: blob:", "worker-src * blob:",
+                "object-src 'none'", "base-uri 'none'", "form-action 'none'",
+            ].joined(separator: "; ")
         }
         return [
             "default-src 'none'", "script-src 'unsafe-inline' 'unsafe-eval'", "style-src 'unsafe-inline'",
             "img-src data: blob:", "media-src data: blob:", "font-src data:", "connect-src 'none'", "frame-src 'none'",
             "object-src 'none'", "base-uri 'none'", "form-action 'none'",
         ].joined(separator: "; ")
+    }
+
+    /// The origin a page with network access is loaded from (`loadHTMLString(_:baseURL:)`). Embedded players and
+    /// other services refuse a page with no origin or a custom-scheme one (YouTube answers error 152/153 when the
+    /// request carries no valid `Referer`), so a network page claims an `https` origin. The `.invalid` TLD (RFC 2606)
+    /// never resolves: the page cannot reach a real server through its own origin.
+    public static let networkBaseURL = URL(string: "https://hermes-preview.invalid/")!
+
+    /// `html` preceded by a document start that carries `policy` as a `<meta http-equiv>`, for pages that are not
+    /// served by the loader and so have no header. The HTML parser ignores the repeated doctype, `<html>` and
+    /// `<head>` of a document that follows, so the policy is in force before any markup of the page is parsed and
+    /// cannot be removed by it (a policy outlives its `<meta>`).
+    public static func guarded(_ html: String, policy: String) -> String {
+        let attribute = policy.replacingOccurrences(of: "\"", with: "&quot;")
+        return "<!doctype html><html><head><meta http-equiv=\"Content-Security-Policy\" content=\"\(attribute)\">" + html
     }
 
     // MARK: Pieces
