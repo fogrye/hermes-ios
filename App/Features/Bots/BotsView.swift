@@ -160,6 +160,7 @@ struct BotsView: View {
                     NavigationLink(value: RoomRoute(room: row.room)) {
                         RoomRowView(row: row, resolver: roomResolver, now: now)
                     }
+                    .navigationLinkIndicatorVisibility(.hidden)
                     .accessibilityIdentifier("room.row.\(row.room.id)")
                 }
             } header: {
@@ -186,6 +187,7 @@ struct BotsView: View {
             )
             .opacity(dimmed ? 0.55 : 1)
         }
+        .navigationLinkIndicatorVisibility(.hidden)
         .accessibilityIdentifier("bot.row.\(bot.name)")
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             let pinned = bot.meta?.pinned ?? false

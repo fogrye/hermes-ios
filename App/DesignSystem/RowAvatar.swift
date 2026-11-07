@@ -16,14 +16,21 @@ struct RowAvatar: View {
     var badge: AgentBadge?
     var status: RowStatus?
     /// Diameter at the default text size.
-    var baseSize: CGFloat = 48
+    var baseSize: CGFloat = Self.defaultSize
     /// Accessibility identifier of the avatar ("" for none).
     var identifier = ""
 
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
 
+    /// The diameter every content row draws its avatar at (Messages-sized: the text column beside it is two lines).
+    static let defaultSize: CGFloat = 46
+
     /// The size the avatar is drawn at; rows align text columns to it.
     static func size(base: CGFloat, scale: CGFloat) -> CGFloat { min(base * scale, 60) }
+
+    /// Where a row's separator starts, at the text column: avatar plus the gap before the text (`scale` is the row's
+    /// own `@ScaledMetric(relativeTo: .body)` of 1).
+    static func separatorInset(scale: CGFloat) -> CGFloat { size(base: defaultSize, scale: scale) + Theme.Spacing.m }
 
     private var size: CGFloat { Self.size(base: baseSize, scale: scale) }
     private var dot: CGFloat { max(9, size * 0.22) }

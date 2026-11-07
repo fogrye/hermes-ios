@@ -13,6 +13,8 @@ struct ChatListView: View {
     /// Ages and date sections are recomputed every minute (and on midnight rollover) by `minuteClock`.
     @State private var now = Date()
     @Environment(\.awaitingInput) private var awaitingInput
+    @Environment(\.chatPreviews) private var previews
+    @Environment(\.runningTools) private var runningTools
 
     var body: some View {
         content
@@ -173,7 +175,8 @@ struct ChatListView: View {
     private func row(for session: SessionSummary, now: Date, loadsMore: Bool, forkParentTitle: String?) -> some View {
         SessionListRow(
             session: session, now: now, agent: bots.avatarBadge(forProfile: session.profile),
-            awaitingInput: awaitingInput?.isAwaiting(session.id) ?? false, forkParentTitle: forkParentTitle, loadsMore: loadsMore,
+            awaitingInput: awaitingInput?.isAwaiting(session.id) ?? false, forkParentTitle: forkParentTitle,
+            last: previews?.preview(for: session.key), tools: runningTools, loadsMore: loadsMore,
             model: model, renaming: $renaming, deleting: $deleting
         )
         .equatable()
@@ -197,6 +200,10 @@ private struct SessionListRow: View, Equatable {
     let awaitingInput: Bool
     /// The title of the chat this one was branched from, when known.
     let forkParentTitle: String?
+    /// The last message of the chat when its transcript is cached.
+    let last: ChatPreview?
+    /// What running turns do (the live line): a stable reference, read by the row only while the chat is active.
+    let tools: RunningTools?
     /// One of the last rows: its appearance loads the next page.
     let loadsMore: Bool
     let model: ChatListViewModel
@@ -207,18 +214,23 @@ private struct SessionListRow: View, Equatable {
         lhs.loadsMore == rhs.loadsMore
             && SessionRow(
                 session: lhs.session, now: lhs.now, agent: lhs.agent, awaitingInput: lhs.awaitingInput,
-                forkParentTitle: lhs.forkParentTitle
+                forkParentTitle: lhs.forkParentTitle, last: lhs.last
             )
             == SessionRow(
                 session: rhs.session, now: rhs.now, agent: rhs.agent, awaitingInput: rhs.awaitingInput,
-                forkParentTitle: rhs.forkParentTitle
+                forkParentTitle: rhs.forkParentTitle, last: rhs.last
             )
     }
 
     var body: some View {
         NavigationLink(value: ChatTarget.session(session)) {
-            SessionRow(session: session, now: now, agent: agent, awaitingInput: awaitingInput, forkParentTitle: forkParentTitle)
+            SessionRow(
+                session: session, now: now, agent: agent, awaitingInput: awaitingInput, forkParentTitle: forkParentTitle, last: last,
+                tools: tools
+            )
         }
+        // Content lists have no disclosure chevron (Messages, Mail): the row is the control.
+        .navigationLinkIndicatorVisibility(.hidden)
         .accessibilityIdentifier("chat.row.\(session.id)")
         .onAppear { if loadsMore { Task { await model.nearEndAppeared() } } }
         .swipeActions(edge: .leading, allowsFullSwipe: true) {

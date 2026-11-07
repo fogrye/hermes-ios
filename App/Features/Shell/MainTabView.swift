@@ -87,6 +87,8 @@ struct MainTabView: View {
         .onOpenURL { openLink($0) }
         .environment(\.connectionStatus, session.status)
         .environment(\.awaitingInput, session.awaitingInput)
+        .environment(\.chatPreviews, session.transcripts.previews)
+        .environment(\.runningTools, session.runningTools)
         .environment(\.openChat, OpenChatAction { target, replacing in openChat(target, replacing: replacing) })
         .environment(\.newAgent, NewAgentAction { cloneFrom in newAgentSeed = NewAgentSeed(cloneFrom: cloneFrom) })
         .environment(\.botsDirectory, session.bots)

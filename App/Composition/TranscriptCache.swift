@@ -23,14 +23,17 @@ final class TranscriptCache {
 
     let capacity: Int
     let rowBudget: Int
+    /// The last message of every stored chat, for the chat list's rows (kept past eviction, see `ChatPreviewStore`).
+    let previews: ChatPreviewStore
     private var entries: [SessionKey: StoredTranscript] = [:]
     /// Keys, least recently used first.
     private var order: [SessionKey] = []
     private var stamps: [SessionKey: Stamp] = [:]
 
-    init(capacity: Int = 20, rowBudget: Int = 4_000) {
+    init(capacity: Int = 20, rowBudget: Int = 4_000, previews: ChatPreviewStore = ChatPreviewStore()) {
         self.capacity = max(1, capacity)
         self.rowBudget = max(1, rowBudget)
+        self.previews = previews
     }
 
     func contains(_ key: SessionKey) -> Bool { entries[key] != nil }
@@ -44,6 +47,7 @@ final class TranscriptCache {
 
     func store(_ rows: [RawMessage], projection: ProjectedHistory, for key: SessionKey) {
         entries[key] = StoredTranscript(rows: rows, projection: projection)
+        previews.set(ChatPreview.lastMessage(in: projection.items), for: key)
         touch(key)
         var total = entries.values.reduce(0) { $0 + $1.rows.count }
         while order.count > 1, order.count > capacity || total > rowBudget {
@@ -62,23 +66,31 @@ final class TranscriptCache {
         let doomed = order.filter { $0.profile == (ProfileScope.normalized(profile) ?? "") }
         doomed.forEach(remove)
         stamps = stamps.filter { $0.key.profile != (ProfileScope.normalized(profile) ?? "") }
+        previews.remove(profile: profile)
     }
 
     func removeAll() {
         entries.removeAll()
         order.removeAll()
         stamps.removeAll()
+        previews.removeAll()
     }
 
     /// The chat list was fetched: a cached chat whose activity changed since the previous list is dropped, so it is
-    /// fetched again instead of opening with an old copy.
-    func sessionsListed(_ sessions: [SessionSummary]) {
+    /// fetched again instead of opening with an old copy. Returns the chats whose activity changed.
+    @discardableResult
+    func sessionsListed(_ sessions: [SessionSummary]) -> Set<SessionKey> {
+        var changed: Set<SessionKey> = []
         for session in sessions {
             let key = session.key
             let stamp = Stamp(lastActive: session.lastActive, messageCount: session.messageCount)
-            if let known = stamps[key], known != stamp { remove(key) }
+            if let known = stamps[key], known != stamp {
+                remove(key)
+                changed.insert(key)
+            }
             stamps[key] = stamp
         }
+        return changed
     }
 
     private func touch(_ key: SessionKey) {

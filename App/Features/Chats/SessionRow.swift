@@ -39,8 +39,9 @@ extension BotsViewModel {
     }
 }
 
-/// One row of the chat list: the agent's avatar with the chat's status on it, title, a two-line preview, the age and
-/// the unread / pin marks on the trailing edge, and one quiet line for the fork marker or the model and size.
+/// One row of the chat list, laid out like Messages: the agent's avatar with the chat's status on it, the title with the
+/// age on its baseline, and under it up to two lines of what was last said, with the unread / pin marks on the trailing
+/// edge. A row has only the lines it has something for: no preview, no second line.
 struct SessionRow: View, Equatable {
     var session: SessionSummary
     var now: Date
@@ -50,16 +51,25 @@ struct SessionRow: View, Equatable {
     var awaitingInput = false
     /// The title of the chat this one was branched from, when it is known (`nil` for a fork whose parent is not loaded).
     var forkParentTitle: String?
+    /// The last message of the chat, when its transcript has been fetched (`ChatPreviewStore`).
+    var last: ChatPreview?
+    /// What the running turns do. Read in the body only for a row the server calls active, so only those rows follow its
+    /// changes; not part of equality (a reference).
+    var tools: RunningTools?
     var formatter = RelativeTimeFormatter()
 
-    /// Equal when what is drawn is equal: the session, its agent badge and its age text (`now` itself changes every tick).
+    /// Equal when what is drawn is equal: the session, its agent badge, its last message and its age text (`now` itself
+    /// changes every tick).
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.session == rhs.session && lhs.agent == rhs.agent && lhs.age == rhs.age && lhs.awaitingInput == rhs.awaitingInput
-            && lhs.forkParentTitle == rhs.forkParentTitle
+            && lhs.forkParentTitle == rhs.forkParentTitle && lhs.last == rhs.last
     }
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .body) private var markSize = 10
+    @ScaledMetric(relativeTo: .body) private var avatarScale: CGFloat = 1
+    /// One preview line: the trailing marks are centered on the first one.
+    @ScaledMetric(relativeTo: .subheadline) private var lineHeight: CGFloat = 20
 
     private var isLargeText: Bool { dynamicTypeSize.isAccessibilitySize }
 
@@ -69,26 +79,46 @@ struct SessionRow: View, Equatable {
         return nil
     }
 
+    /// The step of the running turn, when this socket sees it (an inactive row never asks).
+    private var live: RunningTools.Status? {
+        guard session.isActive, !awaitingInput else { return nil }
+        return tools?.status(forStored: session.id)
+    }
+
     var body: some View {
+        let preview = RowPreview.resolve(title: session.title, serverPreview: session.preview, last: last)
+        let live = live
         Group {
             if isLargeText {
                 // Large text: stack everything so titles wrap instead of truncating to a few letters.
                 VStack(alignment: .leading, spacing: Theme.Spacing.s) {
                     HStack(alignment: .center) {
-                        RowAvatar(badge: agent, status: status, identifier: session.profile == nil ? "" : "chat.row.agent")
+                        avatar
                         Spacer(minLength: Theme.Spacing.s)
                         ageLine
                         marks
                     }
-                    textColumn(titleLimit: 3, previewLimit: 3)
+                    VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
+                        title.lineLimit(3)
+                        subtitle(preview, live: live, lineLimit: 3)
+                    }
                 }
             } else {
-                HStack(alignment: .top, spacing: Theme.Spacing.m) {
-                    RowAvatar(badge: agent, status: status, identifier: session.profile == nil ? "" : "chat.row.agent")
-                    textColumn(titleLimit: 1, previewLimit: 2)
-                    VStack(alignment: .trailing, spacing: Theme.Spacing.xs) {
-                        ageLine
-                        marks
+                HStack(alignment: .center, spacing: Theme.Spacing.m) {
+                    avatar
+                    VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
+                        HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
+                            title.lineLimit(1)
+                            Spacer(minLength: 0)
+                            ageLine
+                        }
+                        if hasSubtitle(preview, live: live) || hasMarks {
+                            HStack(alignment: .top, spacing: Theme.Spacing.s) {
+                                subtitle(preview, live: live, lineLimit: 2)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                marks.frame(height: lineHeight)
+                            }
+                        }
                     }
                 }
             }
@@ -96,47 +126,78 @@ struct SessionRow: View, Equatable {
         .padding(.vertical, Theme.Spacing.xs)
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(accessibilityText)
+        .accessibilityLabel(accessibilityText(preview, live: live))
         // The separator starts at the text column, whatever the avatar holds (see `BotRow`).
         .alignmentGuide(.listRowSeparatorLeading) { [inset = separatorInset] _ in inset }
     }
 
-    @ScaledMetric(relativeTo: .body) private var avatarScale: CGFloat = 1
-    private var separatorInset: CGFloat { isLargeText ? 0 : RowAvatar.size(base: 48, scale: avatarScale) + Theme.Spacing.m }
+    private var separatorInset: CGFloat { isLargeText ? 0 : RowAvatar.separatorInset(scale: avatarScale) }
 
-    private func textColumn(titleLimit: Int, previewLimit: Int) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-            Text(session.displayTitle)
-                .font(.body.weight(session.unread ? .bold : .semibold))
-                .foregroundStyle(session.title == nil ? .secondary : .primary)
-                .lineLimit(titleLimit)
-            Text(previewText)
-                .font(.subheadline)
-                .foregroundStyle(awaitingInput ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
-                .fontWeight(awaitingInput ? .medium : .regular)
-                // Two lines tall whatever the text, so every row has the same height.
-                .lineLimit(previewLimit, reservesSpace: !isLargeText)
-            captionLine
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+    private var avatar: some View {
+        RowAvatar(badge: agent, status: status, identifier: session.profile == nil ? "" : "chat.row.agent")
     }
 
-    /// The fork marker ("Forked from <parent>"), else the model and the size of the chat: one quiet line, always there.
-    @ViewBuilder private var captionLine: some View {
-        if session.forkParentID != nil {
-            HStack(spacing: Theme.Spacing.xs) {
-                Image(systemName: "arrow.triangle.branch").font(.caption2.weight(.semibold))
-                Text(forkText).lineLimit(1)
-            }
-            .font(.caption)
-            .foregroundStyle(.tertiary)
-            .accessibilityHidden(true)
-        } else {
-            Text(metaText ?? " ")
-                .font(.caption)
-                .foregroundStyle(.tertiary)
+    private var title: some View {
+        Text(session.displayTitle)
+            .font(.body.weight(session.unread ? .bold : .semibold))
+            .foregroundStyle(session.title == nil ? .secondary : .primary)
+    }
+
+    @ViewBuilder private var ageLine: some View {
+        if let age {
+            Text(age)
+                .font(.subheadline)
+                .foregroundStyle(session.unread ? .primary : .secondary)
+                .monospacedDigit()
                 .lineLimit(1)
-                .accessibilityHidden(true)
+        }
+    }
+
+    // MARK: Second line
+
+    private var isFork: Bool { session.forkParentID != nil }
+
+    private func hasSubtitle(_ preview: RowPreview?, live: RunningTools.Status?) -> Bool {
+        awaitingInput || live != nil || preview != nil || isFork
+    }
+
+    /// What the chat last said (a fork: starting with its marker, or the marker alone), "Waiting for your answer" while
+    /// it needs an answer, the running step while a turn runs. The step is drawn over the preview, which keeps its space,
+    /// so a row does not change height every time a tool starts or ends.
+    @ViewBuilder private func subtitle(_ preview: RowPreview?, live: RunningTools.Status?, lineLimit: Int) -> some View {
+        if awaitingInput {
+            Text("Waiting for your answer")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.primary)
+                .lineLimit(lineLimit)
+        } else if hasSubtitle(preview, live: live) {
+            ZStack(alignment: .topLeading) {
+                previewText(preview)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(lineLimit)
+                    .opacity(live == nil ? 1 : 0)
+                if let live {
+                    Text(live.line)
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.working)
+                        .lineLimit(1)
+                        .transition(.opacity)
+                }
+            }
+            .animation(.easeInOut(duration: 0.2), value: live)
+        }
+    }
+
+    private func previewText(_ preview: RowPreview?) -> Text {
+        let mark = Text(Image(systemName: "arrow.triangle.branch")).font(.caption.weight(.semibold))
+        let who = Text(verbatim: "You: ").foregroundStyle(.primary)
+        let body = preview?.text ?? (isFork ? forkText : "")
+        switch (isFork, preview?.fromUser == true) {
+        case (true, true): return Text("\(mark) \(who)\(body)")
+        case (true, false): return Text("\(mark) \(body)")
+        case (false, true): return Text("\(who)\(body)")
+        case (false, false): return Text(verbatim: body)
         }
     }
 
@@ -144,25 +205,13 @@ struct SessionRow: View, Equatable {
         forkParentTitle.map { "Forked from \($0)" } ?? "Forked chat"
     }
 
-    private var metaText: String? {
-        var parts: [String] = []
-        if let model = session.model, !model.isEmpty { parts.append(ModelDisplayName.displayName(model)) }
-        if session.messageCount > 0 { parts.append(session.messageCount == 1 ? "1 message" : "\(session.messageCount) messages") }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
-    }
+    // MARK: Trailing marks
 
-    @ViewBuilder private var ageLine: some View {
-        if let age {
-            Text(age)
-                .font(.footnote)
-                .foregroundStyle(session.unread ? .primary : .secondary)
-                .monospacedDigit()
-        }
-    }
+    private var hasMarks: Bool { session.unread || session.pinned }
 
     /// Unread: a neutral dot; pinned: a pin. Both may show.
     @ViewBuilder private var marks: some View {
-        if session.unread || session.pinned {
+        if hasMarks {
             HStack(spacing: Theme.Spacing.xs) {
                 if session.pinned {
                     Image(systemName: "pin.fill")
@@ -177,17 +226,11 @@ struct SessionRow: View, Equatable {
         }
     }
 
-    private var previewText: String {
-        if awaitingInput { return "Waiting for your answer" }
-        let text = (session.preview ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return text.isEmpty ? " " : text
-    }
-
     nonisolated private var age: String? {
         DateGrouping.activityDate(session).map { formatter.string(for: $0, now: now) }
     }
 
-    private var accessibilityText: String {
+    private func accessibilityText(_ preview: RowPreview?, live: RunningTools.Status?) -> String {
         var parts = [session.displayTitle]
         if awaitingInput { parts.append("Needs your input") }
         if session.isActive { parts.append("Running") }
@@ -195,12 +238,13 @@ struct SessionRow: View, Equatable {
         if session.pinned { parts.append("Pinned") }
         if awaitingInput {
             parts.append("Waiting for your answer")
-        } else if let preview = session.preview, !preview.isEmpty {
-            parts.append(preview)
+        } else if let live {
+            parts.append(live.line)
+        } else if let preview {
+            parts.append((preview.fromUser ? "You: " : "") + preview.text)
         }
-        if session.forkParentID != nil { parts.append(forkText) }
+        if isFork { parts.append(forkText) }
         parts.append("Agent \(agent?.name ?? "Hermes")")
-        if let metaText, session.forkParentID == nil { parts.append(metaText) }
         if let age { parts.append(age) }
         return parts.joined(separator: ", ")
     }

@@ -76,7 +76,7 @@ struct RoomRowView: View {
     private var status: some View {
         VStack(alignment: isLargeText ? .leading : .trailing, spacing: Theme.Spacing.xs) {
             if let date = row.lastActivity {
-                Text(formatter.string(for: date, now: now)).font(.footnote).foregroundStyle(.secondary).monospacedDigit()
+                Text(formatter.string(for: date, now: now)).font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
             }
             if row.needsYou {
                 HStack(spacing: Theme.Spacing.xs) {

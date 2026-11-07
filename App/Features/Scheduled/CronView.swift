@@ -124,6 +124,7 @@ struct CronView: View {
         NavigationLink(value: CronRoute(jobID: job.id)) {
             CronRow(job: job, now: now, running: model.isRunning(job), agent: bots.avatarBadge(forProfile: job.profile))
         }
+        .navigationLinkIndicatorVisibility(.hidden)
         .accessibilityIdentifier("cron.row.\(job.id)")
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button(role: .destructive) {

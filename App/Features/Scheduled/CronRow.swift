@@ -40,7 +40,9 @@ extension CronJob.LastStatus {
     }
 }
 
-/// One scheduled job: status dot, name (+ agent badge), schedule, next run, age of the last run.
+/// One scheduled job, laid out like the chat rows: the agent's avatar with the last run's status on it, the name with
+/// the age of the last run on its baseline, and the schedule with the next run behind it on one line (wrapping to a
+/// second only when it does not fit).
 struct CronRow: View {
     var job: CronJob
     var now: Date
@@ -61,13 +63,22 @@ struct CronRow: View {
                         Spacer(minLength: Theme.Spacing.s)
                         ageLine
                     }
-                    textColumn(titleLimit: 3)
+                    VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
+                        name.lineLimit(3)
+                        detail.lineLimit(4)
+                    }
                 }
             } else {
-                HStack(alignment: .top, spacing: Theme.Spacing.m) {
+                HStack(alignment: .center, spacing: Theme.Spacing.m) {
                     avatar
-                    textColumn(titleLimit: 1)
-                    ageLine
+                    VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
+                        HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
+                            name.lineLimit(1)
+                            Spacer(minLength: 0)
+                            ageLine
+                        }
+                        detail.lineLimit(2)
+                    }
                 }
             }
         }
@@ -79,7 +90,7 @@ struct CronRow: View {
         .alignmentGuide(.listRowSeparatorLeading) { [inset = separatorInset] _ in inset }
     }
 
-    private var separatorInset: CGFloat { isLargeText ? 0 : RowAvatar.size(base: 48, scale: avatarScale) + Theme.Spacing.m }
+    private var separatorInset: CGFloat { isLargeText ? 0 : RowAvatar.separatorInset(scale: avatarScale) }
 
     /// The agent's avatar (Hermes when `agent` is nil) with the last run's status on it.
     private var avatar: some View {
@@ -89,43 +100,33 @@ struct CronRow: View {
         )
     }
 
-    private func textColumn(titleLimit: Int) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-            Text(job.displayName)
-                .font(.body.weight(.semibold))
-                .foregroundStyle(job.isPaused ? .secondary : .primary)
-                .lineLimit(titleLimit)
-            scheduleLine
-            nextRunLine
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+    private var name: some View {
+        Text(job.displayName)
+            .font(.body.weight(.semibold))
+            .foregroundStyle(job.isPaused ? .secondary : .primary)
     }
 
-    private var scheduleLine: some View {
-        Text(job.scheduleText)
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
+    /// "Weekdays at 9:00 · in 2h": the next run is orange when overdue.
+    @ViewBuilder private var detail: some View {
+        if let nextLine {
+            let next = Text(nextLine.text).foregroundStyle(nextLine.overdue ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+            Text("\(job.scheduleText) · \(next)").font(.subheadline).foregroundStyle(.secondary)
+        } else {
+            Text(job.scheduleText).font(.subheadline).foregroundStyle(.secondary)
+        }
     }
 
     private var nextLine: (text: String, overdue: Bool)? {
         running ? ("Running now", false) : job.nextRunLine(now: now)
     }
 
-    @ViewBuilder private var nextRunLine: some View {
-        // Always one line tall, so rows keep their height while a value comes and goes.
-        Text(nextLine?.text ?? " ")
-            .font(.footnote)
-            .foregroundStyle(nextLine?.overdue == true ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
-            .lineLimit(1)
-    }
-
     @ViewBuilder private var ageLine: some View {
         if let age {
             Text(age)
-                .font(.footnote)
+                .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
+                .lineLimit(1)
         }
     }
 
@@ -151,15 +152,16 @@ struct CronRow: View {
 /// without moving anything (at any text size).
 struct CronSkeletonRow: View {
     var body: some View {
-        HStack(alignment: .top, spacing: Theme.Spacing.m) {
+        HStack(alignment: .center, spacing: Theme.Spacing.m) {
             RowAvatar(badge: AgentBadge(name: " ", image: nil, color: Color(.systemGray5)))
             VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                Text("Morning briefing").font(.body.weight(.semibold))
-                Text("Weekdays at 9:00").font(.subheadline)
-                Text("Next run in 2h").font(.footnote)
+                HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
+                    Text("Morning briefing").font(.body.weight(.semibold))
+                    Spacer(minLength: 0)
+                    Text("5m ago").font(.subheadline)
+                }
+                Text("Weekdays at 9:00 · in 2h").font(.subheadline)
             }
-            Spacer(minLength: Theme.Spacing.s)
-            Text("5m ago").font(.footnote)
         }
         .padding(.vertical, Theme.Spacing.xs)
         .redacted(reason: .placeholder)

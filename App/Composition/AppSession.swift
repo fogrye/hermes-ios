@@ -38,6 +38,8 @@ final class AppSession {
     /// Stored transcripts of recently seen chats (instant re-open) and the background fill of it.
     let transcripts: TranscriptCache
     let prefetcher: HistoryPrefetcher
+    /// What the running turns this socket sees are doing (the live line of a chat row).
+    let runningTools: RunningTools
     /// The connection as the navigation bars show it (after a short grace delay) and as Settings states it.
     let status = ConnectionStatus()
 
@@ -89,6 +91,8 @@ final class AppSession {
         let transcripts = TranscriptCache()
         self.transcripts = transcripts
         prefetcher = HistoryPrefetcher(dashboard: dashboard, cache: transcripts)
+        let toolsAwaitingInput = awaitingInput
+        runningTools = RunningTools(gateway: gateway, storedID: { toolsAwaitingInput.storedID(forRuntime: $0) })
         let identities = LiveActivityIdentityResolver(chatList: chatList, bots: bots, awaitingInput: awaitingInput)
         self.identities = identities
         let awaitingInput = awaitingInput
@@ -118,8 +122,11 @@ final class AppSession {
         chatList.agentProfiles = { [bots] in bots.bots.filter { !$0.isDefault }.map(\.name) }
         chatList.onSessionsLoaded = { [weak self] sessions in
             guard let self else { return }
-            transcripts.sessionsListed(sessions)
-            prefetcher.prefetch(HistoryPrefetcher.candidates(in: sessions))
+            let changed = transcripts.sessionsListed(sessions)
+            let candidates = HistoryPrefetcher.candidates(in: sessions)
+            // A changed chat that is refetched keeps its old preview until the new one lands; any other drops it.
+            transcripts.previews.reconcile(listed: sessions, dropping: changed.subtracting(candidates.map(\.key)))
+            prefetcher.prefetch(candidates)
         }
         chatList.start()
         awaitingInput.onRequestResolved = { [weak self] in self?.liveActivity.requestResolved(id: $0) }
@@ -131,6 +138,7 @@ final class AppSession {
         }
         liveActivity.start()
         awaitingInput.start()
+        runningTools.start()
         bots.start()
         cron.start()
         let gateway = gateway
@@ -190,6 +198,7 @@ final class AppSession {
         transcripts.removeAll()
         chatList.stop()
         awaitingInput.stop()
+        runningTools.stop()
         bots.stop()
         cron.stop()
         rooms?.stop()
