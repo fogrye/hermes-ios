@@ -30,6 +30,8 @@ struct ChatTranscriptView: View {
     @State private var followsFromOpen = true
     /// Content extends below the viewport (the jump button shows).
     @State private var hasContentBelow = false
+    /// A side answer arrived while the end was out of sight: the jump button carries a badge until the reader gets there.
+    @State private var hasNewCard = false
     /// The user message a send is landing at the top: following the end stops once it gets there. `nil` otherwise.
     @State private var anchorRowID: String?
     @State private var scrollPhase = ScrollPhase.idle
@@ -42,7 +44,7 @@ struct ChatTranscriptView: View {
         content(rows, hasEarlier: model.hasEarlierRows)
             .overlay(alignment: .bottomTrailing) {
                 if ChatFollowRule.showsJumpButton(hasContentBelow: hasContentBelow, isFollowing: isFollowing), !rows.isEmpty {
-                    ScrollToBottomButton(isStreaming: model.isRunning, action: jumpToBottom)
+                    ScrollToBottomButton(isStreaming: model.isRunning, hasNewCard: hasNewCard, action: jumpToBottom)
                         .padding(.trailing, Theme.Spacing.l)
                         .padding(.bottom, Theme.Spacing.s)
                         .transition(.scale(scale: 0.6).combined(with: .opacity))
@@ -50,6 +52,7 @@ struct ChatTranscriptView: View {
             }
             .onChange(of: model.sendCount) { landSentMessage() }
             .onChange(of: model.newestRequestRowID) { _, id in revealRequest(id) }
+            .onChange(of: model.sideCardCount) { old, new in if new > old { noteSideCard() } }
             .onDisappear { tracker.cancelTasks() }
     }
 
@@ -253,7 +256,17 @@ struct ChatTranscriptView: View {
         let next = ChatFollowRule.following(isFollowing, after: event)
         guard next != isFollowing else { return }
         followsFromOpen = false
-        withAnimation(.snappy(duration: 0.2)) { isFollowing = next }
+        withAnimation(.snappy(duration: 0.2)) {
+            isFollowing = next
+            if next { hasNewCard = false }
+        }
+    }
+
+    /// A side answer (`/btw`, `/background`) arrived. While the transcript follows its end the card is in view; otherwise it sits
+    /// below what the reader sees (the card goes under the newest row), and the jump button says so until the end is reached.
+    private func noteSideCard() {
+        guard !isFollowing, !hasNewCard else { return }
+        withAnimation(.snappy(duration: 0.2)) { hasNewCard = true }
     }
 
     // MARK: Landing a send
@@ -339,6 +352,7 @@ struct ChatTranscriptView: View {
         guard let extent = tracker.extent else { return }
         let extends = ChatFollowRule.extendsBelow(distance: extent.distance)
         if extends != hasContentBelow { withAnimation(.snappy(duration: 0.2)) { hasContentBelow = extends } }
+        if !extends, hasNewCard { hasNewCard = false }
     }
 
     // MARK: Paging in older rows

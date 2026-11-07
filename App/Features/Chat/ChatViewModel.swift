@@ -78,6 +78,9 @@ final class ChatViewModel {
     private(set) var hasSentUserMessage = false
     /// The row of the newest approval or clarify card, `nil` while none waits (the transcript scrolls a new one into view).
     private(set) var newestRequestRowID: String?
+    /// How many finished side answers (`/btw`, `/background`) the transcript holds: the view badges the jump button when one
+    /// arrives below the visible part.
+    private(set) var sideCardCount = 0
     /// One-shot error text for a toast (set by failed actions).
     var errorMessage: String?
 
@@ -467,10 +470,12 @@ final class ChatViewModel {
     func transcriptDidChange() {
         // A side task that still runs shows in the strip above the composer (always on screen, with its prompt); its card
         // appears in the transcript with the answer, so one task is never drawn twice.
+        let finishedSide = controls.side.tasks.filter { !$0.isRunning }
         presentation.update(
-            items: transcript.items, answered: answered, sideTasks: controls.side.tasks.filter { !$0.isRunning },
+            items: transcript.items, answered: answered, sideTasks: finishedSide,
             requests: transcript.pendingRequests, display: display, pinsWindow: hasLoadedHistory, isRunning: transcript.isRunning
         )
+        if finishedSide.count != sideCardCount { sideCardCount = finishedSide.count }
         composer.isTurnRunning = transcript.isRunning
         if !composer.hasConversation {
             composer.hasConversation = transcript.items.contains { if case .user = $0 { true } else { false } }

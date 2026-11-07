@@ -69,6 +69,7 @@ struct ChatSideTurnsTests {
         h.model.composer.draft = "/btw which file?"
         h.model.send()
         #expect(await eventually { h.model.controls.side.tasks.first?.taskID == "btw_1" })
+        #expect(h.model.sideCardCount == 0, "a task that still runs is in the strip, not a card")
         let before = h.model.transcript.items.count
 
         h.emit(.sideComplete(SideCompletion(kind: .aside, taskID: "btw_1", question: "which file?", text: "src/main.ts")), runtimeID: "rt-s1")
@@ -78,6 +79,7 @@ struct ChatSideTurnsTests {
         #expect(h.model.isRunning)
         let sideRows = h.model.rows.filter { if case .side = $0 { true } else { false } }
         #expect(sideRows.count == 1)
+        #expect(h.model.sideCardCount == 1, "the view badges the jump button when a card arrives out of sight")
         let index = try #require(h.model.rows.firstIndex { if case .side = $0 { true } else { false } })
         #expect(index > 0, "after the conversation, under the item it was asked at")
     }
