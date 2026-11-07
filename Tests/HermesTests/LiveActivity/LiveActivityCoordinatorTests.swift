@@ -67,6 +67,7 @@ struct LiveActivityCoordinatorTests {
 
         #expect(await eventually { host.activities.isEmpty })
         #expect(host.ended.first?.state.phase == .done)
+        #expect(host.ended.first?.state.step == "Ended", "nothing saw how it ended: not \"Finished\"")
     }
 
     @Test func reconnectKeepsTheActivityOfATurnThatStillRuns() async throws {

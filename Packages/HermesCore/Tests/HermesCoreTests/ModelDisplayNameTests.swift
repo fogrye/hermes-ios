@@ -69,18 +69,19 @@ struct ModelDisplayNameTests {
         #expect(name("claude-sonnet-5[1m]") == "Sonnet 5 1M")
     }
 
-    @Test func pillShowsNameAndSpeedTier() {
+    @Test func pillShowsTheHeaderNameAndASpeedMode() {
         #expect(ModelDisplayName.pillLabel("openai/gpt-5.5", fastMode: true) == "GPT-5.5 · Fast")
         #expect(ModelDisplayName.pillLabel("openai/gpt-5.5", fastMode: true, serviceTier: "ultrafast") == "GPT-5.5 · Ultrafast")
-        #expect(ModelDisplayName.pillLabel("anthropic/claude-opus-4.8-fast") == "Opus 4.8 · Fast")
+        #expect(ModelDisplayName.pillLabel("anthropic/claude-opus-4.8-fast") == "Opus 4.8 Fast")
+        #expect(ModelDisplayName.pillLabel("anthropic/claude-opus-4.8-fast") == name("anthropic/claude-opus-4.8-fast"))
         #expect(ModelDisplayName.pillLabel("openai/gpt-5.5") == "GPT-5.5")
         #expect(ModelDisplayName.pillLabel("") == "No model")
     }
 
     @Test func pillRidesTheSameVariantTagsAsTheCatalogRows() {
-        #expect(ModelDisplayName.pillLabel("gemini-2.5-flash") == "Gemini 2.5 · Flash")
-        #expect(ModelDisplayName.pillLabel("deepseek-v4.1-flash") == "DeepSeek V4.1 · Flash")
-        #expect(ModelDisplayName.pillLabel("qwen3.8-flash") == "Qwen3.8 · Flash")
+        #expect(ModelDisplayName.pillLabel("gemini-2.5-flash") == "Gemini 2.5 Flash")
+        #expect(ModelDisplayName.pillLabel("deepseek-v4.1-flash") == "DeepSeek V4.1 Flash")
+        #expect(ModelDisplayName.pillLabel("qwen3.8-flash") == "Qwen3.8 Flash")
         #expect(ModelDisplayName.pillLabel("gemini-2.5") == "Gemini 2.5")
         #expect(ModelDisplayName.pillLabel("deepseek-v4.1") == "DeepSeek V4.1")
     }
@@ -90,8 +91,8 @@ struct ModelDisplayNameTests {
         #expect(ModelDisplayName.variantTag("Qwen3.6-27B-Q4_K_XL-flash") == "Flash")
         #expect(parts("Qwen3.6-27B-flash-Q4_K_XL") == .init(name: "Qwen3.6 27B", tag: "Flash Q4"))
         #expect(parts("Qwen3.6-27B-Q4_K_XL-flash") == .init(name: "Qwen3.6 27B", tag: "Flash Q4"))
-        #expect(ModelDisplayName.pillLabel("Qwen3.6-27B-flash-Q4_K_XL") == "Qwen3.6 27B · Flash")
-        #expect(ModelDisplayName.pillLabel("Qwen3.6-27B-Q4_K_XL-flash") == "Qwen3.6 27B · Flash")
+        #expect(ModelDisplayName.pillLabel("Qwen3.6-27B-flash-Q4_K_XL") == "Qwen3.6 27B Flash")
+        #expect(ModelDisplayName.pillLabel("Qwen3.6-27B-Q4_K_XL-flash") == "Qwen3.6 27B Flash")
         #expect(parts("Qwen3.6-27B-Q8_0") == .init(name: "Qwen3.6 27B", tag: "Q8"))
         #expect(ModelDisplayName.pillLabel("Qwen3.6-27B-Q8_0") == "Qwen3.6 27B")
     }

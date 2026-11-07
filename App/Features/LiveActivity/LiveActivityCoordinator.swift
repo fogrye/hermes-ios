@@ -392,6 +392,11 @@ final class LiveActivityCoordinator {
             state.step = "Stopped"
             state.symbol = "stop.circle.fill"
             state.excerpt = nil
+        case .ended:
+            state.phase = .done
+            state.step = "Ended"
+            state.symbol = "flag.checkered"
+            state.excerpt = nil
         }
         let linger: TimeInterval = switch (outcome, isActive) {
         case (.failed, _): 300
@@ -488,7 +493,7 @@ extension LiveActivityCoordinator {
         for (runtime, turn) in tracker.turns {
             guard let stored = storedID(of: runtime) else {
                 // Unknown to the server's list too: gone.
-                handle(tracker.finish(runtime, .done(excerpt: nil)))
+                handle(tracker.finish(runtime, .ended))
                 continue
             }
             await prepareIdentity(stored)
@@ -500,7 +505,7 @@ extension LiveActivityCoordinator {
                 publish(runtime, force: true)
             } else {
                 _ = turn
-                handle(tracker.finish(runtime, .done(excerpt: nil)))
+                handle(tracker.finish(runtime, .ended))
             }
         }
     }
@@ -521,8 +526,8 @@ extension LiveActivityCoordinator {
                   live.running || !live.openRequests.isEmpty else {
                 var final = activity.state
                 final.phase = .done
-                final.step = "Finished"
-                final.symbol = "checkmark.circle.fill"
+                final.step = "Ended"
+                final.symbol = "flag.checkered"
                 final.request = nil
                 final.notice = nil
                 final.duration = max(now().timeIntervalSince(activity.attributes.startedAt), 0)

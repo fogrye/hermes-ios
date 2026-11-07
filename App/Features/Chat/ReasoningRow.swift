@@ -56,20 +56,25 @@ struct ReasoningRow: View, Equatable {
         .animation(.smooth(duration: 0.25), value: showsBody)
     }
 
+    /// "Thinking 0:12" turns into "Thought for 12s" at once: the two labels have different widths, and cross-fading
+    /// them draws both on top of each other for a few frames.
     @ViewBuilder
     private var title: some View {
-        if block.isStreaming {
-            ShimmerText("Thinking")
-            if let start = block.startedAt {
-                TimelineView(.periodic(from: start, by: 1)) { context in
-                    Text(ChatFormat.elapsed(context.date.timeIntervalSince(start)))
-                        .monospacedDigit()
-                        .font(.footnote)
+        Group {
+            if block.isStreaming {
+                ShimmerText("Thinking")
+                if let start = block.startedAt {
+                    TimelineView(.periodic(from: start, by: 1)) { context in
+                        Text(ChatFormat.elapsed(context.date.timeIntervalSince(start)))
+                            .monospacedDigit()
+                            .font(.footnote)
+                    }
                 }
+            } else {
+                Text(ChatFormat.reasoningTitle(isStreaming: false, duration: block.duration))
             }
-        } else {
-            Text(ChatFormat.reasoningTitle(isStreaming: false, duration: block.duration))
         }
+        .transaction(value: block.isStreaming) { $0.animation = nil }
     }
 
     /// About six lines pinned to the newest text. The text lays out at its full height and the frame clips it from the

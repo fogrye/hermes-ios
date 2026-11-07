@@ -46,21 +46,16 @@ public enum ModelDisplayName {
         splitTrailingTags(baseID(model)).variant
     }
 
-    /// Composer model-pill label: the name plus a speed or variant tag when one applies ("GPT-5.5 · Fast"). The reasoning
-    /// level has its own pill.
+    /// Composer model-pill label: the name as `displayName` writes it, without quant and window tags ("Opus 4.8 Fast", so
+    /// the pill and the header never differ for the same model), and a speed mode the user switched on as a
+    /// separate part ("GPT-5.5 · Fast"). The reasoning level has its own pill.
     public static func pillLabel(_ model: String, fastMode: Bool = false, serviceTier: String? = nil) -> String {
         let name = parts(model).name
-        let tag: String
-        if model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            tag = ""
-        } else if serviceTier == "ultrafast" {
-            tag = "Ultrafast"
-        } else if fastMode {
-            tag = "Fast"
-        } else {
-            tag = variantTag(model)
-        }
-        return tag.isEmpty ? name : "\(name) · \(tag)"
+        if model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return name }
+        if serviceTier == "ultrafast" { return "\(name) · Ultrafast" }
+        if fastMode, variantTag(model) != "Fast" { return "\(name) · Fast" }
+        let tag = variantTag(model)
+        return tag.isEmpty ? name : "\(name) \(tag)"
     }
 
     /// The id without its provider prefix ("anthropic/claude-opus-4.6" → "claude-opus-4.6").

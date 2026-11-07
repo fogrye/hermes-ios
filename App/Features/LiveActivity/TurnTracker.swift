@@ -19,6 +19,9 @@ nonisolated struct TurnTracker {
         case done(excerpt: String?)
         case failed(message: String?)
         case stopped
+        /// The turn is over but nothing saw how it ended: the socket was away (a server that restarted kills its turns
+        /// without a word), and `session.resume` only says that nothing runs. Neither "Finished" nor "Failed".
+        case ended
     }
 
     struct Turn: Equatable {

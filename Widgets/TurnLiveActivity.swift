@@ -126,7 +126,9 @@ struct TurnHeaderText: View {
                 Text(Self.waitingLine(state, request))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.orange)
-                    .lineLimit(1)
+                    // The flagged reason can be long ("… world/other-writable permissions"): two lines, not "world/ot…".
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             } else {
                 Text(state.agentName)
                     .font(.caption)

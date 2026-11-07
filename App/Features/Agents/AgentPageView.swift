@@ -104,6 +104,7 @@ struct AgentPageView: View {
             TextField("Name", text: $newSectionName)
             Button("Cancel", role: .cancel) {}
             Button("Create") { Task { await model.createSectionAndFile(named: newSectionName) } }
+                .disabled(newSectionName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
         .accessibilityIdentifier("agent.page")
     }
