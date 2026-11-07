@@ -52,6 +52,8 @@ struct ProjectDetailView: View {
     @State private var confirmingDelete = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openChat) private var openChat
+    @Environment(\.openFiles) private var openFiles
+    @Environment(\.filesStore) private var filesStore
 
     init(projectID: String, session: AppSession) {
         self.projectID = projectID
@@ -119,6 +121,12 @@ struct ProjectDetailView: View {
                         openChat(.newChat(profile: ref.profile, workspace: workspace))
                     }
                     .accessibilityIdentifier("project.newChat")
+                }
+                if filesStore != nil, let folder = project.workingDirectory {
+                    Button("Files", systemImage: "folder") {
+                        openFiles(FilesLaunch(start: .folder(folder), profile: ref.profile, workingFolder: folder))
+                    }
+                    .accessibilityIdentifier("project.files")
                 }
             } header: {
                 header(project, isDefault: isDefault)

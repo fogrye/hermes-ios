@@ -1,9 +1,15 @@
 import Foundation
 
 extension ChatViewModel {
-    /// The file browser as this chat opens it: in the agent's default folder (`workingFolder` and `start: .folder(…)` once the
-    /// chat's own folder is known to the screen), with a way to put `@file:` / `@folder:` references into this chat's composer.
+    /// The file browser as this chat opens it: in the chat's own folder (the session's cwd, or where a new chat starts), else in
+    /// the agent's default folder, with a way to put `@file:` / `@folder:` references into this chat's composer.
     var filesLaunch: FilesLaunch {
-        FilesLaunch(start: .profileDefault, profile: target.profile, mention: { [composer] reference in composer.mention(reference) })
+        let cwd = workspace.info?.folder ?? target.newChatWorkspace?.cwd
+        return FilesLaunch(
+            start: cwd.map(FilesStart.folder) ?? .profileDefault,
+            profile: target.profile,
+            workingFolder: cwd,
+            mention: { [composer] reference in composer.mention(reference) }
+        )
     }
 }
