@@ -79,24 +79,30 @@ extension GatewayClient {
 
     // MARK: Slash commands and `@` references
 
-    private static func scope(runtimeID: String?, profile: String?) -> [String: JSONValue] {
+    private static func scope(runtimeID: String?, profile: String?, cwd: String? = nil) -> [String: JSONValue] {
         if let runtimeID { return ["session_id": .string(runtimeID)] }
-        if let profile { return ["profile": .string(profile)] }
-        return [:]
+        var params: [String: JSONValue] = [:]
+        if let profile { params["profile"] = .string(profile) }
+        // A chat's own folder is deliberate (`cwd_explicit`): the server would otherwise let the profile's `terminal.cwd` win.
+        if let cwd, !cwd.isEmpty {
+            params["cwd"] = .string(cwd)
+            params["cwd_explicit"] = .bool(true)
+        }
+        return params
     }
 
     public func commandCatalog(runtimeID: String?, profile: String?) async throws -> CommandCatalog {
         CommandCatalog(json: try await call("commands.catalog", .object(Self.scope(runtimeID: runtimeID, profile: profile))))
     }
 
-    public func completeSlash(text: String, runtimeID: String?, profile: String?) async throws -> SlashCompletions {
-        var params = Self.scope(runtimeID: runtimeID, profile: profile)
+    public func completeSlash(text: String, runtimeID: String?, profile: String?, cwd: String?) async throws -> SlashCompletions {
+        var params = Self.scope(runtimeID: runtimeID, profile: profile, cwd: cwd)
         params["text"] = .string(text)
         return SlashCompletions(json: try await call("complete.slash", .object(params)))
     }
 
-    public func completePath(word: String, runtimeID: String?, profile: String?) async throws -> [PathSuggestion] {
-        var params = Self.scope(runtimeID: runtimeID, profile: profile)
+    public func completePath(word: String, runtimeID: String?, profile: String?, cwd: String?) async throws -> [PathSuggestion] {
+        var params = Self.scope(runtimeID: runtimeID, profile: profile, cwd: cwd)
         params["word"] = .string(word)
         let result = try await call("complete.path", .object(params))
         return (result["items"]?.arrayValue ?? []).compactMap(PathSuggestion.init(json:))

@@ -115,7 +115,7 @@ struct ProjectChatsView: View {
             session: chat, now: now, agent: session.bots.avatarBadge(forProfile: chat.profile),
             awaitingInput: awaitingInput?.isAwaiting(chat.id) ?? false,
             isWorking: awaitingInput?.isWorking(chat.id, serverActive: chat.isActive) ?? chat.isActive,
-            forkParentTitle: forkTitle, last: previews?.preview(for: chat.key), tools: runningTools, shapes: shapes,
+            forkParentTitle: forkTitle, last: previews?.preview(for: chat.key), workspace: nil, tools: runningTools, shapes: shapes,
             loadsMore: false, canMove: true, model: chatList, renaming: $renaming, deleting: $deleting, moving: $moving
         )
         .equatable()

@@ -82,7 +82,7 @@ private struct ReasoningMenu: View {
     }
 }
 
-private extension View {
+extension View {
     func pillStyle() -> some View {
         font(.footnote)
             .foregroundStyle(.secondary)

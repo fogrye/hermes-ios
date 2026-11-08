@@ -1,5 +1,6 @@
 import HermesChat
 import HermesCore
+import HermesMarkdownUI
 import SwiftUI
 
 /// The formatted ARGUMENTS / RESULT of an expanded tool row, formatted once per value (a running tool re-renders
@@ -31,6 +32,13 @@ struct ToolRow: View, Equatable {
 
     @State private var memo = ToolPayloadMemo()
     @ScaledMetric(relativeTo: .subheadline) private var glyphWidth: CGFloat = 18
+    @Environment(\.chatFiles) private var chatFiles
+
+    /// The files and folders this call names that the chat can open (empty where the dashboard cannot browse files).
+    private var openable: [MarkdownFileTarget] {
+        guard let chatFiles else { return [] }
+        return ToolPresentation.files(of: tool).compactMap(chatFiles.target(for:))
+    }
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.tool == rhs.tool && lhs.isExpanded == rhs.isExpanded
@@ -38,6 +46,7 @@ struct ToolRow: View, Equatable {
 
     var body: some View {
         let description = ToolPresentation.describe(tool)
+        let files = openable
         let arguments = isExpanded ? memo.argumentsText(tool.arguments) : nil
         let result = isExpanded ? memo.resultText(tool.result) : nil
         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
@@ -63,6 +72,9 @@ struct ToolRow: View, Equatable {
             .buttonStyle(.plain)
             .contextMenu {
                 Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = description.title }
+                ForEach(files, id: \.path) { target in
+                    Button(Self.openTitle(target), systemImage: target.isFolder ? "folder" : "doc.text") { chatFiles?.open(target) }
+                }
                 if tool.result != nil {
                     // Formatted on tap, in full (the on-screen section is clipped).
                     Button("Copy result", systemImage: "doc.on.clipboard") {
@@ -84,7 +96,18 @@ struct ToolRow: View, Equatable {
 
             if isExpanded {
                 VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-                    if let detail = description.detail, arguments == nil {
+                    ForEach(files, id: \.path) { target in
+                        Button { chatFiles?.open(target) } label: {
+                            Label(Self.openTitle(target), systemImage: target.isFolder ? "folder" : "doc.text")
+                                .font(.caption.weight(.medium))
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.tint)
+                        .accessibilityIdentifier("chat.tool.open")
+                    }
+                    if let detail = description.detail, arguments == nil, files.isEmpty {
                         Text(detail).font(.caption).foregroundStyle(.secondary)
                     }
                     if let arguments { PayloadSection(title: "ARGUMENTS", text: arguments) }
@@ -98,6 +121,12 @@ struct ToolRow: View, Equatable {
             }
         }
         .animation(.smooth(duration: 0.25), value: isExpanded)
+    }
+
+    /// "Open retry.py", "Open src/".
+    nonisolated static func openTitle(_ target: MarkdownFileTarget) -> String {
+        let name = FilePaths.name(of: target.path)
+        return "Open \(name)" + (target.isFolder ? "/" : "")
     }
 
     @ViewBuilder

@@ -9,6 +9,9 @@ struct ComposerView: View {
     @Bindable var model: ComposerViewModel
     let controls: ChatControlState
     let actions: ComposerActions
+    /// The chat's project and branch (a pill beside the model pill) and "Files in <project>" in the "+" menu; `nil` for a
+    /// composer that has no workspace.
+    var workspace: ComposerWorkspace?
 
     @FocusState private var isFocused: Bool
     @State private var showsPhotoPicker = false
@@ -60,9 +63,16 @@ struct ComposerView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             VStack(spacing: Theme.Spacing.s) {
-                if let modelControls = model.modelControls, model.dictationState == .idle {
-                    ModelPills(controls: modelControls, onOpenPicker: { showsModelPicker = true })
-                        .padding(.horizontal, Theme.Spacing.xs)
+                if model.dictationState == .idle, model.modelControls != nil || workspace?.isVisible == true {
+                    HStack(spacing: Theme.Spacing.xs) {
+                        if let workspace, workspace.isVisible { WorkspacePill(workspace: workspace) }
+                        if let modelControls = model.modelControls {
+                            ModelPills(controls: modelControls, onOpenPicker: { showsModelPicker = true })
+                        } else {
+                            Spacer(minLength: 0)
+                        }
+                    }
+                    .padding(.horizontal, Theme.Spacing.xs)
                 }
                 if !model.attachments.isEmpty || model.loadingAttachmentCount > 0 {
                     AttachmentStrip(
@@ -167,11 +177,15 @@ struct ComposerView: View {
 
     private var attachMenu: some View {
         Menu {
+            if let workspace, let browse = workspace.browse, let title = workspace.browseTitle {
+                Button(title, systemImage: "folder.badge.gearshape", action: browse)
+                    .accessibilityIdentifier("composer.attach.project")
+            }
             Button("Photo Library", systemImage: "photo.on.rectangle") { showsPhotoPicker = true }
             if CameraPicker.isAvailable {
                 Button("Camera", systemImage: "camera") { showsCamera = true }
             }
-            Button("Files", systemImage: "folder") { showsFileImporter = true }
+            Button("Choose File", systemImage: "doc") { showsFileImporter = true }
         } label: {
             Image(systemName: "plus")
                 .font(.system(size: 17, weight: .semibold))

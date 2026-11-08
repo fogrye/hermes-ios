@@ -6,6 +6,8 @@ import Observation
 enum FilesStart: Hashable {
     /// A folder the caller knows (the chat's working folder, a project's folder).
     case folder(String)
+    /// A file the caller knows (a path in a reply, a tool row): the browser opens on its folder with the file's screen on top.
+    case file(String)
     /// The agent's default working folder (`/api/fs/default-cwd`), clamped to the server's managed root.
     case profileDefault
 }
@@ -104,6 +106,7 @@ final class FilesStore {
     func knownStart(_ start: FilesStart, profile: String?) -> String? {
         switch start {
         case let .folder(path): path
+        case let .file(path): FilePaths.parent(of: path)
         case .profileDefault: startStore.load()?[profile ?? ""]
         }
     }
@@ -121,6 +124,8 @@ final class FilesStore {
         switch start {
         case let .folder(path):
             wanted = path
+        case let .file(path):
+            wanted = FilePaths.parent(of: path)
         case .profileDefault:
             let cwd = try? await service.defaultDirectory(profile: profile)
             // A hosted install keeps agents' folders and the browser's root apart: the default folder may be outside it.
@@ -133,10 +138,20 @@ final class FilesStore {
         } catch let error as FilesError where wanted != nil && Self.isFolderUnavailable(error) {
             let listing = try await list(path: nil)
             // The agent's default folder is normally outside a hosted install's root: that is not worth a note.
-            guard case .folder = start else { return ResolvedStart(folder: listing.path, note: nil) }
-            let note = "\(FilePaths.name(of: wanted ?? "")) isn't available here. Showing \(FilePaths.name(of: listing.path))."
+            if case .profileDefault = start { return ResolvedStart(folder: listing.path, note: nil) }
+            let asked: String
+            if case let .file(path) = start { asked = path } else { asked = wanted ?? "" }
+            let note = "\(FilePaths.name(of: asked)) isn't available here. Showing \(FilePaths.name(of: listing.path))."
             return ResolvedStart(folder: listing.path, note: note)
         }
+    }
+
+    /// The entry a listed folder holds for `path`, found by name in its parent's cached listing (`nil` when the parent was
+    /// never listed or does not hold it).
+    func cachedEntry(forPath path: String) -> FileEntry? {
+        guard let parent = FilePaths.parent(of: path), let listing = cachedListing(parent) else { return nil }
+        let name = FilePaths.name(of: path)
+        return listing.entries.first { $0.name == name }
     }
 
     private func rememberStart(_ folder: String, profile: String?) {

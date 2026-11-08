@@ -23,7 +23,7 @@ struct ChatWorkspace: Hashable, Sendable {
 }
 
 /// What a chat's header chip says: the project the chat's folder belongs to and the branch it is on.
-struct ChatWorkspaceInfo: Hashable, Sendable {
+nonisolated struct ChatWorkspaceInfo: Hashable, Sendable {
     var projectID: String
     var name: String
     var color: String?

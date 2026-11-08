@@ -17,6 +17,10 @@ struct FilesSheet: View {
         self.launch = launch
         self.store = store
         let navigator = FilesNavigator(root: store.knownStart(launch.start, profile: launch.profile))
+        // A file whose folder was listed before opens in the first frame, on top of that folder.
+        if case let .file(path) = launch.start, let entry = store.cachedEntry(forPath: path), entry.kind.preview != .quickLook {
+            navigator.path = [entry.isDirectory ? .folder(entry.path) : .file(entry)]
+        }
         _navigator = State(initialValue: navigator)
         _session = State(initialValue: FilesSession(store: store, navigator: navigator, launch: launch, dismiss: {}))
     }
@@ -38,7 +42,11 @@ struct FilesSheet: View {
         .toast($navigator.toast)
         .task {
             session.dismiss = { dismiss() }
-            await resolveStart()
+            if case let .file(path) = launch.start {
+                await showFile(at: path)
+            } else {
+                await resolveStart()
+            }
         }
         .accessibilityIdentifier("files.sheet")
     }
@@ -50,6 +58,32 @@ struct FilesSheet: View {
                 .id(folder)
         } else {
             StartingView(failure: startFailure, retry: { Task { await resolveStart() } }, close: { dismiss() })
+        }
+    }
+
+    /// Opens the folder of `path` and the file on top of it. A picture, PDF or other Quick Look file opens in Quick Look over
+    /// its folder; a file the folder does not hold says so.
+    private func showFile(at path: String) async {
+        guard navigator.path.isEmpty else { return }
+        startFailure = nil
+        do {
+            let resolved = try await store.resolve(launch.start, profile: launch.profile)
+            if navigator.root.map({ !FilePaths.isSame($0, resolved.folder) }) ?? true {
+                navigator.setRoot(resolved.folder, note: resolved.note)
+            }
+            guard let entry = store.cachedEntry(forPath: path) else {
+                if resolved.note == nil { navigator.toast = .info("\(FilePaths.name(of: path)) isn't in this folder.") }
+                return
+            }
+            if entry.kind.preview == .quickLook {
+                await FileActions(store: store) { navigator.toast = .error($0) }.quickLook(entry)
+            } else {
+                withTransaction(Transaction(animation: nil)) { navigator.open(entry) }
+            }
+        } catch is CancellationError {
+            return
+        } catch {
+            startFailure = FilesErrorText.describe(error)
         }
     }
 

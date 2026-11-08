@@ -19,18 +19,18 @@ public struct MarkdownFileTarget: Hashable, Sendable {
 /// What a chat's replies do with file paths: which inline code spans are a file, and what tapping one does. The renderer
 /// knows nothing about folders or servers; the host decides (it knows the chat's working folder). Without a value in the
 /// environment nothing is linked.
-public struct MarkdownFileLinks: Equatable, Sendable {
+public struct MarkdownFileLinks: Equatable {
     /// Identity for equality (the chat's working folder): the closures change only when this does, so a re-created value
     /// does not re-render every paragraph.
     public var identity: String
     /// The target for the text of an inline code span, or `nil` when it is not a path.
-    public var resolve: @Sendable (String) -> MarkdownFileTarget?
-    public var open: @MainActor @Sendable (MarkdownFileTarget) -> Void
+    public var resolve: (String) -> MarkdownFileTarget?
+    public var open: @MainActor (MarkdownFileTarget) -> Void
 
     public init(
         identity: String,
-        resolve: @escaping @Sendable (String) -> MarkdownFileTarget?,
-        open: @escaping @MainActor @Sendable (MarkdownFileTarget) -> Void
+        resolve: @escaping (String) -> MarkdownFileTarget?,
+        open: @escaping @MainActor (MarkdownFileTarget) -> Void
     ) {
         self.identity = identity
         self.resolve = resolve

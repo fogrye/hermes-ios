@@ -36,7 +36,8 @@ struct ChatListView: View {
                 prompt: "Search sessions"
             )
             .onChange(of: model.searchRequests) { isSearching = true }
-            .toolbar { groupingMenu }
+            .toolbar { projectsButton }
+            .safeAreaInset(edge: .top, spacing: 0) { groupingControl }
             .overlay(alignment: .bottomTrailing) { newChatButton }
             .contentMargins(.bottom, 72, for: .scrollContent)
             .task { await model.revalidate() }
@@ -82,27 +83,33 @@ struct ChatListView: View {
 
     // MARK: Toolbar
 
-    /// "Group by" (Date / Project, remembered). Withdrawn on a host without projects.
-    @ToolbarContentBuilder private var groupingMenu: some ToolbarContent {
+    /// The Projects screen (stored projects, New Project, repositories on the host). Withdrawn on a host without projects.
+    @ToolbarContentBuilder private var projectsButton: some ToolbarContent {
         if projects.isSupported {
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Picker("Group by", selection: $projects.grouping) {
-                        Label("Date", systemImage: "calendar").tag(ChatGrouping.date)
-                            .accessibilityIdentifier("chats.group.date")
-                        Label("Project", systemImage: "folder").tag(ChatGrouping.project)
-                            .accessibilityIdentifier("chats.group.project")
-                    }
-                    .pickerStyle(.inline)
-                    Divider()
-                    Button("Projects", systemImage: "folder.badge.gearshape") { openProject(.projects) }
-                        .accessibilityIdentifier("chats.projects")
-                } label: {
-                    Image(systemName: "line.3.horizontal.decrease")
+                Button { openProject(.projects) } label: {
+                    Image(systemName: "folder")
                 }
-                .accessibilityLabel("List options")
-                .accessibilityIdentifier("chats.menu")
+                .accessibilityLabel("Projects")
+                .accessibilityIdentifier("chats.projects")
             }
+        }
+    }
+
+    /// "Date | Projects": how the list is grouped, as a segmented control in reach instead of a menu item. It exists whenever the
+    /// account has a project (known in the first frame from the cached tree) and never while a search shows its flat result.
+    @ViewBuilder private var groupingControl: some View {
+        if projects.hasProjects, !model.isSearching {
+            Picker("Group by", selection: $projects.grouping) {
+                Text("Date").tag(ChatGrouping.date)
+                    .accessibilityIdentifier("chats.group.date")
+                Text("Projects").tag(ChatGrouping.project)
+                    .accessibilityIdentifier("chats.group.project")
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, Theme.Spacing.l)
+            .padding(.vertical, Theme.Spacing.xs)
+            .accessibilityIdentifier("chats.group")
         }
     }
 
@@ -271,7 +278,9 @@ struct ChatListView: View {
             awaitingInput: awaitingInput?.isAwaiting(session.id) ?? false,
             isWorking: awaitingInput?.isWorking(session.id, serverActive: session.isActive) ?? session.isActive,
             forkParentTitle: forkParentTitle,
-            last: previews?.preview(for: session.key), tools: runningTools, shapes: shapes, loadsMore: loadsMore,
+            last: previews?.preview(for: session.key),
+            workspace: groupsByProject ? nil : projects.workspaceInfo(for: session),
+            tools: runningTools, shapes: shapes, loadsMore: loadsMore,
             canMove: projects.isSupported,
             model: model, renaming: $renaming, deleting: $deleting, moving: $moving
         )
@@ -306,6 +315,8 @@ struct SessionListRow: View, Equatable {
     let forkParentTitle: String?
     /// The last message of the chat when its transcript is cached.
     let last: ChatPreview?
+    /// The project and branch the chat runs in (the date-grouped list only), drawn under the preview.
+    let workspace: ChatWorkspaceInfo?
     /// What running turns do (the live line): a stable reference, read by the row only while the chat is active.
     let tools: RunningTools?
     /// Keeps the row's line counts while it is on screen (a reference, not part of what the row shows).
@@ -323,11 +334,11 @@ struct SessionListRow: View, Equatable {
         lhs.loadsMore == rhs.loadsMore && lhs.canMove == rhs.canMove
             && SessionRow(
                 session: lhs.session, now: lhs.now, agent: lhs.agent, awaitingInput: lhs.awaitingInput, isWorking: lhs.isWorking,
-                forkParentTitle: lhs.forkParentTitle, last: lhs.last
+                forkParentTitle: lhs.forkParentTitle, last: lhs.last, workspace: lhs.workspace
             )
             == SessionRow(
                 session: rhs.session, now: rhs.now, agent: rhs.agent, awaitingInput: rhs.awaitingInput, isWorking: rhs.isWorking,
-                forkParentTitle: rhs.forkParentTitle, last: rhs.last
+                forkParentTitle: rhs.forkParentTitle, last: rhs.last, workspace: rhs.workspace
             )
     }
 
@@ -335,7 +346,7 @@ struct SessionListRow: View, Equatable {
         NavigationLink(value: ChatTarget.session(session)) {
             SessionRow(
                 session: session, now: now, agent: agent, awaitingInput: awaitingInput, isWorking: isWorking,
-                forkParentTitle: forkParentTitle, last: last,
+                forkParentTitle: forkParentTitle, last: last, workspace: workspace,
                 tools: tools, shapes: shapes
             )
         }

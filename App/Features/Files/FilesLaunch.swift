@@ -13,11 +13,21 @@ struct FilesLaunch: Identifiable {
     var workingFolder: String?
     /// Puts a `@file:` / `@folder:` reference into the chat's composer; `nil` outside a chat (the menu item is not offered).
     var mention: ((String) -> Void)?
+    /// The composer's "Files in <project>": a tap on a file is the choice (it is mentioned and the browser closes), folders open
+    /// as usual and the folder on screen can be chosen from the bar at the bottom.
+    var picksMention: Bool
 
-    init(start: FilesStart, profile: String? = nil, workingFolder: String? = nil, mention: ((String) -> Void)? = nil) {
+    init(
+        start: FilesStart,
+        profile: String? = nil,
+        workingFolder: String? = nil,
+        picksMention: Bool = false,
+        mention: ((String) -> Void)? = nil
+    ) {
         self.start = start
         self.profile = profile
         self.workingFolder = workingFolder
+        self.picksMention = picksMention
         self.mention = mention
     }
 }
@@ -108,6 +118,9 @@ final class FilesSession {
 
     var canMention: Bool { launch.mention != nil }
 
+    /// A tap on a file is the choice (the composer's "Files in <project>").
+    var picksMention: Bool { launch.mention != nil && launch.picksMention }
+
     /// The folder the browser opened on is refused by the server (gone, outside the shared root): start again at the server's
     /// own default folder and say so.
     func rootUnavailable(requested: String) {
@@ -123,6 +136,13 @@ final class FilesSession {
     func mention(_ entry: FileEntry) {
         let folder = launch.workingFolder.map(store.canonicalPath)
         launch.mention?(FileReference.mention(path: entry.path, isDirectory: entry.isDirectory, relativeTo: folder))
+        dismiss()
+    }
+
+    /// The folder on screen is the choice.
+    func mention(folder path: String) {
+        let working = launch.workingFolder.map(store.canonicalPath)
+        launch.mention?(FileReference.mention(path: path, isDirectory: true, relativeTo: working))
         dismiss()
     }
 }

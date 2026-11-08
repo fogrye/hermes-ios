@@ -28,7 +28,7 @@ struct FolderView: View {
             .navigationTitle(model.title)
             .navigationBarTitleDisplayMode(.inline)
             .safeAreaInset(edge: .top, spacing: 0) { pathBar }
-            .safeAreaInset(edge: .bottom, spacing: 0) { uploadBar }
+            .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
             .searchable(text: $model.query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Filter this folder")
             .toolbar { toolbar }
             .task { await model.revalidate() }
@@ -156,6 +156,26 @@ struct FolderView: View {
         }
     }
 
+    /// The composer's "Files in <project>": the folder on screen can be the choice too.
+    @ViewBuilder private var bottomBar: some View {
+        VStack(spacing: 0) {
+            uploadBar
+            if session?.picksMention == true {
+                Button {
+                    session?.mention(folder: model.path)
+                } label: {
+                    Label("Mention This Folder", systemImage: "at")
+                        .font(.body.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.glass)
+                .padding(.horizontal, Theme.Spacing.l)
+                .padding(.vertical, Theme.Spacing.s)
+                .accessibilityIdentifier("files.mention.folder")
+            }
+        }
+    }
+
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         if isRoot {
             ToolbarItem(placement: .topBarLeading) {
@@ -195,6 +215,10 @@ struct FolderView: View {
 
     private func open(_ entry: FileEntry) {
         guard let session else { return }
+        if session.picksMention, !entry.isDirectory {
+            session.mention(entry)
+            return
+        }
         switch entry.kind.preview {
         case .quickLook:
             if session.store.isDownloading(entry.path) {

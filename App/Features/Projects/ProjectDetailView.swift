@@ -54,6 +54,7 @@ struct ProjectDetailView: View {
     @Environment(\.openChat) private var openChat
     @Environment(\.openFiles) private var openFiles
     @Environment(\.filesStore) private var filesStore
+    @Environment(\.chatPreviews) private var previews
 
     init(projectID: String, session: AppSession) {
         self.projectID = projectID
@@ -109,13 +110,6 @@ struct ProjectDetailView: View {
         let isDefault = projects.lists[ProjectsModel.key(ref.profile)]?.activeID == project.id
         return List {
             Section {
-                if let nodeID = projects.nodeID(of: project) {
-                    NavigationLink(value: ProjectRoute.chats(nodeID: nodeID)) {
-                        Label("Chats", systemImage: "bubble.left.and.bubble.right")
-                            .badge(projects.chatCount(of: project))
-                    }
-                    .accessibilityIdentifier("project.chats.link")
-                }
                 if !project.archived, let workspace = projects.workspace(of: project, folder: nil) {
                     Button("New Chat Here", systemImage: "square.and.pencil") {
                         openChat(.newChat(profile: ref.profile, workspace: workspace))
@@ -128,9 +122,17 @@ struct ProjectDetailView: View {
                     }
                     .accessibilityIdentifier("project.files")
                 }
+                if let nodeID = projects.nodeID(of: project) {
+                    NavigationLink(value: ProjectRoute.chats(nodeID: nodeID)) {
+                        Label("All Chats", systemImage: "bubble.left.and.bubble.right")
+                            .badge(projects.chatCount(of: project))
+                    }
+                    .accessibilityIdentifier("project.chats.link")
+                }
             } header: {
                 header(project, isDefault: isDefault)
             }
+            recentSection(project)
             foldersSection(project)
             if projects.isGit(project) { worktreesSection(ref) }
             actionsSection(ref, isDefault: isDefault)
@@ -163,6 +165,27 @@ struct ProjectDetailView: View {
         .foregroundStyle(.primary)
         .textCase(nil)
         .padding(.bottom, Theme.Spacing.s)
+    }
+
+    /// The project's newest chats (from the project tree, known in the first frame): what the page is for, before its folders and
+    /// settings. A tap opens the chat.
+    @ViewBuilder private func recentSection(_ project: ProjectInfo) -> some View {
+        let recent = ProjectHome.recentChats(projects.nodeID(of: project).map { projects.chats(inNode: $0, rows: []) } ?? [])
+        if !recent.isEmpty {
+            Section {
+                ForEach(recent, id: \.key) { chat in
+                    NavigationLink(value: ChatTarget.session(chat)) {
+                        SessionRow(
+                            session: chat, now: Date(), agent: session.bots.avatarBadge(forProfile: chat.profile),
+                            last: previews?.preview(for: chat.key)
+                        )
+                    }
+                    .accessibilityIdentifier("project.recent.\(chat.id)")
+                }
+            } header: {
+                Text("Recent").contentListHeader()
+            }
+        }
     }
 
     private func foldersSection(_ project: ProjectInfo) -> some View {

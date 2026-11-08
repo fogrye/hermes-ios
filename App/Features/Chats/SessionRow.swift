@@ -54,6 +54,8 @@ struct SessionRowShape: Equatable {
     var title = 1
     /// Lines under the title; 0 for a row with nothing to say there (its marks then sit on the title's line).
     var subtitle = 0
+    /// 1 for a row that names the project and branch it runs in (a line of its own under the preview), else 0.
+    var meta = 0
 }
 
 /// One row of the chat list, laid out like Messages: the agent's avatar with the chat's status on it, the title with the
@@ -73,6 +75,9 @@ struct SessionRow: View, Equatable {
     var forkParentTitle: String?
     /// The last message of the chat, when its transcript has been fetched (`ChatPreviewStore`).
     var last: ChatPreview?
+    /// The project and branch the chat runs in, drawn as a small line under the preview; `nil` for a chat with none (Home, a
+    /// folder no project owns) and in the project-grouped list, whose headers say it.
+    var workspace: ChatWorkspaceInfo?
     /// What the running turns do. Read in the body only for a row the server calls active, so only those rows follow its
     /// changes; not part of equality (a reference).
     var tools: RunningTools?
@@ -86,7 +91,7 @@ struct SessionRow: View, Equatable {
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.session == rhs.session && lhs.agent == rhs.agent && lhs.age == rhs.age && lhs.awaitingInput == rhs.awaitingInput
             && lhs.isWorking == rhs.isWorking
-            && lhs.forkParentTitle == rhs.forkParentTitle && lhs.last == rhs.last
+            && lhs.forkParentTitle == rhs.forkParentTitle && lhs.last == rhs.last && lhs.workspace == rhs.workspace
     }
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -126,6 +131,7 @@ struct SessionRow: View, Equatable {
                     VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                         title.lineLimit(shape.title, reservesSpace: true)
                         if shape.subtitle > 0 { subtitle(preview, live: live, lines: shape.subtitle) }
+                        if shape.meta > 0, let workspace { workspaceLine(workspace) }
                     }
                 }
             } else {
@@ -146,6 +152,7 @@ struct SessionRow: View, Equatable {
                                 if hasMarks { marks.frame(height: lineHeight) }
                             }
                         }
+                        if shape.meta > 0, let workspace { workspaceLine(workspace) }
                     }
                 }
             }
@@ -180,7 +187,7 @@ struct SessionRow: View, Equatable {
         if awaitingInput || live != nil { subtitle = max(subtitle, 1) }
         let title = isLargeText
             ? RowText.lines(session.displayTitle, font: RowText.body(weight: .semibold), width: RowText.rowWidth, limit: 3) : 1
-        return SessionRowShape(title: max(title, 1), subtitle: subtitle)
+        return SessionRowShape(title: max(title, 1), subtitle: subtitle, meta: workspace == nil ? 0 : 1)
     }
 
     /// The width the second line has: the row beside the avatar, less the marks on its trailing edge.
@@ -269,6 +276,26 @@ struct SessionRow: View, Equatable {
         forkParentTitle.map { "Forked from \($0)" } ?? "Forked chat"
     }
 
+    /// "Beacon · feature/retry": the project's glyph in its colour, then its name and the branch, in the smallest text the row
+    /// has. The row reserves the line from its first frame (`SessionRowShape.meta`).
+    private func workspaceLine(_ info: ChatWorkspaceInfo) -> some View {
+        HStack(spacing: Theme.Spacing.xs) {
+            Image(systemName: ProjectAppearance.symbol(glyph: info.icon, isAuto: info.isAuto, isNoProject: false, isGit: info.isGit))
+                .foregroundStyle(ProjectAppearance.color(info.color))
+            Text(Self.workspaceText(info))
+                .foregroundStyle(.secondary)
+                .fadeTruncation()
+                .lineLimit(1)
+        }
+        .font(.caption)
+        .accessibilityIdentifier("chat.row.workspace")
+    }
+
+    /// "Beacon" or "Beacon · feature/retry".
+    nonisolated static func workspaceText(_ info: ChatWorkspaceInfo) -> String {
+        info.branch.map { "\(info.name) · \($0)" } ?? info.name
+    }
+
     // MARK: Trailing marks
 
     private var hasMarks: Bool { session.unread || session.pinned }
@@ -308,6 +335,7 @@ struct SessionRow: View, Equatable {
             parts.append((preview.fromUser ? "You: " : "") + preview.text)
         }
         if isFork { parts.append(forkText) }
+        if let workspace { parts.append("In \(Self.workspaceText(workspace))") }
         parts.append("Agent \(agent?.name ?? "Hermes")")
         if let age { parts.append(age) }
         return parts.joined(separator: ", ")

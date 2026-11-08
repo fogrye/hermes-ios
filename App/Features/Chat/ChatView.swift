@@ -19,23 +19,28 @@ struct ChatView: View {
     /// Published to the menu commands; one object for the life of the screen (see `ChatKeyActions`).
     @State private var keys = ChatKeyActions()
     @State private var picker: WorkspacePickerKind?
+    @State private var showsWorkspace = false
+    @Environment(\.openFiles) private var openFiles
+    @Environment(\.filesStore) private var filesStore
 
     var body: some View {
         // The environment (and the scene's focused values) is kept by UIKit trait caches long after the screen is gone:
         // what is put there must not capture this struct (the model, the `@State` that holds `keys`), only bindings.
         let toastBinding = $toast
+        let linker = fileLinker
         return ChatTranscriptView(model: model, viewing: $viewing)
             .environment(\.showToast, ShowToastAction { toastBinding.wrappedValue = $0 })
             .environment(\.markdownMedia, model.images.mediaProvider)
+            .environment(\.markdownFiles, linker?.markdown)
+            .environment(\.chatFiles, linker)
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                ComposerView(model: model.composer, controls: model.controls, actions: composerActions)
+                ComposerView(model: model.composer, controls: model.controls, actions: composerActions, workspace: composerWorkspace)
             }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { Task { await model.resyncRequests() } }
             }
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(spacing: 0) {
-                    WorkspaceChipRow(model: model, runIn: { picker = .runIn }, move: { picker = .move })
                     ForkBanner(model: model)
                     if let goal = model.controls.goal {
                         GoalPill(goal: goal) { model.controls.showsGoal = true }
@@ -52,6 +57,7 @@ struct ChatView: View {
             .toast($toast)
             .workspacePicker($picker, model: model)
             .task { await model.run() }
+            .workspaceSheet($showsWorkspace, model: model) { picker = .move }
             .onChange(of: model.errorMessage) { _, message in
                 guard let message else { return }
                 toast = .error(message)
@@ -152,6 +158,30 @@ struct ChatView: View {
     // MARK: Composer and confirmations
 
     private var composerActions: ComposerActions {
+    /// The replies' and tool rows' file paths open in the browser, in the chat's folder. The closure holds only values (it
+    /// sits in the environment, which UIKit keeps after the screen is gone).
+    private var fileLinker: ChatFileLinker? {
+        guard filesStore != nil else { return nil }
+        let folder = model.workspaceFolder
+        let profile = model.target.profile
+        let open = openFiles
+        return ChatFileLinker(folder: folder) { target in
+            open(ChatFileLinker.launch(for: target, profile: profile, folder: folder))
+        }
+    }
+
+    /// The composer's workspace pill and "Files in <project>".
+    private var composerWorkspace: ComposerWorkspace {
+        let isNewChat = model.storedSessionID == nil && model.target.newChatInstance != nil
+        let canBrowse = filesStore != nil
+        return ComposerWorkspace(
+            state: model.workspace, isNewChat: isNewChat,
+            tap: { if isNewChat { picker = .runIn } else { showsWorkspace = true } },
+            browseTitle: canBrowse ? model.workspaceFilesTitle : nil,
+            browse: canBrowse ? { openFiles(model.filesLaunch(picking: true)) } : nil
+        )
+    }
+
         ComposerActions(
             send: model.send, queue: model.queueDraft, stop: model.stop, cancelEdit: model.cancelEdit,
             editQueued: model.editQueued, deleteQueued: model.deleteQueued, sendQueuedNow: model.sendQueuedNow,

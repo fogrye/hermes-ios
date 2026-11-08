@@ -63,7 +63,8 @@ struct MarkdownTableView: View, Equatable {
         let isHeader = row == 0
         let isLastColumn = column == columnCount - 1
         let isLastRow = row == rowCount - 1
-        return InlineContent(attributed: InlineRenderer.render(text, codeFont: style.codeFont, files: files), textStyle: style.bodyTextStyle)
+        let attributed = InlineRenderer.render(text, codeFont: style.codeFont, files: files)
+        return InlineContent(attributed: attributed, textStyle: style.bodyTextStyle)
             .fontWeight(isHeader ? .semibold : nil)
             .multilineTextAlignment(textAlignment(for: column))
             .padding(.horizontal, 10)

@@ -54,7 +54,8 @@ nonisolated struct ComposerSuggestion: Identifiable, Hashable {
         case .skill: "Skills"
         case .option: "Options"
         case .agent: "Agents"
-        case .file, .folder, .reference: "References"
+        case .file, .folder: "Files"
+        case .reference: "References"
         }
     }
 
@@ -150,6 +151,8 @@ final class ComposerSuggestionsModel {
     struct Scope: Equatable {
         var runtimeID: String?
         var profile: String?
+        /// The folder a chat without a session yet will run in (a new chat in a project): `@` completes that folder's files.
+        var cwd: String?
 
         var key: String { runtimeID.map { "rt:\($0)" } ?? "profile:\(profile ?? "")" }
     }
@@ -294,7 +297,9 @@ final class ComposerSuggestionsModel {
         guard mine == generation, !Task.isCancelled else { return }
         let current = scope()
         do {
-            let completions = try await service.completeSlash(text: text, runtimeID: current.runtimeID, profile: current.profile)
+            let completions = try await service.completeSlash(
+                text: text, runtimeID: current.runtimeID, profile: current.profile, cwd: current.cwd
+            )
             guard mine == generation else { return }
             lastSlash = (text, completions.replaceFrom)
             publish(completions.items.map { suggestion($0, replaceFrom: completions.replaceFrom) })
@@ -364,9 +369,12 @@ final class ComposerSuggestionsModel {
         let current = scope()
         isLoading = items.isEmpty
         do {
-            let found = try await service.completePath(word: word, runtimeID: current.runtimeID, profile: current.profile)
+            let found = try await service.completePath(word: word, runtimeID: current.runtimeID, profile: current.profile, cwd: current.cwd)
             guard mine == generation else { return }
-            publish(local + found.prefix(30).map(Self.suggestion(for:)))
+            // A bare `@` also lists the top of the chat's folder (folders, then files) above the server's `@diff`/`@file:` hints.
+            let top = word == "@" ? await workspaceTop(scope: current) : []
+            guard mine == generation else { return }
+            publish(local + top + found.prefix(30).map(Self.suggestion(for:)))
         } catch {
             guard mine == generation else { return }
             publish(local)
@@ -381,6 +389,22 @@ final class ComposerSuggestionsModel {
             continuesWithSpace: !(path.isFolder || path.isIncomplete)
         )
     }
+
+    /// The top of the chat's folder for a bare `@`: its folders (a few), then its files (a few). Silent when the server cannot say.
+    private func workspaceTop(scope current: Scope) async -> [ComposerSuggestion] {
+        let service = service
+        async let folders = try? service.completePath(
+            word: "@folder:", runtimeID: current.runtimeID, profile: current.profile, cwd: current.cwd
+        )
+        async let files = try? service.completePath(
+            word: "@file:", runtimeID: current.runtimeID, profile: current.profile, cwd: current.cwd
+        )
+        let (topFolders, topFiles) = await (folders ?? [], files ?? [])
+        return (topFolders.prefix(Self.workspaceFolderLimit) + topFiles.prefix(Self.workspaceFileLimit)).map(Self.suggestion(for:))
+    }
+
+    private static let workspaceFolderLimit = 5
+    private static let workspaceFileLimit = 6
 
     private func publish(_ new: [ComposerSuggestion]) {
         isLoading = false

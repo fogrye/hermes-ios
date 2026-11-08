@@ -198,7 +198,9 @@ final class ChatViewModel {
         composer.modelControls = modelControls
         composer.suggestions = ComposerSuggestionsModel(
             service: gateway,
-            scope: { [weak self] in .init(runtimeID: self?.runtime?.runtimeID, profile: self?.target.profile) },
+            scope: { [weak self] in
+                .init(runtimeID: self?.runtime?.runtimeID, profile: self?.target.profile, cwd: self?.workspaceFolder)
+            },
             agents: { [context] in context.roster() }
         )
         if let key = draftKey, let draft = context.drafts.draft(for: key) { composer.draft = draft }
@@ -473,7 +475,8 @@ final class ChatViewModel {
         let finishedSide = controls.side.tasks.filter { !$0.isRunning }
         presentation.update(
             items: transcript.items, answered: answered, sideTasks: finishedSide,
-            requests: transcript.pendingRequests, display: display, pinsWindow: hasLoadedHistory, isRunning: transcript.isRunning
+            requests: transcript.pendingRequests, display: display, pinsWindow: hasLoadedHistory, isRunning: transcript.isRunning,
+            cwd: workspaceFolder
         )
         if finishedSide.count != sideCardCount { sideCardCount = finishedSide.count }
         composer.isTurnRunning = transcript.isRunning

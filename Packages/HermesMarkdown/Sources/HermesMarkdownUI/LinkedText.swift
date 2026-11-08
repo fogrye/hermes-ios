@@ -23,7 +23,9 @@ struct InlineContent: View {
     var textStyle: Font.TextStyle = .body
 
     var body: some View {
-        if attributed.runs.contains(where: { $0.link != nil || $0[InlineMathAttribute.self] != nil || $0[InlineFileAttribute.self] != nil }) {
+        if attributed.runs.contains(where: {
+            $0.link != nil || $0[InlineMathAttribute.self] != nil || $0[InlineFileAttribute.self] != nil
+        }) {
             InteractiveParagraph(attributed: attributed, textStyle: textStyle)
         } else {
             Text(attributed)
@@ -228,7 +230,10 @@ private struct FilePathPreview: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label(target.path.split(separator: "/").last.map(String.init) ?? target.path, systemImage: target.isFolder ? "folder" : "doc.text")
+            Label(
+                target.path.split(separator: "/").last.map(String.init) ?? target.path,
+                systemImage: target.isFolder ? "folder" : "doc.text"
+            )
                 .font(.headline)
                 .lineLimit(1)
             Text(target.path)

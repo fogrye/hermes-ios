@@ -125,7 +125,7 @@ public enum PathDetector {
         guard !path.contains("//"), !path.hasPrefix("-"), !path.hasPrefix("#"), !path.hasSuffix("#") else { return nil }
         let isFolder = path.hasSuffix("/") && path.count > 1
         let name = isFolder ? "" : FilePaths.name(of: path)
-        guard isFolder || !name.isEmpty, name != "." , name != ".." else { return nil }
+        guard isFolder || !name.isEmpty, name != ".", name != ".." else { return nil }
         guard isConfident(path, name: name, isFolder: isFolder, cwd: cwd) else { return nil }
         return DetectedPath(text: path, line: line, range: word.startIndex..<word.endIndex, isFolder: isFolder)
     }

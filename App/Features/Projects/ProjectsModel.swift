@@ -230,6 +230,14 @@ final class ProjectsModel {
         isSupported && (lists[Self.key(profile)]?.projects.contains { !$0.archived } ?? false)
     }
 
+    /// Whether the account has a project of its own, for any agent: the Chats list then offers "Date | Projects". From the
+    /// cached tree and lists, so it is known in the first frame.
+    var hasProjects: Bool {
+        guard isSupported else { return false }
+        return tree?.projects.contains(where: \.isDeclared) == true
+            || lists.values.contains { $0.projects.contains { !$0.archived } }
+    }
+
     /// Where an agent's new chats start: its active project's primary folder; `nil` lets the host decide (Desktop's
     /// detached "no project" chat).
     func activeWorkspace(forProfile profile: String?) -> ChatWorkspace? {

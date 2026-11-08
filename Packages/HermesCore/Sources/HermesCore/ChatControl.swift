@@ -546,10 +546,12 @@ public protocol ChatControlServicing: Sendable {
 
     /// `commands.catalog`; `runtimeID == nil` asks for the profile's catalog (a chat without a session yet).
     func commandCatalog(runtimeID: String?, profile: String?) async throws -> CommandCatalog
-    /// `complete.slash` for the typed text (starting with `/`).
-    func completeSlash(text: String, runtimeID: String?, profile: String?) async throws -> SlashCompletions
-    /// `complete.path` for an `@` token (including the `@`).
-    func completePath(word: String, runtimeID: String?, profile: String?) async throws -> [PathSuggestion]
+    /// `complete.slash` for the typed text (starting with `/`). `cwd` is the folder a chat without a session yet will run in
+    /// (project-local skills); a session answers with its own.
+    func completeSlash(text: String, runtimeID: String?, profile: String?, cwd: String?) async throws -> SlashCompletions
+    /// `complete.path` for an `@` token (including the `@`), relative to the session's folder; `cwd` is the folder a chat
+    /// without a session yet will run in (a new chat in a project completes that project's files).
+    func completePath(word: String, runtimeID: String?, profile: String?, cwd: String?) async throws -> [PathSuggestion]
     /// `slash.exec`, falling back to `command.dispatch` (skills, quick commands) when the worker does not know the command.
     func runSlash(runtimeID: String, name: String, argument: String) async throws -> SlashOutcome
     /// `image.attach` with a path that is already on the host (re-sending a message that had a picture).

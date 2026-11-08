@@ -235,7 +235,7 @@ struct GatewayClientChatControlTests {
         reply(socket, id: one.id, result: #"{"pairs":[],"categories":[]}"#)
         #expect(try await catalog.entries.isEmpty)
 
-        async let completions = h.client.completeSlash(text: "/re", runtimeID: nil, profile: "scout")
+        async let completions = h.client.completeSlash(text: "/re", runtimeID: nil, profile: "scout", cwd: nil)
         let two = try await nextFrame(socket, method: "complete.slash")
         #expect(two.params == .object(["profile": .string("scout"), "text": .string("/re")]))
         reply(socket, id: two.id, result: try fixture("complete-slash-re"))
@@ -250,7 +250,7 @@ struct GatewayClientChatControlTests {
     func argumentCompletions() async throws {
         let h = Harness()
         let socket = try await h.connect()
-        async let completions = h.client.completeSlash(text: "/reasoning h", runtimeID: "rt1", profile: nil)
+        async let completions = h.client.completeSlash(text: "/reasoning h", runtimeID: "rt1", profile: nil, cwd: nil)
         let sent = try await nextFrame(socket, method: "complete.slash")
         #expect(sent.params == .object(["session_id": .string("rt1"), "text": .string("/reasoning h")]))
         reply(socket, id: sent.id, result: try fixture("complete-slash-args"))
@@ -265,7 +265,7 @@ struct GatewayClientChatControlTests {
     func pathCompletions() async throws {
         let h = Harness()
         let socket = try await h.connect()
-        async let starters = h.client.completePath(word: "@", runtimeID: "rt1", profile: nil)
+        async let starters = h.client.completePath(word: "@", runtimeID: "rt1", profile: nil, cwd: nil)
         let one = try await nextFrame(socket, method: "complete.path")
         #expect(one.params == .object(["session_id": .string("rt1"), "word": .string("@")]))
         reply(socket, id: one.id, result: try fixture("complete-path-root"))
@@ -273,13 +273,41 @@ struct GatewayClientChatControlTests {
         #expect(root.map(\.text).prefix(4) == ["@diff", "@staged", "@file:", "@folder:"])
         #expect(root.first { $0.text == "@file:" }?.isIncomplete == true)
 
-        async let files = h.client.completePath(word: "@file:hermes-ios/READ", runtimeID: "rt1", profile: nil)
+        async let files = h.client.completePath(word: "@file:hermes-ios/READ", runtimeID: "rt1", profile: nil, cwd: nil)
         let two = try await nextFrame(socket, method: "complete.path", number: 2)
         reply(socket, id: two.id, result: try fixture("complete-path-file"))
         let found = try await files
         #expect(found.map(\.text) == ["@file:hermes-ios/README.md"])
         #expect(found.first?.isFolder == false)
         #expect(PathSuggestion(text: "@folder:Sources/", display: "Sources/").isFolder)
+        await h.client.stop()
+    }
+
+    @Test("a new chat names its folder (deliberate: cwd_explicit), a started chat names only its session")
+    func completionsCarryTheFolder() async throws {
+        let h = Harness()
+        let socket = try await h.connect()
+        async let fresh = h.client.completePath(word: "@file:", runtimeID: nil, profile: "scout", cwd: "/work/beacon")
+        let one = try await nextFrame(socket, method: "complete.path")
+        #expect(
+            one.params == .object([
+                "profile": .string("scout"), "cwd": .string("/work/beacon"), "cwd_explicit": .bool(true), "word": .string("@file:"),
+            ])
+        )
+        reply(socket, id: one.id, result: #"{"items":[]}"#)
+        _ = try await fresh
+
+        async let started = h.client.completePath(word: "@file:", runtimeID: "rt1", profile: "scout", cwd: "/work/beacon")
+        let two = try await nextFrame(socket, method: "complete.path", number: 2)
+        #expect(two.params == .object(["session_id": .string("rt1"), "word": .string("@file:")]))
+        reply(socket, id: two.id, result: #"{"items":[]}"#)
+        _ = try await started
+
+        async let slash = h.client.completeSlash(text: "/re", runtimeID: nil, profile: nil, cwd: "/work/beacon")
+        let three = try await nextFrame(socket, method: "complete.slash")
+        #expect(three.params == .object(["cwd": .string("/work/beacon"), "cwd_explicit": .bool(true), "text": .string("/re")]))
+        reply(socket, id: three.id, result: try fixture("complete-slash-re"))
+        _ = try await slash
         await h.client.stop()
     }
 

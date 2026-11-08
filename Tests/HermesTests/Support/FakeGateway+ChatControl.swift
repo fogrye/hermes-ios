@@ -79,13 +79,15 @@ extension FakeGateway {
         return chat.state.withLock { $0.catalog }
     }
 
-    func completeSlash(text: String, runtimeID: String?, profile: String?) async throws -> SlashCompletions {
+    func completeSlash(text: String, runtimeID: String?, profile: String?, cwd: String?) async throws -> SlashCompletions {
         note("completeSlash(\(text))")
+        if let cwd { note("completeSlash.cwd(\(cwd))") }
         return chat.state.withLock { $0.slashCompletions[text] ?? SlashCompletions(items: [], replaceFrom: 1) }
     }
 
-    func completePath(word: String, runtimeID: String?, profile: String?) async throws -> [PathSuggestion] {
+    func completePath(word: String, runtimeID: String?, profile: String?, cwd: String?) async throws -> [PathSuggestion] {
         note("completePath(\(word))")
+        if let cwd { note("completePath.cwd(\(cwd))") }
         return chat.state.withLock { $0.pathCompletions[word] ?? [] }
     }
 
