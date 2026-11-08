@@ -1,0 +1,173 @@
+#if canImport(UIKit)
+import HermesMarkdown
+import SwiftUI
+import UIKit
+import WebKit
+
+/// A small picture of a page for lists (the Artifacts list of canvases): the page is loaded once in a web view that is not on
+/// screen, under the same rules as everywhere (its own network choice included), photographed after it settled, and the
+/// picture is kept in memory and in the caches folder. One page is rendered at a time and only for rows that are on screen.
+@MainActor
+final class CanvasSnapshots {
+    static let shared = CanvasSnapshots()
+
+    /// The page is laid out this big and photographed down to `width`.
+    static let layoutSize = CGSize(width: 390, height: 500)
+    static let width: CGFloat = 120
+    /// How long a page may take to load, and how long it is given to draw after it has.
+    static let loadTimeout: Duration = .seconds(6)
+    static let settle: Duration = .milliseconds(700)
+    static let diskLimit = 300
+
+    private let memory = NSCache<NSString, UIImage>()
+    private var inFlight: [String: Task<UIImage?, Never>] = [:]
+    private var busy = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+    private let folder: URL
+
+    init(folder: URL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("CanvasThumbnails", isDirectory: true)) {
+        self.folder = folder
+        memory.countLimit = 120
+    }
+
+    private func cacheKey(_ key: String, network: Bool) -> String { "\(key)-\(network ? "n" : "o")" }
+
+    /// The picture if it is in memory: available in a view's first frame.
+    func cached(key: String, network: Bool) -> UIImage? { memory.object(forKey: cacheKey(key, network: network) as NSString) }
+
+    /// The picture of the page: from memory, from disk, else rendered.
+    func image(source: String, kind: HTMLSandbox.Kind, key: String, network: Bool) async -> UIImage? {
+        let name = cacheKey(key, network: network)
+        if let image = memory.object(forKey: name as NSString) { return image }
+        if let task = inFlight[name] { return await task.value }
+        let folder = folder
+        let task = Task { [weak self] () -> UIImage? in
+            if let data = await Task.detached(priority: .utility, operation: { try? Data(contentsOf: folder.appendingPathComponent("\(name).jpg")) }).value,
+               let image = UIImage(data: data) {
+                self?.memory.setObject(image, forKey: name as NSString)
+                return image
+            }
+            guard let self, let image = await self.render(source: source, kind: kind, network: network) else { return nil }
+            memory.setObject(image, forKey: name as NSString)
+            if let data = image.jpegData(compressionQuality: 0.75) {
+                let limit = Self.diskLimit
+                Task.detached(priority: .utility) { Self.store(data, as: name, in: folder, limit: limit) }
+            }
+            return image
+        }
+        inFlight[name] = task
+        let image = await task.value
+        inFlight[name] = nil
+        return image
+    }
+
+    nonisolated private static func store(_ data: Data, as name: String, in folder: URL, limit: Int) {
+        let manager = FileManager.default
+        try? manager.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? data.write(to: folder.appendingPathComponent("\(name).jpg"), options: .atomic)
+        let files = (try? manager.contentsOfDirectory(
+            at: folder, includingPropertiesForKeys: [.contentModificationDateKey], options: .skipsHiddenFiles
+        )) ?? []
+        guard files.count > limit else { return }
+        let dated = files.map {
+            ($0, (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast)
+        }
+        for (url, _) in dated.sorted(by: { $0.1 < $1.1 }).prefix(files.count - limit) { try? manager.removeItem(at: url) }
+    }
+
+    // MARK: Rendering
+
+    private func acquire() async {
+        if !busy {
+            busy = true
+            return
+        }
+        await withCheckedContinuation { waiting.append($0) }
+    }
+
+    private func release() {
+        if waiting.isEmpty { busy = false } else { waiting.removeFirst().resume() }
+    }
+
+    private func render(source: String, kind: HTMLSandbox.Kind, network: Bool) async -> UIImage? {
+        await acquire()
+        defer { release() }
+        guard !Task.isCancelled, let window = Self.window else { return nil }
+        let controller = CanvasWebController()
+        let web = controller.web
+        // Off screen but in a window, so the page lays out and draws.
+        web.frame = CGRect(origin: CGPoint(x: -10_000, y: 0), size: Self.layoutSize)
+        web.isUserInteractionEnabled = false
+        window.addSubview(web)
+        defer {
+            web.removeFromSuperview()
+            controller.tearDown()
+        }
+        await withTaskGroup(of: Void.self) { group in
+            let finished = AsyncStream<Void>.makeStream()
+            controller.onFinished = { finished.continuation.yield() }
+            controller.load(html: HTMLSandbox.document(source: source, kind: kind), allowsNetwork: network)
+            group.addTask { for await _ in finished.stream { return } }
+            group.addTask { try? await Task.sleep(for: Self.loadTimeout) }
+            await group.next()
+            group.cancelAll()
+        }
+        try? await Task.sleep(for: Self.settle)
+        guard !Task.isCancelled else { return nil }
+        let configuration = WKSnapshotConfiguration()
+        configuration.snapshotWidth = NSNumber(value: Double(Self.width))
+        return try? await web.takeSnapshot(configuration: configuration)
+    }
+
+    private static var window: UIWindow? {
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first
+    }
+}
+
+/// A page as a small picture: the box is there in the first frame (a white page with its glyph), and the picture replaces it
+/// in place, from memory at once when it was seen before.
+public struct CanvasThumbnail: View {
+    private let source: String
+    private let kind: HTMLSandbox.Kind
+    private let key: String
+    @State private var image: UIImage?
+
+    public static let size = CGSize(width: 52, height: 66)
+
+    public init(source: String, kind: HTMLSandbox.Kind) {
+        self.source = source
+        self.kind = kind
+        let key = HTMLNetworkChoices.pageKey(kind: kind, source: source)
+        self.key = key
+        _image = State(initialValue: CanvasSnapshots.shared.cached(key: key, network: CanvasNetworkState.shared.allows(key)))
+    }
+
+    public var body: some View {
+        let network = CanvasNetworkState.shared.allows(key)
+        ZStack {
+            Color.white
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: Self.size.width, height: Self.size.height, alignment: .top)
+                    .transition(.opacity)
+            } else {
+                Image(systemName: kind == .svg ? "scribble.variable" : "safari")
+                    .font(.title3)
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .frame(width: Self.size.width, height: Self.size.height)
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.5) }
+        .task(id: "\(key)|\(network)") {
+            let found = await CanvasSnapshots.shared.image(source: source, kind: kind, key: key, network: network)
+            guard !Task.isCancelled, let found else { return }
+            withAnimation(.easeOut(duration: 0.2)) { image = found }
+        }
+        .accessibilityHidden(true)
+    }
+}
+#endif

@@ -7,8 +7,8 @@ import AppKit
 #endif
 
 /// A fenced/indented code block: header bar (language label + Copy), horizontally scrolling
-/// monospaced highlighted text. An html or svg block is not shown as code but as its live page (`HTMLPreviewPanel`),
-/// with the source behind a "…" menu. Equatable so streaming appends never re-render finished blocks.
+/// monospaced highlighted text. An html or svg block is not shown as code but as a canvas card with its live page
+/// (`CanvasCard`), the source behind its "…" menu. Equatable so streaming appends never re-render finished blocks.
 public struct CodeBlockView: View, Equatable {
     private let code: String
     private let language: String?
@@ -18,12 +18,6 @@ public struct CodeBlockView: View, Equatable {
     @Environment(\.markdownIsStreaming) private var isStreaming
     @State private var copied = false
     @State private var copyGeneration = 0
-    @State private var viewingSource = false
-    @State private var expanded = false
-    @State private var fullScreen = false
-    /// This block's network choice for the preview, once the reader made one (see `HTMLNetworkChoices`).
-    @State private var networkChoice: Bool?
-    @AppStorage(HTMLNetworkChoices.defaultKey) private var allowsNetworkByDefault = false
 
     /// - Parameter isTail: the block is the last of the text, so while the text still streams its fence may be open:
     ///   an html or svg block then shows a stand-in until the text settles. Other blocks ignore it.
@@ -39,25 +33,21 @@ public struct CodeBlockView: View, Equatable {
     }
 
     public var body: some View {
-        VStack(spacing: 0) {
-            if let kind = previewKind {
-                previewContent(kind)
-            } else {
+        if let kind = previewKind {
+            CanvasCard(source: code, kind: kind, style: style, isWriting: isOpenTail)
+        } else {
+            VStack(spacing: 0) {
                 header
                 Divider().opacity(0.6)
                 bodyContent
             }
-        }
-        .background(previewKind == nil ? Color.primary.opacity(0.06) : Color.primary.opacity(0.04))
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5)
-        }
-        .accessibilityElement(children: .contain)
-        .onChange(of: code) {
-            // A reply that is still streaming changes the block's fingerprint: the choice follows it.
-            if let networkChoice { HTMLNetworkChoices().record(networkChoice, forBlock: blockKey) }
+            .background(Color.primary.opacity(0.06))
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5)
+            }
+            .accessibilityElement(children: .contain)
         }
     }
 
@@ -70,39 +60,12 @@ public struct CodeBlockView: View, Equatable {
 
     private var isDiff: Bool { CodeLanguages.canonicalName(for: language) == "diff" }
 
-    private var blockKey: String { HTMLNetworkChoices.blockKey(language: language, source: code) }
-
-    /// The preview's network switch: this block's remembered choice, else the Settings default (off).
-    private var allowsNetwork: Binding<Bool> {
-        Binding(
-            get: { networkChoice ?? HTMLNetworkChoices().choice(forBlock: blockKey) ?? allowsNetworkByDefault },
-            set: { allowed in
-                networkChoice = allowed
-                HTMLNetworkChoices().record(allowed, forBlock: blockKey)
-            }
-        )
-    }
-
     @ViewBuilder
     private var bodyContent: some View {
         if isDiff {
             FadingHorizontalScroll { DiffBodyView(code: code, style: style) }
         } else {
             FadingHorizontalScroll { codeText }
-        }
-    }
-
-    /// An html or svg block is the page, not its code: a stand-in of the same size while the fence is open, then the
-    /// live preview (source behind its "…" menu).
-    @ViewBuilder
-    private func previewContent(_ kind: HTMLSandbox.Kind) -> some View {
-        if isOpenTail {
-            HTMLPreviewPlaceholder(source: code, kind: kind, style: style, expanded: $expanded)
-        } else {
-            HTMLPreviewPanel(
-                source: code, kind: kind, language: language, style: style, expanded: $expanded, fullScreen: $fullScreen,
-                viewingSource: $viewingSource, allowsNetwork: allowsNetwork
-            )
         }
     }
 

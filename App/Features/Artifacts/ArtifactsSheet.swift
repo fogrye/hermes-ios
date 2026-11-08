@@ -1,5 +1,7 @@
 import HermesChat
 import HermesCore
+import HermesMarkdown
+import HermesMarkdownUI
 import SwiftUI
 import UIKit
 
@@ -61,6 +63,8 @@ struct ArtifactsSheet: View {
     @Environment(\.filesStore) private var filesStore
     @State private var path: [String] = []
     @State private var toast: ToastMessage?
+    /// The canvas on screen full screen (a canvas row opens the viewer, not a page of the stack).
+    @State private var canvas: CanvasDocument?
 
     init(
         model: ArtifactsModel,
@@ -91,6 +95,13 @@ struct ArtifactsSheet: View {
                 }
         }
         .toast($toast)
+        .fullScreenCover(item: $canvas) { document in
+            CanvasViewer(document: document) { version in
+                if let anchor = version.anchor {
+                    Button("Show in Chat", systemImage: "text.bubble") { operations.choose(.show(itemID: anchor)) }
+                }
+            }
+        }
         .task { await model.refresh() }
         .presentationDetents([.large])
         .accessibilityIdentifier("artifacts.sheet")
@@ -107,7 +118,7 @@ struct ArtifactsSheet: View {
             ContentUnavailableView {
                 Label(model.turnFilter == nil ? "No Artifacts Yet" : "Nothing in This Turn", systemImage: "square.stack.3d.up")
             } description: {
-                Text("Files, pictures, code and pages from this chat show up here.")
+                Text("Files, pictures, code and canvases from this chat show up here.")
             } actions: {
                 if model.turnFilter != nil {
                     Button("Show All Artifacts") { model.turnFilter = nil }
@@ -129,8 +140,19 @@ struct ArtifactsSheet: View {
                 ForEach(model.sections) { section in
                     Section {
                         ForEach(section.rows) { row in
-                            NavigationLink(value: row.artifact.id) {
-                                ArtifactRowView(row: row, state: model.state(of: row.artifact))
+                            Group {
+                                if let document = row.artifact.canvasDocument {
+                                    Button { canvas = document } label: {
+                                        ArtifactRowView(row: row, state: model.state(of: row.artifact))
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                } else {
+                                    NavigationLink(value: row.artifact.id) {
+                                        ArtifactRowView(row: row, state: model.state(of: row.artifact))
+                                    }
+                                }
                             }
                             .contextMenu {
                                 ArtifactMenu(artifact: row.artifact, state: model.state(of: row.artifact), operations: operations)
@@ -186,11 +208,16 @@ struct ArtifactRowView: View {
 
     var body: some View {
         HStack(spacing: Theme.Spacing.m) {
-            Image(systemName: artifact.symbolName)
-                .font(.title2)
-                .foregroundStyle(artifact.symbolColor)
-                .frame(width: glyphWidth)
-                .accessibilityHidden(true)
+            if let document = artifact.canvasDocument, let newest = document.versions.last {
+                // A canvas is shown, not named by a glyph: a small picture of the page (the box is there in the first frame).
+                CanvasThumbnail(source: newest.source, kind: document.kind)
+            } else {
+                Image(systemName: artifact.symbolName)
+                    .font(.title2)
+                    .foregroundStyle(artifact.symbolColor)
+                    .frame(width: glyphWidth)
+                    .accessibilityHidden(true)
+            }
             VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                 Text(artifact.title)
                     .font(.body)

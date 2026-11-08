@@ -114,17 +114,26 @@ struct MarkdownRenderTests {
         #expect(size.height > 70)
     }
 
-    @Test("an html block whose fence is still open is a stand-in of the page's height, showing the code's tail")
+    @Test("an html block whose fence is still open is a stand-in of the card's height, showing the code's tail")
     func openPreviewIsStandIn() throws {
         let source = (1...200).map { "<p>line \($0)</p>" }.joined(separator: "\n")
-        let size = try #require(renderedSize(
-            HTMLPreviewPlaceholder(source: source, kind: .html, style: .message, expanded: .constant(false))
-        ))
-        #expect(size.height == HTMLPreviewPanel.collapsedHeight)
-        let tail = HTMLPreviewPlaceholder.tail(of: source)
+        let size = try #require(renderedSize(CanvasCard(source: source, kind: .html, style: .message, isWriting: true)))
+        #expect(size.height == CanvasCard.baseHeight)
+        let tail = CanvasCard.tail(of: source)
         #expect(tail.hasSuffix("<p>line 200</p>"))
-        #expect(tail.split(separator: "\n").count == 14)
-        #expect(HTMLPreviewPlaceholder.tail(of: "a\nb") == "a\nb")
+        #expect(tail.split(separator: "\n").count == 10)
+        #expect(CanvasCard.tail(of: "a\nb") == "a\nb")
+    }
+
+    @Test("the stand-in is the same size whatever the page is called, and for an svg")
+    func cardHasOneSize() throws {
+        let page = "<!doctype html><title>Pizza prices</title><h1>Hi</h1>"
+        let sizes = try [
+            CanvasCard(source: page, kind: .html, style: .message, isWriting: true),
+            CanvasCard(source: "<p>no name</p>", kind: .html, style: .message, isWriting: true),
+            CanvasCard(source: "<svg viewBox=\"0 0 1 1\"></svg>", kind: .svg, style: .message, isWriting: true),
+        ].map { try #require(renderedSize($0)).height }
+        #expect(Set(sizes) == [CanvasCard.baseHeight])
     }
 
     @Test("a streaming view renders identically to a settled one")

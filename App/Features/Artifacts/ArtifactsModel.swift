@@ -1,6 +1,7 @@
 import Foundation
 import HermesChat
 import HermesCore
+import HermesMarkdownUI
 import Observation
 
 /// What the artifacts sheet reads from its chat when it needs fresh data: the transcript, the chat's folder, and a cheap
@@ -33,6 +34,22 @@ final class ArtifactsIndex {
     var set = ArtifactSet()
     var states: [String: ArtifactFileState] = [:]
     var checkedAt: Date?
+    /// How the chat's html and svg blocks find the other versions of their page (made once, by `ChatViewModel.canvasResolver`).
+    var canvasResolver: CanvasResolver?
+
+    /// The chat's artifacts for `input`: the cached derivation when the chat has not changed since, else derived anew off the
+    /// main actor and cached. The sheet and the canvas viewer (which looks up a page's other versions) share it.
+    func current(for input: ArtifactsInput) async -> ArtifactSet {
+        guard stamp != input.stamp else { return set }
+        let derived = await Task.detached(priority: .userInitiated) {
+            ArtifactDerivation.derive(items: input.items, cwd: input.folder)
+        }.value
+        guard !Task.isCancelled else { return set }
+        set = derived
+        stamp = input.stamp
+        checkedAt = nil
+        return derived
+    }
 }
 
 /// The sheet's state: the chat's artifacts (derived off the main actor, cached on the chat), how they are grouped, whether it
@@ -77,6 +94,8 @@ final class ArtifactsModel {
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private var checking = false
+    /// The derivation of the index that `set` is (so a derivation made elsewhere is taken over).
+    @ObservationIgnored private var shownStamp: ArtifactsInput.Stamp?
 
     nonisolated static let groupingKey = "artifacts.grouping"
     /// A check of the files younger than this is not repeated when the sheet comes back.
@@ -99,6 +118,7 @@ final class ArtifactsModel {
         self.input = input
         turnFilter = turn
         set = index.set
+        shownStamp = index.stamp
         states = index.states
         isLoaded = index.stamp != nil
         grouping = defaults.string(forKey: Self.groupingKey).flatMap(Grouping.init(rawValue:)) ?? .kind
@@ -148,16 +168,12 @@ final class ArtifactsModel {
     /// Derives the artifacts when the chat changed since the last derivation, then checks the files. Safe to call whenever the
     /// sheet appears or the chat's turn ends: an unchanged chat costs a comparison.
     func refresh() async {
-        let current = input()
-        if index.stamp != current.stamp {
-            let derived = await Task.detached(priority: .userInitiated) {
-                ArtifactDerivation.derive(items: current.items, cwd: current.folder)
-            }.value
-            guard !Task.isCancelled else { return }
-            index.set = derived
-            index.stamp = current.stamp
-            index.checkedAt = nil
+        let derived = await index.current(for: input())
+        guard !Task.isCancelled else { return }
+        // The canvas viewer may have derived since this model took the index's set.
+        if shownStamp != index.stamp {
             set = derived
+            shownStamp = index.stamp
         }
         isLoaded = true
         await checkFiles()
@@ -217,7 +233,7 @@ extension ArtifactKind {
     var sectionTitle: String {
         switch self {
         case .file: "Files"
-        case .page: "Pages"
+        case .page: "Canvases"
         case .media: "Media"
         case .code: "Code"
         case .attachment: "Attachments"

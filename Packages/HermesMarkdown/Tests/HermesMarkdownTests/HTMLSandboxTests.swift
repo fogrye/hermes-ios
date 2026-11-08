@@ -165,35 +165,58 @@ struct HTMLNetworkChoicesTests {
         return defaults
     }
 
-    @Test("a block is remembered by its language and source")
+    @Test("a page is remembered by its kind and text")
     func remembers() {
         let store = HTMLNetworkChoices(defaults: defaults())
-        let key = HTMLNetworkChoices.blockKey(language: "html", source: "<p>x</p>")
-        #expect(store.choice(forBlock: key) == nil)
-        store.record(true, forBlock: key)
-        #expect(store.choice(forBlock: key) == true)
-        store.record(false, forBlock: key)
-        #expect(store.choice(forBlock: key) == false)
-        #expect(key == HTMLNetworkChoices.blockKey(language: "HTML", source: "<p>x</p>"))
-        #expect(key != HTMLNetworkChoices.blockKey(language: "html", source: "<p>y</p>"))
-        #expect(key != HTMLNetworkChoices.blockKey(language: "svg", source: "<p>x</p>"))
+        let key = HTMLNetworkChoices.pageKey(kind: .html, source: "<p>x</p>")
+        #expect(store.choice(forPage: key) == nil)
+        store.record(true, forPage: key)
+        #expect(store.choice(forPage: key) == true)
+        store.record(false, forPage: key)
+        #expect(store.choice(forPage: key) == false)
+        #expect(key != HTMLNetworkChoices.pageKey(kind: .html, source: "<p>y</p>"))
+        #expect(key != HTMLNetworkChoices.pageKey(kind: .svg, source: "<p>x</p>"))
+    }
+
+    @Test("one key per page wherever it is shown: the reply's block, a tool's text and a file read back agree")
+    func oneKeyEverywhere() throws {
+        let block = "\n<!doctype html><title>T</title><p>x</p>\n\n"
+        let derived = "<!doctype html><title>T</title><p>x</p>"
+        let file = "<!doctype html><title>T</title><p>x</p>\r\n"
+        let key = HTMLNetworkChoices.pageKey(kind: .html, source: derived)
+        #expect(HTMLNetworkChoices.pageKey(kind: .html, source: block) == key)
+        #expect(HTMLNetworkChoices.pageKey(kind: .html, source: file) == key)
+        // Fence languages that mean the same kind give the same key, because the key is made from the kind.
+        for language in ["html", "HTML", "htm", "language-html", "xhtml"] {
+            let kind = try #require(HTMLSandbox.kind(forLanguage: language))
+            #expect(HTMLNetworkChoices.pageKey(kind: kind, source: block) == key, "\(language)")
+        }
+        let crlf = HTMLNetworkChoices.pageKey(kind: .html, source: "<p>a\r\nb</p>")
+        #expect(crlf == HTMLNetworkChoices.pageKey(kind: .html, source: "<p>a\nb</p>"))
+        let spaced = HTMLNetworkChoices.pageKey(kind: .html, source: "<p>a  b</p>")
+        #expect(spaced != HTMLNetworkChoices.pageKey(kind: .html, source: "<p>a b</p>"))
     }
 
     @Test("the oldest choices are forgotten")
     func capacity() {
         let store = HTMLNetworkChoices(defaults: defaults())
-        for index in 0..<(HTMLNetworkChoices.capacity + 5) { store.record(true, forBlock: "k\(index)") }
-        #expect(store.choice(forBlock: "k0") == nil)
-        #expect(store.choice(forBlock: "k5") == true)
-        #expect(store.choice(forBlock: "k\(HTMLNetworkChoices.capacity + 4)") == true)
+        for index in 0..<(HTMLNetworkChoices.capacity + 5) { store.record(true, forPage: "k\(index)") }
+        #expect(store.choice(forPage: "k0") == nil)
+        #expect(store.choice(forPage: "k5") == true)
+        #expect(store.choice(forPage: "k\(HTMLNetworkChoices.capacity + 4)") == true)
     }
 
-    @Test("network is off by default and follows the setting")
+    @Test("network is off by default and follows the setting; a page's own choice wins over it")
     func setting() {
         let suite = defaults()
         let store = HTMLNetworkChoices(defaults: suite)
         #expect(!store.allowsByDefault)
+        #expect(!store.allows(page: "a"))
         suite.set(true, forKey: HTMLNetworkChoices.defaultKey)
         #expect(store.allowsByDefault)
+        #expect(store.allows(page: "a"))
+        store.record(false, forPage: "a")
+        #expect(!store.allows(page: "a"), "an explicit Off beats the default")
+        #expect(store.allows(page: "b"))
     }
 }

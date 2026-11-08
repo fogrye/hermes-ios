@@ -1,6 +1,7 @@
 import Foundation
 import HermesChat
 import HermesCore
+import HermesMarkdownUI
 
 /// A request to bring a transcript row into view (from the artifacts sheet's "Show in Chat").
 struct TranscriptJump: Equatable {
@@ -28,6 +29,18 @@ extension ChatViewModel {
             self?.artifactsInput()
                 ?? ArtifactsInput(items: [], folder: nil, stamp: .init(itemCount: 0, lastItemID: nil, eventCount: 0, folder: nil))
         }
+    }
+
+    /// How this chat's html and svg blocks find the other versions of their page, for the canvas viewer: the same derivation the
+    /// Artifacts sheet reads (cached, off the main actor), looked up by the page's text. Holds the chat weakly.
+    var canvasResolver: CanvasResolver {
+        if let resolver = artifactsIndex.canvasResolver { return resolver }
+        let resolver = CanvasResolver { [weak self] kind, source in
+            guard let self else { return nil }
+            return await artifactsIndex.current(for: artifactsInput()).canvas(kind: kind, source: source)
+        }
+        artifactsIndex.canvasResolver = resolver
+        return resolver
     }
 
     /// Opens the artifacts of this chat (`turn`: of one turn only).

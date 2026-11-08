@@ -33,6 +33,7 @@ struct ChatView: View {
             .environment(\.markdownMedia, model.images.mediaProvider)
             .environment(\.markdownFiles, linker?.markdown)
             .environment(\.chatFiles, linker)
+            .environment(\.canvasResolver, model.canvasResolver)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 ComposerView(model: model.composer, controls: model.controls, actions: composerActions, workspace: composerWorkspace)
             }

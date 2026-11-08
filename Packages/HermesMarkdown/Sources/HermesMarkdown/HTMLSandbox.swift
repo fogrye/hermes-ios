@@ -4,7 +4,7 @@ import Foundation
 /// and the policy it runs under. The policy is enforced by the web view's own loader (as a response header), never by
 /// the page, so nothing the markup does can lift it.
 public enum HTMLSandbox {
-    public enum Kind: Hashable, Sendable {
+    public enum Kind: String, Hashable, Sendable {
         case html, svg
     }
 

@@ -1,5 +1,6 @@
 import HermesChat
 import HermesCore
+import HermesMarkdown
 import HermesMarkdownUI
 import SwiftUI
 import UIKit
@@ -109,10 +110,12 @@ struct ArtifactDetailView: View {
         }
     }
 
-    /// Code, a page, or the last text a tool wrote to a file: highlighted and copyable; html and svg show as the page
-    /// (its source behind the "…" menu).
+    /// Code, or the last text a tool wrote to a file: highlighted and copyable. An html or svg page fills the space the page
+    /// has (the canvas page, the same one the viewer shows), not a box inside a scrolling column.
     @ViewBuilder private func textContent(_ artifact: Artifact, note: String? = nil) -> some View {
         let version = selectedVersion(of: artifact)
+        let source = version?.content ?? artifact.latestText ?? ""
+        let pageKind = HTMLSandbox.kind(forLanguage: artifact.textLanguage)
         VStack(spacing: 0) {
             if let note {
                 Label(note, systemImage: "exclamationmark.triangle")
@@ -125,14 +128,18 @@ struct ArtifactDetailView: View {
             if artifact.versions.count > 1 {
                 versionBar(artifact, selected: version)
             }
-            ScrollView {
-                CodeBlockView(
-                    code: version?.content ?? artifact.latestText ?? "", language: artifact.textLanguage, style: .message
-                )
-                .id(version?.id)
-                .padding(Theme.Spacing.l)
+            if let pageKind, HTMLSandbox.isPreviewable(language: artifact.textLanguage, source: source) {
+                CanvasPageFill(source: source, kind: pageKind)
+                    .id(version?.id)
+                    .accessibilityIdentifier("artifacts.detail.text")
+            } else {
+                ScrollView {
+                    CodeBlockView(code: source, language: artifact.textLanguage, style: .message)
+                        .id(version?.id)
+                        .padding(Theme.Spacing.l)
+                }
+                .accessibilityIdentifier("artifacts.detail.text")
             }
-            .accessibilityIdentifier("artifacts.detail.text")
         }
     }
 
@@ -343,10 +350,7 @@ private struct ArtifactMarkupFile: View {
     var body: some View {
         Group {
             if let text {
-                ScrollView {
-                    CodeBlockView(code: text, language: kind, style: .message)
-                        .padding(Theme.Spacing.l)
-                }
+                CanvasPageFill(source: text, kind: HTMLSandbox.kind(forLanguage: kind) ?? .html)
             } else if let failure {
                 ContentUnavailableView("Can't Open File", systemImage: "exclamationmark.triangle", description: Text(failure))
             } else {

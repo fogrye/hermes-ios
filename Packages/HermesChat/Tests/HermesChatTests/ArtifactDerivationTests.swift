@@ -389,7 +389,7 @@ struct ArtifactDerivationTests {
         #expect(derive("html", document).first?.kind == .page)
         #expect(derive("html", "<html><body>hi</body></html>").isEmpty, "a tiny document")
         #expect(derive("html", "<p>hi</p>").isEmpty)
-        #expect(derive("html", "<div>" + String(repeating: "<span>x</span>", count: 40) + "</div>").first?.title == "HTML page")
+        #expect(derive("html", "<div>" + String(repeating: "<span>x</span>", count: 40) + "</div>").first?.title == "Untitled page")
         let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\">" + String(repeating: "<rect width=\"1\" height=\"1\"/>", count: 10) + "</svg>"
         #expect(derive("svg", svg).first?.language == "svg")
         #expect(derive("xml", svg).first?.language == "svg", "an unlabelled-by-name svg")
@@ -417,6 +417,59 @@ struct ArtifactDerivationTests {
         #expect(CodeArtifactPolicy.filenameComment(in: "# Usage: run it\nx = 1") == nil)
         #expect(CodeArtifactPolicy.declaredName(in: "import os\n\npublic final class Cache<T> {\n}") == "Cache")
         #expect(CodeArtifactPolicy.declaredName(in: "pub async fn serve() {}") == "serve")
+    }
+
+    // MARK: Canvases
+
+    private func page(_ title: String, _ revision: Int) -> String {
+        "```html\n<!doctype html><html><head><title>\(title)</title></head><body><h1>\(title)</h1>"
+            + String(repeating: "<p>rev \(revision)</p>", count: 15) + "</body></html>\n```"
+    }
+
+    @Test("a page revised across turns is one canvas with a version per text, oldest first, named by its title")
+    func canvasVersions() throws {
+        let set = ArtifactDerivation.derive(items: [
+            user("u1", "make a clock"), assistant("r1", page("Clock", 1)),
+            user("u2", "bigger"), assistant("r2", page("Clock", 2)),
+            user("u3", "different page"), assistant("r3", page("Weather", 1)),
+            user("u4", "bigger again"), assistant("r4", page("Clock", 3)), assistant("r5", page("Clock", 3)),
+        ], cwd: "/work")
+        let canvases = set.canvases
+        #expect(canvases.count == 2)
+        let clock = try #require(canvases.first { $0.title == "Clock" })
+        #expect(clock.kind == .html)
+        #expect(clock.versions.count == 3, "the same text repeated in a later reply is not a new version")
+        #expect(clock.versions.map(\.anchor) == ["r1", "r2", "r4"], "each version knows the reply it was written in")
+        #expect(clock.versions.allSatisfy { $0.source.contains("<h1>Clock</h1>") })
+        #expect(clock.versions[0].source.contains("rev 1") && clock.versions[2].source.contains("rev 3"))
+        #expect(try #require(canvases.first { $0.title == "Weather" }).versions.count == 1)
+    }
+
+    @Test("any block of the chat finds its canvas, however the fence or its white space was written; a stranger does not")
+    func canvasLookup() throws {
+        let set = ArtifactDerivation.derive(items: [
+            user("u1", "a"), assistant("r1", page("Clock", 1)),
+            user("u2", "b"), assistant("r2", page("Clock", 2)),
+        ], cwd: "/work")
+        let second = "\n<!doctype html><html><head><title>Clock</title></head><body><h1>Clock</h1>"
+            + String(repeating: "<p>rev 2</p>", count: 15) + "</body></html>\r\n\n"
+        let found = try #require(set.canvas(kind: .html, source: second))
+        #expect(found.versions.count == 2)
+        #expect(found.index(ofSource: second) == 1)
+        #expect(set.canvas(kind: .html, source: "<h1>Clock</h1>") == nil)
+        #expect(set.canvas(kind: .svg, source: second) == nil)
+    }
+
+    @Test("pages with no name of their own are separate canvases, titled by their heading when they have one")
+    func canvasNaming() {
+        let body = String(repeating: "<p>text</p>", count: 40)
+        let set = ArtifactDerivation.derive(items: [
+            user("u1", "a"), assistant("r1", "```html\n<h2>Overview</h2>\(body)\n```"),
+            user("u2", "b"), assistant("r2", "```html\n<div>\(body)</div>\n```"),
+            user("u3", "c"), assistant("r3", "```html\n<div>\(body)<b>2</b></div>\n```"),
+        ], cwd: "/work")
+        #expect(set.canvases.map(\.title).sorted() == ["Overview", "Untitled page", "Untitled page"])
+        #expect(set.canvases.allSatisfy { $0.versions.count == 1 })
     }
 
     // MARK: Attachments

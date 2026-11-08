@@ -52,12 +52,16 @@ enum CodeArtifactPolicy {
                     ? text.count >= htmlDocumentMinCharacters
                     : (text.count >= htmlFragmentMinCharacters && lower.contains("<"))
                 guard longEnough else { return nil }
-                let title = tagText("title", in: text) ?? tagText("h1", in: text)
-                return Found(kind: .page, language: "html", title: title ?? "HTML page", isNamed: title != nil, text: text)
+                let title = HTMLSandbox.title(of: text, kind: .html)
+                return Found(
+                    kind: .page, language: "html", title: title ?? HTMLSandbox.fallbackTitle(for: .html), isNamed: title != nil, text: text
+                )
             case .svg:
                 guard lower.contains("<svg"), text.count >= svgMinCharacters else { return nil }
-                let title = tagText("title", in: text)
-                return Found(kind: .page, language: "svg", title: title ?? "SVG graphic", isNamed: title != nil, text: text)
+                let title = HTMLSandbox.title(of: text, kind: .svg)
+                return Found(
+                    kind: .page, language: "svg", title: title ?? HTMLSandbox.fallbackTitle(for: .svg), isNamed: title != nil, text: text
+                )
             }
         }
 
@@ -123,21 +127,6 @@ enum CodeArtifactPolicy {
             }
         }
         return nil
-    }
-
-    /// The text of the first `<tag>…</tag>`, tags inside it removed, at most 80 characters.
-    static func tagText(_ tag: String, in html: String) -> String? {
-        guard let open = html.range(of: "<\(tag)", options: .caseInsensitive),
-              let close = html.range(of: ">", range: open.upperBound..<html.endIndex),
-              let end = html.range(of: "</\(tag)>", options: .caseInsensitive, range: close.upperBound..<html.endIndex)
-        else { return nil }
-        var text = ""
-        var inTag = false
-        for character in html[close.upperBound..<end.lowerBound] {
-            if character == "<" { inTag = true } else if character == ">" { inTag = false } else if !inTag { text.append(character) }
-        }
-        let collapsed = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        return collapsed.isEmpty ? nil : String(collapsed.prefix(80))
     }
 
     /// Identity of a named block: its title as a slug.
