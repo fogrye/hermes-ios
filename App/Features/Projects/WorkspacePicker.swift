@@ -161,7 +161,7 @@ struct WorkspacePickerSheet: View {
                     Text("Projects").contentListHeader()
                 } footer: {
                     if model.mode == .runIn, !model.rows.isEmpty {
-                        Text("New chats start in the default project. Use the menu on a project to change it.")
+                        Text("New chats start in the default project.")
                     }
                 }
             }

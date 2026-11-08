@@ -121,8 +121,6 @@ struct AgentToolsView: View {
                         }
                         .accessibilityIdentifier("toolset.\(toolset.name)")
                     }
-                } footer: {
-                    Text("Switching a toolset off takes its tools away from this agent's chats.")
                 }
             }
         } else if model.hasLoaded {

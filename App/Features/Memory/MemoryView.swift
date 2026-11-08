@@ -118,8 +118,8 @@ struct MemoryView: View {
 
     private func emptyText(_ file: MemoryFile) -> String {
         file == .memory
-            ? "Nothing saved yet. Ask \(agentTitle) in a chat to remember something, and it shows up here."
-            : "Nothing saved about you yet. Tell \(agentTitle) in a chat what it should remember about you."
+            ? "Nothing saved yet. Ask \(agentTitle) to remember something."
+            : "Nothing saved about you yet."
     }
 
     private var switchesSection: some View {
@@ -135,7 +135,7 @@ struct MemoryView: View {
         } header: {
             Text("Use in Chats")
         } footer: {
-            Text("A file that is off is not shown to \(agentTitle) in chats. Its entries stay saved.")
+            Text("Files that are off stay saved but aren't used in chats.")
         }
     }
 
@@ -156,8 +156,6 @@ struct MemoryView: View {
             .accessibilityIdentifier("memory.provider")
         } header: {
             Text("Memory Provider")
-        } footer: {
-            Text("A provider adds its own recall to these files. It never replaces them.")
         }
     }
 
@@ -169,8 +167,6 @@ struct MemoryView: View {
             } icon: {
                 Image(systemName: "hand.raised").foregroundStyle(.secondary)
             }
-        } footer: {
-            Text("This is the \"memory.write_approval\" setting of this agent.")
         }
         .accessibilityIdentifier("memory.approval")
     }
@@ -182,8 +178,6 @@ struct MemoryView: View {
                     .disabled(model.entries(in: file).isEmpty || model.isResetting)
                     .accessibilityIdentifier("memory.clear.\(file.rawValue)")
             }
-        } footer: {
-            Text("Deletes the file (\(MemoryFile.memory.fileName) or \(MemoryFile.user.fileName)) from \(agentTitle)'s home.")
         }
     }
 

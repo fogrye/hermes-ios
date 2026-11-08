@@ -149,7 +149,7 @@ struct RoomDetailsView: View {
         } header: {
             Text("Purpose and Notes")
         } footer: {
-            Text("Every member's turn carries these. \(notesBytes) of \(RoomContext.maxNotesBytes) bytes.")
+            Text("Sent with every member's turn. \(notesBytes) of \(RoomContext.maxNotesBytes) bytes.")
                 .foregroundStyle(notesBytes > RoomContext.maxNotesBytes ? Color.red : Color.secondary)
         }
     }

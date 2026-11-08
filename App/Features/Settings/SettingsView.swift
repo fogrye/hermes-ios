@@ -41,37 +41,42 @@ struct SettingsView: View {
 
             agentsSection
 
-            Section {
+            Section("Chat") {
                 Toggle("Show reasoning", isOn: $preferences.showReasoning)
                 Toggle("Show tool activity", isOn: $preferences.showToolActivity)
-                Picker("Dictation engine", selection: $preferences.dictationEngine) {
-                    ForEach(DictationEngine.allCases) { engine in
-                        Text(engine.title).tag(engine)
-                    }
-                }
-                Picker("While Hermes is working, Send…", selection: $preferences.busySend) {
+                Picker("Send While Working", selection: $preferences.busySend) {
                     ForEach(BusySendBehavior.allCases) { behavior in
                         Text(behavior.title).tag(behavior)
                     }
                 }
                 .accessibilityIdentifier("settings.busySend")
-                Picker("Return key (hardware keyboard)", selection: $preferences.returnKey) {
+                Picker("Dictation", selection: $preferences.dictationEngine) {
+                    ForEach(DictationEngine.allCases) { engine in
+                        Text(engine.title).tag(engine)
+                    }
+                }
+            }
+
+            Section {
+                Picker("Return Key", selection: $preferences.returnKey) {
                     ForEach(ReturnKeyMode.allCases) { mode in
                         Text(mode.title).tag(mode)
                     }
                 }
                 .accessibilityIdentifier("settings.returnKey")
-                Toggle("HTML previews: Allow network by default", isOn: $htmlPreviewNetworkByDefault)
+            } header: {
+                Text("Hardware Keyboard")
+            } footer: {
+                Text(preferences.returnKey.detail)
+            }
+
+            Section {
+                Toggle("Allow Network by Default", isOn: $htmlPreviewNetworkByDefault)
                     .accessibilityIdentifier("settings.htmlPreviewNetwork")
             } header: {
-                Text("Chat")
+                Text("HTML Previews")
             } footer: {
-                Text(
-                    "While a reply is running, a button next to Send always adds your message to the queue. "
-                        + "Queued messages go out when the reply ends. \(preferences.returnKey.detail) "
-                        + "HTML and SVG previews run without network access unless you allow it, per preview or here; "
-                        + "with it a page can load images, scripts, videos and embeds from the internet."
-                )
+                Text("Off by default. Pages can load content from the internet when on.")
             }
 
             if filesStore != nil {
@@ -86,13 +91,8 @@ struct SettingsView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("settings.files")
-                } header: {
-                    Text("Files")
                 } footer: {
-                    Text("""
-                        Browse, preview and upload files in the folders your Hermes server shares. \
-                        Opens in Hermes' default working folder.
-                        """)
+                    Text("Browse and upload files in your server's shared folders.")
                 }
             }
 
@@ -102,10 +102,8 @@ struct SettingsView: View {
 
             Section {
                 editModelsRow
-            } header: {
-                Text("Models")
             } footer: {
-                Text("Choose which models the pickers list. This stays on this iPhone.")
+                Text("Choose which models appear in pickers on this iPhone.")
             }
 
             Section("About") {
@@ -161,7 +159,7 @@ struct SettingsView: View {
         } header: {
             Text("Agents")
         } footer: {
-            Text("Hermes handles everyday chats. Agents are specialists with their own model, skills and instructions.")
+            Text("Agents are specialists with their own model, skills and instructions.")
         }
     }
 

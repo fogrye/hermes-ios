@@ -207,7 +207,7 @@ struct NewAgentView: View {
             if let message = model.handleMessage {
                 Text(message).foregroundStyle(.red).accessibilityIdentifier("newAgent.handleProblem")
             } else {
-                Text("The handle is the agent's name on the host: lowercase letters, digits, - and _.")
+                Text("Lowercase letters, digits, - and _.")
             }
         }
     }
@@ -249,10 +249,6 @@ struct NewAgentView: View {
                     .accessibilityIdentifier("newAgent.copyKeys")
             }
             .accessibilityIdentifier("newAgent.advanced")
-        } footer: {
-            if showsAdvanced {
-                Text("Copying API keys gives the agent the same providers as Hermes. Turn it off to set them up separately.")
-            }
         }
     }
 }

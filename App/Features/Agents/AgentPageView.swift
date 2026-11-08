@@ -169,7 +169,7 @@ struct AgentPageView: View {
         } header: {
             Text("Model")
         } footer: {
-            Text("Used for new chats with this agent. Change a single chat's model from its composer.")
+            Text("Used for new chats with this agent.")
         }
     }
 
@@ -273,10 +273,7 @@ struct AgentPageView: View {
         } header: {
             Text("In Bots")
         } footer: {
-            Text(
-                "Shape, color and emoji are how this agent looks in every list. A photo replaces them. "
-                    + "Pinned agents come first; hidden agents leave the Bots tab but stay here."
-            )
+            Text("Hidden agents leave the Bots tab but stay here.")
         }
     }
 
@@ -374,7 +371,7 @@ struct AgentPageView: View {
             }
             .accessibilityIdentifier("agent.duplicate")
         } footer: {
-            Text("Starts a new agent with a copy of this one's settings, skills, instructions and memory.")
+            Text("Copies this agent's settings, skills, instructions and memory.")
         }
     }
 

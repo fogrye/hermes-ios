@@ -65,7 +65,7 @@ struct MemoryProvidersView: View {
             } header: {
                 Text("Providers")
             } footer: {
-                Text("A provider adds its own recall to the built-in files. It never replaces them.")
+                Text("Providers add to the built-in files, never replace them.")
             }
         }
         .navigationTitle("Memory Provider")

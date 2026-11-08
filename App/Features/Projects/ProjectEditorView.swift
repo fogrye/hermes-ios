@@ -58,7 +58,7 @@ struct ProjectEditorView: View {
                             }
                         }
                     } footer: {
-                        Text("The agent whose project list this goes into.")
+                        Text("Added to this agent's project list.")
                     }
                 }
             }
@@ -119,7 +119,7 @@ struct ProjectEditorView: View {
         } header: {
             Text("Folders")
         } footer: {
-            Text("Paths on the Hermes host. New chats in this project start in the primary folder (the star).")
+            Text("Paths on the Hermes host. New chats start in the starred folder.")
         }
     }
 

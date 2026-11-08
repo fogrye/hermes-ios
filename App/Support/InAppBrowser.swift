@@ -73,7 +73,7 @@ struct LinkOpeningSettingsSection: View {
         } header: {
             Text("Links")
         } footer: {
-            Text("Hermes shows a page in a Safari view without leaving the app. Long-press a link for Open in Safari.")
+            Text("Long-press a link for Open in Safari.")
         }
     }
 }
