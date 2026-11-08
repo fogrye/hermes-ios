@@ -53,6 +53,7 @@ struct ChatTranscriptView: View {
             .onChange(of: model.sendCount) { landSentMessage() }
             .onChange(of: model.newestRequestRowID) { _, id in revealRequest(id) }
             .onChange(of: model.sideCardCount) { old, new in if new > old { noteSideCard() } }
+            .onChange(of: model.jumpRequest) { _, jump in if let jump { reveal(jump) } }
             .onDisappear { tracker.cancelTasks() }
     }
 
@@ -204,6 +205,7 @@ struct ChatTranscriptView: View {
             answerApproval: { model.answer($0, choice: $1) },
             dismissSide: { model.dismissSideTask(id: $0) },
             branchTurn: { model.branchTurn($0) },
+            showArtifacts: { model.showArtifacts(turn: $0) },
             retrySide: { model.retrySideTask(id: $0) },
             answerClarify: { model.answer($0, answers: $1) },
             landingTopChanged: { [tracker] in tracker.anchorTop = $0 },
@@ -267,6 +269,17 @@ struct ChatTranscriptView: View {
     private func noteSideCard() {
         guard !isFollowing, !hasNewCard else { return }
         withAnimation(.snappy(duration: 0.2)) { hasNewCard = true }
+    }
+
+    /// "Show in Chat" (the artifacts sheet): the transcript stops following and scrolls to the entry, as the reader's own
+    /// scrolling would; the jump button brings the end back.
+    private func reveal(_ jump: TranscriptJump) {
+        model.jumpRequest = nil
+        followsFromOpen = false
+        anchorRowID = nil
+        tracker.userMoved = true
+        apply(.userScrolled)
+        withAnimation(.smooth) { scrollPosition.scrollTo(id: jump.entryID, anchor: .top) }
     }
 
     // MARK: Landing a send

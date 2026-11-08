@@ -13,6 +13,8 @@ struct ChatRowActions {
     var answerApproval: (ApprovalRequest, ApprovalChoice) -> Void
     var dismissSide: (String) -> Void
     var branchTurn: (TurnActions) -> Void
+    /// Opens the artifacts of the turn with this number.
+    var showArtifacts: (Int) -> Void
     var retrySide: (String) -> Void
     var answerClarify: (ClarifyRequest, [String: String]?) -> Void
     /// The message a send is landing reports where its top is, in transcript content coordinates.
@@ -98,7 +100,7 @@ struct ChatRowView: View, Equatable {
         case let .turn(turn):
             TurnActionsRow(
                 turn: turn, canRewind: canRewind, onBranch: { actions.branchTurn(turn) },
-                onRegenerate: { actions.regenerate(turn.itemID) }
+                onRegenerate: { actions.regenerate(turn.itemID) }, onArtifacts: { actions.showArtifacts(turn.number) }
             )
             .equatable()
         case let .side(task):

@@ -99,6 +99,8 @@ final class ChatControlState {
     var goal: SessionGoal?
     /// The goal sheet is on screen.
     var showsGoal = false
+    /// The artifacts sheet is on screen (its request says which turn it shows).
+    var artifacts: ArtifactsRequest?
 
     // MARK: Queue
 

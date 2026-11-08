@@ -55,10 +55,11 @@ nonisolated enum ChatRow: Identifiable, Hashable {
         gated: [String: String]? = nil,
         aliases: [String: String] = [:],
         isRunning: Bool = true,
-        revealedTurns: Set<String> = []
+        revealedTurns: Set<String> = [],
+        cwd: String? = nil
     ) -> [Self] {
         let layout = ApprovalLayout(items: items, answered: answered, requests: requests, gated: gated)
-        let turns = TurnActions.collect(items: items, isRunning: isRunning, aliases: aliases)
+        let turns = TurnActions.collect(items: items, isRunning: isRunning, aliases: aliases, revealed: revealedTurns, cwd: cwd)
         var rows: [Self] = []
         rows.reserveCapacity(items.count + answered.count + sideTasks.count + requests.count)
         var tools: [ToolActivity] = []
@@ -258,7 +259,8 @@ nonisolated struct RowPresentation {
         requests: [ServerRequest],
         display: Display,
         pinsWindow: Bool,
-        isRunning: Bool = true
+        isRunning: Bool = true,
+        cwd: String? = nil
     ) {
         updateIdentity(items)
         gated = ApprovalPairing.gatedTools(
@@ -266,7 +268,7 @@ nonisolated struct RowPresentation {
         )
         let built = ChatRow.build(
             items: items, answered: answered, sideTasks: sideTasks, requests: requests, gated: gated, aliases: aliases,
-            isRunning: isRunning, revealedTurns: expandedIDs
+            isRunning: isRunning, revealedTurns: expandedIDs, cwd: cwd
         )
         for row in built where knownIDs.insert(row.id).inserted && animatesNewRows {
             freshIDs.insert(row.id)

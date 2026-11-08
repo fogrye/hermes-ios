@@ -50,14 +50,15 @@ struct ChatView: View {
             }
             .animation(.smooth(duration: 0.25), value: model.controls.goal)
             .sheet(isPresented: Bindable(model.controls).showsGoal) { GoalSheet(model: model) }
+            .artifactsSheet(Bindable(model.controls).artifacts, chat: model)
             .navigationBarTitleDisplayMode(.inline)
             .hidesTabBar()
             .navigationTitle(model.title)
             .toolbar { toolbar }
             .toast($toast)
             .workspacePicker($picker, model: model)
-            .task { await model.run() }
             .workspaceSheet($showsWorkspace, model: model) { picker = .move }
+            .task { await model.run() }
             .onChange(of: model.errorMessage) { _, message in
                 guard let message else { return }
                 toast = .error(message)
@@ -157,7 +158,6 @@ struct ChatView: View {
 
     // MARK: Composer and confirmations
 
-    private var composerActions: ComposerActions {
     /// The replies' and tool rows' file paths open in the browser, in the chat's folder. The closure holds only values (it
     /// sits in the environment, which UIKit keeps after the screen is gone).
     private var fileLinker: ChatFileLinker? {
@@ -182,6 +182,7 @@ struct ChatView: View {
         )
     }
 
+    private var composerActions: ComposerActions {
         ComposerActions(
             send: model.send, queue: model.queueDraft, stop: model.stop, cancelEdit: model.cancelEdit,
             editQueued: model.editQueued, deleteQueued: model.deleteQueued, sendQueuedNow: model.sendQueuedNow,
@@ -213,7 +214,7 @@ struct ChatView: View {
     /// A sheet, dialog or alert of this screen is up: Escape belongs to it, not to the chat.
     private var hasModal: Bool {
         showsContext || model.controls.showsGoal || model.controls.commandOutput != nil || isConfirmingControl.wrappedValue
-            || isRenaming || isConfirmingDelete
+            || isRenaming || isConfirmingDelete || model.controls.artifacts != nil
     }
 
     /// Escape closes the chat (the image viewer first). Its button has no size and no look; it only owns the key.
@@ -328,6 +329,8 @@ private struct ChatOptionsMenu: View {
                 Button("Files", systemImage: "folder") { openFiles(model.filesLaunch) }
                     .accessibilityIdentifier("chat.menu.files")
             }
+            Button("Artifacts", systemImage: "square.stack.3d.up") { model.showArtifacts() }
+                .accessibilityIdentifier("chat.menu.artifacts")
             Button("Compress Context…", systemImage: "arrow.down.right.and.arrow.up.left") { model.requestCompress() }
                 .disabled(model.isRunningMirror || model.controls.isCompressing)
                 .accessibilityIdentifier("chat.menu.compress")

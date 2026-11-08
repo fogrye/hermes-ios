@@ -83,6 +83,8 @@ final class ChatViewModel {
     private(set) var sideCardCount = 0
     /// One-shot error text for a toast (set by failed actions).
     var errorMessage: String?
+    /// A row the artifacts sheet asked to bring into view (the transcript scrolls to it and clears it).
+    var jumpRequest: TranscriptJump?
 
     // MARK: Dependencies and internal state (shared with the extensions)
 
@@ -112,6 +114,8 @@ final class ChatViewModel {
     /// `eventCount` when the stored transcript was last loaded; later events make the cached copy stale.
     @ObservationIgnored var eventsAtLoad = 0
     @ObservationIgnored let untitled: String
+    /// The artifacts derived at the last opening of the sheet and what the host said of their files (see `ArtifactsIndex`).
+    @ObservationIgnored let artifactsIndex = ArtifactsIndex()
 
     init(
         target: ChatTarget,

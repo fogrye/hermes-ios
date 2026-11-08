@@ -1,12 +1,14 @@
 import SwiftUI
 
-/// Icon buttons under a finished turn: Branch in new chat, Copy (checkmark feedback), Regenerate and Share. Small glyphs,
-/// 44 pt hit targets. The reply's text is selected in place (long press); these act on the whole turn.
+/// Icon buttons under a finished turn: Branch in new chat, Copy (checkmark feedback), Regenerate, Share and, when the turn
+/// made or was given something, Artifacts. Small glyphs, 44 pt hit targets. The reply's text is selected in place (long
+/// press); these act on the whole turn.
 struct TurnActionsRow: View, Equatable {
     let turn: TurnActions
     let canRewind: Bool
     let onBranch: () -> Void
     let onRegenerate: () -> Void
+    let onArtifacts: () -> Void
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.turn == rhs.turn && lhs.canRewind == rhs.canRewind
@@ -24,6 +26,13 @@ struct TurnActionsRow: View, Equatable {
                 action: onRegenerate
             )
             MessageShareButton(text: turn.text, identifier: "chat.turn.share")
+            if turn.artifactCount > 0 {
+                MessageActionButton(
+                    symbol: "square.stack.3d.up",
+                    label: turn.artifactCount == 1 ? "1 artifact from this turn" : "\(turn.artifactCount) artifacts from this turn",
+                    identifier: "chat.turn.artifacts", action: onArtifacts
+                )
+            }
             Spacer(minLength: 0)
         }
         .foregroundStyle(.secondary)
