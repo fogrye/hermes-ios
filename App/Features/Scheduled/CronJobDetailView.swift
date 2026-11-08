@@ -64,7 +64,7 @@ struct CronJobDetailView: View {
         return Section {
             LabeledContent("Status") {
                 Text(running ? "Running" : Self.stateTitle(job))
-                    .foregroundStyle(running ? Color.accentColor : .secondary)
+                    .foregroundStyle(running ? Theme.working : .secondary)
             }
             .accessibilityIdentifier("cron.detail.state")
             LabeledContent("Schedule") {

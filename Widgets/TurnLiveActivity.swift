@@ -71,7 +71,7 @@ extension TurnActivityAttributes.ContentState.Phase {
     var tint: Color {
         switch self {
         case .thinking, .tool, .writing: .blue
-        case .approval, .clarify: .orange
+        case .approval, .clarify: .yellow
         case .done: .green
         case .failed: .red
         case .stopped: .gray

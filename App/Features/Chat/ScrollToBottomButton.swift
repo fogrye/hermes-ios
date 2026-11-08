@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// Floating "jump to latest" button with a pulsing dot while the turn is still streaming, and a badge on its other corner
-/// while a side answer (`/btw`, `/background`) has arrived below the visible part of the transcript.
+/// Floating "jump to latest" button. Status colours follow the app convention: a pulsing blue dot while the agent is
+/// still replying (working), a neutral dot when a side answer (`/btw`, `/background`) arrived below the visible part.
+/// Yellow is reserved for "needs your input".
 struct ScrollToBottomButton: View {
     let isStreaming: Bool
     var hasNewCard = false
@@ -15,14 +16,14 @@ struct ScrollToBottomButton: View {
                 .glassEffect(.regular.interactive(), in: .circle)
                 .overlay(alignment: .topTrailing) {
                     if isStreaming {
-                        PulsingDot(color: .accentColor, size: 10)
+                        PulsingDot(color: Theme.working, size: 10)
                             .offset(x: -2, y: 2)
                             .transition(.scale.combined(with: .opacity))
                     }
                 }
                 .overlay(alignment: .topLeading) {
                     if hasNewCard {
-                        Circle().fill(.orange).frame(width: 12, height: 12)
+                        Circle().fill(Theme.unread).frame(width: 12, height: 12)
                             .overlay(Circle().strokeBorder(.background, lineWidth: 2))
                             .offset(x: 2, y: 2)
                             .transition(.scale.combined(with: .opacity))
