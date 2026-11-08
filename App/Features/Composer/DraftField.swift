@@ -17,6 +17,8 @@ struct DraftField: View {
     @State private var selection = AttributedTextSelection()
     /// The plain text last exchanged with the model, so an echo of our own write is not mistaken for an outside change.
     @State private var synced = ""
+    /// What the editor's key handlers hold (see `KeyRelay`).
+    @State private var keys = KeyRelay()
 
     var body: some View {
         // The mirror gives the field its height (1…6 lines, then the editor scrolls); the editor fills it.
@@ -32,9 +34,9 @@ struct DraftField: View {
                     .focused(isFocused)
                     .padding(.horizontal, -Self.linePadding)
                     .padding(.vertical, -Self.slack)
-                    // Return is acted on once per press; the arrows repeat while held.
-                    .onKeyPress(keys: [.return, .tab, .escape], phases: .down) { onKey($0) }
-                    .onKeyPress(keys: [.upArrow, .downArrow], phases: [.down, .repeat]) { onKey($0) }
+                    // Return is acted on once per press; the arrows repeat while held. The handlers hold the relay only.
+                    .onKeyPress(keys: [.return, .tab, .escape], phases: .down) { [keys] in keys($0) }
+                    .onKeyPress(keys: [.upArrow, .downArrow], phases: [.down, .repeat]) { [keys] in keys($0) }
                     .accessibilityLabel("Message")
                     .accessibilityIdentifier("composer.text")
             }
@@ -47,7 +49,11 @@ struct DraftField: View {
                 }
             }
             .padding(.vertical, 8)
-            .onAppear { load(model.draft) }
+            .onAppear {
+                keys.handler = onKey
+                load(model.draft)
+            }
+            .onDisappear { keys.handler = nil }
             .onChange(of: text) { _, new in edited(new) }
             .onChange(of: model.draft) { _, draft in if draft != synced { load(draft) } }
             .onChange(of: model.suggestions?.catalogRevision) { restyle() }
@@ -112,6 +118,19 @@ struct DraftField: View {
             if run.backgroundColor != nil { washed.append(run.range) }
         }
         return washed == marked
+    }
+}
+
+/// How the editor's key handlers reach the composer. SwiftUI's rich-text editor leaks its environment (the attributed
+/// string it edits references itself and keeps the `EnvironmentValues` it was made with, key-press handlers included), so
+/// whatever a handler captures is never freed: a handler that held the composer view held the chat's model, and every
+/// chat opened stayed in memory. The handlers hold this box instead, and the field empties it when it goes away.
+@MainActor
+final class KeyRelay {
+    var handler: ((KeyPress) -> KeyPress.Result)?
+
+    func callAsFunction(_ press: KeyPress) -> KeyPress.Result {
+        handler?(press) ?? .ignored
     }
 }
 

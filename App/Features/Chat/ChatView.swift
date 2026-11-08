@@ -21,8 +21,11 @@ struct ChatView: View {
     @State private var picker: WorkspacePickerKind?
 
     var body: some View {
-        ChatTranscriptView(model: model, viewing: $viewing)
-            .environment(\.showToast, ShowToastAction { toast = $0 })
+        // The environment (and the scene's focused values) is kept by UIKit trait caches long after the screen is gone:
+        // what is put there must not capture this struct (the model, the `@State` that holds `keys`), only bindings.
+        let toastBinding = $toast
+        return ChatTranscriptView(model: model, viewing: $viewing)
+            .environment(\.showToast, ShowToastAction { toastBinding.wrappedValue = $0 })
             .environment(\.markdownMedia, model.images.mediaProvider)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 ComposerView(model: model.composer, controls: model.controls, actions: composerActions)
