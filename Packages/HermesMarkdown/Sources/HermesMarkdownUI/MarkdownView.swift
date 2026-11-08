@@ -43,7 +43,8 @@ public struct MarkdownView: View, Equatable {
             blocks: blocks,
             style: style,
             listDepth: 0,
-            spacing: style.blockSpacing
+            spacing: style.blockSpacing,
+            endsText: true
         )
         .font(style.bodyFont)
         .foregroundStyle(style.foreground)
@@ -121,11 +122,15 @@ struct MarkdownBlocksView: View {
     let style: MarkdownStyle
     let listDepth: Int
     let spacing: CGFloat
+    /// The last of `blocks` is the last block of the whole text.
+    var endsText = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: spacing) {
             ForEach(blocks.indices, id: \.self) { index in
-                MarkdownBlockView(block: blocks[index], style: style, listDepth: listDepth).equatable()
+                MarkdownBlockView(
+                    block: blocks[index], style: style, listDepth: listDepth, endsText: endsText && index == blocks.count - 1
+                ).equatable()
             }
         }
     }
@@ -135,6 +140,8 @@ struct MarkdownBlockView: View, Equatable {
     let block: MarkdownBlock
     let style: MarkdownStyle
     let listDepth: Int
+    /// The block is the last of its text (see `MarkdownBlockRow`).
+    var endsText = false
 
     var body: some View {
         switch block {
@@ -152,9 +159,9 @@ struct MarkdownBlockView: View, Equatable {
         case .codeBlock("math", let code):
             MathBlockView(source: code).equatable()
         case .codeBlock(let language, let code):
-            CodeBlockView(code: code, language: language, style: style).equatable()
+            CodeBlockView(code: code, language: language, style: style, isTail: endsText).equatable()
         case .quote(let blocks):
-            MarkdownBlocksView(blocks: blocks, style: style, listDepth: listDepth, spacing: style.blockSpacing)
+            MarkdownBlocksView(blocks: blocks, style: style, listDepth: listDepth, spacing: style.blockSpacing, endsText: endsText)
                 .padding(.leading, 12)
                 .overlay(alignment: .leading) {
                     Capsule().fill(Color.secondary.opacity(0.4)).frame(width: 3)

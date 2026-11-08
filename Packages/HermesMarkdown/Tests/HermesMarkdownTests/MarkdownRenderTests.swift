@@ -114,6 +114,19 @@ struct MarkdownRenderTests {
         #expect(size.height > 70)
     }
 
+    @Test("an html block whose fence is still open is a stand-in of the page's height, showing the code's tail")
+    func openPreviewIsStandIn() throws {
+        let source = (1...200).map { "<p>line \($0)</p>" }.joined(separator: "\n")
+        let size = try #require(renderedSize(
+            HTMLPreviewPlaceholder(source: source, kind: .html, style: .message, expanded: .constant(false))
+        ))
+        #expect(size.height == HTMLPreviewPanel.collapsedHeight)
+        let tail = HTMLPreviewPlaceholder.tail(of: source)
+        #expect(tail.hasSuffix("<p>line 200</p>"))
+        #expect(tail.split(separator: "\n").count == 14)
+        #expect(HTMLPreviewPlaceholder.tail(of: "a\nb") == "a\nb")
+    }
+
     @Test("a streaming view renders identically to a settled one")
     func streamingFlagRenders() throws {
         let settled = try #require(renderedSize(MarkdownView(fixtureDocument)))

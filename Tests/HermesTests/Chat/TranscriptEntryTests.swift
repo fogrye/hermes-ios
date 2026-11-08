@@ -19,7 +19,7 @@ struct TranscriptEntryTests {
     func replyIsCutIntoBlocks() {
         let entries = TranscriptEntry.entries(of: [user("u"), reply("a", text)], replies: ReplyBlocks())
         #expect(entries.map(\.id) == ["u", "a#0", "a#1", "a#2", "a#3"])
-        guard case let .block(messageID, index, block, _) = entries[3].content else {
+        guard case let .block(messageID, index, block, _, _) = entries[3].content else {
             Issue.record("expected a block entry")
             return
         }
@@ -48,7 +48,7 @@ struct TranscriptEntryTests {
     func emptyReplyKeepsItsPlace() {
         let entries = TranscriptEntry.entries(of: [user("u"), reply("a", "", streaming: true)], replies: ReplyBlocks())
         #expect(entries.map(\.id) == ["u", "a#0"])
-        guard case let .block(_, _, block, isStreaming) = entries[1].content else {
+        guard case let .block(_, _, block, isStreaming, _) = entries[1].content else {
             Issue.record("expected a block entry")
             return
         }
@@ -65,7 +65,16 @@ struct TranscriptEntryTests {
         #expect(before.map(\.id) == ["a#0", "a#1"])
         #expect(after.map(\.id) == ["a#0", "a#1", "a#2"])
         #expect(before[0] == after[0])
-        #expect(before[1] == after[1])
+        // Only the final block of a reply is `isLast` (its code fence may still be open); the one before it is settled.
+        guard case let .block(_, _, oldBlock, _, wasLast) = before[1].content,
+              case let .block(_, _, newBlock, _, isLast) = after[1].content,
+              case let .block(_, _, _, _, thirdIsLast) = after[2].content
+        else {
+            Issue.record("expected block entries")
+            return
+        }
+        #expect(oldBlock == newBlock)
+        #expect(wasLast && !isLast && thirdIsLast)
     }
 
     @Test("the first block is the start of the reply")

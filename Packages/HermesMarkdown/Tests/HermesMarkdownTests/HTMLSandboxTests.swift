@@ -17,6 +17,27 @@ struct HTMLSandboxTests {
         #expect(!HTMLSandbox.isPreviewable(language: "swift", source: "<p>x</p>"))
     }
 
+    @Test("a reply that is only an HTML document, with no fence, becomes an html block")
+    func rawDocumentReply() {
+        let page = "<!DOCTYPE html>\n<html><body><h1>Hi</h1></body></html>"
+        #expect(MarkdownParser.parse(page) == [.codeBlock(language: "html", code: page)])
+        #expect(MarkdownParser.parse("\n  " + page) == [.codeBlock(language: "html", code: page)])
+        // Still being written: everything so far is the document.
+        let partial = "<html>\n<body>\n<p>Wr"
+        #expect(MarkdownParser.parse(partial) == [.codeBlock(language: "html", code: partial)])
+        // Text after the closing tag is Markdown again.
+        #expect(
+            MarkdownParser.parse(page + "\n\nDone.")
+                == [.codeBlock(language: "html", code: page), .paragraph(text: "Done.")]
+        )
+    }
+
+    @Test("HTML that does not open the reply, or is not a document, stays Markdown")
+    func rawHTMLElsewhere() {
+        #expect(MarkdownParser.parse("Here:\n\n<html><body></body></html>").first == .paragraph(text: "Here:"))
+        #expect(MarkdownParser.parse("<div>hi</div>") != [.codeBlock(language: "html", code: "<div>hi</div>")])
+    }
+
     @Test("svg is wrapped on a page")
     func svg() {
         let page = HTMLSandbox.document(source: "<svg viewBox=\"0 0 1 1\"></svg>", kind: .svg)

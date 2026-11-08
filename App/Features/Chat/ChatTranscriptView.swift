@@ -169,10 +169,10 @@ struct ChatTranscriptView: View {
             )
             .equatable()
             .padding(.top, entry.gap)
-        case let .block(messageID, _, block, isStreaming):
+        case let .block(messageID, _, block, isStreaming, isLast):
             // A tap on any block of a reply shows or hides the actions under it. The reply fades in with its first block;
             // the blocks that follow while it streams just grow it, as text growing in one row did.
-            AssistantBlockRow(block: block, isStreaming: isStreaming)
+            AssistantBlockRow(block: block, isStreaming: isStreaming, isLast: isLast)
                 .equatable()
                 .contentShape(.rect)
                 .onTapGesture { toggleExpanded("turn-\(messageID)") }

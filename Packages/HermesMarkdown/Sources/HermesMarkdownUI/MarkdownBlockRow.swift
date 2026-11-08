@@ -12,24 +12,34 @@ public struct MarkdownBlockRow: View, Equatable {
     private let style: MarkdownStyle
     private let selectable: Bool
     private let isStreaming: Bool
+    private let endsText: Bool
 
     /// - Parameter selectable: in-place text selection (off while the text is still streaming).
     /// - Parameter isStreaming: the text is still receiving deltas, so rich renderers (formulas, previews) wait for the
     ///   block to settle; defaults to `!selectable`, which is what the transcript passes while a reply streams.
-    public init(block: MarkdownBlock, style: MarkdownStyle = .message, selectable: Bool = true, isStreaming: Bool? = nil) {
+    /// - Parameter endsText: this is the last block of its text. While the text streams, its code fence may be open, and
+    ///   an html or svg block shows a stand-in until the text settles.
+    public init(
+        block: MarkdownBlock,
+        style: MarkdownStyle = .message,
+        selectable: Bool = true,
+        isStreaming: Bool? = nil,
+        endsText: Bool = false
+    ) {
         self.block = block
         self.style = style
         self.selectable = selectable
         self.isStreaming = isStreaming ?? !selectable
+        self.endsText = endsText
     }
 
     nonisolated public static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.block == rhs.block && lhs.style == rhs.style && lhs.selectable == rhs.selectable
-            && lhs.isStreaming == rhs.isStreaming
+            && lhs.isStreaming == rhs.isStreaming && lhs.endsText == rhs.endsText
     }
 
     public var body: some View {
-        let content = MarkdownBlockView(block: block, style: style, listDepth: 0)
+        let content = MarkdownBlockView(block: block, style: style, listDepth: 0, endsText: endsText)
             .equatable()
             .font(style.bodyFont)
             .foregroundStyle(style.foreground)

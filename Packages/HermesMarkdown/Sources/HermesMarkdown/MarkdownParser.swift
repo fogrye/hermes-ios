@@ -10,9 +10,23 @@ import Foundation
 public enum MarkdownParser {
     public static func parse(_ markdown: String) -> [MarkdownBlock] {
         if markdown.isEmpty { return [] }
+        if let reply = rawHTMLDocument(in: markdown) {
+            return [.codeBlock(language: "html", code: reply.document)] + parse(reply.rest)
+        }
         let bytes = Array(markdown.utf8)
         let lines = Bytes.splitLines(bytes)
         return BlockParser.parse(lines: lines, depth: 0).blocks
+    }
+
+    /// A text that opens with an HTML document (`<!doctype html` or `<html`), written without a fence: the document
+    /// (through `</html>`, or to the end while it is still being written) is one `html` block, so it is shown as a page
+    /// like a fenced one; whatever follows `</html>` is Markdown again. Markdown would otherwise print the markup.
+    static func rawHTMLDocument(in markdown: String) -> (document: String, rest: String)? {
+        let trimmed = markdown.drop(while: \.isWhitespace)
+        let head = trimmed.prefix(15).lowercased()
+        guard head.hasPrefix("<!doctype html") || head.hasPrefix("<html") else { return nil }
+        guard let end = trimmed.range(of: "</html>", options: .caseInsensitive) else { return (String(trimmed), "") }
+        return (String(trimmed[..<end.upperBound]), String(trimmed[end.upperBound...]))
     }
 }
 

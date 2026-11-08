@@ -10,10 +10,12 @@ struct AssistantBlockRow: View, Equatable {
     let block: MarkdownBlock?
     /// The reply is still receiving text: its blocks are not selectable (they change under the selection).
     let isStreaming: Bool
+    /// The reply's final block: while the reply streams, its code fence may still be open.
+    let isLast: Bool
 
     var body: some View {
         if let block {
-            MarkdownBlockRow(block: block, selectable: !isStreaming)
+            MarkdownBlockRow(block: block, selectable: !isStreaming, endsText: isLast)
                 .accessibilityIdentifier("chat.message.assistant")
         } else {
             Color.clear.frame(maxWidth: .infinity, maxHeight: 0)

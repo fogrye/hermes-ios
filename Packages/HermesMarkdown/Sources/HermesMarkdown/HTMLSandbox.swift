@@ -17,7 +17,7 @@ public enum HTMLSandbox {
         }
     }
 
-    /// A block worth a Preview button: the language says so and the source is not empty.
+    /// A block shown as a page: the language says so and the source is not empty.
     public static func isPreviewable(language: String?, source: String) -> Bool {
         kind(forLanguage: language) != nil && !source.allSatisfy(\.isWhitespace)
     }

@@ -7,40 +7,48 @@ import AppKit
 #endif
 
 /// A fenced/indented code block: header bar (language label + Copy), horizontally scrolling
-/// monospaced highlighted text. Equatable so streaming appends never re-render finished blocks.
+/// monospaced highlighted text. An html or svg block is not shown as code but as its live page (`HTMLPreviewPanel`),
+/// with the source behind a "…" menu. Equatable so streaming appends never re-render finished blocks.
 public struct CodeBlockView: View, Equatable {
     private let code: String
     private let language: String?
     private let style: MarkdownStyle
+    private let isTail: Bool
 
+    @Environment(\.markdownIsStreaming) private var isStreaming
     @State private var copied = false
     @State private var copyGeneration = 0
-    @State private var showsPreview = false
+    @State private var viewingSource = false
     @State private var expanded = false
     @State private var fullScreen = false
     /// This block's network choice for the preview, once the reader made one (see `HTMLNetworkChoices`).
     @State private var networkChoice: Bool?
     @AppStorage(HTMLNetworkChoices.defaultKey) private var allowsNetworkByDefault = false
 
-    /// `startsInPreview` opens an html or svg block on its Preview instead of its Code; other blocks ignore it.
-    public init(code: String, language: String?, style: MarkdownStyle = .message, startsInPreview: Bool = false) {
+    /// - Parameter isTail: the block is the last of the text, so while the text still streams its fence may be open:
+    ///   an html or svg block then shows a stand-in until the text settles. Other blocks ignore it.
+    public init(code: String, language: String?, style: MarkdownStyle = .message, isTail: Bool = false) {
         self.code = code
         self.language = language
         self.style = style
-        _showsPreview = State(initialValue: startsInPreview)
+        self.isTail = isTail
     }
 
     nonisolated public static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.code == rhs.code && lhs.language == rhs.language && lhs.style == rhs.style
+        lhs.code == rhs.code && lhs.language == rhs.language && lhs.style == rhs.style && lhs.isTail == rhs.isTail
     }
 
     public var body: some View {
         VStack(spacing: 0) {
-            header
-            Divider().opacity(0.6)
-            bodyContent
+            if let kind = previewKind {
+                previewContent(kind)
+            } else {
+                header
+                Divider().opacity(0.6)
+                bodyContent
+            }
         }
-        .background(Color.primary.opacity(0.06))
+        .background(previewKind == nil ? Color.primary.opacity(0.06) : Color.primary.opacity(0.04))
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -56,6 +64,9 @@ public struct CodeBlockView: View, Equatable {
     private var previewKind: HTMLSandbox.Kind? {
         HTMLSandbox.isPreviewable(language: language, source: code) ? HTMLSandbox.kind(forLanguage: language) : nil
     }
+
+    /// The block is the last of a reply that is still streaming, so its fence may still be open.
+    private var isOpenTail: Bool { isTail && isStreaming }
 
     private var isDiff: Bool { CodeLanguages.canonicalName(for: language) == "diff" }
 
@@ -74,41 +85,27 @@ public struct CodeBlockView: View, Equatable {
 
     @ViewBuilder
     private var bodyContent: some View {
-        if showsPreview, let kind = previewKind {
-            HTMLPreviewPanel(
-                source: code, kind: kind, expanded: $expanded, fullScreen: $fullScreen, allowsNetwork: allowsNetwork
-            )
-        } else if isDiff {
+        if isDiff {
             FadingHorizontalScroll { DiffBodyView(code: code, style: style) }
         } else {
             FadingHorizontalScroll { codeText }
         }
     }
 
-    /// "Code | Preview" for html and svg blocks.
-    private var previewToggle: some View {
-        HStack(spacing: 2) {
-            toggleButton("Code", selected: !showsPreview) { showsPreview = false }
-            toggleButton("Preview", selected: showsPreview) { showsPreview = true }
+    /// An html or svg block is the page, not its code: a stand-in of the same size while the fence is open, then the
+    /// live preview (source behind its "…" menu).
+    @ViewBuilder
+    private func previewContent(_ kind: HTMLSandbox.Kind) -> some View {
+        if isOpenTail {
+            HTMLPreviewPlaceholder(source: code, kind: kind, style: style, expanded: $expanded)
+        } else {
+            HTMLPreviewPanel(
+                source: code, kind: kind, language: language, style: style, expanded: $expanded, fullScreen: $fullScreen,
+                viewingSource: $viewingSource, allowsNetwork: allowsNetwork
+            )
         }
-        .padding(2)
-        .background(Color.primary.opacity(0.08), in: Capsule())
     }
 
-    private func toggleButton(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button {
-            withAnimation(.snappy(duration: 0.2)) { action() }
-        } label: {
-            Text(title)
-                .font(.caption.weight(.medium))
-                .padding(.horizontal, 10)
-                .frame(minHeight: 24)
-                .background(selected ? AnyShapeStyle(.background) : AnyShapeStyle(.clear), in: Capsule())
-                .foregroundStyle(selected ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
     /// Highlighted code in a single non-wrapping text; `body` only adds horizontal scrolling.
     /// An `Equatable` child: toggling the Copy feedback never re-tokenises the code.
     var codeText: some View {
@@ -121,8 +118,6 @@ public struct CodeBlockView: View, Equatable {
                 .font(.caption.weight(.medium))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
-            Spacer(minLength: 8)
-            if previewKind != nil { previewToggle }
             Spacer(minLength: 8)
             Button(action: copy) {
                 HStack(spacing: 4) {

@@ -5,8 +5,9 @@ import UIKit
 import WebKit
 #endif
 
-/// The "Preview" side of an html or svg block: the page in a sandboxed web view, a fixed height (so nothing around it
-/// moves when the page loads) with Expand, Full Screen and a per-block switch for network access.
+/// An html or svg block shown as the page itself: a sandboxed web view of a fixed height (so nothing around it moves
+/// when the page loads), with one small "…" menu over its corner: View Source, Copy Source, Expand, Full Screen and
+/// the per-block network switch. There is no Code tab; the source is one menu item away.
 ///
 /// Without network the page runs scripts but reaches nothing (see `HTMLSandbox.contentSecurityPolicy`); a small notice
 /// over the page offers to allow it when the page tried. With network it may load scripts, styles, fonts, images,
@@ -16,8 +17,11 @@ import WebKit
 struct HTMLPreviewPanel: View {
     let source: String
     let kind: HTMLSandbox.Kind
+    let language: String?
+    let style: MarkdownStyle
     @Binding var expanded: Bool
     @Binding var fullScreen: Bool
+    @Binding var viewingSource: Bool
     @Binding var allowsNetwork: Bool
 
     @Environment(\.markdownIsStreaming) private var isStreaming
@@ -27,23 +31,23 @@ struct HTMLPreviewPanel: View {
     static let expandedHeight: CGFloat = 560
 
     var body: some View {
-        VStack(spacing: 0) {
-            page(interactive: expanded)
-                .frame(height: expanded ? Self.expandedHeight : Self.collapsedHeight)
-                .clipped()
-            Divider().opacity(0.6)
-            controls
-        }
-        .task(id: source) {
-            if isStreaming, shown != nil { try? await Task.sleep(for: .milliseconds(400)) }
-            guard !Task.isCancelled else { return }
-            shown = source
-        }
-        #if canImport(UIKit)
-        .fullScreenCover(isPresented: $fullScreen) {
-            HTMLFullScreenView(source: source, kind: kind, allowsNetwork: $allowsNetwork)
-        }
-        #endif
+        page(interactive: expanded)
+            .frame(height: expanded ? Self.expandedHeight : Self.collapsedHeight)
+            .clipped()
+            .overlay(alignment: .topTrailing) { optionsMenu }
+            .task(id: source) {
+                if isStreaming, shown != nil { try? await Task.sleep(for: .milliseconds(400)) }
+                guard !Task.isCancelled else { return }
+                shown = source
+            }
+            .sheet(isPresented: $viewingSource) {
+                HTMLSourceSheet(source: source, language: language, style: style)
+            }
+            #if canImport(UIKit)
+            .fullScreenCover(isPresented: $fullScreen) {
+                HTMLFullScreenView(source: source, kind: kind, allowsNetwork: $allowsNetwork)
+            }
+            #endif
     }
 
     @ViewBuilder
@@ -59,30 +63,114 @@ struct HTMLPreviewPanel: View {
         #endif
     }
 
-    private var controls: some View {
-        HStack(spacing: 14) {
-            Button {
+    private var optionsMenu: some View {
+        Menu {
+            Button("View Source", systemImage: "chevron.left.forwardslash.chevron.right") { viewingSource = true }
+            Button("Copy Source", systemImage: "doc.on.doc") { CodeBlockView.copyToPasteboard(source) }
+            Button(
+                expanded ? "Collapse" : "Expand",
+                systemImage: expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right"
+            ) {
                 withAnimation(.snappy(duration: 0.25)) { expanded.toggle() }
-            } label: {
-                Label(
-                    expanded ? "Collapse" : "Expand",
-                    systemImage: expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right"
-                )
             }
-            Button { fullScreen = true } label: {
-                Label("Full Screen", systemImage: "rectangle.expand.vertical")
+            Button("Full Screen", systemImage: "rectangle.expand.vertical") { fullScreen = true }
+            Section("Lets this page load images, scripts, fonts, videos and frames from the internet, and send requests.") {
+                Toggle(isOn: $allowsNetwork) {
+                    Label(allowsNetwork ? "Network On" : "Network Off", systemImage: allowsNetwork ? "network" : "network.slash")
+                }
             }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.primary)
+                .frame(width: 30, height: 30)
+                .background(.regularMaterial, in: .circle)
+                .overlay(Circle().strokeBorder(.separator, lineWidth: 0.5))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Preview options")
+    }
+}
+
+/// What stands in for the page while its fence is still open: the same box (same height, so the page replaces it
+/// without anything moving) showing the tail of the code as it arrives.
+struct HTMLPreviewPlaceholder: View {
+    let source: String
+    let kind: HTMLSandbox.Kind
+    let style: MarkdownStyle
+    @Binding var expanded: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
             Spacer(minLength: 0)
-            NetworkMenu(allowsNetwork: $allowsNetwork) {
-                Label(allowsNetwork ? "Network On" : "Network Off", systemImage: allowsNetwork ? "network" : "network.slash")
+            Text(Self.tail(of: source))
+                .font(style.codeFont)
+                .foregroundStyle(.secondary)
+                .lineLimit(14)
+                .truncationMode(.head)
+                .padding(.horizontal, 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 6) {
+                Image(systemName: kind == .svg ? "photo" : "safari")
+                Text(kind == .svg ? "Drawing SVG…" : "Writing page…")
+            }
+            .font(.caption.weight(.medium))
+            .foregroundStyle(.tertiary)
+            .padding(12)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: expanded ? HTMLPreviewPanel.expandedHeight : HTMLPreviewPanel.collapsedHeight)
+        .clipped()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(kind == .svg ? "SVG, still being written" : "HTML page, still being written")
+    }
+
+    /// The last lines of `source`, each cut to a screen's worth, so a long page never lays out all its text.
+    static func tail(of source: String, lines: Int = 14, width: Int = 120) -> String {
+        source.suffix(lines * width).split(separator: "\n", omittingEmptySubsequences: false)
+            .suffix(lines).map { String($0.prefix(width)) }.joined(separator: "\n")
+    }
+}
+
+/// The source of a preview, highlighted, in a sheet: scrolls both ways, with Copy.
+private struct HTMLSourceSheet: View {
+    let source: String
+    let language: String?
+    let style: MarkdownStyle
+    @Environment(\.dismiss) private var dismiss
+    @State private var copied = false
+
+    var body: some View {
+        NavigationStack {
+            ScrollView([.vertical, .horizontal]) {
+                HighlightedCodeText(code: source, language: language, style: style).equatable()
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .navigationTitle(language?.uppercased() ?? "Source")
+            .navigationBarTitleDisplayModeInline()
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc") {
+                        CodeBlockView.copyToPasteboard(source)
+                        copied = true
+                    }
+                }
             }
         }
-        .font(.caption.weight(.medium))
-        .foregroundStyle(.secondary)
-        .labelStyle(.titleAndIcon)
-        .buttonStyle(.plain)
-        .padding(.horizontal, 12)
-        .frame(height: 34)
+        .presentationDetents([.large])
+    }
+}
+
+private extension View {
+    func navigationBarTitleDisplayModeInline() -> some View {
+        #if canImport(UIKit)
+        navigationBarTitleDisplayMode(.inline)
+        #else
+        self
+        #endif
     }
 }
 

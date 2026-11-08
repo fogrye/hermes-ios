@@ -109,7 +109,8 @@ struct ArtifactDetailView: View {
         }
     }
 
-    /// Code, a page, or the last text a tool wrote to a file: highlighted, copyable, with Preview for html and svg.
+    /// Code, a page, or the last text a tool wrote to a file: highlighted and copyable; html and svg show as the page
+    /// (its source behind the "…" menu).
     @ViewBuilder private func textContent(_ artifact: Artifact, note: String? = nil) -> some View {
         let version = selectedVersion(of: artifact)
         VStack(spacing: 0) {
@@ -126,8 +127,7 @@ struct ArtifactDetailView: View {
             }
             ScrollView {
                 CodeBlockView(
-                    code: version?.content ?? artifact.latestText ?? "", language: artifact.textLanguage, style: .message,
-                    startsInPreview: artifact.kind == .page
+                    code: version?.content ?? artifact.latestText ?? "", language: artifact.textLanguage, style: .message
                 )
                 .id(version?.id)
                 .padding(Theme.Spacing.l)
@@ -344,7 +344,7 @@ private struct ArtifactMarkupFile: View {
         Group {
             if let text {
                 ScrollView {
-                    CodeBlockView(code: text, language: kind, style: .message, startsInPreview: true)
+                    CodeBlockView(code: text, language: kind, style: .message)
                         .padding(Theme.Spacing.l)
                 }
             } else if let failure {

@@ -13,8 +13,9 @@ import HermesMarkdownUI
 nonisolated struct TranscriptEntry: Identifiable, Equatable {
     enum Content: Equatable {
         case row(ChatRow)
-        /// Block `index` of reply `messageID`; `nil` for a reply that has no text yet (it takes no height).
-        case block(messageID: String, index: Int, block: MarkdownBlock?, isStreaming: Bool)
+        /// Block `index` of reply `messageID`; `nil` for a reply that has no text yet (it takes no height). `isLast`: the
+        /// reply's final block, the only one whose code fence can still be open while the reply streams.
+        case block(messageID: String, index: Int, block: MarkdownBlock?, isStreaming: Bool, isLast: Bool)
     }
 
     let id: String
@@ -30,12 +31,12 @@ nonisolated struct TranscriptEntry: Identifiable, Equatable {
 
     /// The first (or only) entry of a reply, which carries its identity (fade-in, tap target).
     var isReplyStart: Bool {
-        if case let .block(_, index, _, _) = content { index == 0 } else { false }
+        if case let .block(_, index, _, _, _) = content { index == 0 } else { false }
     }
 
     /// The reply (or row) the entry belongs to: what the tap on it and its fresh state refer to.
     var ownerID: String {
-        if case let .block(messageID, _, _, _) = content { messageID } else { id }
+        if case let .block(messageID, _, _, _, _) = content { messageID } else { id }
     }
 
     static func blockID(of messageID: String, at index: Int) -> String {
@@ -57,14 +58,18 @@ nonisolated struct TranscriptEntry: Identifiable, Equatable {
             if blocks.isEmpty {
                 entries.append(Self(
                     id: blockID(of: message.id, at: 0),
-                    content: .block(messageID: message.id, index: 0, block: nil, isStreaming: message.isStreaming), gap: gap
+                    content: .block(messageID: message.id, index: 0, block: nil, isStreaming: message.isStreaming, isLast: true),
+                    gap: gap
                 ))
                 continue
             }
             for (index, block) in blocks.enumerated() {
                 entries.append(Self(
                     id: blockID(of: message.id, at: index),
-                    content: .block(messageID: message.id, index: index, block: block, isStreaming: message.isStreaming),
+                    content: .block(
+                        messageID: message.id, index: index, block: block, isStreaming: message.isStreaming,
+                        isLast: index == blocks.count - 1
+                    ),
                     gap: index == 0 ? gap : blockGap
                 ))
             }
