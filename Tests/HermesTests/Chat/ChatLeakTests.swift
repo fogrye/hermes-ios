@@ -23,15 +23,15 @@ struct ChatLeakTests {
     }
 
     /// The real screen: a `ChatView` pushed on a navigation stack and popped again must free its model. What the screen
-    /// publishes to the environment, the focused scene values and the composer's key handlers outlives it (SwiftUI's
-    /// rich-text editor keeps the environment it was made with), so none of it may capture the screen or the model.
+    /// publishes to the environment and the focused scene values can outlive it (SwiftUI's rich-text editor kept the
+    /// environment it was made with; the composer is a UIKit text view now), so none of it may capture the screen or the model.
     @Test("a popped chat screen frees its model")
     func poppedScreenFreesItsModel() async throws {
         let created = WeakModel()
         let router = ScreenRouter()
-        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-        let frame = CGRect(x: 0, y: 0, width: 402, height: 874)
-        var window: UIWindow? = scene.map { UIWindow(windowScene: $0) } ?? UIWindow(frame: frame)
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        var window: UIWindow? = UIWindow(windowScene: scene)
+        window?.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
         window?.rootViewController = UIHostingController(rootView: LeakStack(router: router) {
             let h = ChatHarness(target: .session(Fixture.summary()), history: Fixture.history())
             created.model = h.model

@@ -2,7 +2,7 @@
 
 > Hard rule: nothing the user is looking at may change size or position on its own after first paint (list rows growing when data arrives, headers appearing late, values flipping). Final layout comes from cached/known data on the first frame; late data replaces content in place. Every review and QA pass must check cold launch and first open of each screen for this, frame by frame.
 
-> Hard rule: nothing put into `.environment`, `focusedSceneValue`, `onKeyPress`/key-command handlers or other long-lived closures may capture a screen's view struct or its view model strongly (SwiftUI's rich `TextEditor` keeps its environment alive, so such closures leak the whole screen). Pass bindings, values or weak references. Regression test: `ChatLeakTests.poppedScreenFreesItsModel`.
+> Hard rule: nothing put into `.environment`, `focusedSceneValue`, `onKeyPress`/key-command handlers or other long-lived closures may capture a screen's view struct or its view model strongly (SwiftUI's rich-text `TextEditor` keeps its environment alive, so such closures leak the whole screen; the composer is a UIKit `ComposerTextView` for that reason, and a rich `TextEditor` must not come back). Pass bindings, values or weak references. Regression test: `ChatLeakTests.poppedScreenFreesItsModel`.
 
 Read `README.md` first (architecture, testing gates, servers). These rules apply to every change.
 

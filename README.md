@@ -73,6 +73,15 @@ How the app talks to Hermes (all verified against a live 0.22.7 dashboard):
 - Pin, rename, archive and delete are fenced: `mutation-snapshot` first, then `PATCH`/`DELETE` with `request_id` and the expected revision.
 - Pins are local first: pinning or unpinning changes `LocalPinStore` (per server, in UserDefaults) at once and the server `PATCH` is best effort, so a dashboard that refuses it (403 on sessions you do not own) neither shows an error nor undoes the pin. A row is pinned when the server says so or it is pinned locally; locally unpinning a server pin hides it until the server reports the row unpinned. Local pins come first, most recent first, then server-only pins.
 
+## Composer text view
+
+The composer's field is `ComposerTextView`, a plain `UITextView` wrapped by `DraftField` (`App/Features/Composer`), not SwiftUI's rich-text `TextEditor`: that editor keeps the environment it was made with alive, which kept every opened chat in memory (see `ChatLeakTests`). The text view owns the text; the wrapper forwards each edit to `ComposerViewModel.draft` and takes outside changes (accepted suggestion, restored draft, cleared after send, in-app dictation) back in only when they differ from what the view shows, so there is no feedback loop and the caret stays put. The field is one line tall up to six lines (the text system's own line height, measured once per font) and then scrolls; the placeholder is a label inside the view; the draft, its highlights and its height are in the first frame.
+
+- **Highlights.** `/command`, `@agent` and `@file:`-style references are `textStorage` attributes under a private marker key. After an edit the wanted ranges (`ComposerSuggestionsModel.highlights`) are compared with the marker's runs and only the tokens that changed are touched; nothing is restyled while a word is being composed (`markedTextRange`, Japanese/Chinese input, accent popups).
+- **Hardware keys.** `pressesBegan` on the text view hands Return, Tab, Escape and the arrows to `ComposerKeyRouter` (through the owner's `onKey`); a key the router leaves to the system (Shift-Return, arrows inside text) goes to `super`. Return while a word is composed is the input method's.
+- **Plain text.** No Format menu, a rich paste arrives as plain text; autocorrect, spell check, smart punctuation, dictation, Dynamic Type, dark mode and RTL are the system's. Pasted images or files are not turned into attachments (the "+" menu does that).
+- **Lifetime.** The coordinator holds the model weakly; the key handler and the focus setter are closures `dismantleUIView` drops. `ComposerTextViewTests` hosts the field and checks typing, outside changes, highlights, marked text, growth, focus and that the view and the model are freed.
+
 ## Projects
 
 Stock Hermes 0.22.7 (the Desktop "Projects" feature). Code: `App/Features/Projects`, `Packages/HermesChat/.../GatewayClient+Projects.swift` (gateway RPC), `Packages/HermesNetworking/.../DashboardClient+Projects.swift` (`/api/git/*`), model types in `HermesCore/ProjectModels.swift`.

@@ -18,7 +18,7 @@ class ChatPowerUITests: LiveUITestCase {
 
     private var composer: XCUIElement { app.element("composer.text") }
 
-    /// The composer's text. The field is a `TextEditor`: its value is the text itself and empty when there is none (the
+    /// The composer's text. The field is a `UITextView` (`ComposerTextView`): its value is the text itself and empty when there is none (the
     /// placeholder is a separate, accessibility-hidden label).
     private var draft: String {
         composer.value as? String ?? ""

@@ -13,7 +13,8 @@ struct ComposerView: View {
     /// composer that has no workspace.
     var workspace: ComposerWorkspace?
 
-    @FocusState private var isFocused: Bool
+    /// Whether the text view has the keyboard; the field reports the user's own focus changes back through it.
+    @State private var isFocused = false
     @State private var showsPhotoPicker = false
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var showsCamera = false
@@ -264,18 +265,9 @@ struct ComposerView: View {
 
     // MARK: Hardware keys
 
-    /// A hardware key in the field: `ComposerKeyRouter` decides, this applies the answer. `.ignored` leaves the key to the
-    /// text editor (Shift-Return's new line, Up and Down inside text); the on-screen keyboard never gets here.
-    private func handleKey(_ press: KeyPress) -> KeyPress.Result {
-        let key: ComposerKey
-        switch press.key {
-        case .return: key = .return
-        case .tab: key = .tab
-        case .upArrow: key = .up
-        case .downArrow: key = .down
-        case .escape: key = .escape
-        default: return .ignored
-        }
+    /// A hardware key in the field: `ComposerKeyRouter` decides, this applies the answer. False leaves the key to the text
+    /// view (Shift-Return's new line, Up and Down inside text); the on-screen keyboard never gets here.
+    private func handleKey(_ key: ComposerKey, _ modifiers: EventModifiers) -> Bool {
         let items = model.suggestions?.items ?? []
         let context = ComposerKeyContext(
             mode: returnKey,
@@ -287,14 +279,13 @@ struct ComposerView: View {
             highlighted: items.firstIndex { $0.id == highlightedSuggestion },
             lastSent: actions.lastSentText
         )
-        switch ComposerKeyRouter.action(for: key, modifiers: press.modifiers, context: context) {
+        switch ComposerKeyRouter.action(for: key, modifiers: modifiers, context: context) {
         case .system:
-            return .ignored
+            return false
         case .swallow:
             break
         case .send:
-            // A word still being composed (marked text) is confirmed by the key, not sent.
-            if !HardwareKeyboard.commitMarkedText() { actions.send() }
+            actions.send()
         case let .acceptSuggestion(index):
             accept(items[index])
         case let .moveHighlight(move):
@@ -307,7 +298,7 @@ struct ComposerView: View {
         case .cancelEdit:
             actions.cancelEdit()
         }
-        return .handled
+        return true
     }
 
     private func background(for action: ComposerViewModel.PrimaryAction) -> AnyShapeStyle {
