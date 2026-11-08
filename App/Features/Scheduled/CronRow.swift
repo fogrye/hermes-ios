@@ -97,13 +97,9 @@ struct CronRow: View {
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityText)
-        // The separator starts at the text column, whatever the avatar holds (see `BotRow`).
-        .alignmentGuide(.listRowSeparatorLeading) { [inset = separatorInset] _ in inset }
         .onAppear { shapes?.appeared(job.id, size: dynamicTypeSize) }
         .onDisappear { shapes?.disappeared(job.id, size: dynamicTypeSize) }
     }
-
-    private var separatorInset: CGFloat { isLargeText ? 0 : RowAvatar.separatorInset(scale: avatarScale) }
 
     /// The row's line count: the one it is pinned to while on screen, else that of what it holds now.
     private var shape: CronRowShape {

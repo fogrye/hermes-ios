@@ -161,8 +161,6 @@ struct SessionRow: View, Equatable {
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityText(preview, live: live))
-        // The separator starts at the text column, whatever the avatar holds (see `BotRow`).
-        .alignmentGuide(.listRowSeparatorLeading) { [inset = separatorInset] _ in inset }
         .onAppear { shapes?.appeared(session.key, size: dynamicTypeSize) }
         .onDisappear { shapes?.disappeared(session.key, size: dynamicTypeSize) }
     }
@@ -201,8 +199,6 @@ struct SessionRow: View, Equatable {
         }
         return RowText.rowWidth - avatar - marksWidth
     }
-
-    private var separatorInset: CGFloat { isLargeText ? 0 : RowAvatar.separatorInset(scale: avatarScale) }
 
     private var avatar: some View {
         RowAvatar(badge: agent, status: status, identifier: session.profile == nil ? "" : "chat.row.agent")

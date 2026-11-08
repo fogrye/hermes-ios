@@ -87,14 +87,9 @@ struct BotRow: View {
         .padding(.vertical, Theme.Spacing.xs)
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
-        // The separator starts at the name column, whatever the avatar carries: left to itself the list puts it under the
-        // first text it finds, so a row whose avatar holds initials or an emoji gets a different inset than one with a picture.
-        .alignmentGuide(.listRowSeparatorLeading) { [inset = separatorInset] _ in inset }
         .onAppear { shapes?.appeared(bot.name, size: dynamicTypeSize) }
         .onDisappear { shapes?.disappeared(bot.name, size: dynamicTypeSize) }
     }
-
-    private var separatorInset: CGFloat { isLargeText ? 0 : RowAvatar.separatorInset(scale: avatarScale) }
 
     private var handle: String { "@\(BotMentions.handle(of: bot))" }
 

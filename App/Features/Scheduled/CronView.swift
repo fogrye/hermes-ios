@@ -76,7 +76,9 @@ struct CronView: View {
 
     private var skeleton: some View {
         List {
-            ForEach(0..<8, id: \.self) { _ in CronSkeletonRow() }
+            ForEach(0..<8, id: \.self) { index in
+                CronSkeletonRow().rowDivider(isLast: index == 7)
+            }
         }
         .listStyle(.plain)
         .scrollDisabled(true)
@@ -111,7 +113,10 @@ struct CronView: View {
         return List {
             ForEach(sections) { section in
                 Section {
-                    ForEach(section.jobs) { job in row(for: job) }
+                    ForEach(section.jobs) { job in
+                        row(for: job)
+                            .rowDivider(isLast: job.id == section.jobs.last?.id)
+                    }
                 } header: {
                     Text(section.title)
                         .contentListHeader()

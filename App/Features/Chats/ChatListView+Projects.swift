@@ -11,6 +11,7 @@ extension ChatListView {
                 Section {
                     ForEach(layout.pinned, id: \.key) { session in
                         row(for: session, now: now, loadsMore: false, forkParentTitle: forkTitles[session.key])
+                            .rowDivider(isLast: session.key == layout.pinned.last?.key)
                     }
                 } header: {
                     Text("Pinned")
@@ -22,6 +23,7 @@ extension ChatListView {
                 Section {
                     ForEach(section.rows, id: \.key) { session in
                         row(for: session, now: now, loadsMore: false, forkParentTitle: forkTitles[session.key])
+                            .rowDivider(isLast: session.key == section.rows.last?.key)
                     }
                     if section.rows.isEmpty {
                         Text("No chats yet")

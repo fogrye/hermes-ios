@@ -73,4 +73,53 @@ extension View {
             .foregroundStyle(Color(.secondaryLabel))
             .textCase(nil)
     }
+
+    /// The divider under a row of the plain content lists, drawn in the row's background so it sits on the cell's bottom edge:
+    /// a hairline in the system separator colour that starts at the text column (after the avatar, or `leadingInset` when the
+    /// row's picture is not an avatar) and runs to the trailing margin, and none under the last row of a section (Messages,
+    /// Mail). The list's own separators are off. They also draw above the first row of a section without a header and below
+    /// the last row of every section, and while scrolling they lose the inset `listRowSeparatorLeading` gives them: rows that
+    /// come into view get a full-width line that stays until the row is reused.
+    func rowDivider(isLast: Bool, leadingInset: CGFloat? = nil) -> some View {
+        modifier(RowDivider(isLast: isLast, leadingInset: leadingInset))
+    }
+}
+
+private struct RowDivider: ViewModifier {
+    let isLast: Bool
+    let leadingInset: CGFloat?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .body) private var avatarScale: CGFloat = 1
+
+    /// The list's row margin, set explicitly so the divider's insets are measured from the same edge as the content's.
+    private let margin = Theme.Spacing.l
+
+    func body(content: Content) -> some View {
+        content
+            .listRowSeparator(.hidden)
+            .listRowInsets(.horizontal, margin)
+            .listRowBackground(
+                Color.clear.overlay(alignment: .bottom) {
+                    if !isLast {
+                        Rectangle()
+                            .fill(Self.color)
+                            .frame(height: 1)
+                            .padding(.leading, margin + dividerInset)
+                            .padding(.trailing, margin)
+                    }
+                }
+            )
+    }
+
+    private var dividerInset: CGFloat {
+        leadingInset ?? (dynamicTypeSize.isAccessibilitySize ? 0 : RowAvatar.separatorInset(scale: avatarScale))
+    }
+
+    /// What the list's own separators render as on iOS 27 (read from screenshots: 1 pt, (232, 232, 232) on white and
+    /// (42, 42, 44) on black), as one dynamic colour.
+    private static let color = Color(UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 84 / 255, green: 84 / 255, blue: 88 / 255, alpha: 0.5)
+            : UIColor(red: 60 / 255, green: 60 / 255, blue: 67 / 255, alpha: 0.12)
+    })
 }

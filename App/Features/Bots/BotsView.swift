@@ -23,6 +23,12 @@ struct BotsView: View {
     /// The line counts of the rows on screen: a row keeps its height while it is visible.
     @State private var botShapes = RowShapes<String, BotRowShape>()
     @State private var roomShapes = RowShapes<String, RoomRowShape>()
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// The faces of a group chat row (`RoomRowView`) at the current text size.
+    @ScaledMetric(relativeTo: .body) private var roomFaceSize: CGFloat = 26
+
+    /// Where a group chat row's text starts, for its divider: after the narrowest faces column.
+    private var roomTextInset: CGFloat { dynamicTypeSize.isAccessibilitySize ? 0 : roomFaceSize * 2 + Theme.Spacing.m }
 
     /// The one name dialog: a new section (filing an agent into it when it came from that agent's menu) or a rename.
     private enum SectionDialog: Identifiable {
@@ -103,6 +109,7 @@ struct BotsView: View {
                 ForEach(0..<6, id: \.self) { index in
                     SkeletonRow(titleWidth: [0.45, 0.6, 0.35][index % 3])
                         .padding(.vertical, Theme.Spacing.xs)
+                        .rowDivider(isLast: index == 5)
                 }
             }
             .listStyle(.plain)
@@ -171,6 +178,7 @@ struct BotsView: View {
                     }
                     .navigationLinkIndicatorVisibility(.hidden)
                     .accessibilityIdentifier("room.row.\(row.room.id)")
+                    .rowDivider(isLast: row.id == rooms.rooms.last?.id, leadingInset: roomTextInset)
                 }
             } header: {
                 Text("Group Chats").contentListHeader()
@@ -184,8 +192,11 @@ struct BotsView: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .accessibilityIdentifier("bots.section.empty")
+                .listRowSeparator(.hidden)
         }
-        ForEach(block.bots) { bot in row(bot) }
+        ForEach(block.bots) { bot in
+            row(bot).rowDivider(isLast: bot.id == block.bots.last?.id)
+        }
     }
 
     private func row(_ bot: BotProfile, dimmed: Bool = false) -> some View {
@@ -314,7 +325,10 @@ struct BotsView: View {
         if !hidden.isEmpty {
             Section {
                 if model.showsHidden {
-                    ForEach(hidden) { bot in row(bot, dimmed: true) }
+                    ForEach(hidden) { bot in
+                        row(bot, dimmed: true)
+                            .rowDivider(isLast: bot.id == hidden.last?.id)
+                    }
                 }
             } header: {
                 Button {

@@ -181,6 +181,7 @@ struct ProjectDetailView: View {
                         )
                     }
                     .accessibilityIdentifier("project.recent.\(chat.id)")
+                    .rowDivider(isLast: chat.key == recent.last?.key)
                 }
             } header: {
                 Text("Recent").contentListHeader()

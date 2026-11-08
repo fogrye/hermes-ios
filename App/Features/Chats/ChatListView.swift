@@ -189,6 +189,7 @@ struct ChatListView: View {
         List {
             ForEach(0..<9, id: \.self) { index in
                 SkeletonRow(titleWidth: [0.55, 0.4, 0.7, 0.5, 0.62][index % 5])
+                    .rowDivider(isLast: index == 8)
             }
         }
         .listStyle(.plain)
@@ -245,6 +246,7 @@ struct ChatListView: View {
                 Section {
                     ForEach(section.sessions, id: \.key) { session in
                         row(for: session, now: now, loadsMore: trigger.contains(session.key), forkParentTitle: forkTitles[session.key])
+                            .rowDivider(isLast: session.key == section.sessions.last?.key)
                     }
                 } header: {
                     Text(section.title)
