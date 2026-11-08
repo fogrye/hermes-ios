@@ -384,6 +384,7 @@ extension ChatTranscript {
             if !completion.name.isEmpty { tool.name = completion.name }
             tool.arguments = completion.args ?? tool.arguments
             tool.result = completion.result
+            tool.inlineDiff = completion.inlineDiff ?? tool.inlineDiff
             tool.status = status
             tool.duration = completion.duration ?? tool.startedAt.map { max(0, now.timeIntervalSince($0)) }
             items[index] = .tool(tool)
@@ -393,7 +394,7 @@ extension ChatTranscript {
         sealLastAssistant()
         items.append(.tool(ToolActivity(
             id: id, name: completion.name, context: nil, arguments: completion.args, result: completion.result,
-            status: status, startedAt: nil, duration: completion.duration
+            status: status, startedAt: nil, duration: completion.duration, inlineDiff: completion.inlineDiff
         )))
     }
 

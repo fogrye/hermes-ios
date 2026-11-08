@@ -98,6 +98,9 @@ public struct ToolCompletion: Hashable, Sendable {
     public var duration: TimeInterval?
     public var result: JSONValue?
     public var summary: String?
+    /// What an edit changed, as the gateway renders it (`payload.inline_diff`: ANSI-coloured unified diff of `write_file`,
+    /// `patch` and `skill_manage`); `nil` for any other tool and for an edit that changed nothing.
+    public var inlineDiff: String?
 
     public init(
         toolID: String,
@@ -105,7 +108,8 @@ public struct ToolCompletion: Hashable, Sendable {
         args: JSONValue? = nil,
         duration: TimeInterval? = nil,
         result: JSONValue? = nil,
-        summary: String? = nil
+        summary: String? = nil,
+        inlineDiff: String? = nil
     ) {
         self.toolID = toolID
         self.name = name
@@ -113,6 +117,7 @@ public struct ToolCompletion: Hashable, Sendable {
         self.duration = duration
         self.result = result
         self.summary = summary
+        self.inlineDiff = inlineDiff
     }
 }
 

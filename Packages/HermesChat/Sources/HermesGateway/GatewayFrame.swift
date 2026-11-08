@@ -246,7 +246,8 @@ enum GatewayEventDecoder {
                 args: payload["args"],
                 duration: payload["duration_s"]?.doubleValue,
                 result: payload["result"],
-                summary: payload["summary"]?.stringValue
+                summary: payload["summary"]?.stringValue,
+                inlineDiff: payload["inline_diff"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
             ))
         default:
             return nil

@@ -135,6 +135,9 @@ public struct ToolActivity: Identifiable, Hashable, Sendable {
     public var startedAt: Date?
     public var duration: TimeInterval?
     public var answer: ToolAnswer?
+    /// What an edit changed (`write_file`, `patch`), as the gateway rendered it: an ANSI-coloured unified diff. `nil` for other
+    /// tools and for an edit that changed nothing. Only the artifacts list reads it.
+    public var inlineDiff: String?
 
     public init(
         id: String,
@@ -145,7 +148,8 @@ public struct ToolActivity: Identifiable, Hashable, Sendable {
         status: Status,
         startedAt: Date? = nil,
         duration: TimeInterval? = nil,
-        answer: ToolAnswer? = nil
+        answer: ToolAnswer? = nil,
+        inlineDiff: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -156,6 +160,7 @@ public struct ToolActivity: Identifiable, Hashable, Sendable {
         self.startedAt = startedAt
         self.duration = duration
         self.answer = answer
+        self.inlineDiff = inlineDiff
     }
 }
 

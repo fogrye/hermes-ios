@@ -10,13 +10,13 @@ let package = Package(
         .library(name: "HermesGateway", targets: ["HermesGateway"]),
         .library(name: "HermesChat", targets: ["HermesChat"]),
     ],
-    dependencies: [.package(path: "../HermesCore")],
+    dependencies: [.package(path: "../HermesCore"), .package(path: "../HermesMarkdown")],
     targets: [
         .target(name: "HermesGateway", dependencies: ["HermesCore"]),
-        .target(name: "HermesChat", dependencies: ["HermesCore"]),
+        .target(name: "HermesChat", dependencies: ["HermesCore", .product(name: "HermesMarkdown", package: "HermesMarkdown")]),
         .testTarget(
             name: "HermesChatTests",
-            dependencies: ["HermesGateway", "HermesChat", "HermesCore"],
+            dependencies: ["HermesGateway", "HermesChat", "HermesCore", .product(name: "HermesMarkdown", package: "HermesMarkdown")],
             resources: [.copy("Fixtures")]
         ),
     ],

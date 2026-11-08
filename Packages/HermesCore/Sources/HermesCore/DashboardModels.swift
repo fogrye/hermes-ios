@@ -314,6 +314,9 @@ public struct RawMessage: Hashable, Sendable, Decodable {
     public var reasoning: String?
     public var finishReason: String?
     public var displayKind: String?
+    /// A `write_file` / `patch` row's rendered diff (`display_metadata.tool_result_metadata.inline_diff`: an ANSI-coloured
+    /// unified diff the gateway stored with the row), when it had one.
+    public var inlineDiff: String?
 
     public init(
         rowID: Int?,
@@ -325,7 +328,8 @@ public struct RawMessage: Hashable, Sendable, Decodable {
         timestamp: Date? = nil,
         reasoning: String? = nil,
         finishReason: String? = nil,
-        displayKind: String? = nil
+        displayKind: String? = nil,
+        inlineDiff: String? = nil
     ) {
         self.rowID = rowID
         self.role = role
@@ -337,6 +341,7 @@ public struct RawMessage: Hashable, Sendable, Decodable {
         self.reasoning = reasoning
         self.finishReason = finishReason
         self.displayKind = displayKind
+        self.inlineDiff = inlineDiff
     }
 
     enum CodingKeys: String, CodingKey {
@@ -346,6 +351,7 @@ public struct RawMessage: Hashable, Sendable, Decodable {
         case toolName = "tool_name"
         case finishReason = "finish_reason"
         case displayKind = "display_kind"
+        case displayMetadata = "display_metadata"
     }
 
     private struct WireToolCall: Decodable {
@@ -385,10 +391,10 @@ public struct RawMessage: Hashable, Sendable, Decodable {
         reasoning = (try? c.decodeIfPresent(String.self, forKey: .reasoning)).flatMap { $0.isEmpty ? nil : $0 }
         finishReason = try? c.decodeIfPresent(String.self, forKey: .finishReason)
         displayKind = try? c.decodeIfPresent(String.self, forKey: .displayKind)
+        inlineDiff = (try? c.decodeIfPresent(JSONValue.self, forKey: .displayMetadata))?["tool_result_metadata"]?["inline_diff"]?
+            .stringValue.flatMap { $0.isEmpty ? nil : $0 }
     }
 }
-
-// MARK: - Decoding helpers
 
 extension KeyedDecodingContainer {
     /// Bools that the server sometimes sends as 0/1 integers or as "true"/"false" strings.

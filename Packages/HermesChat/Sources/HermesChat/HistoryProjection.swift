@@ -74,6 +74,7 @@ enum HistoryProjection {
                 let status = ToolResultClassifier.status(for: result)
                 if let callID = row.toolCallID, let index = toolIndex[callID], case var .tool(tool) = items[index] {
                     tool.result = result
+                    tool.inlineDiff = row.inlineDiff
                     tool.status = status
                     items[index] = .tool(tool)
                     unmatched.remove(callID)
@@ -81,7 +82,8 @@ enum HistoryProjection {
                     // Result without its call (call row trimmed away): still show it.
                     let callID = row.toolCallID ?? "row-\(rowKey)"
                     items.append(.tool(ToolActivity(
-                        id: "tool-\(callID)", name: row.toolName ?? "tool", result: result, status: status, startedAt: row.timestamp
+                        id: "tool-\(callID)", name: row.toolName ?? "tool", result: result, status: status, startedAt: row.timestamp,
+                        inlineDiff: row.inlineDiff
                     )))
                 }
 
