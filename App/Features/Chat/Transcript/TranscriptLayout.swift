@@ -153,4 +153,12 @@ final class TranscriptLayout: UICollectionViewLayout {
     override func targetContentOffset(forProposedContentOffset proposedContentOffset: CGPoint) -> CGPoint {
         proposedContentOffset
     }
+
+    /// A row that leaves (an answered request card) fades out where it was; the default is to vanish at once.
+    override func finalLayoutAttributesForDisappearingItem(at itemIndexPath: IndexPath) -> UICollectionViewLayoutAttributes? {
+        guard let attributes = layoutAttributesForItem(at: itemIndexPath)?.copy() as? UICollectionViewLayoutAttributes
+        else { return nil }
+        attributes.alpha = 0
+        return attributes
+    }
 }

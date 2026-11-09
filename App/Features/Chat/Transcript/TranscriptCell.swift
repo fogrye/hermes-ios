@@ -27,6 +27,7 @@ struct TranscriptEnvironment: Equatable {
 extension View {
     func transcriptEnvironment(_ environment: TranscriptEnvironment) -> some View {
         self
+            .tint(Color.accentColor)
             .environment(\.openURL, environment.openURL)
             .environment(\.showToast, environment.showToast)
             .environment(\.markdownMedia, environment.markdownMedia)

@@ -116,6 +116,8 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
         collection.backgroundColor = .clear
         collection.contentInsetAdjustmentBehavior = .always
         collection.keyboardDismissMode = .interactive
+        // UIKit does not inherit the SwiftUI accent: without it text selection in a cell is system blue, not Hermes amber.
+        collection.tintColor = UIColor(named: "AccentColor")
         collection.alwaysBounceVertical = true
         collection.allowsSelection = false
         collection.delegate = self
@@ -242,7 +244,8 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
             if let old = items[item.id], old != item { changed.append(item.id) }
         }
         let structural = newIDs != ids
-        let animated = animateNextUpdate && (structural || !changed.isEmpty)
+        let removal = structural && didInitialPin && Self.isRemoval(from: ids, to: newIDs)
+        let animated = (animateNextUpdate && (structural || !changed.isEmpty)) || removal
         animateNextUpdate = false
         items = map
         guard structural || !changed.isEmpty || reconfiguringAll else { return }
@@ -262,18 +265,27 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
         }
         snapshot.reconfigureItems(reconfiguringAll ? newIDs : changed)
         ids = newIDs
-        let commit = { [self] in
-            dataSource.apply(snapshot, animatingDifferences: false)
+        let commit: () -> Void = { [self] in
+            dataSource.apply(snapshot, animatingDifferences: removal)
             collectionView.layoutIfNeeded()
             restore(anchor)
         }
         if animated {
+            // A disclosure's height is measured by UIKit after this block (README: Disclosure).
             UIView.animate(
                 withDuration: Self.animatedToggle, delay: 0, options: [.allowUserInteraction, .curveEaseInOut], animations: commit
             )
         } else {
             UIView.performWithoutAnimation(commit)
         }
+    }
+
+    /// Whether `new` is `old` with some rows taken out (an answered card, an undone turn) and nothing else changed.
+    private static func isRemoval(from old: [String], to new: [String]) -> Bool {
+        guard new.count < old.count else { return false }
+        var next = new.startIndex
+        for id in old where next < new.endIndex && new[next] == id { next += 1 }
+        return next == new.endIndex
     }
 
     private func reconfigure(ids: [String]) {
@@ -304,7 +316,7 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
     /// above that changed height).
     private func restore(_ anchor: Anchor?) {
         guard let anchor, let frame = layout.frame(of: anchor.id), collectionView.contentSize.height > viewportHeight else { return }
-        let target = frame.minY - anchor.screenY
+        let target = min(frame.minY - anchor.screenY, maxOffset)
         if abs(target - collectionView.contentOffset.y) > ChatFollowRule.settled { collectionView.contentOffset.y = target }
     }
 
