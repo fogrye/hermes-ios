@@ -184,7 +184,7 @@ struct ProjectDetailView: View {
                     .rowDivider(isLast: chat.key == recent.last?.key)
                 }
             } header: {
-                Text("Recent").contentListHeader()
+                Text("Recent")
             }
         }
     }
@@ -214,7 +214,7 @@ struct ProjectDetailView: View {
                 }
             }
         } header: {
-            Text("Folders").contentListHeader()
+            Text("Folders")
         }
     }
 
@@ -286,7 +286,7 @@ struct ProjectDetailView: View {
                     .accessibilityIdentifier("project.worktree.new")
             }
         } header: {
-            Text("Worktrees").contentListHeader()
+            Text("Worktrees")
         }
     }
 

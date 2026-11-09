@@ -63,14 +63,14 @@ struct ProjectsView: View {
                 Section {
                     ForEach(active) { entry in row(entry) }
                 } header: {
-                    Text("Projects").contentListHeader()
+                    Text("Projects")
                 }
             }
             if !archived.isEmpty {
                 Section {
                     ForEach(archived) { entry in row(entry) }
                 } header: {
-                    Text("Archived").contentListHeader()
+                    Text("Archived")
                 }
             }
         }

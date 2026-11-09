@@ -239,7 +239,6 @@ struct ChatListView: View {
                     }
                 } header: {
                     Text(section.title)
-                        .contentListHeader()
                         .accessibilityIdentifier("chats.section.\(section.key.identifier)")
                 }
             }

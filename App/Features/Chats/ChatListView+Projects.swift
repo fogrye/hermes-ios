@@ -15,7 +15,6 @@ extension ChatListView {
                     }
                 } header: {
                     Text("Pinned")
-                        .contentListHeader()
                         .accessibilityIdentifier("chats.section.pinned")
                 }
             }
@@ -103,7 +102,6 @@ struct ProjectSectionHeader: View {
                     )
                     Text(header.label)
                         .lineLimit(1)
-                        .contentListHeader()
                     if isDefault { DefaultTag() }
                     Spacer(minLength: 0)
                     Text("\(total)")

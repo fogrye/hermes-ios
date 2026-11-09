@@ -78,7 +78,6 @@ struct ProjectChatsView: View {
                 } header: {
                     if lanes.count > 1 {
                         Label(lane.lane.label, systemImage: lane.lane.isMain ? "arrow.triangle.branch" : "arrow.triangle.pull")
-                            .contentListHeader()
                             .accessibilityIdentifier("project.lane.\(lane.lane.label)")
                     }
                 }

@@ -158,7 +158,7 @@ struct WorkspacePickerSheet: View {
                         if model.openProjects.contains(row.id) { checkoutRows(row) }
                     }
                 } header: {
-                    Text("Projects").contentListHeader()
+                    Text("Projects")
                 } footer: {
                     if model.mode == .runIn, !model.rows.isEmpty {
                         Text("New chats start in the default project.")

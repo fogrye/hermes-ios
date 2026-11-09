@@ -131,7 +131,7 @@ struct ArtifactsSheet: View {
                             .foregroundStyle(.secondary)
                             .lineLimit(2)
                     } header: {
-                        Text("Your message").contentListHeader()
+                        Text("Your message")
                     }
                 }
                 ForEach(model.sections) { section in
@@ -158,7 +158,7 @@ struct ArtifactsSheet: View {
                         }
                     } header: {
                         if let title = section.title {
-                            Text(title).contentListHeader().lineLimit(1)
+                            Text(title).lineLimit(1)
                         }
                     }
                 }

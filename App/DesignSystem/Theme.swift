@@ -66,14 +66,6 @@ extension View {
         modifier(OnAccentLabel())
     }
 
-    /// Section header of the plain content lists (Chats, Bots, Scheduled): one style everywhere.
-    func contentListHeader() -> some View {
-        font(.subheadline.weight(.semibold))
-            // Explicit colour: list headers are already secondary, and `.secondary` on top dims them twice.
-            .foregroundStyle(Color(.secondaryLabel))
-            .textCase(nil)
-    }
-
     /// The divider under a row of the plain content lists, drawn in the row's background so it sits on the cell's bottom edge:
     /// a hairline in the system separator colour that starts at the text column (after the avatar, or `leadingInset` when the
     /// row's picture is not an avatar) and runs to the trailing margin, and none under the last row of a section (Messages,
@@ -89,6 +81,7 @@ private struct RowDivider: ViewModifier {
     let isLast: Bool
     let leadingInset: CGFloat?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.displayScale) private var displayScale
     @ScaledMetric(relativeTo: .body) private var avatarScale: CGFloat = 1
 
     /// The list's row margin, set explicitly so the divider's insets are measured from the same edge as the content's.
@@ -102,8 +95,8 @@ private struct RowDivider: ViewModifier {
                 Color.clear.overlay(alignment: .bottom) {
                     if !isLast {
                         Rectangle()
-                            .fill(Self.color)
-                            .frame(height: 1)
+                            .fill(Color(.separator))
+                            .frame(height: 1 / displayScale)
                             .padding(.leading, margin + dividerInset)
                             .padding(.trailing, margin)
                     }
@@ -114,12 +107,4 @@ private struct RowDivider: ViewModifier {
     private var dividerInset: CGFloat {
         leadingInset ?? (dynamicTypeSize.isAccessibilitySize ? 0 : RowAvatar.separatorInset(scale: avatarScale))
     }
-
-    /// What the list's own separators render as on iOS 27 (read from screenshots: 1 pt, (232, 232, 232) on white and
-    /// (42, 42, 44) on black), as one dynamic colour.
-    private static let color = Color(UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 84 / 255, green: 84 / 255, blue: 88 / 255, alpha: 0.5)
-            : UIColor(red: 60 / 255, green: 60 / 255, blue: 67 / 255, alpha: 0.12)
-    })
 }

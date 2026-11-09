@@ -182,7 +182,7 @@ struct BotsView: View {
                     .rowDivider(isLast: row.id == rooms.rooms.last?.id, leadingInset: roomTextInset)
                 }
             } header: {
-                Text("Group Chats").contentListHeader()
+                Text("Group Chats")
             }
         }
     }
@@ -305,7 +305,6 @@ struct BotsView: View {
                 .accessibilityIdentifier("bots.section.options.\(section.name)")
             }
         }
-        .contentListHeader()
     }
 
     @ViewBuilder private func sectionMenu(_ section: BotSection) -> some View {
@@ -344,7 +343,6 @@ struct BotsView: View {
                         Spacer(minLength: 0)
                     }
                     .contentShape(.rect)
-                    .contentListHeader()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("bots.hidden")
