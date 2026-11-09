@@ -223,32 +223,56 @@ final class MathRenderer {
               w > 0, h > 0, w.isFinite, h.isFinite else { return .failed }
         // A little air around the ink box (italic overhang, radical tips); it also separates the formula from the text.
         let pad = 3.0 * scale
-        let left = max(0, x - pad)
-        let top = max(0, y - pad)
-        let width = w + 2 * pad
-        let height = h + 2 * pad
+        let left = max(0, x - pad).rounded(.down)
+        let top = max(0, y - pad).rounded(.down)
+        let width = Int((x + w + pad - left).rounded(.up))
+        let height = Int((y + h + pad - top).rounded(.up))
         guard width < 12000, height < 6000 else { return .failed }
-        web.frame = CGRect(x: 0, y: 0, width: ceil(left + width + 1), height: ceil(top + height + 1))
-        _ = try? await web.evaluateJavaScript("0")
-        // `snapshotWidth` is in points and the image comes out at the screen's scale: ask for as many points as give
-        // one pixel per laid-out pixel.
-        let configuration = WKSnapshotConfiguration()
-        configuration.rect = CGRect(x: left, y: top, width: width, height: height)
-        configuration.snapshotWidth = NSNumber(value: width / web.traitCollection.displayScale)
-        guard let snapshot = try? await web.takeSnapshot(configuration: configuration),
-              let cg = snapshot.cgImage, cg.width > 0 else { return .failed }
         // A snapshot has no alpha: the page is black on white and the picture is its ink as coverage, cropped to the ink
         // so that the box a row reserves (and the line it sits in) is as tight as the formula itself.
-        guard let ink = Self.inkMask(from: cg) else { return .failed }
-        let perPoint = Double(cg.width) / width * scale
+        guard let cg = await snapshot(web, left: left, top: top, width: width, height: height, scale: scale),
+              let ink = Self.inkMask(from: cg) else { return .failed }
         let metrics = MathMetrics(
-            width: Double(ink.image.width) / perPoint,
-            height: Double(ink.image.height) / perPoint,
-            baseline: ((y + b - top) / width * Double(cg.width) - Double(ink.cropTop)) / perPoint
+            width: Double(ink.image.width) / scale,
+            height: Double(ink.image.height) / scale,
+            baseline: (y + b - top - Double(ink.cropTop)) / scale
         )
         let image = UIImage(cgImage: ink.image, scale: CGFloat(ink.image.width) / metrics.width, orientation: .up)
         guard let png = image.pngData() else { return .failed }
         return .drawn(DrawResult(image: image, metrics: metrics, png: png))
+    }
+
+    /// The box at (`left`, `top`) of the page, `width × height` laid-out pixels, as one picture with a pixel for each. WebKit
+    /// only paints what is inside the app's window, so a box larger than the window is taken in pieces (`MathTiling`): the
+    /// page's stage is moved under a view that fits the window, once per piece.
+    private func snapshot(
+        _ web: WKWebView, left: Double, top: Double, width: Int, height: Int, scale: Double
+    ) async -> CGImage? {
+        let limit = web.window?.bounds.size ?? CGSize(width: 320, height: 480)
+        let tiles = MathTiling.tiles(width: width, height: height, maxWidth: Int(limit.width), maxHeight: Int(limit.height))
+        var pieces: [(tile: MathTiling.Tile, image: CGImage)] = []
+        for tile in tiles {
+            do {
+                _ = try await web.callAsyncJavaScript(
+                    "placeStage(dx, dy, scale)",
+                    arguments: ["dx": left + Double(tile.x), "dy": top + Double(tile.y), "scale": scale],
+                    in: nil, contentWorld: .page
+                )
+            } catch {
+                return nil
+            }
+            web.frame = CGRect(x: 0, y: 0, width: tile.width, height: tile.height)
+            _ = try? await web.evaluateJavaScript("0")
+            // `snapshotWidth` is in points and the image comes out at the screen's scale: ask for as many points as give
+            // one pixel per laid-out pixel.
+            let configuration = WKSnapshotConfiguration()
+            configuration.rect = CGRect(x: 0, y: 0, width: tile.width, height: tile.height)
+            configuration.snapshotWidth = NSNumber(value: Double(tile.width) / web.traitCollection.displayScale)
+            guard let snapshot = try? await web.takeSnapshot(configuration: configuration),
+                  let cg = snapshot.cgImage, cg.width > 0 else { return nil }
+            pieces.append((tile, cg))
+        }
+        return MathTiling.stitch(pieces, width: width, height: height)
     }
 
     /// Black ink on white as an image that is black where the ink is, with the ink's coverage as alpha (template images

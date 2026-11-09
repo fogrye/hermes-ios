@@ -25,7 +25,7 @@ extension MathSpan {
 @MainActor
 final class MathStore {
     /// Bump when the page, KaTeX or the measuring change: older renderings are then ignored (and swept).
-    nonisolated static let version = "v16"
+    nonisolated static let version = "v17"
     /// More entries than this at load time: the least recently used are dropped.
     nonisolated static let maxEntries = 4000
 

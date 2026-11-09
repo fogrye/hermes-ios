@@ -55,6 +55,13 @@
     var baseline = probe.getBoundingClientRect().bottom;
     return { x: left, y: top, w: right - left, h: bottom - top, b: baseline - top };
   };
+
+  // Moves the stage so that the point (dx, dy) of the magnified formula (the coordinates `renderMath` reported) lies at the
+  // top-left corner of the view: a formula wider than the app's window is snapshotted piece by piece.
+  window.placeStage = function (dx, dy, scale) {
+    var stage = document.getElementById('stage');
+    stage.style.transform = 'translate(' + (-dx) + 'px,' + (-dy) + 'px) scale(' + (scale || 1) + ')';
+  };
 </script>
 </body>
 </html>
