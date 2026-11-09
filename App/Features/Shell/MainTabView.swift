@@ -128,6 +128,11 @@ struct MainTabView: View {
         .environment(\.projectsModel, session.projects)
         .environment(\.openFiles, OpenFilesAction { launch in filesLaunch = launch })
         .environment(\.filesStore, session.files)
+        .environment(\.proxySession, ProxySessionState(
+            lapsed: session.proxyLapsed, isSigningIn: session.isSigningInToProxy,
+            signIn: { Task { await session.signInToProxy() } }
+        ))
+        .proxySessionPrompt(session: session)
         .sheet(item: $newAgentSeed) { seed in
             NewAgentView(model: session.makeNewAgentModel(cloneFrom: seed.cloneFrom)) { agent, notice in
                 newAgentSeed = nil

@@ -19,7 +19,10 @@ enum LiveComposition {
             // The share sheet is told when nobody is signed in (the login screen, an expired session).
             onSignedOut: Self.markShareSheetSignedOut
         ) { account, hooks in
-            let dashboard = DashboardClient(account: account, store: hooks.store, onSessionExpired: hooks.onSessionExpired)
+            let dashboard = DashboardClient(
+                account: account, store: hooks.store, onProxySessionChange: hooks.onProxySessionChange,
+                onSessionExpired: hooks.onSessionExpired
+            )
             let gateway = GatewayClient(connectionRequest: { try await dashboard.gatewayConnectionRequest() })
             let previews = ChatPreviewPersistence(server: account.server.description)
             if options.resetState { previews.erase() }

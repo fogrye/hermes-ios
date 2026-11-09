@@ -369,6 +369,7 @@ final class LoginViewModel {
             case .insecureServer: return Message.insecure
             case .providerUnavailable: return Message.providerUnavailable
             case .sessionExpired: return Message.sessionExpired
+            case .proxySessionExpired: return Message.proxyExpired
             case .proxySignInFailed: return Message.proxyRejected
             case .unknownProvider, .stateMismatch, .unexpected: return Message.signInFailed
             }

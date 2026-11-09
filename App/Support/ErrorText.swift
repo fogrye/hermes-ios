@@ -23,6 +23,8 @@ enum ErrorText {
             }
         case let error as AuthError where error == .sessionExpired:
             return "Your session expired. Sign in again."
+        case let error as AuthError where error == .proxySessionExpired:
+            return "Your sign-in proxy session expired. Sign in to the proxy again."
         default:
             return "Something went wrong."
         }

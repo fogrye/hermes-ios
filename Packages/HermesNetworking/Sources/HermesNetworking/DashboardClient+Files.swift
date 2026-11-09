@@ -13,21 +13,23 @@ extension DashboardClient: FilesServicing {
     private static let streamable: Set<String> = ["avi", "flac", "m4a", "mkv", "mov", "mp3", "mp4", "ogg", "opus", "wav", "webm"]
 
     public func listFiles(path: String?) async throws -> FileListing {
-        let (data, response) = try await send(Call(method: .get, path: "/api/files", query: [URLQueryItem(name: "path", value: path)]))
+        let (data, response) = try await send(Call(
+            method: .get, path: "/api/files", query: [URLQueryItem(name: "path", value: path)], scope: .side
+        ))
         try Self.ensureFilesSuccess(data, response, listing: true)
         return try decodeJSON(FileListing.self, from: data)
     }
 
     public func defaultDirectory(profile: String?) async throws -> String {
         struct Reply: Decodable { var cwd: String }
-        let (data, response) = try await send(Call(method: .get, path: "/api/fs/default-cwd", query: [profileItem(profile)]))
+        let (data, response) = try await send(Call(method: .get, path: "/api/fs/default-cwd", query: [profileItem(profile)], scope: .side))
         try Self.ensureFilesSuccess(data, response)
         return try decodeJSON(Reply.self, from: data).cwd
     }
 
     public func readText(path: String, profile: String?) async throws -> FileText {
         let query = [URLQueryItem(name: "path", value: path), profileItem(profile)]
-        let (data, response) = try await send(Call(method: .get, path: "/api/fs/read-text", query: query))
+        let (data, response) = try await send(Call(method: .get, path: "/api/fs/read-text", query: query, scope: .side))
         try Self.ensureFilesSuccess(data, response)
         return try decodeJSON(FileText.self, from: data)
     }
@@ -43,6 +45,7 @@ extension DashboardClient: FilesServicing {
 
         let (data, response) = try await authenticated(
             { transferRequest(.get, route, query: [URLQueryItem(name: "path", value: entry.path)]) },
+            scope: .side,
             deliver: { request in
                 try await deliverTransfer(request) { try await transport.download(request, to: destination, progress: progress) }
             }
@@ -63,7 +66,9 @@ extension DashboardClient: FilesServicing {
             let body = try Self.json([
                 "path": .string(path), "data_url": .string("data:application/octet-stream;base64,\(encoded)"), "overwrite": .bool(overwrite),
             ])
-            (data, response) = try await send(Call(method: .post, path: "/api/files/upload", body: body, timeout: Self.uploadTimeout))
+            (data, response) = try await send(Call(
+                method: .post, path: "/api/files/upload", body: body, timeout: Self.uploadTimeout, scope: .side
+            ))
             progress(TransferProgress(completed: size, total: size))
         } else {
             let staging = FileManager.default.temporaryDirectory.appendingPathComponent("hermes-upload-\(UUID().uuidString)")
@@ -78,6 +83,7 @@ extension DashboardClient: FilesServicing {
                     request.setValue(multipart.contentType, forHTTPHeaderField: "Content-Type")
                     return request
                 },
+                scope: .side,
                 deliver: { request in
                     try await deliverTransfer(request) {
                         try await transport.upload(request, bodyFile: multipart.fileURL, progress: progress)
@@ -90,7 +96,9 @@ extension DashboardClient: FilesServicing {
     }
 
     public func makeFolder(at path: String) async throws -> FileEntry {
-        let (data, response) = try await send(Call(method: .post, path: "/api/files/mkdir", body: try Self.json(["path": .string(path)])))
+        let (data, response) = try await send(Call(
+            method: .post, path: "/api/files/mkdir", body: try Self.json(["path": .string(path)]), scope: .side
+        ))
         try Self.ensureFilesSuccess(data, response)
         return try Self.writtenEntry(in: data)
     }
@@ -101,27 +109,27 @@ extension DashboardClient: FilesServicing {
     /// still applies.
     private static let uploadTimeout: TimeInterval = 10 * 60
 
+    /// A transfer request with the account's credential and proxy cookies already on it: the transport sends exactly this
+    /// request, so whatever is not set here never goes out (the cookies once went onto a copy that was never sent, and every
+    /// download and upload reached a sign-in proxy as an anonymous request).
     private func transferRequest(_ method: HTTPMethod, _ path: String, query: [URLQueryItem]) -> URLRequest {
-        URLRequest.make(
+        var request = URLRequest.make(
             method,
             account.server.url(path, query: query),
             headers: account.credential.authorizationHeaders,
             timeout: Self.uploadTimeout
         )
+        request.attachProxyCookies(account.proxyCookies, now: now())
+        return request
     }
 
-    /// One transfer attempt with the account's proxy cookies. A sign-in proxy answering instead of the gateway ends the session
-    /// as it does for every other call.
+    /// One transfer attempt. A sign-in proxy answering instead of the gateway is settled by `authenticated` like for every
+    /// other call: this request fails, the account stays.
     private func deliverTransfer(
         _ request: URLRequest, _ transfer: () async throws -> (Data, HTTPURLResponse)
     ) async throws -> (Data, HTTPURLResponse) {
-        var request = request
-        request.attachProxyCookies(account.proxyCookies, now: now())
         let (data, response) = try await mappingTransportErrors(transfer)
-        if let url = request.url, ProxyChallenge.detect(response, data: data, requestURL: url, htmlSuccessIsChallenge: false) != nil {
-            throw expire()
-        }
-        return (data, response)
+        return try gatewayAnswered(request, data, response, htmlSuccessIsChallenge: false)
     }
 
     /// The `entry` of a write's answer (`{ok, entry, path, …}`).

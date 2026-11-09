@@ -31,7 +31,7 @@ final class AsyncGate: Sendable {
 }
 
 /// Scriptable `DashboardServicing` for view-model tests. Every call is recorded in `calls`.
-final class FakeDashboard: DashboardServicing {
+final class FakeDashboard: DashboardServicing, ProxySessionRenewing {
     struct State {
         var calls: [String] = []
         var sessionsResult: Result<SessionPage, any Error> = .success(SessionPage(sessions: [], total: 0))
@@ -73,6 +73,8 @@ final class FakeDashboard: DashboardServicing {
         var pinGate: AsyncGate?
         /// The next `listSessions` call is answered late: it reads the result when issued, then waits for the gate.
         var staleListGate: AsyncGate?
+        /// Cookies handed over by a proxy re-sign-in (`ProxySessionRenewing`), in order.
+        var proxyRenewals: [[ProxyCookie]] = []
     }
 
     let state = Mutex(State())
@@ -104,6 +106,10 @@ final class FakeDashboard: DashboardServicing {
             state.calls.append(call)
             if let error = state.mutationError { throw error }
         }
+    }
+
+    func renewProxyCookies(_ cookies: [ProxyCookie]) async {
+        state.withLock { $0.proxyRenewals.append(cookies) }
     }
 
     func status() async throws -> ServerStatus { try record("status") { $0.statusResult } }

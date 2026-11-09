@@ -51,6 +51,15 @@ final class AppSession {
     @ObservationIgnored let sharePublisher: ShareContextPublisher?
     /// The file browser's state (listings, downloads, uploads); `nil` for a dashboard that is not a `FilesServicing`.
     let files: FilesStore?
+    /// The sign-in proxy in front of the gateway stopped accepting this account's cookies. The account is kept; requests
+    /// fail until the user signs in to the proxy again (`signInToProxy`).
+    private(set) var proxyLapsed = false
+    /// The re-sign-in prompt is up (shown once per lapse; Settings offers the same action afterwards).
+    var showsProxyPrompt = false
+    /// A proxy sign-in sheet is open.
+    private(set) var isSigningInToProxy = false
+    /// Runs the proxy sign-in and hands the cookies to the dashboard client; installed by `AppModel`.
+    @ObservationIgnored var proxySignIn: (@MainActor () async -> Void)?
 
     @ObservationIgnored private var connectionTask: Task<Void, Never>?
     /// Agent pages by profile name, kept for the session so reopening one shows what it last knew at once.
@@ -203,6 +212,11 @@ final class AppSession {
         awaitingInput.setForeground(isActive)
         liveActivity.scenePhaseChanged(isActive: isActive)
         guard isActive, startTask != nil else { return }
+        reconnectAndRefresh()
+    }
+
+    /// The socket is checked at once and every live list revalidates.
+    private func reconnectAndRefresh() {
         let gateway = gateway
         let awaitingInput = awaitingInput
         Task {
@@ -216,6 +230,32 @@ final class AppSession {
             await cron.revalidate()
             await projects.revalidate()
         }
+    }
+
+    // MARK: Sign-in proxy
+
+    /// The dashboard client reports that the proxy took over (`lapsed`) or that the gateway answers again.
+    func proxyChanged(lapsed: Bool) {
+        guard lapsed != proxyLapsed else { return }
+        proxyLapsed = lapsed
+        showsProxyPrompt = lapsed
+    }
+
+    /// Signs in to the proxy again (a sheet with the proxy's own page); the account is untouched.
+    func signInToProxy() async {
+        guard !isSigningInToProxy, let proxySignIn else { return }
+        isSigningInToProxy = true
+        showsProxyPrompt = false
+        await proxySignIn()
+        isSigningInToProxy = false
+    }
+
+    /// New proxy cookies are in place: the socket reconnects and the lists refresh.
+    func proxyRenewed() {
+        proxyLapsed = false
+        showsProxyPrompt = false
+        guard startTask != nil else { return }
+        reconnectAndRefresh()
     }
 
     /// Stops the gateway and every subscription.

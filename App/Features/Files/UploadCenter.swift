@@ -209,6 +209,11 @@ nonisolated enum FilesErrorText {
     static func describe(_ error: any Error) -> String {
         guard let error = error as? FilesError else {
             if let error = error as? UploadStagingError { return error.localizedDescription }
+            // The server or the proxy in front of it refused this one request (the account itself is fine).
+            if case let DashboardError.http(status, detail) = error, detail == nil,
+               status == 401 || status == 403 || (300..<400).contains(status) {
+                return "Couldn't open the file. The server didn't accept the request."
+            }
             return ErrorText.describe(error, subject: "file")
         }
         switch error {

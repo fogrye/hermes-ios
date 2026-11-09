@@ -7,15 +7,25 @@ import os
 /// Token handling: bearer tokens are refreshed proactively when `TokenSet.needsRefresh` and reactively on a 401
 /// (request is retried once). Concurrent callers share one refresh. When the account can no longer authenticate,
 /// `onSessionExpired` runs exactly once and calls throw `AuthError.sessionExpired`.
-public actor DashboardClient: DashboardServicing, CronServicing, MemoryServicing {
-    public private(set) var account: Account
+///
+/// What ends the account: only the core API. A 401 that survives the refresh on a core call, or a refresh the server
+/// rejects, signs the account out. A *side* request (media, file transfers, the file browser, transcription, the WebSocket
+/// ticket) that is refused or answered by a sign-in proxy is first checked against `/api/auth/me`: when that still answers,
+/// only the request fails (`DashboardError.http`), and when the proxy answers it too the proxy session has lapsed
+/// (`AuthError.proxySessionExpired`, `onProxySessionChange(true)`): the account stays and the user signs in to the proxy again.
+public actor DashboardClient: DashboardServicing, CronServicing, MemoryServicing, ProxySessionRenewing {
+    public internal(set) var account: Account
 
-    private let store: (any AccountStoring)?
+    let store: (any AccountStoring)?
     let transport: any HTTPTransport
     let now: @Sendable () -> Date
     private let onSessionExpired: @Sendable () -> Void
+    let onProxySessionChange: @Sendable (_ lapsed: Bool) -> Void
     private var refreshTask: Task<Void, any Error>?
-    private var didExpire = false
+    var didExpire = false
+    /// The proxy answered the core API in place of the gateway; cleared by the next answer from the gateway itself.
+    var proxyLapsed = false
+    var coreCheckTask: Task<CoreCheck, Never>?
 
     private static let defaultTimeout: TimeInterval = 30
     private static let transcribeTimeout: TimeInterval = 120
@@ -27,12 +37,14 @@ public actor DashboardClient: DashboardServicing, CronServicing, MemoryServicing
         store: (any AccountStoring)?,
         transport: any HTTPTransport = URLSessionHTTPTransport(),
         now: @escaping @Sendable () -> Date = Date.init,
+        onProxySessionChange: @escaping @Sendable (_ lapsed: Bool) -> Void = { _ in },
         onSessionExpired: @escaping @Sendable () -> Void
     ) {
         self.account = account
         self.store = store
         self.transport = transport
         self.now = now
+        self.onProxySessionChange = onProxySessionChange
         self.onSessionExpired = onSessionExpired
     }
 
@@ -247,7 +259,7 @@ public actor DashboardClient: DashboardServicing, CronServicing, MemoryServicing
             var dataURL: String
             enum CodingKeys: String, CodingKey { case dataURL = "data_url" }
         }
-        let envelope: Envelope = try await getJSON(endpoint, query: [URLQueryItem(name: "path", value: path)])
+        let envelope: Envelope = try await getJSON(endpoint, query: [URLQueryItem(name: "path", value: path)], scope: .side)
         guard let comma = envelope.dataURL.firstIndex(of: ","),
               envelope.dataURL[..<comma].hasSuffix(";base64"),
               let data = Data(base64Encoded: String(envelope.dataURL[envelope.dataURL.index(after: comma)...]))
@@ -263,7 +275,7 @@ public actor DashboardClient: DashboardServicing, CronServicing, MemoryServicing
         ])
         let call = Call(
             method: .post, path: "/api/audio/transcribe", query: [profileItem(profile)], body: body,
-            timeout: Self.transcribeTimeout
+            timeout: Self.transcribeTimeout, scope: .side
         )
         let (data, response) = try await send(call)
         if response.statusCode == 400, let detail = errorDetail(in: data), detail.hasPrefix("No STT provider") {
@@ -285,7 +297,7 @@ public actor DashboardClient: DashboardServicing, CronServicing, MemoryServicing
             return server.webSocketURL("/api/ws", query: [URLQueryItem(name: "token", value: token)])
         case .bearer:
             struct Ticket: Decodable { var ticket: String }
-            let ticket: Ticket = try await decoded(Call(method: .post, path: "/api/auth/ws-ticket"))
+            let ticket: Ticket = try await decoded(Call(method: .post, path: "/api/auth/ws-ticket", scope: .side))
             return server.webSocketURL("/api/ws", query: [URLQueryItem(name: "ticket", value: ticket.ticket)])
         }
     }
@@ -393,20 +405,35 @@ public actor DashboardClient: DashboardServicing, CronServicing, MemoryServicing
 
     // MARK: Request pipeline
 
+    /// What a request says about the account. A refusal of a `.core` request is a verdict on the account; a refusal of a
+    /// `.side` request (a download, a picture, a file listing, a transcription, the WebSocket ticket) is checked against the
+    /// core API before anything is concluded.
+    enum Scope: Sendable {
+        case core
+        case side
+    }
+
     struct Call {
         var method: HTTPMethod
         var path: String
         var query: [URLQueryItem] = []
         var body: Data?
         var timeout: TimeInterval = DashboardClient.defaultTimeout
+        var scope: Scope = .core
+    }
+
+    /// A sign-in proxy answered in place of the gateway (`ProxyChallenge`). Never leaves the client: `authenticated` turns it
+    /// into a request failure or a proxy lapse.
+    struct ProxyAnswered: Error {
+        var status: Int
     }
 
     func profileItem(_ profile: String?) -> URLQueryItem {
         URLQueryItem(name: "profile", value: profile?.nonEmpty)
     }
 
-    func getJSON<T: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> T {
-        try await decoded(Call(method: .get, path: path, query: query))
+    func getJSON<T: Decodable>(_ path: String, query: [URLQueryItem] = [], scope: Scope = .core) async throws -> T {
+        try await decoded(Call(method: .get, path: path, query: query, scope: scope))
     }
 
     func decoded<T: Decodable>(_ call: Call) async throws -> T {
@@ -415,7 +442,7 @@ public actor DashboardClient: DashboardServicing, CronServicing, MemoryServicing
         return try decodeJSON(T.self, from: data)
     }
 
-    private static let log = Logger(subsystem: "xyz.kuvshynov.hermes", category: "dashboard")
+    static let log = Logger(subsystem: "xyz.kuvshynov.hermes", category: "dashboard")
 
     static func ensureSuccess(_ data: Data, _ response: HTTPURLResponse) throws {
         guard !(200..<300).contains(response.statusCode) else { return }
@@ -430,7 +457,7 @@ public actor DashboardClient: DashboardServicing, CronServicing, MemoryServicing
         }
     }
 
-    private func urlRequest(for call: Call) -> URLRequest {
+    func urlRequest(for call: Call) -> URLRequest {
         var request = URLRequest.make(
             call.method, account.server.url(call.path, query: call.query), headers: account.credential.authorizationHeaders,
             timeout: call.timeout
@@ -445,56 +472,22 @@ public actor DashboardClient: DashboardServicing, CronServicing, MemoryServicing
     /// Sends `call` with the current credential: refresh first when the access token is about to expire, and once more
     /// after a 401. Returns the raw response for the caller to interpret.
     func send(_ call: Call) async throws -> (Data, HTTPURLResponse) {
-        try await authenticated({ urlRequest(for: call) }, deliver: { try await deliver($0) })
-    }
-
-    /// `request` delivered with the current credential: refresh first when the access token is about to expire, and once
-    /// more after a 401. `deliver` performs one attempt (a data exchange, a download, an upload).
-    func authenticated<Body: Sendable>(
-        _ request: () -> URLRequest, deliver: (URLRequest) async throws -> (Body, HTTPURLResponse)
-    ) async throws -> (Body, HTTPURLResponse) {
-        if didExpire { throw AuthError.sessionExpired }
-
-        if case let .bearer(tokens) = account.credential, tokens.needsRefresh(now: now()) {
-            do {
-                try await refresh(replacing: tokens.accessToken)
-            } catch AuthError.sessionExpired {
-                throw AuthError.sessionExpired
-            } catch is CancellationError {
-                throw CancellationError()
-            } catch {
-                // Could not reach the refresh endpoint: the access token may still be good for this request.
-            }
-        }
-
-        let credentialUsed = account.credential
-        let first = try await deliver(request())
-        guard first.1.statusCode == 401 else { return first }
-
-        guard case let .bearer(tokens) = credentialUsed, tokens.refreshToken != nil else { throw expire() }
-        try await refresh(replacing: tokens.accessToken)
-        let second = try await deliver(request())
-        if second.1.statusCode == 401 { throw expire() }
-        return second
+        try await authenticated({ urlRequest(for: call) }, scope: call.scope, deliver: { try await deliver($0) })
     }
 
     /// Sends `request` with the account's proxy cookies. A sign-in proxy answering instead of the gateway (redirect to
-    /// another origin, HTML where JSON belongs) means the proxy session is gone: the account has expired. The redirect is
-    /// never followed, so no credential leaves the gateway's origin.
-    private func deliver(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+    /// another origin, HTML where JSON belongs) throws `ProxyAnswered`. The redirect is never followed, so no credential
+    /// leaves the gateway's origin.
+    func deliver(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         var request = request
         request.attachProxyCookies(account.proxyCookies, now: now())
         let (data, response) = try await transport.perform(request)
-        if let url = request.url,
-           ProxyChallenge.detect(response, data: data, requestURL: url, htmlSuccessIsChallenge: account.isBehindSignInProxy) != nil {
-            throw expire()
-        }
-        return (data, response)
+        return try gatewayAnswered(request, data, response, htmlSuccessIsChallenge: account.isBehindSignInProxy)
     }
 
     /// Single-flight refresh. `staleAccessToken` is the token that just failed (or is about to expire): when the
     /// account already holds a different one, another caller refreshed in the meantime.
-    private func refresh(replacing staleAccessToken: String) async throws {
+    func refresh(replacing staleAccessToken: String) async throws {
         guard case let .bearer(current) = account.credential else { throw expire() }
         guard current.accessToken == staleAccessToken else { return }
         if let inFlight = refreshTask {
@@ -512,7 +505,12 @@ public actor DashboardClient: DashboardServicing, CronServicing, MemoryServicing
         var body: [String: Any] = ["refresh_token": refreshToken]
         if let provider = current.provider { body["provider"] = provider }
         let request = URLRequest.make(.post, account.server.url("/auth/native/refresh"), json: body)
-        let (data, response) = try await deliver(request)
+        let (data, response): (Data, HTTPURLResponse)
+        do {
+            (data, response) = try await deliver(request)
+        } catch let answered as ProxyAnswered {
+            throw await settle(answered)
+        }
         switch response.statusCode {
         case 200..<300:
             let tokens = try decodeJSON(NativeTokenResponse.self, from: data).tokenSet(fallback: current)

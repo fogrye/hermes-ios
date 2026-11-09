@@ -21,7 +21,12 @@ struct AppModelTests {
         let model: AppModel
         let hooks = HookLog()
 
-        init(storedAccount: Account? = nil, options: LaunchOptions = LaunchOptions(), auth: FakeAuth = FakeAuth()) {
+        init(
+            storedAccount: Account? = nil,
+            options: LaunchOptions = LaunchOptions(),
+            auth: FakeAuth = FakeAuth(),
+            proxyPresenter: FakeProxyPresenter = FakeProxyPresenter()
+        ) {
             self.auth = auth
             store = FakeAccountStore(account: storedAccount)
             let dashboard = dashboard
@@ -30,7 +35,7 @@ struct AppModelTests {
             let defaults = TestDefaults.make()
             let preferences = Preferences(defaults: defaults)
             model = AppModel(
-                auth: auth, store: store, presenter: FakePresenter(), proxyPresenter: FakeProxyPresenter(),
+                auth: auth, store: store, presenter: FakePresenter(), proxyPresenter: proxyPresenter,
                 options: options, loginDebounce: .zero
             ) { account, sessionHooks in
                 hooks.withLock { $0.append(sessionHooks) }
@@ -256,6 +261,92 @@ struct AppModelTests {
         #expect(await eventually { h.store.account == nil }, "teardown finished")
         await drainMainActor()
         #expect(h.gateway.calls.filter { $0 == "stop" }.count == 1)
+    }
+
+    // MARK: Sign-in proxy lapse
+
+    /// A proxy that stops accepting the cookies is not the end of the account: the session stays, the user is asked to sign in
+    /// to the proxy again.
+    @Test func aProxyLapseKeepsTheAccountAndAsksForTheProxySignIn() async throws {
+        let h = Harness(storedAccount: FakeAuth.account)
+        await h.model.launch()
+        let session = try #require(h.session)
+        let hook = try #require(h.hooks.withLock { $0.last })
+
+        hook.onProxySessionChange(true)
+        #expect(await eventually { session.proxyLapsed && session.showsProxyPrompt })
+        #expect(h.session === session, "still signed in")
+        #expect(h.store.clearCount == 0)
+        #expect(h.store.account != nil)
+    }
+
+    @Test func theGatewayAnsweringAgainClearsTheLapse() async throws {
+        let h = Harness(storedAccount: FakeAuth.account)
+        await h.model.launch()
+        let session = try #require(h.session)
+        let hook = try #require(h.hooks.withLock { $0.last })
+        hook.onProxySessionChange(true)
+        #expect(await eventually { session.proxyLapsed })
+
+        hook.onProxySessionChange(false)
+        #expect(await eventually { !session.proxyLapsed && !session.showsProxyPrompt })
+    }
+
+    @Test func signingInToTheProxyAgainHandsTheNewCookiesToTheClientAndReconnects() async throws {
+        let fresh = ProxyCookie(name: "authelia_session", value: "FRESH", domain: "127.0.0.1")
+        let presenter = FakeProxyPresenter(result: .success([fresh]))
+        let h = Harness(storedAccount: FakeAuth.account, proxyPresenter: presenter)
+        await h.model.launch()
+        await h.session?.startTask?.value
+        let session = try #require(h.session)
+        let hook = try #require(h.hooks.withLock { $0.last })
+        hook.onProxySessionChange(true)
+        #expect(await eventually { session.proxyLapsed })
+
+        await session.signInToProxy()
+
+        #expect(presenter.urls == [FakeAuth.server.baseURL])
+        #expect(h.dashboard.state.withLock { $0.proxyRenewals } == [[fresh]])
+        #expect(!session.proxyLapsed)
+        #expect(await eventually { h.gateway.calls.contains("reconnectNow") })
+        #expect(h.session === session)
+        #expect(h.store.clearCount == 0)
+    }
+
+    @Test func cancellingTheProxySignInChangesNothingAndStillKeepsTheAccount() async throws {
+        let presenter = FakeProxyPresenter(result: .failure(AuthError.cancelled))
+        let h = Harness(storedAccount: FakeAuth.account, proxyPresenter: presenter)
+        await h.model.launch()
+        let session = try #require(h.session)
+        let hook = try #require(h.hooks.withLock { $0.last })
+        hook.onProxySessionChange(true)
+        #expect(await eventually { session.proxyLapsed })
+
+        await session.signInToProxy()
+
+        #expect(session.proxyLapsed, "still lapsed: the user can try again from Settings")
+        #expect(h.dashboard.state.withLock { $0.proxyRenewals }.isEmpty)
+        #expect(h.session === session)
+        #expect(h.store.clearCount == 0)
+    }
+
+    @Test func aLateProxyLapseFromAnOldSessionIsIgnored() async throws {
+        let h = Harness(storedAccount: FakeAuth.account)
+        await h.model.launch()
+        let oldHooks = try #require(h.hooks.withLock { $0.last })
+        oldHooks.onSessionExpired()
+        #expect(await eventually { h.session == nil })
+        let login = try #require(h.login)
+        login.urlText = "127.0.0.1:9119"
+        await login.continueTapped()
+        login.username = "tester"
+        login.password = "pw"
+        await login.signInWithPassword()
+        let newSession = try #require(h.session)
+
+        oldHooks.onProxySessionChange(true)
+        await drainMainActor()
+        #expect(!newSession.proxyLapsed)
     }
 
     // MARK: Sign-out ordering

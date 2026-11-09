@@ -16,6 +16,7 @@ struct SettingsView: View {
     @Environment(\.newAgent) private var newAgent
     @Environment(\.openFiles) private var openFiles
     @Environment(\.filesStore) private var filesStore
+    @Environment(\.proxySession) private var proxySession
     @AppStorage(HTMLNetworkChoices.defaultKey) private var htmlPreviewNetworkByDefault = false
 
     var body: some View {
@@ -36,6 +37,11 @@ struct SettingsView: View {
                         Text(connectionText)
                     }
                     .accessibilityElement(children: .combine)
+                }
+                if proxySession.lapsed {
+                    Button("Sign In to Proxy…", action: proxySession.signIn)
+                        .disabled(proxySession.isSigningIn)
+                        .accessibilityIdentifier("settings.proxy.signIn")
                 }
             }
 

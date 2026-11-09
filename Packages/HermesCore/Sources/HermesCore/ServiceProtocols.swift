@@ -118,6 +118,13 @@ public protocol DashboardServicing: Sendable {
     func transcribe(audio: Data, mimeType: String, profile: String?) async throws -> String
 }
 
+/// An account whose proxy cookies can be replaced without signing the account out.
+public protocol ProxySessionRenewing: Sendable {
+    /// Replaces the account's proxy cookies after the user signed in to the proxy again, persists them and lets requests
+    /// through again.
+    func renewProxyCookies(_ cookies: [ProxyCookie]) async
+}
+
 /// Scheduled jobs (`/api/cron/*`). Every call about one job carries the job's `profile` (`nil` = the default agent):
 /// the server resolves the owner again, but the hint spares it a search.
 public protocol CronServicing: Sendable {
@@ -150,8 +157,11 @@ public enum AuthError: Error, Equatable, Sendable {
     case cancelled
     case stateMismatch
     case insecureServer
-    /// The Hermes session ended, or the sign-in proxy in front of the gateway no longer accepts the account's cookies.
+    /// The Hermes session ended: the core API rejects the credential and it cannot be refreshed.
     case sessionExpired
+    /// The sign-in proxy in front of the gateway stopped accepting the account's cookies (confirmed by a second, silent check
+    /// of the core API). The account is kept: the user signs in to the proxy again (`ProxySessionRenewing`).
+    case proxySessionExpired
     /// The web view finished the proxy sign-in but the gateway still does not answer JSON with those cookies.
     case proxySignInFailed
     case unexpected(String)

@@ -224,15 +224,15 @@ struct FilesClientTests {
         #expect(transport.requests(path: "/api/files/download").count == 2)
     }
 
-    @Test("a sign-in proxy redirect during a download ends the session like any other call")
-    func proxyRedirectEndsTheSession() async {
+    @Test("a sign-in proxy redirect during a download lapses the proxy session, it never signs the account out")
+    func proxyRedirectLapsesTheProxyOnly() async {
         let expired = Counter()
         let transport = FakeHTTPTransport { _ in .empty(302, headers: ["Location": "https://login.example.com/?rd=x"]) }
         let entry = FileEntry(name: "a.txt", path: "/p/a.txt", isDirectory: false, size: 2)
-        await #expect(throws: AuthError.sessionExpired) {
+        await #expect(throws: AuthError.proxySessionExpired) {
             _ = try await makeClient(transport: transport, expired: expired).download(entry, into: scratchDirectory()) { _ in }
         }
-        #expect(expired.value == 1)
+        #expect(expired.value == 0)
     }
 
     // MARK: Upload

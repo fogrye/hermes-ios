@@ -26,6 +26,9 @@ final class AppModel {
     struct SessionHooks {
         /// The dashboard client could no longer authenticate (refresh failed). May be called from any thread.
         var onSessionExpired: @Sendable () -> Void
+        /// The sign-in proxy stopped accepting the account's cookies (`true`) or the gateway answers again (`false`). The
+        /// account stays signed in. May be called from any thread.
+        var onProxySessionChange: @Sendable (_ lapsed: Bool) -> Void
         var signOut: @MainActor () async -> Void
         /// The store for this session's `DashboardClient`; revoked before sign-out clears the real one.
         var store: any AccountStoring
@@ -140,15 +143,42 @@ final class AppModel {
             onSessionExpired: { [weak self] in
                 Task { @MainActor in await self?.expire(generation: generation) }
             },
+            onProxySessionChange: { [weak self] lapsed in
+                Task { @MainActor in self?.proxyChanged(lapsed: lapsed, generation: generation) }
+            },
             signOut: { [weak self] in
                 await self?.signOut(generation: generation)
             },
             store: scoped
         )
         let session = makeSession(account, hooks)
+        session.proxySignIn = { [weak self] in await self?.renewProxySession(generation: generation) }
         phase = .signedIn(session)
         session.begin()
         return session
+    }
+
+    /// The proxy took over or gave the gateway back: the session shows the prompt; nobody is signed out.
+    private func proxyChanged(lapsed: Bool, generation: Int) {
+        guard generation == sessionGeneration, case let .signedIn(session) = phase else { return }
+        session.proxyChanged(lapsed: lapsed)
+    }
+
+    /// Signs in to the proxy again and hands its cookies to the session's client. Only a cancelled or failed sheet leaves
+    /// things as they were; the account is never cleared here.
+    private func renewProxySession(generation: Int) async {
+        guard generation == sessionGeneration, case let .signedIn(session) = phase,
+              let renewer = session.dashboard as? any ProxySessionRenewing else { return }
+        do {
+            let cookies = try await auth.signInThroughProxy(server: session.account.server, presenter: proxyPresenter)
+            guard generation == sessionGeneration else { return }
+            await renewer.renewProxyCookies(cookies)
+            session.proxyRenewed()
+        } catch {
+            if (error as? AuthError) != .cancelled {
+                AppLog.auth.error("proxy re-sign-in failed: \(String(describing: error), privacy: .public)")
+            }
+        }
     }
 
     /// Signs out of the current session: stops the gateway, clears the Keychain, back to Login.
