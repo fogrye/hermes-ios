@@ -16,7 +16,7 @@ struct WorkspaceBlendTests {
         SessionSummary(id: id, title: "Chat \(id)", hidden: hidden)
     }
 
-    @Test("a stored project offers files, project page, chats, new chat, copy path and switching")
+    @Test("a stored project offers files, project page, new chat, copy path and switching; its chats are on the page")
     func storedProject() {
         let node = ProjectTreeNode(id: "p_1", label: "Beacon", path: "/work/beacon", sessionCount: 2)
         let model = WorkspaceSheetModel(
@@ -24,10 +24,23 @@ struct WorkspaceBlendTests {
             recentChats: [chat("a"), chat("b"), chat("c", hidden: true), chat("d")], canBrowseFiles: true, canMove: true, isMoving: false
         )
         #expect(model.title == "Beacon" && model.subtitle == "Project · Git" && model.branch == "main")
-        #expect(model.rows.map(\.action) == [.files, .project(id: "p_1"), .chats(nodeID: "p_1"), .newChat, .copyPath])
-        #expect(model.rows[2].subtitle == "2 chats")
-        #expect(model.recent.map(\.title) == ["Chat b", "Chat d"], "this chat and hidden ones are left out")
+        #expect(model.rows.map(\.action) == [.files, .project(id: "p_1"), .newChat, .copyPath])
+        #expect(model.recent.isEmpty, "the project page lists the newest chats")
         #expect(model.moveRow?.title == "Switch Project…" && model.moveRow?.isEnabled == true)
+    }
+
+    @Test("a detected repository has no page, so its chats are listed here")
+    func detectedRepository() {
+        var auto = beacon
+        auto.isAuto = true
+        let node = ProjectTreeNode(id: "r_1", label: "Beacon", path: "/work/beacon", sessionCount: 2)
+        let model = WorkspaceSheetModel(
+            info: auto, folder: "/work/beacon", node: node, storedProjectID: nil, currentChat: "a",
+            recentChats: [chat("a"), chat("b"), chat("c", hidden: true), chat("d")], canBrowseFiles: true, canMove: true, isMoving: false
+        )
+        #expect(model.rows.map(\.action) == [.files, .chats(nodeID: "r_1"), .newChat, .copyPath])
+        #expect(model.rows[1].subtitle == "2 chats")
+        #expect(model.recent.map(\.title) == ["Chat b", "Chat d"], "this chat and hidden ones are left out")
     }
 
     @Test("a chat without a project says so, offers to move, and has no project rows")

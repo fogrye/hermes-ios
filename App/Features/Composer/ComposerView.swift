@@ -178,15 +178,18 @@ struct ComposerView: View {
 
     private var attachMenu: some View {
         Menu {
-            if let workspace, let browse = workspace.browse, let title = workspace.browseTitle {
-                Button(title, systemImage: "folder.badge.gearshape", action: browse)
-                    .accessibilityIdentifier("composer.attach.project")
-            }
+            // Attachments first (they are what "+" is for; a menu this low opens upward, so the first item is the one under
+            // the thumb), then the project's files, which put a reference into the message instead of attaching anything.
             Button("Photo Library", systemImage: "photo.on.rectangle") { showsPhotoPicker = true }
             if CameraPicker.isAvailable {
                 Button("Camera", systemImage: "camera") { showsCamera = true }
             }
             Button("Choose File", systemImage: "doc") { showsFileImporter = true }
+            if let workspace, let browse = workspace.browse, let title = workspace.browseTitle {
+                Divider()
+                Button(title, systemImage: "folder.badge.gearshape", action: browse)
+                    .accessibilityIdentifier("composer.attach.project")
+            }
         } label: {
             Image(systemName: "plus")
                 .font(.system(size: 17, weight: .semibold))

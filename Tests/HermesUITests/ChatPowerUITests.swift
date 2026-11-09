@@ -248,6 +248,26 @@ class ChatPowerUITests: LiveUITestCase {
         send("Reply with exactly: three")
         waitUntilIdle()
         XCTAssertEqual(userMessages.count, 2)
+
+        // The header menu is short: Compress and Branch are not in it (the context sheet and the newest reply hold them),
+        // and the chat's own housekeeping is one submenu.
+        app.element("chat.menu").tap()
+        XCTAssertTrue(app.buttons["chat.menu.artifacts"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["chat.menu.undo"].exists)
+        XCTAssertFalse(app.buttons["chat.menu.compress"].exists)
+        XCTAssertFalse(app.buttons["chat.menu.branch"].exists)
+        shot("header-menu")
+        let chatSubmenu = app.buttons["chat.menu.chat"]
+        XCTAssertTrue(chatSubmenu.exists, "rename, pin, move and delete sit in the Chat submenu")
+        chatSubmenu.tap()
+        // The system drops the identifiers of a submenu's rows: they are found by their names.
+        XCTAssertTrue(app.buttons["Rename…"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Pin"].exists || app.buttons["Unpin"].exists)
+        XCTAssertTrue(app.buttons["Delete"].exists)
+        shot("header-menu-chat")
+        // A tap outside closes the menu; Undo is a row of its own.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.45)).tap()
+        XCTAssertTrue(app.buttons["Rename…"].waitForNonExistence(timeout: 5))
         openChatMenu("chat.menu.undo")
         confirm()
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { self.userMessages.count == 1 }, "undo removes the last turn")
@@ -261,18 +281,20 @@ class ChatPowerUITests: LiveUITestCase {
         XCTAssertTrue(app.element("context.sheet").waitForExistence(timeout: 10), "Context Usage")
         XCTAssertTrue(app.element("context.meter").exists)
         shot("context-sheet")
-        app.buttons["Done"].tap()
-        XCTAssertTrue(app.element("context.sheet").waitForNonExistence(timeout: 5))
 
-        // Compress asks first, then runs.
-        openChatMenu("chat.menu.compress")
+        // Compress is in the sheet: it asks first, then runs.
+        let compress = app.buttons["context.compress"]
+        XCTAssertTrue(compress.waitForExistence(timeout: 5), "Compress Context is in the context sheet")
+        compress.tap()
         confirm()
         XCTAssertTrue(app.element("chat.menu").waitForExistence(timeout: 120))
         XCTAssertEqual(userMessages.count, 1, "a compression that changed nothing leaves the chat as it was")
 
-        // Branch opens a new chat on top with the same history.
+        // Branch (under the newest reply) opens a new chat on top with the same history.
         let title = app.element("chat.title").label
-        openChatMenu("chat.menu.branch")
+        let branch = app.buttons["chat.turn.branch"]
+        XCTAssertTrue(branch.waitForExistence(timeout: 10), "the newest reply offers Branch")
+        branch.tap()
         XCTAssertTrue(
             UITestSupport.waitUntil(timeout: 30) { app.element("chat.title").exists && app.element("chat.title").label != title },
             "the branch opens as a new chat"

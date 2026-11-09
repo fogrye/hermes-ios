@@ -386,45 +386,32 @@ struct SessionListRow: View, Equatable {
                 Button {
                     moving = session
                 } label: {
-                    Label("Move", systemImage: "folder")
+                    Label("Move", systemImage: ChatMenuEntry.moveToProject.symbol)
                 }
                 .tint(.teal)
             }
         }
         .contextMenu {
-            Button {
-                Task { await model.togglePin(session) }
-            } label: {
-                Label(session.pinned ? "Unpin session" : "Pin session", systemImage: session.pinned ? "pin.slash" : "pin")
-            }
-            Button {
-                renaming = session
-            } label: {
-                Label("Rename…", systemImage: "pencil")
-            }
-            Button {
-                Task { await model.setUnread(!session.unread, for: session) }
-            } label: {
-                Label(session.unread ? "Mark as read" : "Mark as unread", systemImage: session.unread ? "envelope.open" : "envelope.badge")
-            }
-            if canMove {
-                Button {
-                    moving = session
-                } label: {
-                    Label("Move to Project…", systemImage: "folder")
-                }
-            }
-            Button {
-                Task { await model.archive(session) }
-            } label: {
-                Label("Archive", systemImage: "archivebox")
+            let menu = SessionRowMenu(isPinned: session.pinned, isUnread: session.unread, canMove: canMove)
+            ForEach(menu.entries.filter { !$0.isDestructive }, id: \.self) { entry in
+                Button(entry.title, systemImage: entry.symbol) { perform(entry) }
             }
             Divider()
-            Button(role: .destructive) {
-                deleting = session
-            } label: {
-                Label("Delete session", systemImage: "trash")
+            ForEach(menu.entries.filter(\.isDestructive), id: \.self) { entry in
+                Button(entry.title, systemImage: entry.symbol, role: .destructive) { perform(entry) }
             }
+        }
+    }
+
+    private func perform(_ entry: ChatMenuEntry) {
+        switch entry {
+        case .pin: Task { await model.togglePin(session) }
+        case .markUnread: Task { await model.setUnread(!session.unread, for: session) }
+        case .rename: renaming = session
+        case .moveToProject: moving = session
+        case .archive: Task { await model.archive(session) }
+        case .delete: deleting = session
+        case .agentSettings, .files, .artifacts, .setGoal, .undoLastTurn, .contextUsage: break // the chat screen's entries
         }
     }
 }

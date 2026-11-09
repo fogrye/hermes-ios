@@ -417,7 +417,7 @@ extension ChatViewModel {
 
     // MARK: Branching
 
-    /// Menu "Branch Chat": a new chat that shares this one's history so far; it opens on top of this one.
+    /// "Branch" under the newest reply (and `/branch`): a new chat that shares this one's history so far; it opens on top of this one.
     func branchChat(messageCount: Int? = nil) async {
         do {
             let live = try await ensureSession()

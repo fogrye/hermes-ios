@@ -302,9 +302,10 @@ private struct ChatToolbarTitle: View {
     }
 }
 
-/// The "…" menu. A view of its own on purpose: Undo's enabled state reads the transcript (`canRewind`,
+/// The "…" menu. A view of its own on purpose: Undo's availability reads the transcript (`canRewind`,
 /// `lastSentUserMessage`, `isRunning`), and read from the screen's body that made the whole chrome and the composer
 /// re-evaluate with every streamed batch. It reads the mirrors (`isRunningMirror`, `canUndoFromMenu`) instead.
+/// What it lists, and why some entries are not here, is `ChatHeaderMenu`.
 private struct ChatOptionsMenu: View {
     let model: ChatViewModel
     let showContext: () -> Void
@@ -314,48 +315,65 @@ private struct ChatOptionsMenu: View {
     @Environment(\.openAgent) private var openAgent
     @Environment(\.openFiles) private var openFiles
     @Environment(\.filesStore) private var filesStore
+    @Environment(\.projectsModel) private var projects
+
+    private var menu: ChatHeaderMenu {
+        var inputs = ChatHeaderMenu.Inputs()
+        if case .bot = model.target { inputs.isBot = true }
+        inputs.canBrowseFiles = filesStore != nil
+        inputs.hasGoal = model.controls.goal != nil
+        inputs.canUndo = model.canUndoFromMenu
+        inputs.hasContextGauge = model.controls.meter != nil
+        inputs.canManageSession = model.canManageSession
+        inputs.isPinned = model.isPinned
+        inputs.canMove = projects?.isSupported == true && !model.workspace.isMoving
+        return ChatHeaderMenu(inputs)
+    }
 
     var body: some View {
+        let menu = menu
         Menu {
-            if case let .bot(bot) = model.target {
-                Button("Agent Settings", systemImage: "slider.horizontal.3") { openAgent(bot.name) }
-                    .accessibilityIdentifier("chat.menu.agent")
-                Divider()
+            ForEach(menu.entries, id: \.self) { entry in
+                button(for: entry)
             }
-            Button("Context Usage", systemImage: "gauge.with.dots.needle.33percent", action: showContext)
-                .accessibilityIdentifier("chat.menu.context")
-            Button("Goal…", systemImage: "target") { Task { await model.showGoal() } }
-                .accessibilityIdentifier("chat.menu.goal")
-            if filesStore != nil {
-                Button("Files", systemImage: "folder") { openFiles(model.filesLaunch) }
-                    .accessibilityIdentifier("chat.menu.files")
-            }
-            Button("Artifacts", systemImage: "square.stack.3d.up") { model.showArtifacts() }
-                .accessibilityIdentifier("chat.menu.artifacts")
-            Button("Compress Context…", systemImage: "arrow.down.right.and.arrow.up.left") { model.requestCompress() }
-                .disabled(model.isRunningMirror || model.controls.isCompressing)
-                .accessibilityIdentifier("chat.menu.compress")
-            Button("Undo Last Turn…", systemImage: "arrow.uturn.backward") { model.requestUndo() }
-                .disabled(!model.canUndoFromMenu)
-                .accessibilityIdentifier("chat.menu.undo")
-            Button("Branch Chat", systemImage: "arrow.triangle.branch") { Task { await model.branchChat() } }
-                .accessibilityIdentifier("chat.menu.branch")
-            if model.canManageSession {
-                Divider()
-                Button("Rename", systemImage: "pencil", action: rename)
-                Button(model.isPinned ? "Unpin" : "Pin", systemImage: model.isPinned ? "pin.slash" : "pin") {
-                    Task { await model.togglePinned() }
+            if !menu.chat.isEmpty {
+                Menu(ChatHeaderMenu.chatTitle, systemImage: ChatHeaderMenu.chatSymbol) {
+                    ForEach(menu.chat.filter { !$0.isDestructive }, id: \.self) { entry in
+                        button(for: entry)
+                    }
+                    Divider()
+                    ForEach(menu.chat.filter(\.isDestructive), id: \.self) { entry in
+                        button(for: entry)
+                    }
                 }
-                Button("Move to Project…", systemImage: "folder", action: moveToProject)
-                    .disabled(model.workspace.isMoving)
-                    .accessibilityIdentifier("chat.menu.move")
-                Divider()
-                Button("Delete", systemImage: "trash", role: .destructive, action: confirmDelete)
+                .accessibilityIdentifier(ChatHeaderMenu.chatIdentifier)
             }
         } label: {
             Image(systemName: "ellipsis")
         }
         .accessibilityLabel("Chat options")
         .accessibilityIdentifier("chat.menu")
+    }
+
+    private func button(for entry: ChatMenuEntry) -> some View {
+        Button(entry.title, systemImage: entry.symbol, role: entry.isDestructive ? .destructive : nil) { perform(entry) }
+            .accessibilityIdentifier(entry.identifier)
+    }
+
+    private func perform(_ entry: ChatMenuEntry) {
+        switch entry {
+        case .agentSettings:
+            if case let .bot(bot) = model.target { openAgent(bot.name) }
+        case .files: openFiles(model.filesLaunch)
+        case .artifacts: model.showArtifacts()
+        case .setGoal: Task { await model.showGoal() }
+        case .undoLastTurn: model.requestUndo()
+        case .contextUsage: showContext()
+        case .pin: Task { await model.togglePinned() }
+        case .rename: rename()
+        case .moveToProject: moveToProject()
+        case .delete: confirmDelete()
+        case .markUnread, .archive: break // the Chats list's verbs; the chat screen does not offer them
+        }
     }
 }

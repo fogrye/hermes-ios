@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Opens a chat from inside a chat (`/new`, "Branch Chat", "Forked from …"): pushed onto the stack the chat sits in.
+/// Opens a chat from inside a chat (`/new`, Branch, "Forked from …"): pushed onto the stack the chat sits in.
 struct OpenChatAction {
     enum Mode {
         /// On top of the current screen.

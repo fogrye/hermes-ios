@@ -59,21 +59,6 @@ struct ContextSheet: View {
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("context.meter")
                     }
-                    if let categories = controls.breakdown?.categories, !categories.isEmpty {
-                        Section("What fills it") {
-                            ForEach(categories) { category in
-                                HStack {
-                                    Circle().fill(ContextBar.color(for: category.id)).frame(width: 10, height: 10)
-                                    Text(category.label)
-                                    Spacer()
-                                    Text(ContextMeter.compact(category.tokens))
-                                        .monospacedDigit()
-                                        .foregroundStyle(.secondary)
-                                }
-                                .accessibilityElement(children: .combine)
-                            }
-                        }
-                    }
                 } else if controls.isLoadingBreakdown {
                     Section { HStack { Spacer(); ProgressView(); Spacer() } }
                 } else {
@@ -84,6 +69,7 @@ struct ContextSheet: View {
                         )
                     }
                 }
+                // Right under the meter, so it is in view at the sheet's first height: Compress lives here, not in the "…" menu.
                 Section {
                     Button("Compress Context…", systemImage: "arrow.down.right.and.arrow.up.left") {
                         dismiss()
@@ -93,6 +79,21 @@ struct ContextSheet: View {
                     .accessibilityIdentifier("context.compress")
                 } footer: {
                     Text("Compressing summarizes older messages to free up space. It can't be undone.")
+                }
+                if controls.meter != nil, let categories = controls.breakdown?.categories, !categories.isEmpty {
+                    Section("What fills it") {
+                        ForEach(categories) { category in
+                            HStack {
+                                Circle().fill(ContextBar.color(for: category.id)).frame(width: 10, height: 10)
+                                Text(category.label)
+                                Spacer()
+                                Text(ContextMeter.compact(category.tokens))
+                                    .monospacedDigit()
+                                    .foregroundStyle(.secondary)
+                            }
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
                 }
             }
             .navigationTitle("Context Usage")
