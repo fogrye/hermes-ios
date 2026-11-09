@@ -73,7 +73,8 @@ struct RoomView: View {
         .defaultScrollAnchor(.bottom)
         .scrollDismissesKeyboard(.interactively)
         .accessibilityIdentifier("room.transcript")
-        .safeAreaInset(edge: .bottom, spacing: 0) { RoomComposer(model: model, focused: $composerFocused) }
+        .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
+        .safeAreaBar(edge: .bottom, spacing: 0) { RoomComposer(model: model, focused: $composerFocused) }
     }
 
     /// An empty room opens on its members.
@@ -231,7 +232,7 @@ private struct RoomComposer: View {
         }
         .padding(.horizontal, Theme.Spacing.l)
         .padding(.vertical, Theme.Spacing.s)
-        .background(.bar)
+        // No bar material: the safe-area bar's scroll edge effect is the backdrop.
     }
 
     private var suggestions: some View {
