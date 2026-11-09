@@ -86,7 +86,11 @@ struct AgentPageView: View {
         } message: {
             Text(model.modelError ?? "")
         }
-        .confirmationDialog("Delete \(model.title)?", isPresented: $model.isConfirmingDelete, titleVisibility: .visible) {
+        // An alert, centred on the screen: a confirmation dialog anchors to the button that opened it (a popover on newer
+        // systems), which for a button in a form row can land anywhere.
+        .alert("Delete \(model.title)?", isPresented: $model.isConfirmingDelete) {
+            Button("Cancel", role: .cancel) {}
+                .accessibilityIdentifier("agent.delete.cancel")
             Button("Delete Agent", role: .destructive) { Task { await model.confirmDelete() } }
                 .accessibilityIdentifier("agent.delete.confirm")
         } message: {

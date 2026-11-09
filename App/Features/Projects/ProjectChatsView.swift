@@ -7,7 +7,6 @@ struct ProjectChatsView: View {
     let nodeID: String
     let session: AppSession
     @State private var renaming: SessionSummary?
-    @State private var deleting: SessionSummary?
     @State private var moving: SessionSummary?
     @State private var now = Date()
     @State private var shapes = RowShapes<SessionKey, SessionRowShape>()
@@ -31,6 +30,7 @@ struct ProjectChatsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .minuteClock($now)
         .toast(Bindable(chatList).toast)
+        .undoToast(chatList.undoWindow)
         .sheet(item: $renaming) { chat in
             RenameSheet(session: chat) { title in Task { await chatList.rename(chat, to: title) } }
         }
@@ -42,16 +42,6 @@ struct ProjectChatsView: View {
                 guard let choice else { return }
                 Task { await projects.move(chat, to: choice) }
             }
-        }
-        .confirmationDialog(
-            "Delete session?",
-            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
-            titleVisibility: .visible,
-            presenting: deleting
-        ) { chat in
-            Button("Delete", role: .destructive) { Task { await chatList.delete(chat) } }
-        } message: { chat in
-            Text("This will permanently delete “\(chat.displayTitle)”. This cannot be undone.")
         }
         .task {
             await chatList.loadMore(until: { complete })
@@ -116,7 +106,7 @@ struct ProjectChatsView: View {
             awaitingInput: awaitingInput?.isAwaiting(chat.id) ?? false,
             isWorking: awaitingInput?.isWorking(chat.id, serverActive: chat.isActive) ?? chat.isActive,
             forkParentTitle: forkTitle, last: previews?.preview(for: chat.key), workspace: nil, tools: runningTools, shapes: shapes,
-            loadsMore: false, canMove: true, model: chatList, renaming: $renaming, deleting: $deleting, moving: $moving
+            loadsMore: false, canMove: true, model: chatList, renaming: $renaming, moving: $moving
         )
         .equatable()
     }

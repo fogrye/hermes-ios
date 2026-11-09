@@ -54,10 +54,9 @@ class CronFlowUITests: LiveUITestCase {
             row(named: Self.namePrefix).tap()
             guard app.element("cron.detail.delete").waitForExistence(timeout: 10) else { return }
             tap("cron.detail.delete")
-            let confirm = app.buttons.matching(identifier: "cron.delete.confirm").firstMatch
-            guard confirm.waitForExistence(timeout: 5) else { return }
-            confirm.tap()
             _ = app.element("cron.detail").waitForNonExistence(timeout: 10)
+            // The toast ends, and the server is asked, before the next row is looked for.
+            _ = app.element("undo.toast").waitForNonExistence(timeout: 15)
         }
     }
 
@@ -83,7 +82,7 @@ class CronFlowUITests: LiveUITestCase {
         openAndEdit()
         pauseAndResume()
         runNowAndOpenTranscript()
-        deleteWithConfirmation()
+        deleteAndWaitForTheServer()
     }
 
     // MARK: Steps
@@ -168,13 +167,14 @@ class CronFlowUITests: LiveUITestCase {
         XCTAssertTrue(app.element("cron.detail").waitForExistence(timeout: 10))
     }
 
-    private func deleteWithConfirmation() {
+    /// Delete has no confirmation: the page closes, the list offers the job back, and the server is asked when the toast ends.
+    private func deleteAndWaitForTheServer() {
         tap("cron.detail.delete")
-        shot("delete-confirm")
-        let confirm = app.buttons.matching(identifier: "cron.delete.confirm").firstMatch
-        XCTAssertTrue(confirm.waitForExistence(timeout: 5), "delete confirmation missing")
-        confirm.tap()
         XCTAssertTrue(app.element("cron.detail").waitForNonExistence(timeout: 10), "the detail should close after deleting")
-        XCTAssertFalse(row(named: renamed).waitForExistence(timeout: 3), "the deleted job is still listed")
+        XCTAssertTrue(app.element("undo.toast").waitForExistence(timeout: 5), "the undo toast is missing")
+        shot("delete-undo")
+        XCTAssertFalse(row(named: renamed).exists, "the deleted job is still listed")
+        XCTAssertTrue(app.element("undo.toast").waitForNonExistence(timeout: 15), "the undo toast never ended")
+        XCTAssertFalse(row(named: renamed).waitForExistence(timeout: 3), "the deleted job came back")
     }
 }

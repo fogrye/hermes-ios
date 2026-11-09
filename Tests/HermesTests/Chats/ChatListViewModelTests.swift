@@ -286,31 +286,39 @@ struct ChatListViewModelTests {
         #expect(h.model.toast == nil)
     }
 
-    @Test func archiveRemovesTheRowAndFailureReinsertsItWhereItWas() async {
+    @Test func archiveRemovesTheRowAtOnceAndFailureReinsertsItWhereItWas() async {
         let h = makeHarness(sessions: [makeSession("a"), makeSession("b", hoursAgo: 2), makeSession("c", hoursAgo: 3)])
         await h.model.loadIfNeeded()
         let b = h.model.sessions[1]
 
-        await h.model.archive(b)
+        h.model.archive(b)
         #expect(h.model.sessions.map(\.id) == ["a", "c"])
+        #expect(!h.dashboard.calls.contains("setArchived(true,b)"), "nothing is sent while the undo window is open")
+        await h.model.undoWindow.flush()
         #expect(h.dashboard.calls.contains("setArchived(true,b)"))
+        #expect(h.model.sessions.map(\.id) == ["a", "c"])
 
         h.dashboard.update { $0.mutationError = DashboardError.unreachable("down") }
-        await h.model.archive(h.model.sessions[0])
+        h.model.archive(h.model.sessions[0])
+        await h.model.undoWindow.flush()
         #expect(h.model.sessions.map(\.id) == ["a", "c"], "failed archive restores the row at its old index")
         #expect(h.model.toast?.text == "Archive failed")
     }
 
-    @Test func deleteRemovesTheRowAndRollsBackOnFailure() async {
+    @Test func deleteRemovesTheRowAtOnceAndRollsBackOnFailure() async {
         let h = makeHarness(sessions: [makeSession("a"), makeSession("b", hoursAgo: 2)])
         await h.model.loadIfNeeded()
 
-        await h.model.delete(h.model.sessions[1])
+        h.model.delete(h.model.sessions[1])
         #expect(h.model.sessions.map(\.id) == ["a"])
+        #expect(!h.dashboard.calls.contains("delete(b)"), "nothing is sent while the undo window is open")
+        await h.model.undoWindow.flush()
         #expect(h.dashboard.calls.contains("delete(b)"))
+        #expect(h.model.sessions.map(\.id) == ["a"])
 
         h.dashboard.update { $0.mutationError = DashboardError.unreachable("down") }
-        await h.model.delete(h.model.sessions[0])
+        h.model.delete(h.model.sessions[0])
+        await h.model.undoWindow.flush()
         #expect(h.model.sessions.map(\.id) == ["a"])
         #expect(h.model.toast?.text == "Delete failed")
     }
@@ -455,7 +463,8 @@ struct ChatListViewModelTests {
         let doomed = g.model.sessions[1]
 
         // The delete is parked in the service while a refresh (which still lists the row) lands.
-        let deletion = Task { await g.model.delete(doomed) }
+        g.model.delete(doomed)
+        let deletion = Task { await g.model.undoWindow.flush() }
         #expect(await eventually { gate.waiterCount == 1 })
         #expect(g.model.sessions.map(\.id) == ["a"])
 
@@ -473,7 +482,8 @@ struct ChatListViewModelTests {
         await g.model.loadIfNeeded()
         let doomed = g.model.sessions[1]
 
-        let deletion = Task { await g.model.delete(doomed) }
+        g.model.delete(doomed)
+        let deletion = Task { await g.model.undoWindow.flush() }
         #expect(await eventually { gate.waiterCount == 1 })
         // While the delete is parked, another device renames the row and a refresh lands (the row stays hidden).
         g.base.update {
@@ -501,7 +511,8 @@ struct ChatListViewModelTests {
         g.base.update { $0.staleListGate = hold }
         let stale = Task { await g.model.refresh() }
         #expect(await eventually { hold.waiterCount == 1 })
-        await g.model.delete(doomed)
+        g.model.delete(doomed)
+        await g.model.undoWindow.flush()
         #expect(g.model.sessions.map(\.id) == ["a"])
 
         hold.open()
@@ -582,7 +593,8 @@ extension ChatListViewModelTests {
         #expect(h.model.visibleSessions.map(\.id) == ["remote"])
         #expect(!h.model.sessions.contains { $0.id == "remote" }, "precondition: not in the loaded pages")
 
-        await h.model.delete(remote)
+        h.model.delete(remote)
+        await h.model.undoWindow.flush()
         #expect(h.dashboard.calls.contains("delete(remote)"))
         #expect(h.model.visibleSessions.isEmpty)
     }
@@ -599,7 +611,8 @@ extension ChatListViewModelTests {
         let (h, remote) = await searchHarness()
         h.dashboard.update { $0.mutationError = DashboardError.unreachable("down") }
 
-        await h.model.delete(remote)
+        h.model.delete(remote)
+        await h.model.undoWindow.flush()
         #expect(h.model.visibleSessions.map(\.id) == ["remote"], "the row is back after the failed delete")
         #expect(h.model.toast?.text == "Delete failed")
 

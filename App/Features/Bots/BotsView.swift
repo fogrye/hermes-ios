@@ -58,7 +58,8 @@ struct BotsView: View {
             }
             .minuteClock($now)
             .toast($model.toast)
-            .safeAreaInset(edge: .bottom) { undoBanner }
+            // An overlay, as for the other lists' undo toasts: the list underneath does not move while it comes and goes.
+            .overlay(alignment: .bottom) { undoBanner }
             .animation(.snappy, value: model.deletedSection)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
@@ -355,20 +356,10 @@ struct BotsView: View {
 
     @ViewBuilder private var undoBanner: some View {
         if let deleted = model.deletedSection {
-            HStack(spacing: Theme.Spacing.m) {
-                Text("Deleted “\(deleted.section.name)”")
-                    .font(.subheadline)
-                    .fadeTruncation()
-                    .lineLimit(1)
-                Button("Undo") { Task { await model.undoDeleteSection() } }
-                    .font(.subheadline.weight(.semibold))
-                    .accessibilityIdentifier("bots.section.undo")
-            }
-            .padding(.horizontal, Theme.Spacing.l)
-            .padding(.vertical, Theme.Spacing.m)
-            .glassEffect(.regular, in: .capsule)
-            .padding(.bottom, Theme.Spacing.s)
-            .transition(.move(edge: .bottom).combined(with: .opacity))
+            UndoToast(message: "Deleted “\(deleted.section.name)”") { Task { await model.undoDeleteSection() } }
+                .padding(.horizontal, Theme.Spacing.l)
+                .padding(.bottom, Theme.Spacing.s)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
         }
     }
 

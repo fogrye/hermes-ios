@@ -440,9 +440,9 @@ struct ChatViewModelTests {
         #expect(harness.model.title == "Untitled session")
         await harness.model.togglePinned()
         #expect(harness.model.isPinned)
-        let deleted = await harness.model.delete()
-        #expect(deleted)
-        #expect(harness.dashboard.calls.suffix(4) == ["rename(s1,Fruit list)", "rename(s1,nil)", "setPinned(true,s1)", "delete(s1)"])
+        #expect(harness.model.requestDelete())
+        #expect(harness.dashboard.calls.suffix(3) == ["rename(s1,Fruit list)", "rename(s1,nil)", "setPinned(true,s1)"])
+        #expect(harness.deletedChats.keys == [SessionKey(id: "s1", profile: nil)])
     }
 
     @Test("a failed rename keeps the title and reports the error")
@@ -455,8 +455,7 @@ struct ChatViewModelTests {
         await harness.model.rename(to: "Nope")
         #expect(harness.model.title == "List two fruits")
         #expect(harness.model.errorMessage == "Rename failed. Conflict")
-        let deleted = await harness.model.delete()
-        #expect(!deleted)
+        #expect(harness.model.requestDelete(), "a refused rename does not stop the chat from being handed over")
     }
 
     @Test("pins are local first: a refused server request shows no error and keeps the pin")
@@ -479,9 +478,25 @@ struct ChatViewModelTests {
         #expect(!pins.effectivePinned(Fixture.summary(pinned: true)), "the unpin hides a server pin the server would not release")
 
         await harness.model.togglePinned()
-        harness.dashboard.update { $0.mutationError = nil }
-        #expect(await harness.model.delete())
-        #expect(pins.pinned.isEmpty, "deleting the chat forgets its pin")
+        #expect(pins.effectivePinned(Fixture.summary()), "the pin stays until a delete has really happened")
+    }
+
+    @Test("Delete hands the chat to the list (nothing is sent from the chat screen) and the screen closes")
+    func deleteGoesThroughTheList() async {
+        let harness = ChatHarness(target: .session(Fixture.summary()), history: Fixture.history())
+        await harness.start()
+        defer { harness.stop() }
+
+        #expect(harness.model.requestDelete(), "the screen should close")
+        #expect(harness.deletedChats.keys == [SessionKey(id: "s1", profile: nil)])
+        #expect(!harness.dashboard.calls.contains("delete(s1)"), "the list sends it when its undo window ends")
+    }
+
+    @Test("a chat without a stored session has nothing to delete")
+    func deleteNeedsAStoredSession() async {
+        let harness = ChatHarness(target: .newChat(profile: nil, instance: 0, workspace: nil))
+        #expect(!harness.model.requestDelete())
+        #expect(harness.deletedChats.keys.isEmpty)
     }
 
     // MARK: Preferences

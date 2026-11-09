@@ -9,7 +9,6 @@ struct CronJobDetailView: View {
     let jobID: String
     let makeEditor: (CronEditorModel.Mode) -> CronEditorModel
     @State private var editor: CronEditorModel?
-    @State private var deleting: CronJob?
     @State private var promptExpanded = false
     @State private var now = Date()
     @Environment(\.dismiss) private var dismiss
@@ -36,11 +35,6 @@ struct CronJobDetailView: View {
         .minuteClock($now)
         .toast($model.toast)
         .cronEditorSheet($editor)
-        .cronDeleteConfirmation($deleting) { job in
-            Task {
-                if await model.delete(job) { dismiss() }
-            }
-        }
         .accessibilityIdentifier("cron.detail")
     }
 
@@ -159,9 +153,11 @@ struct CronJobDetailView: View {
             }
             .accessibilityIdentifier("cron.detail.edit")
             Button(role: .destructive) {
-                deleting = job
+                // The page closes, and the list offers the job back ("Job deleted · Undo") before the server is asked.
+                model.delete(closing: job)
+                dismiss()
             } label: {
-                Label("Delete…", systemImage: "trash")
+                Label("Delete", systemImage: "trash")
             }
             .accessibilityIdentifier("cron.detail.delete")
         }

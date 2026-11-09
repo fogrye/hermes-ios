@@ -242,11 +242,42 @@ struct ChatListPinTests {
         #expect(rig.pins.pinned.map(\.id) == ["a", "b"])
         #expect(rig.pins.overrides.map(\.id) == ["c"])
 
-        await rig.model.delete(row(rig.model, "a"))
-        await rig.model.archive(row(rig.model, "b"))
-        await rig.model.delete(row(rig.model, "c"))
+        rig.model.delete(row(rig.model, "a"))
+        await rig.model.undoWindow.flush()
+        rig.model.archive(row(rig.model, "b"))
+        await rig.model.undoWindow.flush()
+        rig.model.delete(row(rig.model, "c"))
+        await rig.model.undoWindow.flush()
         #expect(rig.pins.pinned.isEmpty)
         #expect(rig.pins.overrides.isEmpty)
+    }
+
+    @Test func thePinStaysWhileTheDeleteCanStillBeUndoneAndAfterItIsTakenBack() async {
+        let rig = makeRig(sessions: [makeSession("a"), makeSession("b", hoursAgo: 2)])
+        await rig.model.loadIfNeeded()
+        await rig.model.togglePin(row(rig.model, "a"))
+
+        rig.model.delete(row(rig.model, "a"))
+        #expect(rig.pins.pinned.map(\.id) == ["a"], "the pin goes with a delete that happened, not before")
+        rig.model.undoWindow.undo()
+        await rig.model.undoWindow.flush()
+
+        #expect(rig.pins.pinned.map(\.id) == ["a"])
+        #expect(pinnedIDs(rig.model) == ["a"], "the row is back in the Pinned section")
+        #expect(!rig.dashboard.calls.contains("delete(a)"))
+    }
+
+    @Test func aRefusedDeleteKeepsThePin() async {
+        let rig = makeRig(sessions: [makeSession("a")])
+        await rig.model.loadIfNeeded()
+        await rig.model.togglePin(row(rig.model, "a"))
+        rig.dashboard.update { $0.mutationError = DashboardError.unreachable("down") }
+
+        rig.model.delete(row(rig.model, "a"))
+        await rig.model.undoWindow.flush()
+
+        #expect(rig.pins.pinned.map(\.id) == ["a"])
+        #expect(pinnedIDs(rig.model) == ["a"])
     }
 
     @Test func forgettingASessionIsPersisted() {

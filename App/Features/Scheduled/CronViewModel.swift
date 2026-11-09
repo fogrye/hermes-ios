@@ -31,6 +31,8 @@ final class CronViewModel {
     private(set) var changing: Set<String> = []
     var toast: ToastMessage?
 
+    /// What the list took out (Delete) and still offers back: the server hears of it when this window settles.
+    @ObservationIgnored let undoWindow: UndoWindow
     @ObservationIgnored private let cron: any CronServicing
     @ObservationIgnored private let sleep: Sleep
     @ObservationIgnored private let configuration: Configuration
@@ -44,6 +46,10 @@ final class CronViewModel {
     @ObservationIgnored private var runWatchers: [String: Task<Void, Never>] = [:]
 
     struct Configuration {
+        /// How long "Job deleted · Undo" stays before the server is asked.
+        var undoWindow: Duration = .seconds(5)
+        /// A job page's pop transition (a deleted job leaves its row after it).
+        var closeDelay: Duration = .milliseconds(350)
         var refreshCoalescing: Duration = .milliseconds(500)
         /// The fallback poll while the tab is visible.
         var pollInterval: Duration = .seconds(30)
@@ -65,6 +71,7 @@ final class CronViewModel {
         self.cron = cron
         self.configuration = configuration
         self.sleep = sleep
+        undoWindow = UndoWindow(duration: configuration.undoWindow, sleep: sleep)
         live = LiveRefresh(
             gateway: gateway,
             configuration: .init(coalescing: configuration.refreshCoalescing, staleAfter: configuration.staleAfter),
@@ -158,21 +165,45 @@ final class CronViewModel {
         }
     }
 
-    /// The job disappears at once; a failed delete brings it back with the reason.
-    @discardableResult
-    func delete(_ job: CronJob) async -> Bool {
+    /// The job leaves the list at once and "Job deleted · Undo" stays for the length of the undo window; the server is asked
+    /// when the window settles (see `UndoWindow`), and a refusal brings the job back with the reason. The job keeps its
+    /// schedule until then: one that fires inside the window still runs.
+    func delete(_ job: CronJob) {
+        guard let index = jobs.firstIndex(where: { $0.id == job.id }) else { return }
+        let history = runHistories[job.id]
         deleted.insert(job.id)
-        jobs.removeAll { $0.id == job.id }
+        jobs.remove(at: index)
         runHistories[job.id] = nil
+        undoWindow.offer(
+            "Job deleted",
+            undo: { [weak self] in self?.restore(job, at: index, history: history) },
+            commit: { [weak self] in await self?.settleDeletion(of: job, at: index, history: history) }
+        )
+    }
+
+    /// The job page's own Delete: its screen is closing, so the row leaves the list once the list is in view.
+    func delete(closing job: CronJob) {
+        Task { [weak self, sleep, closeDelay = configuration.closeDelay] in
+            try? await sleep(closeDelay)
+            self?.delete(job)
+        }
+    }
+
+    private func settleDeletion(of job: CronJob, at index: Int, history: RunHistory?) async {
         do {
             try await cron.deleteCronJob(id: job.id, profile: job.profile)
-            return true
         } catch {
-            deleted.remove(job.id)
-            jobs.append(job)
+            restore(job, at: index, history: history)
             report(error)
-            return false
         }
+    }
+
+    /// Undo, or a delete the server refused: the job returns to its place.
+    private func restore(_ job: CronJob, at index: Int, history: RunHistory?) {
+        deleted.remove(job.id)
+        guard !jobs.contains(where: { $0.id == job.id }) else { return }
+        jobs.insert(job, at: min(index, jobs.count))
+        if let history { runHistories[job.id] = history }
     }
 
     /// Runs the job and waits for the run to end (the server answers then). Meanwhile the run shows up in its history.

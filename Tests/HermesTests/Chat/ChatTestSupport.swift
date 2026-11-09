@@ -22,7 +22,8 @@ extension ChatSessionContext {
         modelSnapshots: ModelSnapshotStore? = nil,
         sessionCreated: @escaping () -> Void = {},
         roster: [BotProfile] = [],
-        knownSession: @escaping @MainActor (SessionKey) -> SessionSummary? = { _ in nil }
+        knownSession: @escaping @MainActor (SessionKey) -> SessionSummary? = { _ in nil },
+        deleteSession: @escaping @MainActor (SessionKey) -> Void = { _ in }
     ) -> ChatSessionContext {
         let defaults = UserDefaults(suiteName: "hermes.tests.\(UUID().uuidString)")!
         let server = "http://127.0.0.1:1"
@@ -36,7 +37,8 @@ extension ChatSessionContext {
             modelSnapshots: modelSnapshots ?? ModelSnapshotStore(server: server, defaults: defaults),
             sessionCreated: sessionCreated,
             roster: { roster },
-            knownSession: knownSession
+            knownSession: knownSession,
+            deleteSession: deleteSession
         )
     }
 }
@@ -44,6 +46,11 @@ extension ChatSessionContext {
 /// Counts how often a chat reported creating its session.
 final class SessionCreations {
     var count = 0
+}
+
+/// The chats a screen asked the list to delete.
+final class DeletedChats {
+    var keys: [SessionKey] = []
 }
 
 /// A chat view model wired to scriptable fakes, already running (subscribed and attached).
@@ -56,6 +63,8 @@ final class ChatHarness {
     let context: ChatSessionContext
     let model: ChatViewModel
     private let creations: SessionCreations
+    /// The chats this screen handed to the list for deletion (`ChatViewModel.requestDelete()`).
+    let deletedChats = DeletedChats()
     private var runTask: Task<Void, Never>?
     private var seq = 0
 
@@ -90,7 +99,8 @@ final class ChatHarness {
         creations = counter
         context = .testing(
             dashboard: dashboard, gateway: gateway, drafts: drafts, transcripts: transcripts,
-            modelSnapshots: modelSnapshots, sessionCreated: { counter.count += 1 }, roster: roster, knownSession: knownSession
+            modelSnapshots: modelSnapshots, sessionCreated: { counter.count += 1 }, roster: roster, knownSession: knownSession,
+            deleteSession: { [deletedChats] key in deletedChats.keys.append(key) }
         )
         model = ChatViewModel(
             target: target, dashboard: dashboard, gateway: gateway, preferences: preferences, context: context,

@@ -162,20 +162,6 @@ struct CronViewModelTests {
         #expect(!h.model.jobs[0].isPaused)
     }
 
-    @Test func deleteRemovesTheRowAtOnceAndRestoresItOnFailure() async {
-        let h = makeHarness([job("a"), job("b")])
-        await h.model.loadIfNeeded()
-        #expect(await h.model.delete(h.model.jobs[0]))
-        #expect(h.model.jobs.map(\.id) == ["b"])
-        #expect(h.cron.calls(prefix: "deleteCronJob") == ["deleteCronJob(a)"])
-
-        h.cron.update { $0.writeError = DashboardError.http(status: 500, detail: nil) }
-        let remaining = h.model.jobs[0]
-        #expect(await h.model.delete(remaining) == false)
-        #expect(h.model.jobs.map(\.id) == ["b"], "the job is back")
-        #expect(h.model.toast?.style == .error)
-    }
-
     @Test func aFetchThatBeganBeforeADeleteCannotResurrectTheJob() async {
         let h = makeHarness([job("a"), job("b")])
         await h.model.loadIfNeeded()
@@ -183,7 +169,8 @@ struct CronViewModelTests {
         h.cron.update { $0.jobsGate = gate }
         let stale = Task { await h.model.refresh() }
         #expect(await eventually { h.cron.calls(prefix: "cronJobs").count == 2 })
-        await h.model.delete(h.model.jobs[0])
+        h.model.delete(h.model.jobs[0])
+        await h.model.undoWindow.flush()
         gate.open()
         await stale.value
         #expect(h.model.jobs.map(\.id) == ["b"])

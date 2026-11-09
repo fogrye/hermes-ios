@@ -9,7 +9,6 @@ struct CronView: View {
     let bots: BotsViewModel
     let makeEditor: (CronEditorModel.Mode) -> CronEditorModel
     @State private var editor: CronEditorModel?
-    @State private var deleting: CronJob?
     /// Ages and relative times are recomputed every minute by `minuteClock`.
     @State private var now = Date()
     /// The line counts of the rows on screen: a row keeps its height while it is visible.
@@ -36,9 +35,7 @@ struct CronView: View {
                 CronJobDetailView(model: model, bots: bots, jobID: route.jobID, makeEditor: makeEditor)
             }
             .cronEditorSheet($editor)
-            .cronDeleteConfirmation($deleting) { job in
-                Task { await model.delete(job) }
-            }
+            .undoToast(model.undoWindow)
     }
 
     // MARK: States
@@ -136,9 +133,10 @@ struct CronView: View {
         }
         .navigationLinkIndicatorVisibility(.hidden)
         .accessibilityIdentifier("cron.row.\(job.id)")
-        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+        // Full swipe runs the first action, Delete: the row goes once, and "Job deleted · Undo" offers it back.
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             Button(role: .destructive) {
-                deleting = job
+                model.delete(job)
             } label: {
                 Label("Delete", systemImage: "trash")
             }
@@ -168,7 +166,7 @@ struct CronView: View {
             }
             Divider()
             Button(role: .destructive) {
-                deleting = job
+                model.delete(job)
             } label: {
                 Label("Delete", systemImage: "trash")
             }
@@ -181,21 +179,6 @@ extension View {
     func cronEditorSheet(_ editor: Binding<CronEditorModel?>) -> some View {
         sheet(item: editor) { model in
             CronEditorView(model: model)
-        }
-    }
-
-    /// "Delete cron job?" before a job is removed.
-    func cronDeleteConfirmation(_ job: Binding<CronJob?>, delete: @escaping (CronJob) -> Void) -> some View {
-        confirmationDialog(
-            "Delete cron job?",
-            isPresented: Binding(get: { job.wrappedValue != nil }, set: { if !$0 { job.wrappedValue = nil } }),
-            titleVisibility: .visible,
-            presenting: job.wrappedValue
-        ) { job in
-            Button("Delete", role: .destructive) { delete(job) }
-                .accessibilityIdentifier("cron.delete.confirm")
-        } message: { job in
-            Text("This will remove \(job.displayName) permanently. It will stop firing immediately.")
         }
     }
 }

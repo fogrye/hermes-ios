@@ -96,6 +96,10 @@ Stock Hermes 0.22.7 (the Desktop "Projects" feature). Code: `App/Features/Projec
 
 Not verified: Instruments-level redraw and hang checks; a smooth recorded-video pass (the simulator's recorder and screenshots lagged by seconds, so transitions were checked state by state, in light and dark).
 
+## Delete and Archive with Undo
+
+Deleting or archiving a chat, and deleting a scheduled job, never asks first and never moves a row twice: the swipe action (full swipe or tap), the context menu and the chat header's Delete take the row out once, and a glass toast at the bottom ("Chat deleted" / "Chat archived" / "Job deleted" · Undo) stays 5 s. Undo puts the row back in place; the server is asked only when the window settles: it ends, another change is made, the app goes to the background, or the list screen disappears (`UndoWindow`, `UndoToast` in `App/DesignSystem`; tests `UndoWindowTests`, `ChatListUndoTests`, `CronUndoTests`). A refused request puts the row back and shows an error toast. A pin goes with a delete or archive that happened, not before. The chat header's Delete closes the chat, and the row leaves the list once the list is in view. A job keeps its schedule during the window. A change still open when the process is killed is never sent (the row is back at the next launch). Deleting an agent stays confirmed, as a centred alert (`AgentPageView`): it is large and cannot be undone. Not changed: the confirmation dialogs of Projects, Memory entries and Models.
+
 ## Chat menus
 
 Each menu is short (at most seven rows at the top level), lists only what works in the chat's current state (an entry that would do nothing is left out, not dimmed), and keeps destructive actions last and red. Code: `App/Features/Chat/ChatMenu.swift` (`ChatMenuEntry`: one name, SF Symbol and identifier per verb for the chat header and the Chats row; `ChatHeaderMenu`, `SessionRowMenu`: which entries each menu lists, tested in `ChatMenuTests`).

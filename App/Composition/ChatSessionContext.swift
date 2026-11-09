@@ -22,4 +22,7 @@ struct ChatSessionContext {
     /// The row the chat list holds for a stored session (`nil` when it is not among the loaded rows): where a chat opened
     /// without a row learns its fork parent, and what a fork's "Forked from …" names.
     var knownSession: @MainActor (SessionKey) -> SessionSummary? = { _ in nil }
+    /// Deletes a chat through the chat list: the row goes, "Chat deleted · Undo" is offered there and the server is asked
+    /// when the undo window ends.
+    var deleteSession: @MainActor (SessionKey) -> Void = { _ in }
 }

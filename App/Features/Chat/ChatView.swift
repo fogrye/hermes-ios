@@ -14,7 +14,6 @@ struct ChatView: View {
     @State private var toast: ToastMessage?
     @State private var isRenaming = false
     @State private var renameText = ""
-    @State private var isConfirmingDelete = false
     @State private var showsContext = false
     /// Published to the menu commands; one object for the life of the screen (see `ChatKeyActions`).
     @State private var keys = ChatKeyActions()
@@ -119,13 +118,6 @@ struct ChatView: View {
             } message: {
                 Text("Leave empty to clear.")
             }
-            .confirmationDialog("Delete session?", isPresented: $isConfirmingDelete, titleVisibility: .visible) {
-                Button("Delete", role: .destructive) {
-                    Task { if await model.delete() { dismiss() } }
-                }
-            } message: {
-                Text("This permanently removes the conversation.")
-            }
     }
 
     // MARK: Toolbar
@@ -152,7 +144,7 @@ struct ChatView: View {
                         renameText = model.title == SessionSummary.untitledTitle ? "" : model.title
                         isRenaming = true
                     },
-                    confirmDelete: { isConfirmingDelete = true },
+                    delete: deleteChat,
                     moveToProject: { picker = .move }
                 )
             }
@@ -210,6 +202,13 @@ struct ChatView: View {
         keys.send = { [weak model] in model?.send() }
     }
 
+    /// No confirmation: the chat closes and the list it was opened from offers it back ("Chat deleted · Undo") for a few
+    /// seconds; the server is asked when that window ends.
+    private func deleteChat() {
+        guard model.requestDelete() else { return }
+        dismiss()
+    }
+
     private func closeTopmost() {
         if viewing != nil { viewing = nil } else { dismiss() }
     }
@@ -217,7 +216,7 @@ struct ChatView: View {
     /// A sheet, dialog or alert of this screen is up: Escape belongs to it, not to the chat.
     private var hasModal: Bool {
         showsContext || model.controls.showsGoal || model.controls.commandOutput != nil || isConfirmingControl.wrappedValue
-            || isRenaming || isConfirmingDelete || model.controls.artifacts != nil
+            || isRenaming || model.controls.artifacts != nil
     }
 
     /// Escape closes the chat (the image viewer first). Its button has no size and no look; it only owns the key.
@@ -312,7 +311,7 @@ private struct ChatOptionsMenu: View {
     let model: ChatViewModel
     let showContext: () -> Void
     let rename: () -> Void
-    let confirmDelete: () -> Void
+    let delete: () -> Void
     let moveToProject: () -> Void
     @Environment(\.openAgent) private var openAgent
     @Environment(\.openFiles) private var openFiles
@@ -374,7 +373,7 @@ private struct ChatOptionsMenu: View {
         case .pin: Task { await model.togglePinned() }
         case .rename: rename()
         case .moveToProject: moveToProject()
-        case .delete: confirmDelete()
+        case .delete: delete()
         case .markUnread, .archive: break // the Chats list's verbs; the chat screen does not offer them
         }
     }

@@ -23,16 +23,11 @@ extension ChatViewModel {
         await context.pins.setPinned(pinned, id: stored, profile: target.profile, syncingWith: dashboard)
     }
 
-    /// Deletes the session; `true` when it is gone and the screen should close.
-    func delete() async -> Bool {
+    /// Hands the chat to the Chats list for deletion: the list offers it back for a few seconds and sends the request when
+    /// that window ends (see `UndoWindow`), so nothing is sent from here. `true` when the screen should close.
+    func requestDelete() -> Bool {
         guard let stored = storedSessionID else { return false }
-        do {
-            try await dashboard.deleteSession(sessionID: stored, profile: target.profile)
-            context.pins.forget(SessionKey(id: stored, profile: target.profile))
-            return true
-        } catch {
-            errorMessage = "Delete failed. \(ErrorText.describe(error))"
-            return false
-        }
+        context.deleteSession(SessionKey(id: stored, profile: target.profile))
+        return true
     }
 }

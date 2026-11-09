@@ -11,7 +11,6 @@ struct ChatListView: View {
     /// Pushes a chat screen on this tab's stack.
     var open: (ChatTarget) -> Void
     @State private var renaming: SessionSummary?
-    @State private var deleting: SessionSummary?
     @State private var moving: SessionSummary?
     /// "New Chat in…": the agent whose chat is about to start (the Run In sheet is up).
     @State private var runInRequest: RunInRequest?
@@ -45,6 +44,8 @@ struct ChatListView: View {
             .minuteClock($now)
             .toast($model.toast)
             .toast($projects.toast)
+            // The new-chat button floats at the trailing edge: the toast stays clear of it.
+            .undoToast(model.undoWindow, sideClearance: 72)
             .sheet(item: $renaming) { session in
                 RenameSheet(session: session) { title in
                     Task { await model.rename(session, to: title) }
@@ -66,18 +67,6 @@ struct ChatListView: View {
                 ) { choice in
                     open(.newChat(profile: request.profile, workspace: choice))
                 }
-            }
-            .confirmationDialog(
-                "Delete session?",
-                isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
-                titleVisibility: .visible,
-                presenting: deleting
-            ) { session in
-                Button("Delete", role: .destructive) {
-                    Task { await model.delete(session) }
-                }
-            } message: { session in
-                Text("This will permanently delete “\(session.displayTitle)”. This cannot be undone.")
             }
     }
 
@@ -284,7 +273,7 @@ struct ChatListView: View {
             workspace: groupsByProject ? nil : projects.workspaceInfo(for: session),
             tools: runningTools, shapes: shapes, loadsMore: loadsMore,
             canMove: projects.isSupported,
-            model: model, renaming: $renaming, deleting: $deleting, moving: $moving
+            model: model, renaming: $renaming, moving: $moving
         )
         .equatable()
     }
@@ -329,7 +318,6 @@ struct SessionListRow: View, Equatable {
     let canMove: Bool
     let model: ChatListViewModel
     @Binding var renaming: SessionSummary?
-    @Binding var deleting: SessionSummary?
     @Binding var moving: SessionSummary?
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
@@ -370,14 +358,15 @@ struct SessionListRow: View, Equatable {
             }
             .tint(.blue)
         }
-        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+        // Full swipe runs the first action, Delete: the row goes once, and "Chat deleted · Undo" offers it back.
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             Button(role: .destructive) {
-                deleting = session
+                model.delete(session)
             } label: {
                 Label("Delete", systemImage: "trash")
             }
             Button {
-                Task { await model.archive(session) }
+                model.archive(session)
             } label: {
                 Label("Archive", systemImage: "archivebox")
             }
@@ -409,8 +398,8 @@ struct SessionListRow: View, Equatable {
         case .markUnread: Task { await model.setUnread(!session.unread, for: session) }
         case .rename: renaming = session
         case .moveToProject: moving = session
-        case .archive: Task { await model.archive(session) }
-        case .delete: deleting = session
+        case .archive: model.archive(session)
+        case .delete: model.delete(session)
         case .agentSettings, .files, .artifacts, .setGoal, .undoLastTurn, .contextUsage: break // the chat screen's entries
         }
     }

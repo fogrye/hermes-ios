@@ -25,6 +25,10 @@ final class ChatListViewModel {
         var prefetchDistance = 5
         /// A list that was fetched less than this long ago is not fetched again when its screen appears.
         var staleAfter: TimeInterval = 10
+        /// How long "Chat deleted · Undo" stays before the server is asked.
+        var undoWindow: Duration = .seconds(5)
+        /// A chat screen's pop transition (a deleted chat leaves its row after it).
+        var closeDelay: Duration = .milliseconds(350)
     }
 
     // MARK: Observable state
@@ -64,6 +68,8 @@ final class ChatListViewModel {
     @ObservationIgnored private let calendar: Calendar
     /// Pins of this account; the chat screen shares it (`AppSession.makeChatViewModel`).
     @ObservationIgnored let pins: LocalPinStore
+    /// What the list took out (delete, archive) and still offers back: the server hears of it when this window settles.
+    @ObservationIgnored let undoWindow: UndoWindow
     @ObservationIgnored private let live: LiveRefresh
 
     // MARK: Internals
@@ -105,6 +111,7 @@ final class ChatListViewModel {
         self.now = now
         self.calendar = calendar
         self.pins = pins
+        undoWindow = UndoWindow(duration: configuration.undoWindow, sleep: sleep)
         live = LiveRefresh(
             gateway: gateway,
             configuration: .init(coalescing: configuration.refreshCoalescing, staleAfter: configuration.staleAfter),
@@ -400,17 +407,33 @@ final class ChatListViewModel {
         )
     }
 
-    func archive(_ session: SessionSummary) async {
-        pins.forget(session.key)
-        await perform(on: session, removes: true, failure: "Archive failed") { [dashboard] in
+    /// The row leaves the list at once and "Chat archived · Undo" stays for the length of the undo window; the server is
+    /// asked when the window settles (see `UndoWindow`). The pin goes with an archive that happened, not before.
+    func archive(_ session: SessionSummary) {
+        remove(session, message: "Chat archived", failure: "Archive failed") { [dashboard] in
             try await dashboard.setArchived(true, sessionID: session.id, profile: session.profile)
         }
     }
 
-    func delete(_ session: SessionSummary) async {
-        pins.forget(session.key)
-        await perform(on: session, removes: true, failure: "Delete failed") { [dashboard] in
+    /// As `archive`, for "Chat deleted · Undo". A chat the list has not loaded (opened from a link, a project or the
+    /// header of its own screen) is deleted the same way; there is just no row to hide.
+    func delete(_ session: SessionSummary) {
+        remove(session, message: "Chat deleted", failure: "Delete failed") { [dashboard] in
             try await dashboard.deleteSession(sessionID: session.id, profile: session.profile)
+        }
+    }
+
+    /// `delete(_:)` for a chat known by its key (the chat screen's own Delete).
+    func delete(key: SessionKey) {
+        delete(knownSession(key) ?? SessionSummary(id: key.id, profile: key.profile.isEmpty ? nil : key.profile))
+    }
+
+    /// The chat screen's own Delete: its screen is closing, so the row leaves the list once the list is in view (a row that
+    /// vanished under the pop transition would go unseen, and the toast would come from nowhere).
+    func delete(closing key: SessionKey) {
+        Task { [weak self, sleep, closeDelay = configuration.closeDelay] in
+            try? await sleep(closeDelay)
+            self?.delete(key: key)
         }
     }
 
@@ -429,13 +452,12 @@ final class ChatListViewModel {
 
     /// Applies the change to every place the row lives (loaded pages and the search result), sends the request, and
     /// on failure undoes exactly this change, leaving concurrent edits and fresher server data alone. (Pins do not go
-    /// through here: they are local first and never roll back.)
+    /// through here: they are local first and never roll back; removals go through `remove`.)
     private func perform(
         on session: SessionSummary,
-        removes: Bool = false,
         failure: String,
-        edit: @escaping (inout SessionSummary) -> Void = { _ in },
-        inverse: @escaping (inout SessionSummary) -> Void = { _ in },
+        edit: @escaping (inout SessionSummary) -> Void,
+        inverse: @escaping (inout SessionSummary) -> Void,
         request: @Sendable () async throws -> Void
     ) async {
         let key = session.key
@@ -443,15 +465,10 @@ final class ChatListViewModel {
         let searchIndex = serverSearch?.rows.firstIndex { $0.key == key }
         guard loadedIndex != nil || searchIndex != nil else { return }
 
-        let original = loadedIndex.map { loadedRows[$0] } ?? serverSearch?.rows[searchIndex!] ?? session
-        let overlay = Overlay(key: key, removes: removes, edit: edit)
+        let overlay = Overlay(key: key, removes: false, edit: edit)
         overlays.append(overlay)
-        if let loadedIndex {
-            if removes { loadedRows.remove(at: loadedIndex) } else { edit(&loadedRows[loadedIndex]) }
-        }
-        if let searchIndex, serverSearch != nil {
-            if removes { serverSearch?.rows.remove(at: searchIndex) } else { edit(&serverSearch!.rows[searchIndex]) }
-        }
+        if let loadedIndex { edit(&loadedRows[loadedIndex]) }
+        if let searchIndex, serverSearch != nil { edit(&serverSearch!.rows[searchIndex]) }
 
         do {
             try await request()
@@ -461,19 +478,75 @@ final class ChatListViewModel {
             // Pull the authoritative state, which also retires the overlay.
             live.request()
         } catch {
-            let latest = overlays.first { $0.id == overlay.id }?.latest
             overlays.removeAll { $0.id == overlay.id }
-            if removes {
-                reinsert(original, latest: latest, loadedIndex: loadedIndex, searchIndex: searchIndex)
-            } else {
-                if let current = loadedRows.firstIndex(where: { $0.key == key }) { inverse(&loadedRows[current]) }
-                if let current = serverSearch?.rows.firstIndex(where: { $0.key == key }) { inverse(&serverSearch!.rows[current]) }
-            }
+            if let current = loadedRows.firstIndex(where: { $0.key == key }) { inverse(&loadedRows[current]) }
+            if let current = serverSearch?.rows.firstIndex(where: { $0.key == key }) { inverse(&serverSearch!.rows[current]) }
             if !Self.isSessionExpiry(error) {
                 toast = .error(failure)
                 live.request()
             }
         }
+    }
+
+    // MARK: Removals (delete, archive): taken out now, sent when the undo window settles
+
+    /// A row taken out of the list and where it stood, so Undo and a failed request put it back in place.
+    private struct Staged {
+        let overlayID: UUID
+        let original: SessionSummary
+        let loadedIndex: Int?
+        let searchIndex: Int?
+    }
+
+    private func remove(
+        _ session: SessionSummary, message: String, failure: String, request: @escaping @Sendable () async throws -> Void
+    ) {
+        let staged = stage(removing: session)
+        undoWindow.offer(
+            message,
+            undo: { [weak self] in self?.restore(staged) },
+            commit: { [weak self] in await self?.settle(staged, failure: failure, request: request) }
+        )
+    }
+
+    /// Hides the row everywhere it lives. The removal overlay keeps a refetch that still lists it from bringing it back
+    /// while the change is open.
+    private func stage(removing session: SessionSummary) -> Staged {
+        let key = session.key
+        let loadedIndex = loadedRows.firstIndex { $0.key == key }
+        let searchIndex = serverSearch?.rows.firstIndex { $0.key == key }
+        let original = loadedIndex.map { loadedRows[$0] } ?? searchIndex.flatMap { serverSearch?.rows[$0] } ?? session
+        let overlay = Overlay(key: key, removes: true, edit: { _ in })
+        overlays.append(overlay)
+        if let loadedIndex { loadedRows.remove(at: loadedIndex) }
+        if let searchIndex { serverSearch?.rows.remove(at: searchIndex) }
+        return Staged(overlayID: overlay.id, original: original, loadedIndex: loadedIndex, searchIndex: searchIndex)
+    }
+
+    /// The window ended (or was flushed): the server is asked. A failure puts the row back and says so.
+    private func settle(_ staged: Staged, failure: String, request: @Sendable () async throws -> Void) async {
+        do {
+            try await request()
+            pins.forget(staged.original.key)
+            if let position = overlays.firstIndex(where: { $0.id == staged.overlayID }) {
+                overlays[position].completedAfterFetch = live.fetchesStarted
+            }
+            // Pull the authoritative state, which also retires the overlay.
+            live.request()
+        } catch {
+            restore(staged)
+            if !Self.isSessionExpiry(error) {
+                toast = .error(failure)
+                live.request()
+            }
+        }
+    }
+
+    /// Undo, or a request that failed: the row returns to its place.
+    private func restore(_ staged: Staged) {
+        let latest = overlays.first { $0.id == staged.overlayID }?.latest
+        overlays.removeAll { $0.id == staged.overlayID }
+        reinsert(staged.original, latest: latest, loadedIndex: staged.loadedIndex, searchIndex: staged.searchIndex)
     }
 
     /// Puts a removed row back where it was, with any other in-flight edits applied on top. Prefers the row as the
