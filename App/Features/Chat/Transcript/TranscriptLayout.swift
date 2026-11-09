@@ -22,6 +22,12 @@ final class TranscriptLayout: UICollectionViewLayout {
     /// Items set by the controller, adopted by the next `prepare()`: UIKit asks for the attributes of the *old* items
     /// while it applies a batch of updates, so the layout must not swap them before it has been told to prepare.
     private var pendingIDs: [String]?
+    /// Heights for items that join with `pendingIDs` (measured ahead of time, so they never exist at a guessed height).
+    private var pendingHeights: [String: CGFloat] = [:]
+    /// Extra reach, above and below the visible rect, of the items the layout reports. While a disclosure animates the rows
+    /// below slide by the row's change: the ones that slide in from out of sight must already exist at their old place,
+    /// and the ones that slide out must not be taken away before they got there.
+    var overscan: CGFloat = 0
 
     init(topPadding: CGFloat, bottomPadding: CGFloat, pixel: CGFloat) {
         metrics = TranscriptMetrics(topPadding: topPadding, bottomPadding: bottomPadding, pixel: pixel)
@@ -33,9 +39,25 @@ final class TranscriptLayout: UICollectionViewLayout {
 
     // MARK: Items
 
-    /// Sets the items in order. Call it right before the data source applies the same ids.
-    func setIDs(_ ids: [String]) {
+    /// Sets the items in order. Call it right before the data source applies the same ids. `heights` are the measured
+    /// heights of items that are new (a row that appears by a tap); everything else joins at the estimate.
+    func setIDs(_ ids: [String], heights: [String: CGFloat] = [:]) {
         pendingIDs = ids == metrics.ids ? nil : ids
+        pendingHeights = pendingIDs == nil ? [:] : heights
+    }
+
+    /// The width cells are measured at (0 before the first layout pass).
+    var itemWidth: CGFloat { width }
+
+    /// Sets the heights of items that already exist (the ones a disclosure is about to change, measured ahead of time) and
+    /// returns the total change. The next layout pass places everything from them.
+    @discardableResult
+    func setHeights(_ heights: [String: CGFloat]) -> CGFloat {
+        var total: CGFloat = 0
+        for (id, height) in heights { total += metrics.setMeasured(height, for: id) }
+        if total != 0 { attributes.removeAll(keepingCapacity: true) }
+        invalidateLayout()
+        return total
     }
 
     /// Takes the items set by `setIDs` now (before the first layout pass, which has nothing to keep consistent).
@@ -43,6 +65,8 @@ final class TranscriptLayout: UICollectionViewLayout {
         guard let ids = pendingIDs else { return }
         pendingIDs = nil
         metrics.replaceIDs(ids)
+        for (id, height) in pendingHeights { metrics.setMeasured(height, for: id) }
+        pendingHeights = [:]
         attributes.removeAll(keepingCapacity: true)
     }
 
@@ -95,7 +119,7 @@ final class TranscriptLayout: UICollectionViewLayout {
 
     override func layoutAttributesForElements(in rect: CGRect) -> [UICollectionViewLayoutAttributes]? {
         guard width > 0 else { return [] }
-        let range = metrics.indices(from: rect.minY - leading, to: rect.maxY - leading)
+        let range = metrics.indices(from: rect.minY - leading - overscan, to: rect.maxY - leading + overscan)
         return range.map { layoutAttributes(at: $0) }
     }
 
@@ -139,15 +163,26 @@ final class TranscriptLayout: UICollectionViewLayout {
         guard delta != 0 else { return context }
         attributes.removeAll(keepingCapacity: true)
         if scrollable {
-            let visibleTop = view.contentOffset.y + view.adjustedContentInset.top
-            // A row measured for the first time that starts above what the reader sees moves everything below it: the view
-            // moves by as much. A row that changed after being measured (a streamed block, a disclosure) only does when it
-            // lies wholly above: its growth is at its end, below the line the reader is on.
-            let above = wasMeasured ? top + original.size.height <= visibleTop : top < visibleTop
-            if above { context.contentOffsetAdjustment = CGPoint(x: 0, y: delta) }
+            let adjustment = Self.offsetAdjustment(
+                top: top, originalHeight: original.size.height, delta: delta, wasMeasured: wasMeasured,
+                visibleTop: view.contentOffset.y + view.adjustedContentInset.top
+            )
+            if adjustment != 0 { context.contentOffsetAdjustment = CGPoint(x: 0, y: adjustment) }
             context.contentSizeAdjustment = CGSize(width: 0, height: delta)
         }
         return context
+    }
+
+    /// How far the view has to move so that what the reader sees stays put when the item at content y `top` changes its
+    /// height by `delta` (positive: grows). A row measured for the first time that starts above the visible top moves
+    /// everything below it, the view moves by as much. A row that changed after it was measured (a streamed block, a
+    /// disclosure) only does when it lies wholly above the visible top: its growth is at its end, below the line the
+    /// reader is on; one that starts above and reaches into view keeps its top and grows into the rows below.
+    nonisolated static func offsetAdjustment(
+        top: CGFloat, originalHeight: CGFloat, delta: CGFloat, wasMeasured: Bool, visibleTop: CGFloat
+    ) -> CGFloat {
+        let above = wasMeasured ? top + originalHeight <= visibleTop : top < visibleTop
+        return above ? delta : 0
     }
 
     override func targetContentOffset(forProposedContentOffset proposedContentOffset: CGPoint) -> CGPoint {

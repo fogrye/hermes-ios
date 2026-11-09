@@ -1,0 +1,325 @@
+import HermesCore
+import HermesChat
+import HermesMarkdown
+import SwiftUI
+import Testing
+import UIKit
+
+@testable import Hermes
+
+/// A reasoning or tool row that opens or closes in the transcript collection: the row grows by its own measured height over
+/// a spring, the rows under it slide with it, the rows above never move, and the end stays put while it is followed. Frames are
+/// read from the presentation layer on every display link tick, so a change that lands in one frame fails.
+@MainActor
+@Suite("Transcript disclosure motion", .serialized)
+struct DisclosureMotionTests {
+    private static let insets = UIEdgeInsets(top: 116, left: 0, bottom: 134, right: 0)
+
+    private static let longText = (1...10).map {
+        "Step \($0): compare the retry policy of module \($0) with the bounded backoff and check what the tests cover before answering."
+    }.joined(separator: "\n\n")
+
+    /// What one display link tick saw: where each visible row was on screen (its presentation layer) and the offset.
+    struct Frame {
+        var time: CFTimeInterval
+        var offset: CGFloat
+        var rows: [String: CGRect]
+    }
+
+    @MainActor
+    private final class Host {
+        let state = TranscriptScrollState()
+        let controller: TranscriptViewController
+        var window: UIWindow?
+        var input: TranscriptInput
+        var expanded: Set<String> = []
+        var rows: [ChatRow]
+        var link: CADisplayLink?
+        var frames: [Frame] = []
+
+        init(rows: [ChatRow]) throws {
+            self.rows = rows
+            controller = TranscriptViewController(state: state, actions: Self.actions(toggle: { _ in }), pixel: 1.0 / 3)
+            input = TranscriptInput(
+                items: [], hasEarlier: false, sendCount: 0, newestUserID: nil, newestRequestRowID: nil, sideCardCount: 0,
+                jump: nil, insets: DisclosureMotionTests.insets,
+                environment: TranscriptEnvironment(
+                    openURL: OpenURLAction { _ in .discarded }, showToast: ShowToastAction(), markdownMedia: nil,
+                    markdownFiles: nil, chatFiles: nil, canvasResolver: nil
+                )
+            )
+            let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+            let window = UIWindow(windowScene: scene)
+            window.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
+            self.window = window
+            push()
+            window.rootViewController = controller
+            window.makeKeyAndVisible()
+        }
+
+        static func actions(toggle: @escaping (String) -> Void) -> ChatRowActions {
+            ChatRowActions(
+                toggle: toggle, openAttachment: { _, _ in }, retryMessage: { _ in }, retryTurn: {}, editMessage: { _ in },
+                regenerate: { _ in }, answerApproval: { _, _ in }, dismissSide: { _ in }, branchTurn: { _ in },
+                showArtifacts: { _ in }, retrySide: { _ in }, answerClarify: { _, _ in },
+                images: MediaImageLoader(dashboard: FakeDashboard())
+            )
+        }
+
+        func items() -> [TranscriptCellItem] {
+            rows.map { row in
+                let expansion: Set<String> = switch row {
+                case let .reasoning(block): expanded.contains(block.id) ? [block.id] : []
+                case let .tools(id, tools): expanded.intersection([id] + tools.map(\.id))
+                default: []
+                }
+                if case let .assistant(message) = row {
+                    return TranscriptCellItem(
+                        id: row.id, gap: 10,
+                        content: .block(
+                            messageID: message.id, block: MarkdownParser.parse(message.text).first, isStreaming: false,
+                            isLast: false, fadesIn: false
+                        )
+                    )
+                }
+                return TranscriptCellItem(
+                    id: row.id, gap: 10,
+                    content: .row(row, expansion: expansion, isAnswering: false, offersRetry: false, animatesIn: false, canRewind: false)
+                )
+            }
+        }
+
+        /// The chat screen's side of a tap: the row's toggle flips the state and the screen pushes the new items.
+        func push() {
+            let toggle: (String) -> Void = { [weak self] id in
+                guard let self else { return }
+                if !expanded.insert(id).inserted { expanded.remove(id) }
+                push()
+            }
+            input.items = items()
+            controller.update(input, actions: Self.actions(toggle: toggle), toggleTurn: { _ in })
+        }
+
+        /// A tap on the disclosure `id` (the controller's wrapped toggle marks the update as animated).
+        func tap(_ id: String) { controller.actions.toggle(id) }
+
+        var collection: UICollectionView { controller.collectionView }
+
+        func settle(_ ticks: Int = 8) async {
+            for _ in 0..<ticks {
+                try? await Task.sleep(for: .milliseconds(40))
+                window?.layoutIfNeeded()
+            }
+        }
+
+        /// Samples every display link tick until `stop()`.
+        func record() {
+            frames = []
+            let target = LinkTarget { [weak self] in self?.sample() }
+            let link = CADisplayLink(target: target, selector: #selector(LinkTarget.tick))
+            link.add(to: .main, forMode: .common)
+            self.link = link
+            linkTarget = target
+        }
+
+        var linkTarget: LinkTarget?
+
+        func stop() {
+            link?.invalidate()
+            link = nil
+            linkTarget = nil
+        }
+
+        private func sample() {
+            let view = collection
+            let offset = view.layer.presentation()?.bounds.origin.y ?? view.contentOffset.y
+            var rows: [String: CGRect] = [:]
+            for cell in view.visibleCells {
+                guard let path = view.indexPath(for: cell), path.item < input.items.count else { continue }
+                let id = input.items[path.item].id
+                let frame = cell.layer.presentation()?.frame ?? cell.frame
+                rows[id] = CGRect(x: frame.minX, y: frame.minY - offset, width: frame.width, height: frame.height)
+            }
+            frames.append(Frame(time: CACurrentMediaTime(), offset: offset, rows: rows))
+        }
+
+        func close() {
+            stop()
+            window?.isHidden = true
+            window?.rootViewController = nil
+            window = nil
+        }
+    }
+
+    private final class LinkTarget: NSObject {
+        let onTick: () -> Void
+        init(_ onTick: @escaping () -> Void) { self.onTick = onTick }
+        @objc func tick() { onTick() }
+    }
+
+    private static func filler(_ range: Range<Int>) -> [ChatRow] {
+        range.map { index in
+            .assistant(AssistantMessage(
+                id: "a\(index)",
+                text: "Paragraph \(index). The migration finished without errors, the tests pass and the follow-up work is listed in the pull request description."
+            ))
+        }
+    }
+
+    private static func reasoningRows(before: Int, after: Int, text: String = longText) -> [ChatRow] {
+        filler(0..<before) + [.reasoning(ReasoningBlock(id: "think", text: text))] + filler(100..<(100 + after))
+    }
+
+    private static func toolRows(before: Int, after: Int) -> [ChatRow] {
+        let result = JSONValue.string((1...30).map { "line \($0): compiled core-\($0).swift, 0 warnings, 0 errors" }.joined(separator: "\n"))
+        let tool = ToolActivity(
+            id: "tool", name: "terminal", context: "make check", arguments: .object(["command": .string("make check")]),
+            result: result, status: .succeeded
+        )
+        return filler(0..<before) + [.tools(id: "tools-tool", [tool])] + filler(100..<(100 + after))
+    }
+
+    /// What a recorded tap showed: the frames after it and the layout's heights around it.
+    private struct Tap {
+        var frames: [Frame]
+        var baseline: Frame
+        var before: CGFloat
+        var after: CGFloat
+
+        func series(_ id: String) -> [CGFloat] { frames.compactMap { $0.rows[id]?.height } }
+
+        func tops(_ id: String) -> [CGFloat] { frames.compactMap { $0.rows[id]?.minY } }
+
+        func bottoms(_ id: String) -> [CGFloat] { frames.compactMap { $0.rows[id]?.maxY } }
+    }
+
+    /// Opens a chat of `rows`, scrolls `id` to `screenY` on the screen (nil: leaves the view at the end, following it),
+    /// then records a tap on the disclosure `toggle`.
+    private func tap(
+        _ rows: [ChatRow], expanded: Set<String> = [], row id: String, atScreenY screenY: CGFloat? = 300, toggle: String
+    ) async throws -> Tap {
+        let host = try Host(rows: rows)
+        host.expanded = expanded
+        host.push()
+        await host.settle(12)
+        let layout = host.controller.layout
+        if let screenY {
+            host.controller.scrollViewWillBeginDragging(host.collection)
+            host.collection.contentOffset.y = try #require(layout.frame(of: id)).minY - screenY
+            await host.settle()
+        }
+        let before = try #require(layout.frame(of: id)).height
+        host.record()
+        await host.settle(3)
+        let baseline = try #require(host.frames.last)
+        let count = host.frames.count
+        host.tap(toggle)
+        await host.settle(16)
+        host.stop()
+        let after = try #require(layout.frame(of: id)).height
+        let result = Tap(frames: Array(host.frames.dropFirst(count)), baseline: baseline, before: before, after: after)
+        host.close()
+        return result
+    }
+
+    /// `values` change over at least `steps` distinct positions, never step back, and end at `final`.
+    private func expectSmooth(_ values: [CGFloat], rising: Bool, steps: Int = 6, final: CGFloat, _ what: String) {
+        let distinct = Set(values.map { ($0 * 2).rounded() })
+        #expect(distinct.count >= steps, "\(what) went through only \(distinct.count) values: \(values)")
+        #expect(
+            zip(values, values.dropFirst()).allSatisfy { rising ? $1 >= $0 - 0.5 : $1 <= $0 + 0.5 },
+            "\(what) is not monotonic: \(values)"
+        )
+        #expect(abs((values.last ?? .infinity) - final) < 1, "\(what) ended at \(values.last ?? .nan), not \(final)")
+    }
+
+    @Test("a reasoning row mid-list grows over many frames, the rows above never move and the rows below slide with it")
+    func expandsSmoothlyMidList() async throws {
+        let result = try await tap(Self.reasoningRows(before: 30, after: 14), row: "think", toggle: "think")
+        #expect(result.after > result.before + 100, "the row did not grow: \(result.before) → \(result.after)")
+        expectSmooth(result.series("think"), rising: true, final: result.after, "the row's height")
+        let aboveY = try #require(result.baseline.rows["a29"]?.minY)
+        #expect(result.tops("a29").allSatisfy { abs($0 - aboveY) < 0.5 }, "the row above moved: \(result.tops("a29"))")
+        let belowStart = try #require(result.baseline.rows["a100"]?.minY)
+        expectSmooth(result.tops("a100"), rising: true, final: belowStart + result.after - result.before, "the row below")
+    }
+
+    @Test("a reasoning row mid-list shrinks over many frames, the rows above never move and the rows below slide up with it")
+    func collapsesSmoothlyMidList() async throws {
+        let result = try await tap(Self.reasoningRows(before: 30, after: 14), expanded: ["think"], row: "think", toggle: "think")
+        #expect(result.after < result.before - 100, "the row did not shrink: \(result.before) → \(result.after)")
+        expectSmooth(result.series("think"), rising: false, final: result.after, "the row's height")
+        let aboveY = try #require(result.baseline.rows["a29"]?.minY)
+        #expect(result.tops("a29").allSatisfy { abs($0 - aboveY) < 0.5 }, "the row above moved: \(result.tops("a29"))")
+        let belowStart = try #require(result.baseline.rows["a100"]?.minY)
+        expectSmooth(result.tops("a100"), rising: false, final: belowStart + result.after - result.before, "the row below")
+    }
+
+    @Test("a tool row mid-list opens and closes over many frames")
+    func toolRowMidList() async throws {
+        let rows = Self.toolRows(before: 30, after: 14)
+        let open = try await tap(rows, row: "tools-tool", toggle: "tool")
+        #expect(open.after > open.before + 100, "the tool did not grow: \(open.before) → \(open.after)")
+        expectSmooth(open.series("tools-tool"), rising: true, final: open.after, "the tool's height")
+        let aboveY = try #require(open.baseline.rows["a29"]?.minY)
+        #expect(open.tops("a29").allSatisfy { abs($0 - aboveY) < 0.5 }, "the row above moved")
+        let close = try await tap(rows, expanded: ["tool"], row: "tools-tool", toggle: "tool")
+        expectSmooth(close.series("tools-tool"), rising: false, final: close.after, "the tool's height")
+    }
+
+    @Test("a short reasoning row opens smoothly too")
+    func shortReasoning() async throws {
+        let result = try await tap(
+            Self.reasoningRows(before: 30, after: 14, text: "Check the retry policy first."), row: "think", toggle: "think"
+        )
+        #expect(result.after > result.before + 10)
+        expectSmooth(result.series("think"), rising: true, steps: 3, final: result.after, "the row's height")
+    }
+
+    @Test("a row opened at the end while the end is followed keeps the end where it is")
+    func opensAtTheEndWhileFollowing() async throws {
+        let rows = Self.filler(0..<30) + [.reasoning(ReasoningBlock(id: "think", text: Self.longText))]
+        let result = try await tap(rows, row: "think", atScreenY: nil, toggle: "think")
+        #expect(result.after > result.before + 100)
+        expectSmooth(result.series("think"), rising: true, final: result.after, "the row's height")
+        let bottom = try #require(result.baseline.rows["think"]?.maxY)
+        #expect(result.bottoms("think").allSatisfy { abs($0 - bottom) < 1 }, "the end moved: \(result.bottoms("think"))")
+        expectSmooth(result.tops("think"), rising: false, final: bottom - result.after, "the row's top")
+    }
+
+    @Test("a row closed at the end while the end is followed keeps the end where it is")
+    func closesAtTheEndWhileFollowing() async throws {
+        let rows = Self.filler(0..<30) + [.reasoning(ReasoningBlock(id: "think", text: Self.longText))]
+        let result = try await tap(rows, expanded: ["think"], row: "think", atScreenY: nil, toggle: "think")
+        #expect(result.after < result.before - 100)
+        expectSmooth(result.series("think"), rising: false, final: result.after, "the row's height")
+        let bottom = try #require(result.baseline.rows["think"]?.maxY)
+        #expect(result.bottoms("think").allSatisfy { abs($0 - bottom) < 1 }, "the end moved: \(result.bottoms("think"))")
+    }
+}
+
+/// The rule that decides whether the view moves when a row changes its height (`TranscriptLayout.offsetAdjustment`).
+@Suite("Transcript layout invalidation math")
+struct TranscriptInvalidationTests {
+    private func adjustment(top: CGFloat, height: CGFloat, delta: CGFloat, measured: Bool, visibleTop: CGFloat = 500) -> CGFloat {
+        TranscriptLayout.offsetAdjustment(top: top, originalHeight: height, delta: delta, wasMeasured: measured, visibleTop: visibleTop)
+    }
+
+    @Test("a row that was measured and reaches into view grows below the reader: the view stays")
+    func growsIntoView() {
+        #expect(adjustment(top: 450, height: 100, delta: 300, measured: true) == 0)
+        #expect(adjustment(top: 600, height: 100, delta: -50, measured: true) == 0)
+    }
+
+    @Test("a measured row wholly above the visible top moves the view by its change")
+    func aboveView() {
+        #expect(adjustment(top: 300, height: 200, delta: 120, measured: true) == 120)
+        #expect(adjustment(top: 300, height: 200, delta: -80, measured: true) == -80)
+    }
+
+    @Test("a row measured for the first time that starts above the visible top moves the view, even if it reaches into view")
+    func firstMeasurementAbove() {
+        #expect(adjustment(top: 450, height: 100, delta: 40, measured: false) == 40)
+        #expect(adjustment(top: 520, height: 100, delta: 40, measured: false) == 0)
+    }
+}

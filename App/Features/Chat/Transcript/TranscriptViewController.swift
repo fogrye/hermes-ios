@@ -65,7 +65,8 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
     private var items: [String: TranscriptCellItem] = [:]
     private var ids: [String] = []
     private var environment: TranscriptEnvironment?
-    private var actions: ChatRowActions
+    /// The row actions as given (the toggle among them marks the next update as a disclosure to animate).
+    private(set) var actions: ChatRowActions
     private var toggleTurn: (String) -> Void = { _ in }
     private var hasEarlier = false
     private var insets = UIEdgeInsets.zero
@@ -90,6 +91,8 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
     private var cooldownUntil = ContinuousClock.Instant.now
     private var animateNextUpdate = false
     private var inRefresh = false
+    /// Counts disclosure animations: only the last one to finish puts the layout's reach back.
+    private var disclosureToken = 0
 
     // Counters of the last input (a change is an event).
     private var hasSeenInput = false
@@ -143,6 +146,10 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
 
     private func configure(_ cell: TranscriptCollectionCell, id: String) {
         cellConfigured?(id)
+        fill(cell, id: id)
+    }
+
+    private func fill(_ cell: TranscriptCollectionCell, id: String) {
         guard let item = items[id], let environment else {
             cell.contentConfiguration = nil
             return
@@ -157,6 +164,26 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
         }
         .margins(.all, 0)
         .minSize(width: 0, height: 0)
+    }
+
+    /// The height the cell of `id` will measure to once it shows the item as it is now, found on a cell of its own that sits
+    /// invisibly in the collection (it inherits the same traits) and goes through the same fitting a live cell does. A
+    /// reconfigured live cell only knows its new size in a layout pass of its own, after any animation block: asking it
+    /// there gives the old height.
+    private func measuredHeight(of id: String) -> CGFloat? {
+        let width = layout.itemWidth
+        guard width > 0, items[id] != nil, environment != nil else { return nil }
+        let probe = TranscriptCollectionCell(frame: CGRect(x: 0, y: collectionView.contentOffset.y, width: width, height: 10))
+        probe.alpha = 0
+        probe.isUserInteractionEnabled = false
+        probe.isAccessibilityElement = false
+        fill(probe, id: id)
+        collectionView.addSubview(probe)
+        defer { probe.removeFromSuperview() }
+        probe.layoutIfNeeded()
+        let attributes = UICollectionViewLayoutAttributes(forCellWith: IndexPath(item: 0, section: 0))
+        attributes.frame = CGRect(x: 0, y: 0, width: width, height: 10)
+        return probe.preferredLayoutAttributesFitting(attributes).size.height
     }
 
     private func contentSizeCategoryChanged() {
@@ -245,17 +272,21 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
         }
         let structural = newIDs != ids
         let removal = structural && didInitialPin && Self.isRemoval(from: ids, to: newIDs)
-        let animated = (animateNextUpdate && (structural || !changed.isEmpty)) || removal
+        let animated = didInitialPin && ((animateNextUpdate && (structural || !changed.isEmpty)) || removal)
         animateNextUpdate = false
+        let oldIDs = ids
         items = map
         guard structural || !changed.isEmpty || reconfiguringAll else { return }
 
         // The layout must be consistent with the data source before the data source changes.
         collectionView.layoutIfNeeded()
-        let anchor = structural ? captureAnchor() : nil
+        let motion = animated ? disclosureMotion(old: oldIDs, new: newIDs, changed: changed, removal: removal) : DisclosureMotion()
+        // While the end is followed it is the end that stays put (the offset follows the content in the same animation);
+        // otherwise it is what the reader sees.
+        let anchor = structural || (animated && !state.isFollowing) ? captureAnchor() : nil
         var snapshot: NSDiffableDataSourceSnapshot<Int, String>
         if structural {
-            layout.setIDs(newIDs)
+            layout.setIDs(newIDs, heights: motion.joining)
             snapshot = NSDiffableDataSourceSnapshot<Int, String>()
             snapshot.appendSections([0])
             snapshot.appendItems(newIDs)
@@ -266,18 +297,16 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
         snapshot.reconfigureItems(reconfiguringAll ? newIDs : changed)
         ids = newIDs
         let commit: () -> Void = { [self] in
-            dataSource.apply(snapshot, animatingDifferences: removal)
+            if !motion.changing.isEmpty { layout.setHeights(motion.changing) }
+            dataSource.apply(snapshot, animatingDifferences: animated)
             collectionView.layoutIfNeeded()
             restore(anchor)
         }
-        if animated {
-            // A disclosure's height is measured by UIKit after this block (README: Disclosure).
-            UIView.animate(
-                withDuration: Self.animatedToggle, delay: 0, options: [.allowUserInteraction, .curveEaseInOut], animations: commit
-            )
-        } else {
+        guard animated else {
             UIView.performWithoutAnimation(commit)
+            return
         }
+        runDisclosure(motion, commit: commit)
     }
 
     /// Whether `new` is `old` with some rows taken out (an answered card, an undone turn) and nothing else changed.
@@ -645,4 +674,76 @@ final class TranscriptCollectionCell: UICollectionViewCell {
         attributes.size = CGSize(width: width, height: fitted.height)
         return attributes
     }
+}
+
+/// Disclosure motion: what a tap that opens or closes a row measures and animates (see `applyItems`).
+extension TranscriptViewController {
+    // MARK: Disclosure motion
+
+    /// What a disclosure (or a row that appears or leaves by a tap) changes, measured before anything moves.
+    private struct DisclosureMotion {
+        /// Rows on screen whose height is about to change, with the height their cell will measure to.
+        var changing: [String: CGFloat] = [:]
+        /// Rows that join with their measured height.
+        var joining: [String: CGFloat] = [:]
+        /// How far rows below slide in total (the reach of the layout during the animation).
+        var slide: CGFloat = 0
+    }
+
+    /// The heights a tap's update needs: a changed row is measured on a cell of its own (`measuredHeight`), so the layout can
+    /// animate to the true height instead of learning it a pass after the animation.
+    private func disclosureMotion(old: [String], new: [String], changed: [String], removal: Bool) -> DisclosureMotion {
+        var motion = DisclosureMotion()
+        let visible = Set(collectionView.indexPathsForVisibleItems.compactMap { old.indices.contains($0.item) ? old[$0.item] : nil })
+        if removal {
+            let kept = Set(new)
+            for id in old where !kept.contains(id) { motion.slide += layout.frame(of: id)?.height ?? 0 }
+            return motion
+        }
+        for id in changed where visible.contains(id) {
+            guard let height = measuredHeight(of: id), let current = layout.frame(of: id)?.height else { continue }
+            motion.changing[id] = height
+            motion.slide += abs(height - current)
+        }
+        let existing = Set(old)
+        for id in new where !existing.contains(id) {
+            guard let height = measuredHeight(of: id) else { continue }
+            motion.joining[id] = height
+            motion.slide += height
+        }
+        return motion
+    }
+
+    /// Runs `commit` in a spring with no bounce (SwiftUI's `.smooth`, which the rows' own content animates with), after
+    /// making the rows that are about to slide in exist at their old places and keeping the ones that slide out.
+    private func runDisclosure(_ motion: DisclosureMotion, commit: @escaping () -> Void) {
+        disclosureToken &+= 1
+        let token = disclosureToken
+        // The cells that change height clip while they do: content that fades out as the row shrinks must not draw over the
+        // row that slides up under it.
+        let clipped = motion.changing.keys.compactMap { id in dataSource.indexPath(for: id).flatMap { collectionView.cellForItem(at: $0) } }
+        for cell in clipped {
+            cell.clipsToBounds = true
+            cell.contentView.clipsToBounds = true
+        }
+        if motion.slide > 0 {
+            layout.overscan = motion.slide + 1
+            layout.invalidateLayout()
+            UIView.performWithoutAnimation { collectionView.layoutIfNeeded() }
+        }
+        UIView.animate(
+            springDuration: Self.animatedToggle, bounce: 0, initialSpringVelocity: 0, delay: 0, options: [.allowUserInteraction],
+            animations: commit,
+            completion: { [weak self] _ in
+                for cell in clipped {
+                    cell.clipsToBounds = false
+                    cell.contentView.clipsToBounds = false
+                }
+                guard let self, token == disclosureToken, layout.overscan != 0 else { return }
+                layout.overscan = 0
+                layout.invalidateLayout()
+            }
+        )
+    }
+
 }
