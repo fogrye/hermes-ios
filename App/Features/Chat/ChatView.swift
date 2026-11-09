@@ -32,8 +32,8 @@ struct ChatView: View {
             .environment(\.markdownFiles, linker.markdown)
             .environment(\.chatFiles, linker)
             .environment(\.canvasResolver, model.canvasResolver)
-            // A safe-area *bar*, not an inset: the system draws the scroll edge effect (the soft fade) under it.
-            .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
+            // A safe-area *bar*, not an inset: the system draws the scroll edge effect (the soft fade) under it; the
+            // transcript's collection view sets its own edge effect styles.
             .safeAreaBar(edge: .bottom, spacing: 0) {
                 ComposerView(model: model.composer, controls: model.controls, actions: composerActions, workspace: composerWorkspace)
             }

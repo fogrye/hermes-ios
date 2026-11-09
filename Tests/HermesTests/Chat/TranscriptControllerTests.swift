@@ -52,6 +52,10 @@ struct TranscriptControllerTests {
 
         func update(_ items: [TranscriptCellItem]) {
             input.items = items
+            push()
+        }
+
+        func push() {
             controller.update(input, actions: Self.actions(), toggleTurn: { _ in })
         }
 
@@ -77,10 +81,10 @@ struct TranscriptControllerTests {
         }
     }
 
-    private static func block(_ index: Int, text: String? = nil) -> TranscriptCellItem {
+    private static func block(_ index: Int, text: String? = nil, id: String? = nil) -> TranscriptCellItem {
         let text = text ?? "Paragraph \(index). The migration finished without errors, the tests pass and the follow-up work is listed in the pull request description."
         return TranscriptCellItem(
-            id: "m#\(index)", gap: 10,
+            id: id ?? "m#\(index)", gap: 10,
             content: .block(
                 messageID: "m", block: MarkdownParser.parse(text).first, isStreaming: false, isLast: false, fadesIn: false
             )
@@ -171,6 +175,90 @@ struct TranscriptControllerTests {
         await host.settle()
         let after = try #require(layout.frame(of: id)).minY - host.collection.contentOffset.y
         #expect(abs(after - before) < 0.5, "the item moved from y=\(before) to y=\(after)")
+        host.close()
+    }
+
+    @Test("a send follows the reply until the message reaches the top, then the view holds still")
+    func sendLandsThenHolds() async throws {
+        let host = try Host(items: Self.blocks(0..<150))
+        await host.settle()
+        var items = Self.blocks(0..<150)
+        items.append(Self.block(0, id: "u1"))
+        host.input.sendCount = 1
+        host.input.newestUserID = "u1"
+        host.update(items)
+        await host.settle()
+        #expect(host.state.isFollowing, "a send follows the end")
+        #expect(abs(host.distance) < 1)
+        for index in 0..<16 {
+            items.append(Self.block(1000 + index))
+            host.update(items)
+            await host.settle()
+        }
+        #expect(!host.state.isFollowing, "the message has reached the top: nothing follows any more")
+        let layout = host.controller.layout
+        let message = try #require(layout.frame(of: "u1"))
+        let top = message.minY + 10 - host.collection.contentOffset.y
+        let inset = host.collection.adjustedContentInset.top
+        #expect(top >= inset && top < inset + 30, "the message landed at y=\(top) (inset \(inset))")
+        let offset = host.collection.contentOffset.y
+        for index in 0..<4 {
+            items.append(Self.block(2000 + index))
+            host.update(items)
+            await host.settle()
+        }
+        #expect(abs(host.collection.contentOffset.y - offset) < 0.5, "the reply streaming below moved the view")
+        #expect(host.state.hasContentBelow)
+        host.close()
+    }
+
+    @Test("a side answer arriving out of sight dots the jump button, and the jump brings the end back")
+    func sideCardDotAndJump() async throws {
+        let host = try Host(items: Self.blocks(0..<150))
+        await host.settle()
+        host.controller.scrollViewWillBeginDragging(host.collection)
+        host.collection.contentOffset.y -= 3000
+        await host.settle()
+        host.input.sideCardCount = 1
+        host.push()
+        #expect(host.state.hasNewCard)
+        #expect(host.state.hasContentBelow)
+        host.state.jumpToBottom()
+        try await Task.sleep(for: .seconds(1))
+        await host.settle()
+        #expect(abs(host.distance) < 1, "jump left distance \(host.distance) offset \(host.collection.contentOffset.y)")
+        #expect(host.state.isFollowing)
+        #expect(!host.state.hasNewCard)
+        host.close()
+    }
+
+    @Test("Show in Chat scrolls the entry to the top and stops following")
+    func jumpRequestRevealsTheEntry() async throws {
+        let host = try Host(items: Self.blocks(0..<200))
+        await host.settle()
+        host.input.jump = TranscriptJump(rowID: "m", entryID: "m#50")
+        host.push()
+        await host.settle()
+        let frame = try #require(host.controller.layout.frame(of: "m#50"))
+        #expect(abs(frame.minY - host.collection.contentOffset.y - host.collection.adjustedContentInset.top) < 1)
+        #expect(!host.state.isFollowing)
+        host.close()
+    }
+
+    @Test("a request card arriving below a reader who has not moved is scrolled into view once")
+    func requestIsRevealed() async throws {
+        let host = try Host(items: Self.blocks(0..<200))
+        // Past the opening grace, nothing follows; the view is then moved by the program, not by the user.
+        try await Task.sleep(for: .seconds(2))
+        #expect(!host.state.isFollowing)
+        host.collection.contentOffset.y -= 2500
+        await host.settle()
+        #expect(abs(host.distance) > 100)
+        host.input.newestRequestRowID = "request-1"
+        host.push()
+        try await Task.sleep(for: .seconds(1.5))
+        await host.settle()
+        #expect(abs(host.distance) < 1, "the card stayed out of sight")
         host.close()
     }
 

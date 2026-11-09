@@ -226,7 +226,7 @@ nonisolated struct RowPresentation {
     private var display = Display()
     private var windowRows: [ChatRow] = []
     private var windowHasEarlier = false
-    /// What the lazy stack lays out: `windowRows`, with every reply cut into one entry per Markdown block.
+    /// What the transcript shows: `windowRows`, with every reply cut into one entry per Markdown block.
     private var windowEntries: [TranscriptEntry] = []
     private let replies = ReplyBlocks()
 
@@ -235,7 +235,7 @@ nonisolated struct RowPresentation {
         display == self.display ? windowRows : Self.window(of: allRows, anchorID: windowAnchorID, display: display).rows
     }
 
-    /// What the transcript's lazy stack lays out (see `TranscriptEntry`): `rows(display)` with its replies cut into blocks.
+    /// What the transcript shows (see `TranscriptEntry`): `rows(display)` with its replies cut into blocks.
     func entries(_ display: Display) -> [TranscriptEntry] {
         if display == self.display { return windowEntries }
         return TranscriptEntry.entries(of: Self.window(of: allRows, anchorID: windowAnchorID, display: display).rows, replies: replies)

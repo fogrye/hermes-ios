@@ -222,7 +222,7 @@ final class ChatViewModel {
     /// (failed tools always show).
     var rows: [ChatRow] { presentation.rows(display) }
 
-    /// What the transcript's lazy stack lays out: `rows`, with every reply cut into Markdown blocks (see `TranscriptEntry`).
+    /// What the transcript shows: `rows`, with every reply cut into Markdown blocks (see `TranscriptEntry`).
     var entries: [TranscriptEntry] { presentation.entries(display) }
 
     /// Older rows are held back (see `TranscriptWindow`); scrolling up pages them in.

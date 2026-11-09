@@ -3,13 +3,12 @@ import HermesChat
 import HermesMarkdown
 import HermesMarkdownUI
 
-/// One unit the transcript's lazy stack lays out and measures: a chat row, or one Markdown block of a reply.
+/// One unit the transcript's collection view shows and measures: a chat row, or one Markdown block of a reply.
 ///
-/// A reply of 100 paragraphs, a table and two code blocks is thousands of points tall. As one row it made the lazy stack's
-/// height estimate swing by tens of thousands of points (the average of the rows it had measured so far, with a few giants
-/// among rows of 50 pt), and every swing moved what the end-of-chat scroll aimed at: opening a long chat could leave the
-/// stack over rows it had not laid out (a blank transcript), or never settle. Cut into blocks, every entry is a few hundred
-/// points at most, the estimate stays close to what is measured, and only the blocks on screen are ever laid out.
+/// A reply of 100 paragraphs, a table and two code blocks is thousands of points tall. As one row its height estimate would
+/// swing by tens of thousands of points (the average of the rows measured so far, with a few giants among rows of 50 pt),
+/// and a cell that tall is measured, laid out and redrawn as a whole on every streamed batch. Cut into blocks, every entry is
+/// a few hundred points at most, the estimate stays close to what is measured, and only the blocks on screen get a cell.
 nonisolated struct TranscriptEntry: Identifiable, Equatable {
     enum Content: Equatable {
         case row(ChatRow)
@@ -20,7 +19,7 @@ nonisolated struct TranscriptEntry: Identifiable, Equatable {
 
     let id: String
     let content: Content
-    /// Space between the previous entry and this one: the lazy stack itself adds none, so that blocks of one reply sit
+    /// Space between the previous entry and this one: the transcript itself adds none, so that blocks of one reply sit
     /// closer together than separate rows.
     let gap: CGFloat
 

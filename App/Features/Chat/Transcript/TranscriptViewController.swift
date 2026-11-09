@@ -331,17 +331,18 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
 
     // MARK: Following
 
+    /// Opening a chat follows the end until the rows measured as they came into view have settled and the end is really
+    /// reached (see `ChatFollowRule.openSettled`); the layout re-pins on every change in the meantime.
     private func startSettlingOpening() {
         let start = ContinuousClock.now
         Task { @MainActor [weak self] in
-            while let self, followsFromOpen {
+            while true {
                 try? await Task.sleep(for: Self.openTick)
-                guard followsFromOpen else { return }
+                guard let self, followsFromOpen else { return }
                 if ChatFollowRule.openSettled(elapsed: .now - start, distance: extent.distance) {
                     apply(.openSettled)
                     return
                 }
-                refresh()
             }
         }
     }
@@ -498,6 +499,12 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
     /// Puts the view back at the end while following, at rest, and short of it (see `ChatFollowRule.repinTarget`).
     private func repinIfFollowing() {
         let e = extent
+        // Content that measured shorter than its estimate while a scroll to the end was under way leaves the view past the
+        // end: at rest it comes back (a scroll view only clamps what the user does).
+        if e.distance < -ChatFollowRule.settled, phase == .idle || phase == .animating, !collectionView.isDragging {
+            collectionView.contentOffset.y = maxOffset
+            return
+        }
         guard let target = ChatFollowRule.repinTarget(
             isFollowing: state.isFollowing, phase: phase, offset: e.offset, distance: e.distance, landingOffset: landingOffset
         ) else { return }
