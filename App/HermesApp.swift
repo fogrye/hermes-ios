@@ -8,7 +8,8 @@ struct HermesApp: App {
     var body: some Scene {
         WindowGroup {
             if let model {
-                RootView(model: model).hermesLinkOpening()
+                // Text selection (highlight, handles) is drawn in the SwiftUI tint, which the AccentColor asset does not set: without this it is system blue.
+                RootView(model: model).hermesLinkOpening().tint(Color.accentColor)
             } else {
                 Color.clear
             }

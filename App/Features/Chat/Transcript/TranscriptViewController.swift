@@ -119,7 +119,7 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
         collection.backgroundColor = .clear
         collection.contentInsetAdjustmentBehavior = .always
         collection.keyboardDismissMode = .interactive
-        // UIKit does not inherit the SwiftUI accent: without it text selection in a cell is system blue, not Hermes amber.
+        // A hosting cell does not inherit the screen's SwiftUI tint; the cell content sets it (`transcriptEnvironment`).
         collection.tintColor = UIColor(named: "AccentColor")
         collection.alwaysBounceVertical = true
         collection.allowsSelection = false
