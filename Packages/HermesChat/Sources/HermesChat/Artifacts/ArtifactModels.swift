@@ -36,6 +36,9 @@ public enum ArtifactAction: Hashable, Sendable {
     case attached
     /// A code block, HTML page or SVG in a reply.
     case shown
+    /// A file the chat only names (a path in a reply or a tool call, a file from the browser): not made by the chat, so it is
+    /// never listed, but it opens in the same viewer.
+    case referenced
 }
 
 /// What an edit changed, as lines of a unified diff.

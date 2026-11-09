@@ -12,7 +12,7 @@ final class MediaImageLoader {
 
     let dashboard: any DashboardServicing
     /// What a reply's `MEDIA:` tags are drawn with; one instance, so the environment value never changes identity.
-    private(set) lazy var mediaProvider = ChatMediaProvider(images: self)
+    private(set) lazy var mediaProvider = ChatMediaProvider()
     private let cache = NSCache<NSString, UIImage>()
     private var inflight: [String: Task<UIImage?, Never>] = [:]
     /// Aspect of every attachment seen so far (the decoded size, which keeps the original's proportions).

@@ -10,16 +10,24 @@ import UniformTypeIdentifiers
 enum ImageActions {
     /// Puts the picture on the pasteboard.
     static func copy(_ attachment: MessageAttachment, images: MediaImageLoader) async -> ToastMessage {
-        guard let data = await images.originalData(for: attachment), let image = UIImage(data: data) else {
-            return .error("Couldn't load the image.")
-        }
+        copy(data: await images.originalData(for: attachment))
+    }
+
+    /// Puts the picture in `data` on the pasteboard.
+    static func copy(data: Data?) -> ToastMessage {
+        guard let data, let image = UIImage(data: data) else { return .error("Couldn't load the image.") }
         UIPasteboard.general.image = image
         return .info("Image copied")
     }
 
     /// Adds the picture to the photo library (add-only access: `NSPhotoLibraryAddUsageDescription`).
     static func save(_ attachment: MessageAttachment, images: MediaImageLoader) async -> ToastMessage {
-        guard let data = await images.originalData(for: attachment) else { return .error("Couldn't load the image.") }
+        await save(data: await images.originalData(for: attachment))
+    }
+
+    /// Adds the picture in `data` to the photo library.
+    static func save(data: Data?) async -> ToastMessage {
+        guard let data else { return .error("Couldn't load the image.") }
         let access = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
         guard access == .authorized || access == .limited else {
             return .error("Allow Hermes to add photos in Settings to save pictures.")

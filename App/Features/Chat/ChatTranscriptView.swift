@@ -17,7 +17,6 @@ struct ChatTranscriptView: View {
     private static let openTick = Duration.milliseconds(150)
 
     let model: ChatViewModel
-    @Binding var viewing: MessageAttachment?
 
     @Environment(\.displayScale) private var displayScale
     @State private var scrollPosition = ScrollPosition()
@@ -172,7 +171,7 @@ struct ChatTranscriptView: View {
         case let .block(messageID, _, block, isStreaming, isLast):
             // A tap on any block of a reply shows or hides the actions under it. The reply fades in with its first block;
             // the blocks that follow while it streams just grow it, as text growing in one row did.
-            AssistantBlockRow(block: block, isStreaming: isStreaming, isLast: isLast)
+            AssistantBlockRow(block: block, messageID: messageID, isStreaming: isStreaming, isLast: isLast)
                 .equatable()
                 .contentShape(.rect)
                 .onTapGesture { toggleExpanded("turn-\(messageID)") }
@@ -197,7 +196,7 @@ struct ChatTranscriptView: View {
     private var actions: ChatRowActions {
         ChatRowActions(
             toggle: { id in withAnimation(.smooth(duration: 0.25)) { model.toggleExpanded(id) } },
-            openImage: { viewing = $0 },
+            openAttachment: { model.openFile(attachment: $0, source: $1) },
             retryMessage: { model.retry(messageID: $0) },
             retryTurn: { model.retryLastTurn() },
             editMessage: { model.beginEdit(itemID: $0) },

@@ -25,19 +25,25 @@ public struct MarkdownFileLinks: Equatable {
     public var identity: String
     /// The target for the text of an inline code span, or `nil` when it is not a path.
     public var resolve: (String) -> MarkdownFileTarget?
-    public var open: @MainActor (MarkdownFileTarget) -> Void
+    /// What tapping a file does, told which message (`source`) the text belongs to.
+    public var action: @MainActor (MarkdownFileTarget, _ source: String?) -> Void
+    /// The message these links are drawn in: a reply sets it for its own blocks, so a tap knows which turn it came from.
+    public var source: String?
 
     public init(
         identity: String,
         resolve: @escaping (String) -> MarkdownFileTarget?,
-        open: @escaping @MainActor (MarkdownFileTarget) -> Void
+        open: @escaping @MainActor (MarkdownFileTarget, _ source: String?) -> Void
     ) {
         self.identity = identity
         self.resolve = resolve
-        self.open = open
+        action = open
     }
 
-    public static func == (lhs: Self, rhs: Self) -> Bool { lhs.identity == rhs.identity }
+    /// A tap on a file or folder.
+    @MainActor public func open(_ target: MarkdownFileTarget) { action(target, source) }
+
+    public static func == (lhs: Self, rhs: Self) -> Bool { lhs.identity == rhs.identity && lhs.source == rhs.source }
 }
 
 extension EnvironmentValues {

@@ -10,7 +10,6 @@ struct ChatView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openChat) private var openChat
-    @State private var viewing: MessageAttachment?
     @State private var toast: ToastMessage?
     @State private var isRenaming = false
     @State private var renameText = ""
@@ -27,10 +26,10 @@ struct ChatView: View {
         // what is put there must not capture this struct (the model, the `@State` that holds `keys`), only bindings.
         let toastBinding = $toast
         let linker = fileLinker
-        return ChatTranscriptView(model: model, viewing: $viewing)
+        return ChatTranscriptView(model: model)
             .environment(\.showToast, ShowToastAction { toastBinding.wrappedValue = $0 })
             .environment(\.markdownMedia, model.images.mediaProvider)
-            .environment(\.markdownFiles, linker?.markdown)
+            .environment(\.markdownFiles, linker.markdown)
             .environment(\.chatFiles, linker)
             .environment(\.canvasResolver, model.canvasResolver)
             // A safe-area *bar*, not an inset: the system draws the scroll edge effect (the soft fade) under it.
@@ -53,6 +52,7 @@ struct ChatView: View {
             .animation(.smooth(duration: 0.25), value: model.controls.goal)
             .sheet(isPresented: Bindable(model.controls).showsGoal) { GoalSheet(model: model) }
             .artifactsSheet(Bindable(model.controls).artifacts, chat: model)
+            .fileViewerSheet(Bindable(model.controls).fileViewer, chat: model)
             .navigationBarTitleDisplayMode(.inline)
             .hidesTabBar()
             .navigationTitle(model.title)
@@ -101,16 +101,6 @@ struct ChatView: View {
             .focusedSceneValue(\.chatKeys, keys)
             .onAppear(perform: installKeys)
             .background { escapeShortcut }
-            .toolbarVisibility(viewing == nil ? .automatic : .hidden, for: .navigationBar)
-            .statusBarHidden(viewing != nil)
-            .overlay {
-                // An overlay, not a cover: presenting a cover makes this screen disappear, which stops the live stream.
-                if let attachment = viewing {
-                    ImageViewer(attachment: attachment, images: model.images) { viewing = nil }
-                        .transition(.opacity)
-                }
-            }
-            .animation(.smooth(duration: 0.2), value: viewing == nil)
             .alert("Rename session", isPresented: $isRenaming) {
                 TextField(SessionSummary.untitledTitle, text: $renameText)
                 Button("Cancel", role: .cancel) {}
@@ -153,16 +143,24 @@ struct ChatView: View {
 
     // MARK: Composer and confirmations
 
-    /// The replies' and tool rows' file paths open in the browser, in the chat's folder. The closure holds only values (it
-    /// sits in the environment, which UIKit keeps after the screen is gone).
-    private var fileLinker: ChatFileLinker? {
-        guard filesStore != nil else { return nil }
+    /// What the replies, tool rows, attachment chips and deliveries of this chat open: the file viewer (a folder opens the file
+    /// browser, in the chat's folder). The closures hold the model weakly and values only (they sit in the environment, which
+    /// UIKit keeps after the screen is gone).
+    private var fileLinker: ChatFileLinker {
         let folder = model.workspaceFolder
-        let profile = model.target.profile
         let open = openFiles
-        return ChatFileLinker(folder: folder) { target in
-            open(ChatFileLinker.launch(for: target, profile: profile, folder: folder))
-        }
+        return ChatFileLinker(
+            folder: folder, linksPaths: filesStore != nil,
+            open: { [weak model] target, source in
+                if target.isFolder {
+                    if let launch = model?.filesLaunch(openingFolder: target.path) { open(launch) }
+                } else {
+                    model?.openFile(ArtifactReference(kind: .file, raw: target.path), source: source)
+                }
+            },
+            openAttachment: { [weak model] attachment, source in model?.openFile(attachment: attachment, source: source) },
+            openMedia: { [weak model] path, source in model?.openFile(ArtifactReference(kind: .media, raw: path), source: source) }
+        )
     }
 
     /// The composer's workspace pill and "Files in <project>".
@@ -188,15 +186,12 @@ struct ChatView: View {
 
     // MARK: Hardware keyboard
 
-    /// ⌘W closes the chat (the image viewer first, when it is open), ⌘. stops the reply, ⌘R runs the last turn again.
+    /// ⌘W closes the chat, ⌘. stops the reply, ⌘R runs the last turn again.
     /// Installed once. The closures hold the model weakly and nothing of this view: the scene's focused values live in
     /// UIKit trait collections that caches keep for a long time, and a strong capture (the model, or this struct, whose
     /// `@State` holds `keys` itself) kept every chat's view model alive after its screen was popped.
     private func installKeys() {
-        let viewing = $viewing
-        keys.close = { [dismiss] in
-            if viewing.wrappedValue != nil { viewing.wrappedValue = nil } else { dismiss() }
-        }
+        keys.close = { [dismiss] in dismiss() }
         keys.stop = { [weak model] in if let model, model.isRunningMirror { model.stop() } }
         keys.regenerate = { [weak model] in model?.retryLastTurn() }
         keys.send = { [weak model] in model?.send() }
@@ -210,16 +205,16 @@ struct ChatView: View {
     }
 
     private func closeTopmost() {
-        if viewing != nil { viewing = nil } else { dismiss() }
+        dismiss()
     }
 
     /// A sheet, dialog or alert of this screen is up: Escape belongs to it, not to the chat.
     private var hasModal: Bool {
         showsContext || model.controls.showsGoal || model.controls.commandOutput != nil || isConfirmingControl.wrappedValue
-            || isRenaming || model.controls.artifacts != nil
+            || isRenaming || model.controls.artifacts != nil || model.controls.fileViewer != nil
     }
 
-    /// Escape closes the chat (the image viewer first). Its button has no size and no look; it only owns the key.
+    /// Escape closes the chat. Its button has no size and no look; it only owns the key.
     private var escapeShortcut: some View {
         Button("Close", action: closeTopmost)
             .keyboardShortcut(.escape, modifiers: [])

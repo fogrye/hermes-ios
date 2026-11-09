@@ -23,9 +23,9 @@ extension ChatViewModel {
         )
     }
 
-    /// The sheet's model; it reads the chat only through `artifactsInput()`, weakly.
-    func makeArtifactsModel(turn: Int?, files: FilesStore?) -> ArtifactsModel {
-        ArtifactsModel(index: artifactsIndex, turn: turn, files: files) { [weak self] in
+    /// The sheet's model; it reads the chat only through `artifactsInput()`, weakly. `focus`: the viewer of one file.
+    func makeArtifactsModel(turn: Int?, files: FilesStore?, focus: ArtifactsModel.Focus? = nil) -> ArtifactsModel {
+        ArtifactsModel(index: artifactsIndex, turn: turn, files: files, focus: focus) { [weak self] in
             self?.artifactsInput()
                 ?? ArtifactsInput(items: [], folder: nil, stamp: .init(itemCount: 0, lastItemID: nil, eventCount: 0, folder: nil))
         }
@@ -73,6 +73,13 @@ extension ChatViewModel {
     func filesLaunch(revealing path: String) -> FilesLaunch {
         var launch = filesLaunch(picking: false)
         if let parent = FilePaths.parent(of: path) { launch.start = .folder(parent) }
+        return launch
+    }
+
+    /// The file browser opened on `path`, a folder a message names.
+    func filesLaunch(openingFolder path: String) -> FilesLaunch {
+        var launch = filesLaunch(picking: false)
+        launch.start = .folder(path)
         return launch
     }
 }

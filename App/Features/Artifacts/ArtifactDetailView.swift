@@ -2,6 +2,7 @@ import HermesChat
 import HermesCore
 import HermesMarkdown
 import HermesMarkdownUI
+import QuickLook
 import SwiftUI
 import UIKit
 
@@ -14,13 +15,34 @@ struct ArtifactDetailView: View {
 
     let artifactID: String
     let model: ArtifactsModel
-    let images: MediaImageLoader
     let profile: String?
     let operations: ArtifactOperations
+    /// The point of the artifact's history that a link in the chat belongs to ("Show in Chat" goes there); `nil` from the list.
+    let anchor: ArtifactEvent?
 
-    @State private var tab = Tab.content
+    @State private var tab: Tab
     /// Which text version is shown (`nil`: the newest).
     @State private var versionID: String?
+
+    /// `anchor` / `versionID`: opened by a link in the chat, at the version of the turn the link is in. `startsOnChanges`: opened
+    /// by the tool row of an edit.
+    init(
+        artifactID: String,
+        model: ArtifactsModel,
+        profile: String?,
+        operations: ArtifactOperations,
+        anchor: ArtifactEvent? = nil,
+        versionID: String? = nil,
+        startsOnChanges: Bool = false
+    ) {
+        self.artifactID = artifactID
+        self.model = model
+        self.profile = profile
+        self.operations = operations
+        self.anchor = anchor
+        _tab = State(initialValue: startsOnChanges ? .changes : .content)
+        _versionID = State(initialValue: versionID)
+    }
 
     private var artifact: Artifact? { model.artifact(id: artifactID) }
 
@@ -40,7 +62,7 @@ struct ArtifactDetailView: View {
                     Menu {
                         ArtifactMenu(
                             artifact: artifact, state: model.state(of: artifact), operations: operations,
-                            version: selectedVersion(of: artifact)
+                            version: selectedVersion(of: artifact), anchor: anchor
                         )
                     } label: {
                         Image(systemName: "ellipsis")
@@ -84,6 +106,8 @@ struct ArtifactDetailView: View {
             textContent(artifact)
         } else if let url = artifact.url.flatMap(URL.init(string:)), artifact.path == nil {
             ArtifactWebImage(url: url)
+        } else if let local = operations.localFile(artifact) {
+            ArtifactLocalFile(artifact: artifact, url: local, operations: operations)
         } else if let state, state.freshness == .missing || state.freshness == .deleted {
             if artifact.latestText != nil {
                 textContent(artifact, note: "This file is no longer on the host. This is what the chat last wrote to it.")
@@ -91,12 +115,12 @@ struct ArtifactDetailView: View {
                 ContentUnavailableView {
                     Label("Not on the Host", systemImage: "questionmark.folder")
                 } description: {
-                    Text("The file was removed after this chat made it.")
+                    Text(artifact.wasMade ? "The file was removed after this chat made it." : "This file isn't on the host any more.")
                 }
             }
         } else if let store = operations.store, let entry = operations.hostEntry(artifact, state: state) {
             ArtifactFileBody(
-                artifact: artifact, entry: entry, store: store, images: images, profile: profile, operations: operations, state: state
+                artifact: artifact, entry: entry, store: store, profile: profile, operations: operations, state: state
             )
             // A new listing or a new tool call re-reads the file.
             .id(entry.modified)
@@ -269,7 +293,6 @@ private struct ArtifactFileBody: View {
     let artifact: Artifact
     let entry: FileEntry
     let store: FilesStore
-    let images: MediaImageLoader
     let profile: String?
     let operations: ArtifactOperations
     let state: ArtifactFileState?
@@ -280,19 +303,12 @@ private struct ArtifactFileBody: View {
             if let kind = markup {
                 ArtifactMarkupFile(entry: entry, kind: kind, store: store, profile: profile)
             } else {
-                ArtifactTextFile(entry: entry, store: store, profile: profile)
+                ArtifactTextFile(entry: entry, store: store, profile: profile, artifact: artifact, operations: operations, state: state)
             }
         case .quickLook:
-            if entry.kind == .image {
-                ArtifactPicture(
-                    artifact: artifact, images: images, fallback: { try? await store.download(entry) },
-                    open: { Task { await operations.quickLook(artifact, state: state) } }
-                )
-            } else {
-                ArtifactFileCard(artifact: artifact, entry: entry, operations: operations, state: state, opens: true)
-            }
+            ArtifactDownloadedQuickLook(entry: entry, store: store)
         case .downloadOnly, .none:
-            ArtifactFileCard(artifact: artifact, entry: entry, operations: operations, state: state, opens: false)
+            ArtifactFileCard(artifact: artifact, entry: entry, operations: operations, state: state)
         }
     }
 
@@ -308,9 +324,22 @@ private struct ArtifactFileBody: View {
 /// A text file through the Files preview model (Markdown rendered, source highlighted).
 private struct ArtifactTextFile: View {
     @State private var model: FilePreviewModel
+    let artifact: Artifact
+    let operations: ArtifactOperations
+    let state: ArtifactFileState?
 
-    init(entry: FileEntry, store: FilesStore, profile: String?) {
+    init(
+        entry: FileEntry,
+        store: FilesStore,
+        profile: String?,
+        artifact: Artifact,
+        operations: ArtifactOperations,
+        state: ArtifactFileState?
+    ) {
         _model = State(initialValue: FilePreviewModel(entry: entry, service: store.service, profile: profile))
+        self.artifact = artifact
+        self.operations = operations
+        self.state = state
     }
 
     var body: some View {
@@ -321,7 +350,7 @@ private struct ArtifactTextFile: View {
             case let .document(document):
                 FileDocumentView(document: document)
             case .binary:
-                ContentUnavailableView("Can't Preview", systemImage: "doc.badge.gearshape", description: Text("This file isn't text."))
+                ArtifactFileCard(artifact: artifact, entry: model.entry, operations: operations, state: state)
             case let .failed(message):
                 ContentUnavailableView {
                     Label("Can't Open File", systemImage: "exclamationmark.triangle")
@@ -333,6 +362,24 @@ private struct ArtifactTextFile: View {
             }
         }
         .task { await model.load() }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let document = model.document, document.isTruncated {
+                FileTruncationNote(document: document) { Task { await operations.share(artifact, state: state) } }
+            }
+        }
+        .toolbar {
+            if model.isMarkdown, model.document != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        Task { await model.setShowsSource(!model.showsSource) }
+                    } label: {
+                        Image(systemName: model.showsSource ? "doc.richtext" : "chevron.left.forwardslash.chevron.right")
+                    }
+                    .accessibilityLabel(model.showsSource ? "Show Rendered" : "Show Source")
+                    .accessibilityIdentifier("artifacts.detail.source")
+                }
+            }
+        }
         .accessibilityIdentifier("artifacts.detail.file")
     }
 }
@@ -371,53 +418,6 @@ private struct ArtifactMarkupFile: View {
     }
 }
 
-/// A picture, loaded the way the chat loads attachments; a tap opens it in Quick Look (zoom, share).
-private struct ArtifactPicture: View {
-    let artifact: Artifact
-    let images: MediaImageLoader
-    /// Where a picture the media endpoint refuses (outside its roots) is read from instead: a download of the file.
-    let fallback: () async -> URL?
-    let open: () -> Void
-
-    @State private var image: UIImage?
-    @State private var failed = false
-
-    private var attachment: MessageAttachment {
-        MessageAttachment(kind: .image, path: artifact.path ?? "", name: artifact.title)
-    }
-
-    var body: some View {
-        ZStack {
-            if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFit()
-                    .padding(Theme.Spacing.l)
-                    .onTapGesture(perform: open)
-                    .accessibilityLabel(artifact.title)
-                    .accessibilityAddTraits(.isButton)
-            } else if failed {
-                ContentUnavailableView("Couldn't Load Picture", systemImage: "photo")
-            } else {
-                ProgressView()
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .task {
-            if let cached = images.cachedImage(for: attachment, maxPixel: 1600) {
-                image = cached
-                return
-            }
-            image = await images.image(for: attachment, maxPixel: 1600)
-            if image == nil, let file = await fallback() {
-                image = await Task.detached { (try? Data(contentsOf: file)).flatMap { UIImage(data: $0) } }.value
-            }
-            failed = image == nil
-        }
-        .accessibilityIdentifier("artifacts.detail.picture")
-    }
-}
-
 /// A picture the agent generated, at an address on the web.
 private struct ArtifactWebImage: View {
     let url: URL
@@ -435,14 +435,12 @@ private struct ArtifactWebImage: View {
     }
 }
 
-/// A file with nothing to show inside the app: what it is and the buttons that get it out (Open through Quick Look where the
-/// system can show it, Share, Save to Files).
+/// A file with nothing to show inside the app: what it is and the buttons that get it out (Share, Save to Files).
 private struct ArtifactFileCard: View {
     let artifact: Artifact
     let entry: FileEntry
     let operations: ArtifactOperations
     let state: ArtifactFileState?
-    let opens: Bool
 
     var body: some View {
         VStack(spacing: Theme.Spacing.l) {
@@ -461,14 +459,6 @@ private struct ArtifactFileCard: View {
                     .foregroundStyle(.secondary)
             }
             VStack(spacing: Theme.Spacing.s) {
-                if opens {
-                    Button { Task { await operations.quickLook(artifact, state: state) } } label: {
-                        Label("Open", systemImage: "eye").frame(maxWidth: 220)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .onAccentLabel()
-                    .accessibilityIdentifier("artifacts.detail.open")
-                }
                 Button { Task { await operations.share(artifact, state: state) } } label: {
                     Label("Share", systemImage: "square.and.arrow.up").frame(maxWidth: 220)
                 }
@@ -485,5 +475,156 @@ private struct ArtifactFileCard: View {
         .padding(Theme.Spacing.xl)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityIdentifier("artifacts.detail.card")
+    }
+}
+
+// MARK: - Quick Look inside the page
+
+/// A document, audio or video file from the host: downloaded (with its progress), then shown by Quick Look inside the page.
+private struct ArtifactDownloadedQuickLook: View {
+    let entry: FileEntry
+    let store: FilesStore
+
+    @State private var file: URL?
+    @State private var folder: TempFolder?
+    @State private var failure: String?
+    @State private var attempt = 0
+
+    var body: some View {
+        Group {
+            if let url = file {
+                InlineQuickLook(url: url)
+                    .ignoresSafeArea(edges: .bottom)
+            } else if let failure {
+                ContentUnavailableView {
+                    Label("Can't Open File", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(failure)
+                } actions: {
+                    Button("Try Again") {
+                        self.failure = nil
+                        attempt += 1
+                    }
+                }
+            } else {
+                VStack(spacing: Theme.Spacing.m) {
+                    if let fraction = store.downloads[entry.path]?.progress?.fraction {
+                        ProgressView(value: fraction).frame(maxWidth: 220)
+                    } else {
+                        ProgressView()
+                    }
+                    Button("Cancel", role: .cancel) { store.cancelDownload(entry.path) }
+                        .font(.footnote)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .task(id: attempt) {
+            guard file == nil, failure == nil else { return }
+            do {
+                let url = try await store.download(entry)
+                folder = TempFolder(url.deletingLastPathComponent())
+                file = url
+            } catch is CancellationError {
+                failure = "The download was cancelled."
+            } catch {
+                failure = FilesErrorText.describe(error)
+            }
+        }
+        .accessibilityIdentifier("artifacts.detail.quicklook")
+    }
+}
+
+/// Removes the temporary folder of a downloaded file when the page that showed it goes.
+private final class TempFolder {
+    let url: URL
+
+    init(_ url: URL) { self.url = url }
+
+    deinit { try? FileManager.default.removeItem(at: url) }
+}
+
+/// `QLPreviewController` as a page's content: the document is drawn inside the page (zoom, pages, playback), not in a screen
+/// of its own over it.
+private struct InlineQuickLook: UIViewControllerRepresentable {
+    let url: URL
+
+    func makeUIViewController(context: Context) -> QLPreviewController {
+        let controller = QLPreviewController()
+        controller.dataSource = context.coordinator
+        return controller
+    }
+
+    func updateUIViewController(_ controller: QLPreviewController, context: Context) {}
+
+    func makeCoordinator() -> Coordinator { Coordinator(url: url) }
+
+    final class Coordinator: NSObject, QLPreviewControllerDataSource {
+        let url: URL
+
+        init(url: URL) { self.url = url }
+
+        func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
+
+        func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> any QLPreviewItem { url as NSURL }
+    }
+}
+
+// MARK: - A file on this device
+
+/// A file that has no host path yet (an attachment just sent): the same page, from the copy kept on this device.
+private struct ArtifactLocalFile: View {
+    let artifact: Artifact
+    let url: URL
+    let operations: ArtifactOperations
+
+    @State private var text: LocalText = .loading
+
+    private enum LocalText {
+        case loading
+        case document(FileDocument)
+        case page(String)
+        case failed
+    }
+
+    private var entry: FileEntry { FileEntry(name: artifact.title, path: url.path, isDirectory: false) }
+
+    var body: some View {
+        switch entry.kind.preview {
+        case .text:
+            textBody
+                .task { await load() }
+                .accessibilityIdentifier("artifacts.detail.file")
+        case .quickLook:
+            InlineQuickLook(url: url)
+                .ignoresSafeArea(edges: .bottom)
+                .accessibilityIdentifier("artifacts.detail.quicklook")
+        case .downloadOnly, .none:
+            ArtifactFileCard(artifact: artifact, entry: entry, operations: operations, state: nil)
+        }
+    }
+
+    @ViewBuilder private var textBody: some View {
+        switch text {
+        case .loading: ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+        case let .document(document): FileDocumentView(document: document)
+        case let .page(source): CanvasPageFill(source: source, kind: HTMLSandbox.kind(forLanguage: artifact.textLanguage) ?? .html)
+        case .failed:
+            ArtifactFileCard(artifact: artifact, entry: entry, operations: operations, state: nil)
+        }
+    }
+
+    private func load() async {
+        guard case .loading = text else { return }
+        let entry = entry
+        let url = url
+        let isPage = HTMLSandbox.kind(forLanguage: artifact.textLanguage) != nil
+        text = await Task.detached(priority: .userInitiated) { () -> LocalText in
+            guard let data = try? Data(contentsOf: url), let string = String(data: data, encoding: .utf8) else { return .failed }
+            if isPage { return .page(string) }
+            return .document(FileDocument.make(
+                name: entry.name, kind: entry.kind, text: string, isTruncated: false, byteSize: Int64(data.count)
+            ))
+        }.value
     }
 }

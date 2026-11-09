@@ -2,23 +2,29 @@ import HermesChat
 import HermesMarkdownUI
 import SwiftUI
 
-/// Shows the files an agent delivers with `MEDIA:/path` in its reply: the same chip as an attachment (fetched through
-/// `/api/files/read` when tapped, previewed in Quick Look). Pictures show their thumbnail, loaded through `/api/media`
-/// when the host allows it, with the chip as the way to open the original.
+/// Shows the files an agent delivers with `MEDIA:/path` in its reply: the same chip as an attachment. A tap opens the file in
+/// the file viewer, at the version of the turn the reply is in.
 @MainActor
 final class ChatMediaProvider: MarkdownMediaProviding {
-    private unowned let images: MediaImageLoader
-
-    init(images: MediaImageLoader) {
-        self.images = images
-    }
-
     func mediaView(forPath path: String) -> AnyView {
-        let name = (path as NSString).lastPathComponent
-        let attachment = MessageAttachment(kind: .file, path: path, name: name.isEmpty ? path : name)
-        return AnyView(
-            FileAttachmentChip(attachment: attachment, images: images)
+        AnyView(
+            MediaFileChip(path: path)
                 .frame(maxWidth: .infinity, alignment: .leading)
         )
+    }
+}
+
+/// The chip of one delivered file. It asks the environment which reply it is in (`markdownFiles.source`) and what a tap opens.
+private struct MediaFileChip: View {
+    let path: String
+
+    @Environment(\.chatFiles) private var chatFiles
+    @Environment(\.markdownFiles) private var files
+
+    var body: some View {
+        let name = (path as NSString).lastPathComponent
+        FileAttachmentChip(attachment: MessageAttachment(kind: .file, path: path, name: name.isEmpty ? path : name)) {
+            chatFiles?.openMedia(path, files?.source)
+        }
     }
 }

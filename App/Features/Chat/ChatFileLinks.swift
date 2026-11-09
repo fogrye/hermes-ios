@@ -3,19 +3,26 @@ import HermesCore
 import HermesMarkdownUI
 import SwiftUI
 
-/// What a chat screen does with the file paths its replies and tool rows name: which text is a path in the chat's folder and
-/// what a tap opens (the file browser on that file). Equal when the folder is: the closures follow the folder, so a re-created
-/// value does not re-render every message.
+/// What a chat screen does with the files its messages name: which text is a path in the chat's folder, and what a tap on a
+/// path, an attachment chip or a delivered file opens (the file viewer; a folder opens the file browser). Equal when the folder
+/// is: the closures follow the folder, so a re-created value does not re-render every message.
 struct ChatFileLinker: Equatable {
     /// The folder the chat runs in (`nil` while the host decides: only absolute paths resolve).
     let folder: String?
-    let open: @MainActor (MarkdownFileTarget) -> Void
+    /// Paths in replies and tool rows are linked (the dashboard can browse files); attachments and deliveries always open.
+    let linksPaths: Bool
+    /// A path or folder a reply or a tool row names, told which message it is in.
+    let open: @MainActor (MarkdownFileTarget, _ source: String?) -> Void
+    /// A file a message carries (an attachment chip or picture), told which message it is in.
+    let openAttachment: @MainActor (MessageAttachment, _ source: String) -> Void
+    /// A file a reply delivers with a `MEDIA:` tag.
+    let openMedia: @MainActor (_ path: String, _ source: String?) -> Void
 
-    nonisolated static func == (lhs: Self, rhs: Self) -> Bool { lhs.folder == rhs.folder }
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool { lhs.folder == rhs.folder && lhs.linksPaths == rhs.linksPaths }
 
     /// The target of an inline code span (`src/main.py`, `README.md:3`, `docs/`); `nil` when the span is not clearly a path.
     nonisolated func target(forCode code: String) -> MarkdownFileTarget? {
-        Self.target(forCode: code, folder: folder)
+        linksPaths ? Self.target(forCode: code, folder: folder) : nil
     }
 
     nonisolated static func target(forCode code: String, folder: String?) -> MarkdownFileTarget? {
@@ -27,27 +34,21 @@ struct ChatFileLinker: Equatable {
 
     /// The target of a path a tool call was given (the call said whether it is a folder).
     nonisolated func target(for file: ToolFile) -> MarkdownFileTarget? {
-        guard let path = PathDetector.resolve(file.path, cwd: folder) else { return nil }
+        guard linksPaths, let path = PathDetector.resolve(file.path, cwd: folder) else { return nil }
         return MarkdownFileTarget(path: path, isFolder: file.isFolder || file.path.hasSuffix("/"))
     }
 
     /// The Markdown renderer's side of it.
-    var markdown: MarkdownFileLinks {
-        let folder = folder
+    var markdown: MarkdownFileLinks? {
+        guard linksPaths else { return nil }
+        let linker = self
         return MarkdownFileLinks(
-            identity: folder ?? "", resolve: { Self.target(forCode: $0, folder: folder) }, open: open
-        )
-    }
-
-    /// The browser as a path opens it: on the file's folder with the file on top (or on the folder itself).
-    static func launch(for target: MarkdownFileTarget, profile: String?, folder: String?) -> FilesLaunch {
-        FilesLaunch(
-            start: target.isFolder ? .folder(target.path) : .file(target.path), profile: profile, workingFolder: folder
+            identity: folder ?? "", resolve: { linker.target(forCode: $0) }, open: open
         )
     }
 }
 
 extension EnvironmentValues {
-    /// Set by a chat screen that can open the files its messages name; `nil` where the dashboard cannot browse files.
+    /// Set by a chat screen; what a message's files and folders open.
     @Entry var chatFiles: ChatFileLinker?
 }

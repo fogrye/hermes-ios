@@ -73,7 +73,9 @@ struct ToolRow: View, Equatable {
             .contextMenu {
                 Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = description.title }
                 ForEach(files, id: \.path) { target in
-                    Button(Self.openTitle(target), systemImage: target.isFolder ? "folder" : "doc.text") { chatFiles?.open(target) }
+                    Button(Self.openTitle(target), systemImage: target.isFolder ? "folder" : "doc.text") {
+                        chatFiles?.open(target, tool.id)
+                    }
                 }
                 if tool.result != nil {
                     // Formatted on tap, in full (the on-screen section is clipped).
@@ -97,7 +99,7 @@ struct ToolRow: View, Equatable {
             if isExpanded {
                 VStack(alignment: .leading, spacing: Theme.Spacing.s) {
                     ForEach(files, id: \.path) { target in
-                        Button { chatFiles?.open(target) } label: {
+                        Button { chatFiles?.open(target, tool.id) } label: {
                             Label(Self.openTitle(target), systemImage: target.isFolder ? "folder" : "doc.text")
                                 .font(.caption.weight(.medium))
                                 .lineLimit(1)

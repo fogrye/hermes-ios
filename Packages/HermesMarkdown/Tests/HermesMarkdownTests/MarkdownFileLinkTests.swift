@@ -16,7 +16,7 @@ struct MarkdownFileLinkTests {
                 if text.hasPrefix("src/") { return MarkdownFileTarget(path: "/work/app/" + text, line: 7) }
                 return nil
             },
-            open: { _ in }
+            open: { _, _ in }
         )
     }
 
@@ -50,9 +50,25 @@ struct MarkdownFileLinkTests {
         #expect(run?.backgroundColor != nil)
     }
 
-    @Test("two values are equal when their identity is")
+    @Test("two values are equal when their identity and message are")
     func equality() {
-        #expect(links == MarkdownFileLinks(identity: "/work/app", resolve: { _ in nil }, open: { _ in }))
-        #expect(links != MarkdownFileLinks(identity: "/work/other", resolve: { _ in nil }, open: { _ in }))
+        #expect(links == MarkdownFileLinks(identity: "/work/app", resolve: { _ in nil }, open: { _, _ in }))
+        #expect(links != MarkdownFileLinks(identity: "/work/other", resolve: { _ in nil }, open: { _, _ in }))
+        var inReply = links
+        inReply.source = "row-4"
+        #expect(inReply != links)
+    }
+
+    @MainActor
+    @Test("a tap tells the action which message the text was drawn in")
+    func tapCarriesTheMessage() {
+        var tapped: [(String, String?)] = []
+        var links = MarkdownFileLinks(
+            identity: "/work/app", resolve: { _ in nil }, open: { target, source in tapped.append((target.path, source)) }
+        )
+        links.open(MarkdownFileTarget(path: "/a"))
+        links.source = "row-9"
+        links.open(MarkdownFileTarget(path: "/b"))
+        #expect(tapped.map(\.0) == ["/a", "/b"] && tapped.map(\.1) == [nil, "row-9"])
     }
 }

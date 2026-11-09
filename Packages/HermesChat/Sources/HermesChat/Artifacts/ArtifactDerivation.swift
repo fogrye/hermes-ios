@@ -38,6 +38,17 @@ public enum ArtifactDerivation {
         while path.count > 1, path.hasSuffix("/") { path.removeLast() }
         return path
     }
+
+    /// `raw` as an absolute host path: relative to the chat's folder, quotes gone; `nil` when it cannot be resolved (relative
+    /// without a folder, `~`). The one rule the derivation and the links that open a file share.
+    public static func resolvedPath(_ raw: String, cwd: String?) -> String? {
+        var value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let first = value.first, "\"'`".contains(first), value.last == first, value.count > 1 {
+            value = String(value.dropFirst().dropLast())
+        }
+        if value.hasPrefix("file://") { value = String(value.dropFirst("file://".count)) }
+        return PathDetector.resolve(value, cwd: cwd)
+    }
 }
 
 // MARK: - Builder
@@ -204,14 +215,7 @@ private struct Builder {
 
     /// `raw` as an absolute host path: relative to the chat's folder, quotes and a `:line` suffix gone; `nil` when it cannot be
     /// resolved (relative without a folder, `~`).
-    private func resolve(_ raw: String) -> String? {
-        var value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let first = value.first, "\"'`".contains(first), value.last == first, value.count > 1 {
-            value = String(value.dropFirst().dropLast())
-        }
-        if value.hasPrefix("file://") { value = String(value.dropFirst("file://".count)) }
-        return PathDetector.resolve(value, cwd: cwd)
-    }
+    private func resolve(_ raw: String) -> String? { ArtifactDerivation.resolvedPath(raw, cwd: cwd) }
 
     /// The absolute path a tool call reports for `raw`: the server's `resolved_path` / `files_modified` when one matches (it
     /// knows the real working folder), else `raw` resolved against the chat's folder.

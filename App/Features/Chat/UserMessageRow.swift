@@ -7,7 +7,7 @@ import SwiftUI
 struct UserMessageRow: View, Equatable {
     let message: UserMessage
     let images: MediaImageLoader
-    let onOpenImage: (MessageAttachment) -> Void
+    let onOpenAttachment: (MessageAttachment) -> Void
     let onRetry: () -> Void
     /// The action row under the bubble is open.
     var isExpanded = false
@@ -30,7 +30,7 @@ struct UserMessageRow: View, Equatable {
                     let side: CGFloat = imageAttachments.count == 1 ? 220 : 130
                     FlowLayout(spacing: Theme.Spacing.xs + 2, alignment: .trailing) {
                         ForEach(imageAttachments) { attachment in
-                            Button { onOpenImage(attachment) } label: {
+                            Button { onOpenAttachment(attachment) } label: {
                                 AttachmentThumbnail(attachment: attachment, images: images, maxSide: side)
                             }
                             .buttonStyle(.plain)
@@ -41,7 +41,7 @@ struct UserMessageRow: View, Equatable {
                     }
                 }
                 ForEach(fileAttachments) { attachment in
-                    FileAttachmentChip(attachment: attachment, images: images)
+                    FileAttachmentChip(attachment: attachment) { onOpenAttachment(attachment) }
                 }
                 if !message.text.isEmpty {
                     LinkedText(message.text)

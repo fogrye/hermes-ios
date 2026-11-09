@@ -2,19 +2,13 @@ import HermesCore
 import SwiftUI
 import UIKit
 
-/// What a file can be made to do: open in Quick Look, share, save to Files, copy its path. Every action that needs the bytes
+/// What a file can be made to do: share, save to Files, copy its path or its picture. Every action that needs the bytes
 /// downloads them first (the row shows the progress) and hands the temporary file to a system presenter.
 @MainActor
 struct FileActions {
     let store: FilesStore
     /// Reports a failure (a toast on the screen that asked).
     let fail: (String) -> Void
-
-    /// Taps on a file that Quick Look shows (pictures, PDFs, Office and iWork documents, audio, video).
-    func quickLook(_ entry: FileEntry) async {
-        guard let url = await fetch(entry) else { return }
-        QuickLookPresenter.present(url)
-    }
 
     func share(_ entry: FileEntry) async {
         guard let url = await fetch(entry) else { return }
@@ -36,6 +30,24 @@ struct FileActions {
         picker.delegate = cleaner
         objc_setAssociatedObject(picker, ExportCleaner.key, cleaner, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         top.present(picker, animated: true)
+    }
+
+    /// The picture on the pasteboard.
+    func copyImage(_ entry: FileEntry) async -> ToastMessage? {
+        guard let data = await imageData(entry) else { return nil }
+        return ImageActions.copy(data: data)
+    }
+
+    /// The picture in the photo library.
+    func saveImageToPhotos(_ entry: FileEntry) async -> ToastMessage? {
+        guard let data = await imageData(entry) else { return nil }
+        return await ImageActions.save(data: data)
+    }
+
+    private func imageData(_ entry: FileEntry) async -> Data? {
+        guard let url = await fetch(entry) else { return nil }
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        return await Task.detached { try? Data(contentsOf: url) }.value
     }
 
     func copyPath(_ entry: FileEntry) {

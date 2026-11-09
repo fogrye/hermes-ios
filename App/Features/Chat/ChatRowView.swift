@@ -5,7 +5,8 @@ import SwiftUI
 /// The intents the transcript rows can trigger (the rows never see the view model, so they re-render only on their own data).
 struct ChatRowActions {
     var toggle: (String) -> Void
-    var openImage: (MessageAttachment) -> Void
+    /// Opens a file a message carries (a picture or a chip) in the file viewer; told which message it is in.
+    var openAttachment: (MessageAttachment, String) -> Void
     var retryMessage: (String) -> Void
     var retryTurn: () -> Void
     var editMessage: (String) -> Void
@@ -64,7 +65,7 @@ struct ChatRowView: View, Equatable {
         switch row {
         case let .user(message):
             UserMessageRow(
-                message: message, images: actions.images, onOpenImage: actions.openImage,
+                message: message, images: actions.images, onOpenAttachment: { actions.openAttachment($0, message.id) },
                 onRetry: { actions.retryMessage(message.id) },
                 isExpanded: expansion.contains(RowPresentation.userActionsKey(message.id)),
                 onToggleActions: { actions.toggle(RowPresentation.userActionsKey(message.id)) },

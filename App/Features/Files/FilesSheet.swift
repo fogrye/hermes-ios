@@ -18,7 +18,7 @@ struct FilesSheet: View {
         self.store = store
         let navigator = FilesNavigator(root: store.knownStart(launch.start, profile: launch.profile))
         // A file whose folder was listed before opens in the first frame, on top of that folder.
-        if case let .file(path) = launch.start, let entry = store.cachedEntry(forPath: path), entry.kind.preview != .quickLook {
+        if case let .file(path) = launch.start, let entry = store.cachedEntry(forPath: path) {
             navigator.path = [entry.isDirectory ? .folder(entry.path) : .file(entry)]
         }
         _navigator = State(initialValue: navigator)
@@ -32,7 +32,7 @@ struct FilesSheet: View {
                 .navigationDestination(for: FilesNavigator.Route.self) { route in
                     switch route {
                     case let .folder(path): FolderView(path: path, store: store, isRoot: false)
-                    case let .file(entry): FileDetailView(entry: entry, store: store, profile: launch.profile)
+                    case let .file(entry): FileBrowserDetail(entry: entry, store: store, profile: launch.profile)
                     }
                 }
         }
@@ -61,8 +61,7 @@ struct FilesSheet: View {
         }
     }
 
-    /// Opens the folder of `path` and the file on top of it. A picture, PDF or other Quick Look file opens in Quick Look over
-    /// its folder; a file the folder does not hold says so.
+    /// Opens the folder of `path` and the file on top of it; a file the folder does not hold says so.
     private func showFile(at path: String) async {
         guard navigator.path.isEmpty else { return }
         startFailure = nil
@@ -75,11 +74,7 @@ struct FilesSheet: View {
                 if resolved.note == nil { navigator.toast = .info("\(FilePaths.name(of: path)) isn't in this folder.") }
                 return
             }
-            if entry.kind.preview == .quickLook {
-                await FileActions(store: store) { navigator.toast = .error($0) }.quickLook(entry)
-            } else {
-                withTransaction(Transaction(animation: nil)) { navigator.open(entry) }
-            }
+            withTransaction(Transaction(animation: nil)) { navigator.open(entry) }
         } catch is CancellationError {
             return
         } catch {

@@ -44,6 +44,7 @@ extension Artifact {
         case .produced: return "Made by a command"
         case .delivered: return "Delivered"
         case .attached: return "Attached"
+        case .referenced: return "File on the host"
         case .shown:
             let versions = events.filter { $0.content != nil }.count
             return versions > 1 ? "\(versions) versions" : kind == .page ? "Written in a reply" : "Shown in a reply"

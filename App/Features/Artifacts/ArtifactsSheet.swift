@@ -30,7 +30,7 @@ private struct ArtifactsSheetPresenter: ViewModifier {
     func body(content: Content) -> some View {
         content.sheet(item: $request, onDismiss: runPending) { request in
             ArtifactsSheet(
-                model: chat.makeArtifactsModel(turn: request.turn, files: filesStore), images: chat.images,
+                model: chat.makeArtifactsModel(turn: request.turn, files: filesStore),
                 profile: chat.target.profile, canMention: true, choose: { action in
                     pending = action
                     self.request = nil
@@ -54,7 +54,6 @@ private struct ArtifactsSheetPresenter: ViewModifier {
 /// what you attached; grouped by kind or by turn. A row opens the artifact's own page.
 struct ArtifactsSheet: View {
     @State private var model: ArtifactsModel
-    let images: MediaImageLoader
     let profile: String?
     let canMention: Bool
     let choose: (ArtifactsSheetAction) -> Void
@@ -68,13 +67,11 @@ struct ArtifactsSheet: View {
 
     init(
         model: ArtifactsModel,
-        images: MediaImageLoader,
         profile: String?,
         canMention: Bool,
         choose: @escaping (ArtifactsSheetAction) -> Void
     ) {
         _model = State(initialValue: model)
-        self.images = images
         self.profile = profile
         self.canMention = canMention
         self.choose = choose
@@ -91,7 +88,7 @@ struct ArtifactsSheet: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { toolbar }
                 .navigationDestination(for: String.self) { id in
-                    ArtifactDetailView(artifactID: id, model: model, images: images, profile: profile, operations: operations)
+                    ArtifactDetailView(artifactID: id, model: model, profile: profile, operations: operations)
                 }
         }
         .toast($toast)
@@ -245,15 +242,22 @@ struct ArtifactMenu: View {
     let state: ArtifactFileState?
     let operations: ArtifactOperations
     var version: ArtifactEvent?
+    /// Where "Show in Chat" goes when it is not the newest appearance (the point a link in the chat belongs to).
+    var anchor: ArtifactEvent?
 
     var body: some View {
-        Button(artifact.path == nil && artifact.url == nil ? "Copy" : "Copy Path", systemImage: "doc.on.doc") {
-            operations.copy(artifact, version: version)
+        if operations.localFile(artifact) == nil {
+            Button(artifact.path == nil && artifact.url == nil ? "Copy" : "Copy Path", systemImage: "doc.on.doc") {
+                operations.copy(artifact, version: version)
+            }
         }
         if artifact.path != nil, artifact.latestText != nil {
             Button("Copy Text", systemImage: "doc.on.clipboard") {
                 if let text = version?.content ?? artifact.latestText { UIPasteboard.general.string = text }
             }
+        }
+        if operations.isHostPicture(artifact) {
+            Button("Copy Image", systemImage: "photo.on.rectangle") { Task { await operations.copyImage(artifact, state: state) } }
         }
         Button("Share", systemImage: "square.and.arrow.up") { Task { await operations.share(artifact, state: state, version: version) } }
         if artifact.url == nil {
@@ -261,11 +265,19 @@ struct ArtifactMenu: View {
                 Task { await operations.saveToFiles(artifact, state: state, version: version) }
             }
         }
+        if operations.isHostPicture(artifact) {
+            Button("Save to Photos", systemImage: "square.and.arrow.down") {
+                Task { await operations.saveToPhotos(artifact, state: state) }
+            }
+        }
         Divider()
         if operations.canShowInFiles(artifact), let path = artifact.path {
             Button("Open in Files", systemImage: "folder") { operations.choose(.openInFiles(path: path)) }
         }
-        Button("Show in Chat", systemImage: "text.bubble") { operations.choose(.show(itemID: (version ?? artifact.latest).itemID)) }
+        let target = anchor ?? version ?? artifact.latest
+        if operations.canShowInChat, !target.itemID.isEmpty {
+            Button("Show in Chat", systemImage: "text.bubble") { operations.choose(.show(itemID: target.itemID)) }
+        }
         if operations.canMention(artifact), let path = artifact.path {
             Button("Mention in Chat", systemImage: "at") { operations.choose(.mention(path: path)) }
         }

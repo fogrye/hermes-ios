@@ -83,14 +83,18 @@ struct WorkspaceBlendTests {
         #expect(ChatFileLinker.target(forCode: "src/main.py", folder: nil) == nil, "a relative path needs a folder")
         #expect(ChatFileLinker.target(forCode: "/etc/app.conf", folder: nil)?.path == "/etc/app.conf")
         #expect(ChatFileLinker.target(forCode: "/etc/hosts", folder: nil) == nil, "no extension, outside any folder")
-        let linker = ChatFileLinker(folder: folder) { _ in }
+        let none: @MainActor (MarkdownFileTarget, String?) -> Void = { _, _ in }
+        let linker = ChatFileLinker(
+            folder: folder, linksPaths: true, open: none, openAttachment: { _, _ in }, openMedia: { _, _ in }
+        )
         #expect(linker.target(for: ToolFile(path: ".", isFolder: true))?.path == "/work/beacon")
         #expect(linker.target(for: ToolFile(path: "../x.md", isChange: true))?.path == "/work/x.md")
-        let target = MarkdownFileTarget(path: "/work/beacon/a.py")
-        let launch = ChatFileLinker.launch(for: target, profile: "scout", folder: folder)
-        #expect(launch.start == .file("/work/beacon/a.py") && launch.profile == "scout" && launch.workingFolder == folder)
-        let folderTarget = MarkdownFileTarget(path: "/work", isFolder: true)
-        #expect(ChatFileLinker.launch(for: folderTarget, profile: nil, folder: nil).start == .folder("/work"))
+        let unlinked = ChatFileLinker(
+            folder: folder, linksPaths: false, open: none, openAttachment: { _, _ in }, openMedia: { _, _ in }
+        )
+        #expect(unlinked.target(forCode: "src/main.py") == nil && unlinked.markdown == nil, "no file browsing: paths stay code")
+        #expect(unlinked.target(for: ToolFile(path: "a.py")) == nil)
+        #expect(linker.markdown != nil && linker != unlinked)
     }
 
     @Test("the pill cuts long names and keeps short ones")

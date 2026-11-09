@@ -96,30 +96,45 @@ final class ArtifactsModel {
     @ObservationIgnored private var checking = false
     /// The derivation of the index that `set` is (so a derivation made elsewhere is taken over).
     @ObservationIgnored private var shownStamp: ArtifactsInput.Stamp?
+    /// The one file this model is for when it backs the viewer that a link in the chat (or the file browser) opens.
+    let focus: Focus?
 
     nonisolated static let groupingKey = "artifacts.grouping"
     /// A check of the files younger than this is not repeated when the sheet comes back.
     nonisolated static let checkInterval: TimeInterval = 10
     /// Folders listed at once.
     nonisolated static let checkConcurrency = 3
+    /// The file a viewer shows. `artifact` is the chat's own when `isListed`, else a page built for a plain file; `local` is
+    /// the device's copy of a file that has no host path yet (an attachment just sent).
+    struct Focus: Equatable {
+        var artifact: Artifact
+        var isListed: Bool
+        var local: URL?
+        /// The file as the folder listing the viewer was opened from has it (size and time known in the first frame).
+        var entry: FileEntry?
+    }
 
     init(
         index: ArtifactsIndex,
         turn: Int? = nil,
         files: FilesStore?,
+        focus: Focus? = nil,
         defaults: UserDefaults = .standard,
         now: @escaping () -> Date = Date.init,
         input: @escaping @MainActor () -> ArtifactsInput
     ) {
         self.index = index
         self.files = files
+        self.focus = focus
         self.defaults = defaults
         self.now = now
         self.input = input
         turnFilter = turn
         set = index.set
         shownStamp = index.stamp
-        states = index.states
+        var known = index.states
+        if let focus, let entry = focus.entry { known[focus.artifact.id] = ArtifactFileState(freshness: .unknown, entry: entry) }
+        states = known
         isLoaded = index.stamp != nil
         grouping = defaults.string(forKey: Self.groupingKey).flatMap(Grouping.init(rawValue:)) ?? .kind
     }
@@ -139,9 +154,16 @@ final class ArtifactsModel {
         return set.turns[turn]?.title
     }
 
-    func artifact(id: String) -> Artifact? { set.artifact(id: id) }
+    func artifact(id: String) -> Artifact? {
+        set.artifact(id: id) ?? focus.flatMap { $0.artifact.id == id ? $0.artifact : nil }
+    }
 
     func state(of artifact: Artifact) -> ArtifactFileState? { states[artifact.id] }
+
+    /// The device's copy of a file that has no host path yet (an attachment just sent), by artifact.
+    func localFile(of artifact: Artifact) -> URL? {
+        focus.flatMap { $0.artifact.id == artifact.id ? $0.local : nil }
+    }
 
     /// The list: by kind in the fixed section order, or by turn (newest first, each row describing what that turn did).
     var sections: [Section] {
@@ -182,10 +204,12 @@ final class ArtifactsModel {
     /// Asks the host which of the files are still there and unchanged, one folder listing for every folder that holds some.
     func checkFiles() async {
         guard let files, !checking else { return }
-        if let checked = index.checkedAt, now().timeIntervalSince(checked) < Self.checkInterval { return }
+        // A viewer checks its own file every time it opens: one folder, and the answer is wanted fresh.
+        if focus == nil, let checked = index.checkedAt, now().timeIntervalSince(checked) < Self.checkInterval { return }
         checking = true
         defer { checking = false }
-        let wanted = set.artifacts.filter { $0.path != nil }
+        let wanted = focus.map { $0.local == nil ? [$0.artifact] : [] } ?? set.artifacts.filter { $0.path != nil }
+        guard wanted.allSatisfy({ $0.path != nil }) else { return }
         let byFolder = Dictionary(grouping: wanted) { FilePaths.parent(of: $0.path ?? "") ?? "/" }
         var found: [String: ArtifactFileState] = [:]
         let folders = Array(byFolder.keys.sorted().prefix(40))
@@ -223,8 +247,15 @@ final class ArtifactsModel {
         // A folder that could not be asked keeps the last answer: only what was answered replaces it.
         var merged = index.states.filter { set.artifact(id: $0.key) != nil }
         for (id, state) in found { merged[id] = state }
-        index.states = merged
-        index.checkedAt = now()
+        if focus == nil {
+            index.states = merged
+            index.checkedAt = now()
+        } else if let focus, focus.isListed {
+            index.states = merged
+        } else if let focus, let state = found[focus.artifact.id] {
+            // A plain file's state belongs to this viewer only: the chat's list does not hold it.
+            merged[focus.artifact.id] = state
+        }
         if merged != states { states = merged }
     }
 }

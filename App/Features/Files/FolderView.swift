@@ -219,16 +219,7 @@ struct FolderView: View {
             session.mention(entry)
             return
         }
-        switch entry.kind.preview {
-        case .quickLook:
-            if session.store.isDownloading(entry.path) {
-                session.store.cancelDownload(entry.path)
-            } else {
-                Task { await actions?.quickLook(entry) }
-            }
-        case .text, .downloadOnly, .none:
-            session.navigator.open(entry)
-        }
+        session.navigator.open(entry)
     }
 
     private func create() async {

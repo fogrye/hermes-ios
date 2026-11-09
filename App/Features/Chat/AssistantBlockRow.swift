@@ -8,6 +8,8 @@ import SwiftUI
 struct AssistantBlockRow: View, Equatable {
     /// `nil` for a reply that has no text yet: it takes no height.
     let block: MarkdownBlock?
+    /// The reply this block belongs to: a file it names or delivers opens at the version of this turn.
+    let messageID: String
     /// The reply is still receiving text: its blocks are not selectable (they change under the selection).
     let isStreaming: Bool
     /// The reply's final block: while the reply streams, its code fence may still be open.
@@ -16,6 +18,7 @@ struct AssistantBlockRow: View, Equatable {
     var body: some View {
         if let block {
             MarkdownBlockRow(block: block, selectable: !isStreaming, endsText: isLast)
+                .transformEnvironment(\.markdownFiles) { $0?.source = messageID }
                 .accessibilityIdentifier("chat.message.assistant")
         } else {
             Color.clear.frame(maxWidth: .infinity, maxHeight: 0)
