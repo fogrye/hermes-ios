@@ -418,10 +418,16 @@ extension ChatViewModel {
     // MARK: Branching
 
     /// "Branch" under the newest reply (and `/branch`): a new chat that shares this one's history so far; it opens on top of this one.
+    /// The child's transcript is fetched before the push and stored in the cache, so the pushed screen shows its history in
+    /// its first frame (not a skeleton that the history replaces a moment later); a failed read just opens it the slow way.
     func branchChat(messageCount: Int? = nil) async {
         do {
             let live = try await ensureSession()
             let branched = try await gateway.branch(runtimeID: live.runtimeID, messageCount: messageCount)
+            if let rows = try? await dashboard.messages(sessionID: branched.storedID, profile: target.profile) {
+                let projection = await HistoryProjector.project(rows)
+                context.transcripts.store(rows, projection: projection, for: SessionKey(id: branched.storedID, profile: target.profile))
+            }
             let summary = SessionSummary(
                 id: branched.storedID, title: branched.title.isEmpty ? nil : branched.title, messageCount: branched.messageCount,
                 profile: target.profile, forkParentID: branched.parentID ?? storedSessionID

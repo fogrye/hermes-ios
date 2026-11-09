@@ -228,15 +228,24 @@ final class ChatViewModel {
     /// Older rows are held back (see `TranscriptWindow`); scrolling up pages them in.
     var hasEarlierRows: Bool { presentation.hasEarlier(display) }
 
-    /// The status line (shimmering "Thinking" + timer) shows while a turn runs and nothing else shows progress.
+    /// The status line (shimmering "Thinking" + timer) shows while a turn runs and nothing else shows progress. A rewound
+    /// message (regenerate, edit) shows it from the same update as the message itself: the old reply goes, the new turn's
+    /// status takes its place, and the end of the chat does not move when the server's first event arrives a moment later.
     var showsStatusLine: Bool {
-        guard transcript.isRunning, transcript.pendingRequests.isEmpty else { return false }
+        guard transcript.pendingRequests.isEmpty else { return false }
+        guard transcript.isRunning else { return awaitsRewoundTurn }
         switch transcript.items.last {
         case let .reasoning(block)? where block.isStreaming && preferences.showReasoning: return false
         case let .tool(tool)? where tool.status == .running && preferences.showToolActivity: return false
         case let .assistant(message)? where message.isStreaming && !message.text.isEmpty: return false
         default: return true
         }
+    }
+
+    /// A rewind is in flight and its message is the newest row: the turn it starts has not been announced yet.
+    var awaitsRewoundTurn: Bool {
+        guard controls.isRewinding, case let .user(message)? = transcript.items.last else { return false }
+        return message.delivery == .sending
     }
 
     var statusLabel: String {

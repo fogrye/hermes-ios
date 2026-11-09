@@ -412,6 +412,24 @@ struct ChatPowerFlowTests {
         #expect(h.model.transcript.assistantTexts == ["Apple and pear."], "the old reply is gone")
     }
 
+    @Test("a regenerated turn shows its status line together with the new message, not when the server announces the turn")
+    func regenerateShowsStatusAtOnce() async {
+        let gate = AsyncGate()
+        let h = await harness(history: twoTurns()) { gateway in
+            gateway.chat.update { $0.rewindGate = gate }
+        }
+        defer { h.stop() }
+        #expect(!h.model.showsStatusLine, "an idle chat shows none")
+        h.model.requestRegenerate(fromItem: "row-4")
+        #expect(await h.waitForCall("rewind("))
+        #expect(h.model.transcript.userTexts == ["List two fruits", "second"])
+        #expect(h.model.transcript.assistantTexts == ["Apple and pear."], "the old reply is already gone")
+        #expect(h.model.showsStatusLine, "its place is taken by the status line at once")
+        gate.open()
+        #expect(await eventually { !h.model.controls.isRewinding })
+        #expect(h.model.showsStatusLine, "and it stays through the acknowledgement")
+    }
+
     @Test("a refused rewind restores the transcript and says why")
     func rewindRefused() async {
         let h = await harness(history: twoTurns()) { gateway in
@@ -483,6 +501,21 @@ struct ChatPowerFlowTests {
         #expect(summary.forkParentID == h.model.storedSessionID, "the child knows where it was branched from")
         #expect(summary.forkParentID != nil)
         #expect(h.gateway.calls.contains("branch(rt-s1,nil)"))
+    }
+
+    @Test("the child chat's history is in the cache before it is pushed, so its first frame shows it")
+    func branchHistoryIsCachedBeforeThePush() async {
+        let h = await harness(history: twoTurns())
+        defer { h.stop() }
+        let key = SessionKey(id: "stored-branch", profile: nil)
+        #expect(h.context.transcripts.history(for: key) == nil)
+        await h.model.branchChat()
+        guard case .push? = h.model.controls.navigation else {
+            Issue.record("a push was expected")
+            return
+        }
+        #expect(h.dashboard.calls.contains("messages(stored-branch)"))
+        #expect(h.context.transcripts.history(for: key)?.rows.count == twoTurns().count)
     }
 
     @Test("meter: the breakdown wins once it knows the window; usage events fill in until then")

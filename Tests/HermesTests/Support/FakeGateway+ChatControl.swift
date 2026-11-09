@@ -7,6 +7,8 @@ final class FakeChatControl: Sendable {
     struct State {
         var correction: CorrectionStatus = .queued
         var rewindResult: Result<SubmitReceipt, any Error> = .success(SubmitReceipt(status: .streaming, userRowID: 99))
+        /// While set, a rewinding submit suspends (after recording the call) until the gate opens.
+        var rewindGate: AsyncGate?
         var undoRemoved = 2
         var compression = CompressionResult(noop: true, headline: "No changes")
         var breakdown = ContextBreakdown(categories: [], contextUsed: 0, contextMax: 0, contextPercent: 0, isEstimate: false)
@@ -43,6 +45,7 @@ extension FakeGateway {
 
     func submit(runtimeID: String, text: String, truncating truncation: Truncation) async throws -> SubmitReceipt {
         note("rewind(\(runtimeID),\(truncation.rowID),\(truncation.confirmedDeep),\(text))")
+        if let gate = chat.state.withLock({ $0.rewindGate }) { await gate.wait() }
         return try chat.state.withLock { state in
             state.truncations.append(truncation)
             return try state.rewindResult.get()

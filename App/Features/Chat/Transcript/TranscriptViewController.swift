@@ -47,7 +47,6 @@ struct TranscriptInput {
 final class TranscriptViewController: UIViewController, UICollectionViewDelegate {
     /// How many screens above the first visible row the next page of older rows is requested.
     private static let prefetchScreens: CGFloat = 3
-    private static let prependCooldown = Duration.milliseconds(500)
     /// Space between the navigation bar and the user message a send lands at the top.
     private static let anchorGap = Theme.Spacing.s
     /// Space kept between the end of the content and the composer.
@@ -88,9 +87,10 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
     private var isAnimatingScroll = false
     private var isNearTop = false
     private var pagingSince: ContinuousClock.Instant?
-    private var cooldownUntil = ContinuousClock.Instant.now
     private var animateNextUpdate = false
     private var inRefresh = false
+    /// A snapshot is being applied (the offset is not yet where the update puts it).
+    private var isApplying = false
     /// Counts disclosure animations: only the last one to finish puts the layout's reach back.
     private var disclosureToken = 0
 
@@ -280,7 +280,8 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
 
         // The layout must be consistent with the data source before the data source changes.
         collectionView.layoutIfNeeded()
-        let motion = animated ? disclosureMotion(old: oldIDs, new: newIDs, changed: changed, removal: removal) : DisclosureMotion()
+        var motion = animated ? disclosureMotion(old: oldIDs, new: newIDs, changed: changed, removal: removal) : DisclosureMotion()
+        if !animated, structural, didInitialPin { motion.joining = measuredJoiningRows(old: oldIDs, new: newIDs) }
         // While the end is followed it is the end that stays put (the offset follows the content in the same animation);
         // otherwise it is what the reader sees.
         let anchor = structural || (animated && !state.isFollowing) ? captureAnchor() : nil
@@ -296,7 +297,12 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
         }
         snapshot.reconfigureItems(reconfiguringAll ? newIDs : changed)
         ids = newIDs
+        let prepends = structural && newIDs.first != oldIDs.first
         let commit: () -> Void = { [self] in
+            // The offset is only put right at the end of this: a page must not be requested from the one it is half-way to.
+            isApplying = true
+            defer { isApplying = false; layout.releaseHold() }
+            if prepends, let anchor { layout.hold(anchor.id, atScreenY: anchor.screenY) }
             if !motion.changing.isEmpty { layout.setHeights(motion.changing) }
             dataSource.apply(snapshot, animatingDifferences: animated)
             collectionView.layoutIfNeeded()
@@ -342,11 +348,18 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
     }
 
     /// Puts the offset right so that the anchor item is at the same screen y as before (a prepend of older rows, a row
-    /// above that changed height).
+    /// above that changed height). A view that is being dragged or is decelerating is moved through the layout
+    /// (`contentOffsetAdjustment`, what self-sizing cells use), which keeps the momentum; setting the offset would end it.
     private func restore(_ anchor: Anchor?) {
         guard let anchor, let frame = layout.frame(of: anchor.id), collectionView.contentSize.height > viewportHeight else { return }
         let target = min(frame.minY - anchor.screenY, maxOffset)
-        if abs(target - collectionView.contentOffset.y) > ChatFollowRule.settled { collectionView.contentOffset.y = target }
+        let delta = target - collectionView.contentOffset.y
+        guard abs(delta) > ChatFollowRule.settled else { return }
+        if collectionView.isDragging || collectionView.isDecelerating {
+            layout.shiftOffset(by: delta)
+        } else {
+            collectionView.contentOffset.y = target
+        }
     }
 
     // MARK: Events from the chat screen
@@ -532,6 +545,7 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
         defer { inRefresh = false }
         let e = extent
         isNearTop = e.offset < e.container * Self.prefetchScreens
+        loadEarlierIfNeeded()
         landIfReached(e)
         refreshBelow(distance: e.distance)
         repinIfFollowing()
@@ -575,21 +589,16 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
 
     // MARK: Paging in older rows
 
-    /// Requests the next page of older rows while the reader is still screens away from the top. Only at rest: the content
-    /// grows above the viewport, and putting the offset right while a fling is in progress would stop its momentum. The page
-    /// arrives as an update, which keeps what the reader looks at at the same screen y (`restore`).
+    /// Requests the next page of older rows while the reader is still screens away from the top, also in the middle of a
+    /// fling: a page that only came at rest would let a back-to-back fling run into the top of the loaded rows and bounce.
+    /// The page arrives as an update, which keeps what the reader looks at at the same screen y (`restore`); while the view
+    /// is moving that goes through the layout (`TranscriptLayout.shiftOffset`), which keeps the momentum.
     private func loadEarlierIfNeeded() {
-        guard hasEarlier, isNearTop, hasScrolled, phase == .idle, .now >= cooldownUntil else { return }
+        guard hasEarlier, isNearTop, hasScrolled, !isApplying else { return }
         if let since = pagingSince, .now - since < .seconds(2) { return }
         apply(.pagedEarlier)
         pagingSince = .now
         showEarlier()
-        // The next page (if the reader is still near the top) waits for the corrected layout to settle.
-        cooldownUntil = .now + Self.prependCooldown
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(for: Self.prependCooldown + .milliseconds(50))
-            self?.loadEarlierIfNeeded()
-        }
     }
 
     // MARK: UIScrollViewDelegate
@@ -680,6 +689,9 @@ final class TranscriptCollectionCell: UICollectionViewCell {
 extension TranscriptViewController {
     // MARK: Disclosure motion
 
+    /// How many joining rows an update measures ahead (`measuredJoiningRows`).
+    private static let measuredJoinLimit = 6
+
     /// What a disclosure (or a row that appears or leaves by a tap) changes, measured before anything moves.
     private struct DisclosureMotion {
         /// Rows on screen whose height is about to change, with the height their cell will measure to.
@@ -714,8 +726,26 @@ extension TranscriptViewController {
         return motion
     }
 
-    /// Runs `commit` in a spring with no bounce (SwiftUI's `.smooth`, which the rows' own content animates with), after
-    /// making the rows that are about to slide in exist at their old places and keeping the ones that slide out.
+    /// The measured heights of the few cheap rows (a message, a tool or reasoning header, the status line: not Markdown
+    /// blocks, which stream in by the dozen) that join a transcript in an update that is not animated. A row that joined at
+    /// the estimate would be measured a pass later and move everything below it, or the followed end, by the difference
+    /// (the end of a regenerated chat moved by the height of the status line).
+    private func measuredJoiningRows(old: [String], new: [String]) -> [String: CGFloat] {
+        let existing = Set(old)
+        let joining = new.filter { !existing.contains($0) }
+        guard !joining.isEmpty, joining.count <= Self.measuredJoinLimit else { return [:] }
+        var heights: [String: CGFloat] = [:]
+        for id in joining {
+            guard let item = items[id] else { continue }
+            if case .block = item.content { return [:] }
+            if let height = measuredHeight(of: id) { heights[id] = height }
+        }
+        return heights
+    }
+
+    /// Runs `commit` in a spring with no bounce (SwiftUI's `.smooth`, which the rows' own content animates with). Rows that
+    /// come into view because of it start at their old places (`TranscriptLayout.initialLayoutAttributesForAppearingItem`),
+    /// and the ones that slide out stay until they got there (`overscan`).
     private func runDisclosure(_ motion: DisclosureMotion, commit: @escaping () -> Void) {
         disclosureToken &+= 1
         let token = disclosureToken
@@ -726,10 +756,10 @@ extension TranscriptViewController {
             cell.clipsToBounds = true
             cell.contentView.clipsToBounds = true
         }
+        layout.beginMotion()
         if motion.slide > 0 {
             layout.overscan = motion.slide + 1
             layout.invalidateLayout()
-            UIView.performWithoutAnimation { collectionView.layoutIfNeeded() }
         }
         UIView.animate(
             springDuration: Self.animatedToggle, bounce: 0, initialSpringVelocity: 0, delay: 0, options: [.allowUserInteraction],
@@ -739,7 +769,9 @@ extension TranscriptViewController {
                     cell.clipsToBounds = false
                     cell.contentView.clipsToBounds = false
                 }
-                guard let self, token == disclosureToken, layout.overscan != 0 else { return }
+                guard let self, token == disclosureToken else { return }
+                layout.endMotion()
+                guard layout.overscan != 0 else { return }
                 layout.overscan = 0
                 layout.invalidateLayout()
             }

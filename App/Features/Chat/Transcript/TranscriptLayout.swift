@@ -28,6 +28,9 @@ final class TranscriptLayout: UICollectionViewLayout {
     /// below slide by the row's change: the ones that slide in from out of sight must already exist at their old place,
     /// and the ones that slide out must not be taken away before they got there.
     var overscan: CGFloat = 0
+    /// The metrics as they were before the disclosure being animated (nil otherwise): a row that comes into view because of
+    /// the update starts from where it was, so rows that slide up from below the screen do so instead of appearing in place.
+    private var previous: TranscriptMetrics?
 
     init(topPadding: CGFloat, bottomPadding: CGFloat, pixel: CGFloat) {
         metrics = TranscriptMetrics(topPadding: topPadding, bottomPadding: bottomPadding, pixel: pixel)
@@ -185,8 +188,41 @@ final class TranscriptLayout: UICollectionViewLayout {
         return above ? delta : 0
     }
 
+    /// The item that has to stay at `screenY` (relative to the visible top) through the next batch update (a prepend of older
+    /// rows). UIKit asks for the offset the update ends at (`targetContentOffset(forProposedContentOffset:)`) before it places
+    /// any cell, so the cells are placed once, where they belong.
+    private var held: (id: String, screenY: CGFloat)?
+
+    func hold(_ id: String, atScreenY screenY: CGFloat) { held = (id, screenY) }
+
+    func releaseHold() { held = nil }
+
     override func targetContentOffset(forProposedContentOffset proposedContentOffset: CGPoint) -> CGPoint {
-        proposedContentOffset
+        guard let held, let frame = frame(of: held.id) else { return proposedContentOffset }
+        return CGPoint(x: proposedContentOffset.x, y: frame.minY - held.screenY)
+    }
+
+    /// Moves the view's offset by `delta` the way a self-sizing cell does (the invalidation's `contentOffsetAdjustment`):
+    /// unlike setting `contentOffset` it does not end a fling that is under way.
+    func shiftOffset(by delta: CGFloat) {
+        let context = UICollectionViewLayoutInvalidationContext()
+        context.contentOffsetAdjustment = CGPoint(x: 0, y: delta)
+        invalidateLayout(with: context)
+        collectionView?.layoutIfNeeded()
+    }
+
+    func beginMotion() { previous = metrics }
+
+    func endMotion() { previous = nil }
+
+    /// A row that comes into view with a disclosure starts at its old place (below or above the screen) and slides to its new
+    /// one with the rows around it.
+    override func initialLayoutAttributesForAppearingItem(at itemIndexPath: IndexPath) -> UICollectionViewLayoutAttributes? {
+        guard let previous, itemIndexPath.item < metrics.count, let old = previous.index(of: metrics.ids[itemIndexPath.item]),
+              let attributes = layoutAttributesForItem(at: itemIndexPath)?.copy() as? UICollectionViewLayoutAttributes
+        else { return super.initialLayoutAttributesForAppearingItem(at: itemIndexPath) }
+        attributes.frame.origin.y = leading + previous.top(at: old)
+        return attributes
     }
 
     /// A row that leaves (an answered request card) fades out where it was; the default is to vanish at once.
