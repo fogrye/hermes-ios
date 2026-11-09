@@ -11,6 +11,12 @@ struct RoomView: View {
     @State private var showsDetails = false
     @FocusState private var composerFocused: Bool
 
+    /// The system draws the top effect per OS (soft on iOS 26, frosted on iOS 27). iOS 27 draws no bottom effect for the
+    /// safe-area-bar composer under `.automatic`, so it keeps the soft fade there.
+    private static var bottomEdgeStyle: ScrollEdgeEffectStyle {
+        if #available(iOS 27, *) { .soft } else { .automatic }
+    }
+
     var body: some View {
         Group {
             if model.isGone {
@@ -73,7 +79,8 @@ struct RoomView: View {
         .defaultScrollAnchor(.bottom)
         .scrollDismissesKeyboard(.interactively)
         .accessibilityIdentifier("room.transcript")
-        .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
+        .scrollEdgeEffectStyle(.automatic, for: .top)
+        .scrollEdgeEffectStyle(Self.bottomEdgeStyle, for: .bottom)
         .safeAreaBar(edge: .bottom, spacing: 0) { RoomComposer(model: model, focused: $composerFocused) }
     }
 

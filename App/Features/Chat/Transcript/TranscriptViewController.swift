@@ -125,8 +125,9 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
         collection.allowsSelection = false
         collection.delegate = self
         collection.accessibilityIdentifier = "chat.transcript"
-        collection.topEdgeEffect.style = .soft
-        collection.bottomEdgeEffect.style = .soft
+        // Edge effects stay `.automatic` (the system's own per OS: soft on iOS 26, frosted on iOS 27). The composer is a
+        // SwiftUI safe-area bar over this collection and iOS 27 draws no bottom effect for it, so there it is `.soft`.
+        if #available(iOS 27, *) { collection.bottomEdgeEffect.style = .soft }
         collection.willLayout = { [weak self] in self?.collectionWillLayout() }
         collection.didLayout = { [weak self] in self?.collectionDidLayout() }
         collection.safeAreaChanged = { [weak self] in self?.applyContentInset() }
