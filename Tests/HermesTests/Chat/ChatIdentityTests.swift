@@ -233,21 +233,6 @@ struct ChatIdentityTests {
         #expect(AttachmentThumbnail.boxSize(aspect: .zero, maxSide: 220) == CGSize(width: 220, height: 220))
     }
 
-    @Test("distance from the bottom accounts for the composer inset and is zero at the end")
-    func distanceFromBottom() {
-        func geometry(offsetY: CGFloat, content: CGFloat = 2000) -> ScrollGeometry {
-            ScrollGeometry(
-                contentOffset: CGPoint(x: 0, y: offsetY), contentSize: CGSize(width: 400, height: content),
-                contentInsets: EdgeInsets(top: 0, leading: 0, bottom: 90, trailing: 0), containerSize: CGSize(width: 400, height: 800)
-            )
-        }
-        // Resting at the end: the scroll view's offset is content + inset - container.
-        let atEnd = ScrollExtent.distanceFromBottom(geometry(offsetY: 2000 + 90 - 800))
-        let above = ScrollExtent.distanceFromBottom(geometry(offsetY: 2000 + 90 - 800 - 150))
-        #expect(abs(atEnd) < 0.001)
-        #expect(abs(above - 150) < 0.001)
-    }
-
     @Test("the image cache charges decoded bytes and is bounded")
     func imageCacheCost() {
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: 100, height: 50))

@@ -1,0 +1,80 @@
+import Foundation
+import HermesChat
+import HermesMarkdown
+import HermesMarkdownUI
+
+/// What one cell of the transcript shows: the entry (a chat row or one Markdown block of a reply) together with the state its
+/// view reads, so two items are equal exactly when their cells would draw the same. The controller diffs these to reconfigure
+/// only the cells whose item changed.
+nonisolated struct TranscriptCellItem: Identifiable, Equatable {
+    enum Content: Equatable {
+        case row(
+            ChatRow, expansion: Set<String>, isAnswering: Bool, offersRetry: Bool, animatesIn: Bool, canRewind: Bool
+        )
+        /// A Markdown block of reply `messageID` (`nil` for a reply with no text yet); `fadesIn`: the reply's first block
+        /// of a reply that arrived after the chat was loaded.
+        case block(messageID: String, block: MarkdownBlock?, isStreaming: Bool, isLast: Bool, fadesIn: Bool)
+        /// The shimmering "Thinking" line under the newest row.
+        case status(text: String, startedAt: Date?)
+    }
+
+    let id: String
+    /// Space above the item (the lazy rows of old carried it the same way: blocks of one reply sit closer together).
+    let gap: CGFloat
+    let content: Content
+
+    nonisolated static let statusID = "transcript.status"
+}
+
+nonisolated struct TranscriptStatus: Equatable {
+    var text: String
+    var startedAt: Date?
+}
+
+extension TranscriptCellItem {
+    /// The items of `entries`, in order, plus the status line when there is one.
+    static func items(
+        entries: [TranscriptEntry],
+        presentation: RowPresentation,
+        answeringIDs: Set<String>,
+        retryID: String?,
+        canRewind: Bool,
+        status: TranscriptStatus?
+    ) -> [Self] {
+        var items: [Self] = []
+        items.reserveCapacity(entries.count + 1)
+        let fresh = presentation.freshIDs
+        for entry in entries {
+            switch entry.content {
+            case let .row(row):
+                let isAnswering: Bool = if !answeringIDs.isEmpty, case let .request(request) = row {
+                    answeringIDs.contains(request.id)
+                } else {
+                    false
+                }
+                items.append(Self(
+                    id: entry.id, gap: entry.gap,
+                    content: .row(
+                        row, expansion: presentation.expansion(of: row), isAnswering: isAnswering,
+                        offersRetry: row.id == retryID, animatesIn: fresh.contains(row.id), canRewind: canRewind
+                    )
+                ))
+            case let .block(messageID, _, block, isStreaming, isLast):
+                items.append(Self(
+                    id: entry.id, gap: entry.gap,
+                    content: .block(
+                        messageID: messageID, block: block, isStreaming: isStreaming, isLast: isLast,
+                        fadesIn: entry.isReplyStart && fresh.contains(messageID)
+                    )
+                ))
+            }
+        }
+        if let status {
+            items.append(Self(
+                id: statusID, gap: items.isEmpty ? 0 : TranscriptEntry.rowGap,
+                content: .status(text: status.text, startedAt: status.startedAt)
+            ))
+        }
+        return items
+    }
+}

@@ -1,0 +1,75 @@
+import HermesChat
+import HermesCore
+import HermesMarkdownUI
+import SwiftUI
+
+/// The environment values the transcript's rows read. A hosting cell does not inherit the SwiftUI environment of the
+/// screen, so the chat screen hands these over and every cell sets them again. Equal when nothing a row would draw
+/// differently changed (the files linker and the Markdown file links compare by folder, the closures follow the model
+/// weakly), so a screen that is re-evaluated does not reconfigure every cell.
+///
+/// Like everything put into an environment this must not capture the screen or its model: only bindings, values and weak
+/// references.
+struct TranscriptEnvironment: Equatable {
+    var openURL: OpenURLAction
+    var showToast: ShowToastAction
+    var markdownMedia: (any MarkdownMediaProviding)?
+    var markdownFiles: MarkdownFileLinks?
+    var chatFiles: ChatFileLinker?
+    var canvasResolver: CanvasResolver?
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.markdownMedia === rhs.markdownMedia && lhs.markdownFiles == rhs.markdownFiles && lhs.chatFiles == rhs.chatFiles
+            && lhs.canvasResolver === rhs.canvasResolver
+    }
+}
+
+extension View {
+    func transcriptEnvironment(_ environment: TranscriptEnvironment) -> some View {
+        self
+            .environment(\.openURL, environment.openURL)
+            .environment(\.showToast, environment.showToast)
+            .environment(\.markdownMedia, environment.markdownMedia)
+            .environment(\.markdownFiles, environment.markdownFiles)
+            .environment(\.chatFiles, environment.chatFiles)
+            .environment(\.canvasResolver, environment.canvasResolver)
+    }
+}
+
+/// The view of one transcript cell (what the old lazy stack drew for one entry): a chat row, one Markdown block of a reply,
+/// or the status line. It sees only its item and the row actions, never the view model.
+struct TranscriptCellContent: View {
+    let item: TranscriptCellItem
+    let actions: ChatRowActions
+    /// A tap on any block of a reply shows or hides the actions under it.
+    let toggleTurn: (String) -> Void
+
+    var body: some View {
+        content
+            .padding(.top, item.gap)
+            .padding(.horizontal, Theme.Spacing.l)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch item.content {
+        case let .row(row, expansion, isAnswering, offersRetry, animatesIn, canRewind):
+            ChatRowView(
+                row: row, expansion: expansion, isAnswering: isAnswering, offersRetry: offersRetry, animatesIn: animatesIn,
+                canRewind: canRewind, actions: actions
+            )
+            .equatable()
+        case let .block(messageID, block, isStreaming, isLast, fadesIn):
+            // The reply fades in with its first block; the blocks that follow while it streams just grow it.
+            AssistantBlockRow(block: block, messageID: messageID, isStreaming: isStreaming, isLast: isLast)
+                .equatable()
+                .contentShape(.rect)
+                .onTapGesture { toggleTurn("turn-\(messageID)") }
+                .fadesIn(active: fadesIn)
+        case let .status(text, startedAt):
+            StatusLine(text: text, startedAt: startedAt)
+                .fadesIn()
+        }
+    }
+}

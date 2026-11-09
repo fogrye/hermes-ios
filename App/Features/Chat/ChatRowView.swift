@@ -18,8 +18,6 @@ struct ChatRowActions {
     var showArtifacts: (Int) -> Void
     var retrySide: (String) -> Void
     var answerClarify: (ClarifyRequest, [String: String]?) -> Void
-    /// The message a send is landing reports where its top is, in transcript content coordinates.
-    var landingTopChanged: (CGFloat) -> Void
     let images: MediaImageLoader
 }
 
@@ -34,30 +32,17 @@ struct ChatRowView: View, Equatable {
     let offersRetry: Bool
     /// The row appeared after the chat was loaded: it fades in.
     let animatesIn: Bool
-    /// A send is landing this message at the top of the viewport: it reports its position.
-    let isLanding: Bool
     /// The chat is idle and loaded: Edit & Resend and Regenerate are on offer.
     let canRewind: Bool
     let actions: ChatRowActions
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.row == rhs.row && lhs.expansion == rhs.expansion && lhs.isAnswering == rhs.isAnswering
-            && lhs.offersRetry == rhs.offersRetry && lhs.animatesIn == rhs.animatesIn && lhs.isLanding == rhs.isLanding
-            && lhs.canRewind == rhs.canRewind
+            && lhs.offersRetry == rhs.offersRetry && lhs.animatesIn == rhs.animatesIn && lhs.canRewind == rhs.canRewind
     }
 
-    @Environment(\.displayScale) private var displayScale
-
     var body: some View {
-        rowView
-            .fadesIn(active: animatesIn)
-            .background {
-                if isLanding {
-                    Color.clear.onGeometryChange(for: CGFloat.self) { [displayScale] in
-                        ScrollExtent.snap($0.frame(in: .named(ChatTranscriptView.contentSpace)).minY, displayScale)
-                    } action: { actions.landingTopChanged($0) }
-                }
-            }
+        rowView.fadesIn(active: animatesIn)
     }
 
     @ViewBuilder

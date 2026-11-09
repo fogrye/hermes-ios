@@ -1,0 +1,629 @@
+import HermesChat
+import SwiftUI
+import UIKit
+
+/// What the SwiftUI side reads of the transcript's scroll state (the jump button) and the one thing it can ask for.
+@MainActor
+@Observable
+final class TranscriptScrollState {
+    /// The transcript follows its end (new content scrolls into view): see `ChatFollowRule`.
+    var isFollowing = true
+    /// Content extends below the viewport (the jump button shows).
+    var hasContentBelow = false
+    /// A side answer arrived while the end was out of sight: the jump button carries a badge until the reader gets there.
+    var hasNewCard = false
+    /// Scrolls to the latest content and follows it; set by the controller.
+    @ObservationIgnored var jumpToBottom: () -> Void = {}
+}
+
+/// Everything the chat screen tells the transcript when it changes.
+struct TranscriptInput {
+    var items: [TranscriptCellItem]
+    var hasEarlier: Bool
+    /// Bumped on every user send: the transcript follows the end until that message sits at the top.
+    var sendCount: Int
+    /// The newest user message (the one a send lands at the top).
+    var newestUserID: String?
+    var newestRequestRowID: String?
+    var sideCardCount: Int
+    var jump: TranscriptJump?
+    /// The safe area the transcript scrolls under: the navigation bar and what hangs under it, the composer and the keyboard.
+    var insets: UIEdgeInsets
+    var environment: TranscriptEnvironment
+}
+
+/// The transcript: a bottom-anchored `UICollectionView` (not inverted: inversion breaks the system's scroll edge effects,
+/// the scroll indicator, VoiceOver's order and the safe areas) that shows `TranscriptCellItem`s in hosting cells.
+///
+/// It replaces SwiftUI's `LazyVStack`, whose placements spun inside one graph update when a streaming reply grew below a
+/// viewport sitting at the end (a hang of the whole screen on iOS 26.5). Here a cell is created for what is on screen only,
+/// heights are measured once per item (`TranscriptLayout`), and an update touches exactly the cells whose item changed
+/// (`reconfigureItems`, never a reload).
+///
+/// The scroll model is `ChatFollowRule`: the controller feeds it the offsets, distances and phases UIKit reports and moves
+/// the view only through it (follow the end after opening and after a send until that message reaches the top, hold the
+/// reading position otherwise, page in older rows while keeping what the reader sees at the same screen y).
+@MainActor
+final class TranscriptViewController: UIViewController, UICollectionViewDelegate {
+    /// How many screens above the first visible row the next page of older rows is requested.
+    private static let prefetchScreens: CGFloat = 3
+    private static let prependCooldown = Duration.milliseconds(500)
+    /// Space between the navigation bar and the user message a send lands at the top.
+    private static let anchorGap = Theme.Spacing.s
+    /// Space kept between the end of the content and the composer.
+    static let endMargin = Theme.Spacing.l
+    /// How often opening a chat checks that the end is reached.
+    private static let openTick = Duration.milliseconds(150)
+    private static let animatedToggle = 0.25
+
+    let state: TranscriptScrollState
+    let layout: TranscriptLayout
+    private(set) var collectionView: TranscriptCollectionView!
+    private var dataSource: UICollectionViewDiffableDataSource<Int, String>!
+
+    // Inputs as last given.
+    private var items: [String: TranscriptCellItem] = [:]
+    private var ids: [String] = []
+    private var environment: TranscriptEnvironment?
+    private var actions: ChatRowActions
+    private var toggleTurn: (String) -> Void = { _ in }
+    private var hasEarlier = false
+    private var insets = UIEdgeInsets.zero
+    var showEarlier: () -> Void = {}
+    var consumeJump: () -> Void = {}
+    /// Told which item a cell was configured for (tests count them: a streamed batch must touch only the tail).
+    var cellConfigured: ((String) -> Void)?
+
+    // Scroll model.
+    private var didInitialPin = false
+    /// The follow state is still the one of opening the chat (ends by itself once the layout has settled).
+    private var followsFromOpen = true
+    /// The user message a send is landing at the top: following the end stops once it gets there.
+    private var anchorID: String?
+    /// The user has dragged the transcript since the last send (a request arriving then is not scrolled into view).
+    private var userMoved = false
+    /// The user has touched the transcript at least once (nothing pages in on open or from layout changes alone).
+    private var hasScrolled = false
+    private var isAnimatingScroll = false
+    private var isNearTop = false
+    private var pagingSince: ContinuousClock.Instant?
+    private var cooldownUntil = ContinuousClock.Instant.now
+    private var animateNextUpdate = false
+    private var inRefresh = false
+
+    // Counters of the last input (a change is an event).
+    private var hasSeenInput = false
+    private var lastSendCount: Int?
+    private var lastRequestRowID: String?
+    private var lastSideCardCount: Int?
+    private var lastJumpToken: UUID?
+
+    init(state: TranscriptScrollState, actions: ChatRowActions, pixel: CGFloat) {
+        self.state = state
+        self.actions = actions
+        layout = TranscriptLayout(topPadding: Theme.Spacing.s, bottomPadding: Self.endMargin, pixel: pixel)
+        super.init(nibName: nil, bundle: nil)
+        state.jumpToBottom = { [weak self] in self?.jumpToBottom() }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    // MARK: View
+
+    override func loadView() {
+        let collection = TranscriptCollectionView(frame: .zero, collectionViewLayout: layout)
+        collection.backgroundColor = .clear
+        collection.contentInsetAdjustmentBehavior = .always
+        collection.keyboardDismissMode = .interactive
+        collection.alwaysBounceVertical = true
+        collection.allowsSelection = false
+        collection.delegate = self
+        collection.accessibilityIdentifier = "chat.transcript"
+        collection.topEdgeEffect.style = .soft
+        collection.bottomEdgeEffect.style = .soft
+        collection.willLayout = { [weak self] in self?.collectionWillLayout() }
+        collection.didLayout = { [weak self] in self?.collectionDidLayout() }
+        collection.safeAreaChanged = { [weak self] in self?.applyContentInset() }
+        collectionView = collection
+        view = collection
+
+        let registration = UICollectionView.CellRegistration<TranscriptCollectionCell, String> { [weak self] cell, _, id in
+            self?.configure(cell, id: id)
+        }
+        dataSource = UICollectionViewDiffableDataSource<Int, String>(collectionView: collection) { collection, indexPath, id in
+            collection.dequeueConfiguredReusableCell(using: registration, for: indexPath, item: id)
+        }
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (controller: Self, _) in
+            controller.contentSizeCategoryChanged()
+        }
+    }
+
+    private func configure(_ cell: TranscriptCollectionCell, id: String) {
+        cellConfigured?(id)
+        guard let item = items[id], let environment else {
+            cell.contentConfiguration = nil
+            return
+        }
+        let actions = actions
+        let toggle = toggleTurn
+        cell.backgroundConfiguration = .clear()
+        cell.contentConfiguration = UIHostingConfiguration {
+            TranscriptCellContent(item: item, actions: actions, toggleTurn: toggle)
+                .id(item.id)
+                .transcriptEnvironment(environment)
+        }
+        .margins(.all, 0)
+        .minSize(width: 0, height: 0)
+    }
+
+    private func contentSizeCategoryChanged() {
+        layout.resetMeasurements()
+        reconfigure(ids: ids)
+    }
+
+    /// Before the collection's first layout pass: start at the end. Without it the collection lays out (and measures) the top
+    /// rows first and only then jumps to the end, doubling the work of opening a long chat, and the first frame would show
+    /// the top.
+    private func collectionWillLayout() {
+        guard !didInitialPin, collectionView.bounds.height > 0 else { return }
+        didInitialPin = true
+        layout.adoptPendingIDs()
+        let viewport = collectionView.bounds.height - insets.top - insets.bottom
+        let content = layout.contentHeight(forViewport: max(0, viewport))
+        collectionView.contentOffset.y = content + insets.bottom - collectionView.bounds.height
+        startSettlingOpening()
+    }
+
+    // MARK: Updates
+
+    /// Applies what the chat screen has now. Rows that did not change are not touched.
+    func update(
+        _ input: TranscriptInput, actions: ChatRowActions, toggleTurn: @escaping (String) -> Void
+    ) {
+        loadViewIfNeeded()
+        self.actions = withAnimatedToggle(actions)
+        self.toggleTurn = { [weak self] id in
+            self?.animateNextUpdate = true
+            toggleTurn(id)
+        }
+        hasEarlier = input.hasEarlier
+        let environmentChanged = environment != input.environment
+        environment = input.environment
+        setInsets(input.insets)
+        applyItems(input.items, reconfiguringAll: environmentChanged)
+        handleEvents(input)
+        refreshIfLaidOut()
+    }
+
+    private func withAnimatedToggle(_ actions: ChatRowActions) -> ChatRowActions {
+        var actions = actions
+        let toggle = actions.toggle
+        actions.toggle = { [weak self] id in
+            self?.animateNextUpdate = true
+            toggle(id)
+        }
+        return actions
+    }
+
+    /// `new` is the safe area SwiftUI reports (bars, composer, keyboard). The collection absorbs the window's own safe area
+    /// into its adjusted inset, which is what keeps it away from the cells (SwiftUI inside a hosting cell pads its content
+    /// by the safe area it sees: a cell measured near the top of the window came out 116 pt taller than the same cell further
+    /// down). The inset set here is what is left to add, so the adjusted inset is exactly `new`.
+    private func setInsets(_ new: UIEdgeInsets) {
+        guard new != insets else { return }
+        insets = new
+        applyContentInset()
+    }
+
+    private func applyContentInset() {
+        let safe = collectionView.safeAreaInsets
+        let inset = UIEdgeInsets(top: insets.top - safe.top, left: 0, bottom: insets.bottom - safe.bottom, right: 0)
+        guard inset != collectionView.contentInset else { return }
+        collectionView.contentInset = inset
+        collectionView.verticalScrollIndicatorInsets = inset
+        // The viewport changed (the keyboard, the composer): a short transcript sits lower or higher. The offset stays; only
+        // following the end (see `refresh`) moves it.
+        layout.invalidateLayout()
+    }
+
+    private func applyItems(_ new: [TranscriptCellItem], reconfiguringAll: Bool) {
+        var new = new
+        var seen = Set<String>(minimumCapacity: new.count)
+        if new.contains(where: { !seen.insert($0.id).inserted }) {
+            seen.removeAll(keepingCapacity: true)
+            new = new.filter { seen.insert($0.id).inserted }
+        }
+        let newIDs = new.map(\.id)
+        var map = [String: TranscriptCellItem](minimumCapacity: new.count)
+        var changed: [String] = []
+        for item in new {
+            map[item.id] = item
+            if let old = items[item.id], old != item { changed.append(item.id) }
+        }
+        let structural = newIDs != ids
+        let animated = animateNextUpdate && (structural || !changed.isEmpty)
+        animateNextUpdate = false
+        items = map
+        guard structural || !changed.isEmpty || reconfiguringAll else { return }
+
+        // The layout must be consistent with the data source before the data source changes.
+        collectionView.layoutIfNeeded()
+        let anchor = structural ? captureAnchor() : nil
+        var snapshot: NSDiffableDataSourceSnapshot<Int, String>
+        if structural {
+            layout.setIDs(newIDs)
+            snapshot = NSDiffableDataSourceSnapshot<Int, String>()
+            snapshot.appendSections([0])
+            snapshot.appendItems(newIDs)
+            if newIDs.first != ids.first { pagingSince = nil }
+        } else {
+            snapshot = dataSource.snapshot()
+        }
+        snapshot.reconfigureItems(reconfiguringAll ? newIDs : changed)
+        ids = newIDs
+        let commit = { [self] in
+            dataSource.apply(snapshot, animatingDifferences: false)
+            collectionView.layoutIfNeeded()
+            restore(anchor)
+        }
+        if animated {
+            UIView.animate(
+                withDuration: Self.animatedToggle, delay: 0, options: [.allowUserInteraction, .curveEaseInOut], animations: commit
+            )
+        } else {
+            UIView.performWithoutAnimation(commit)
+        }
+    }
+
+    private func reconfigure(ids: [String]) {
+        guard !ids.isEmpty else { return }
+        var snapshot = dataSource.snapshot()
+        snapshot.reconfigureItems(ids)
+        dataSource.apply(snapshot, animatingDifferences: false)
+    }
+
+    // MARK: Keeping the reader's place
+
+    private struct Anchor {
+        let id: String
+        /// Where the item's top is on screen relative to the visible area's top edge.
+        let screenY: CGFloat
+    }
+
+    /// The item at the top of what the reader sees and where it is on screen.
+    private func captureAnchor() -> Anchor? {
+        let visibleTop = collectionView.contentOffset.y + collectionView.adjustedContentInset.top
+        guard let index = layout.firstIndex(reaching: visibleTop), ids.indices.contains(index),
+              let frame = layout.frame(of: ids[index])
+        else { return nil }
+        return Anchor(id: ids[index], screenY: frame.minY - collectionView.contentOffset.y)
+    }
+
+    /// Puts the offset right so that the anchor item is at the same screen y as before (a prepend of older rows, a row
+    /// above that changed height).
+    private func restore(_ anchor: Anchor?) {
+        guard let anchor, let frame = layout.frame(of: anchor.id), collectionView.contentSize.height > viewportHeight else { return }
+        let target = frame.minY - anchor.screenY
+        if abs(target - collectionView.contentOffset.y) > ChatFollowRule.settled { collectionView.contentOffset.y = target }
+    }
+
+    // MARK: Events from the chat screen
+
+    private func handleEvents(_ input: TranscriptInput) {
+        defer {
+            lastSendCount = input.sendCount
+            lastRequestRowID = input.newestRequestRowID
+            lastSideCardCount = input.sideCardCount
+            hasSeenInput = true
+        }
+        if hasSeenInput {
+            if lastSendCount != input.sendCount { landSentMessage(newestUserID: input.newestUserID) }
+            if lastRequestRowID != input.newestRequestRowID { revealRequest(input.newestRequestRowID) }
+            if let lastCount = lastSideCardCount, input.sideCardCount > lastCount { noteSideCard() }
+        }
+        if let jump = input.jump, jump.token != lastJumpToken {
+            lastJumpToken = jump.token
+            reveal(jump)
+            Task { @MainActor [consumeJump] in consumeJump() }
+        }
+    }
+
+    // MARK: Following
+
+    private func startSettlingOpening() {
+        let start = ContinuousClock.now
+        Task { @MainActor [weak self] in
+            while let self, followsFromOpen {
+                try? await Task.sleep(for: Self.openTick)
+                guard followsFromOpen else { return }
+                if ChatFollowRule.openSettled(elapsed: .now - start, distance: extent.distance) {
+                    apply(.openSettled)
+                    return
+                }
+                refresh()
+            }
+        }
+    }
+
+    /// The jump button: scroll to the latest content and follow it until the user scrolls away.
+    func jumpToBottom() {
+        followsFromOpen = false
+        anchorID = nil
+        apply(.jumpTapped)
+        scrollToEnd(animated: true)
+    }
+
+    private func apply(_ event: ChatFollowRule.Event) {
+        let next = ChatFollowRule.following(state.isFollowing, after: event)
+        guard next != state.isFollowing else { return }
+        followsFromOpen = false
+        withAnimation(.snappy(duration: 0.2)) {
+            state.isFollowing = next
+            if next { state.hasNewCard = false }
+        }
+    }
+
+    /// A send follows the end (the new message and the status line appear right above the composer, the reply fills in
+    /// below them) until the message has risen to the top of the viewport; from there the reply streams below it and the
+    /// view stays put. Nothing is reserved below the reply: a chat shorter than the screen just fills up.
+    private func landSentMessage(newestUserID: String?) {
+        followsFromOpen = false
+        userMoved = false
+        anchorID = newestUserID
+        apply(.sent)
+    }
+
+    /// A side answer (`/btw`, `/background`) arrived. While the transcript follows its end the card is in view; otherwise it
+    /// sits below what the reader sees, and the jump button says so until the end is reached.
+    private func noteSideCard() {
+        guard !state.isFollowing, !state.hasNewCard else { return }
+        withAnimation(.snappy(duration: 0.2)) { state.hasNewCard = true }
+    }
+
+    /// A request that arrives while nothing follows the end (a reply streaming below a sent message that has landed) would
+    /// sit under the composer and the keyboard, and the turn waits for the answer. The view is scrolled to the end once (the
+    /// card is the newest row), unless the reader has moved the transcript since the send: then the jump button (with its
+    /// dot) stays the way to it. The follow state is not touched.
+    private func revealRequest(_ id: String?) {
+        guard id != nil, !state.isFollowing, !userMoved else { return }
+        Task { @MainActor [weak self] in
+            // Twice: the card's own height is only known once its cell has been laid out.
+            for delay in [150, 500] {
+                try? await Task.sleep(for: .milliseconds(delay))
+                guard let self, !state.isFollowing, !userMoved else { return }
+                scrollToEnd(animated: true)
+            }
+        }
+    }
+
+    /// "Show in Chat" (the artifacts sheet): the transcript stops following and scrolls to the entry, as the reader's own
+    /// scrolling would; the jump button brings the end back.
+    private func reveal(_ jump: TranscriptJump) {
+        followsFromOpen = false
+        anchorID = nil
+        userMoved = true
+        apply(.userScrolled)
+        guard let frame = layout.frame(of: jump.entryID) else { return }
+        let target = min(frame.minY - collectionView.adjustedContentInset.top, maxOffset)
+        scroll(toOffset: target, animated: abs(target - collectionView.contentOffset.y) < collectionView.bounds.height * 2)
+    }
+
+    // MARK: Geometry
+
+    private var scale: CGFloat { max(1, traitCollection.displayScale) }
+
+    private func snap(_ value: CGFloat) -> CGFloat { (value * scale).rounded() / scale }
+
+    private var viewportHeight: CGFloat {
+        max(0, collectionView.bounds.height - collectionView.adjustedContentInset.top - collectionView.adjustedContentInset.bottom)
+    }
+
+    /// The largest content offset: the end of the content above the bottom inset.
+    private var maxOffset: CGFloat {
+        max(
+            -collectionView.adjustedContentInset.top,
+            collectionView.contentSize.height + collectionView.adjustedContentInset.bottom - collectionView.bounds.height
+        )
+    }
+
+    /// `offset` is the content offset, `distance` how far real content extends below the visible bottom edge (0 at the end,
+    /// negative when overscrolled): the measurements `ChatFollowRule` works with.
+    private var extent: (offset: CGFloat, distance: CGFloat, container: CGFloat) {
+        let view = collectionView!
+        let distance = view.contentSize.height + view.adjustedContentInset.bottom - (view.contentOffset.y + view.bounds.height)
+        return (snap(view.contentOffset.y), snap(distance), view.bounds.height)
+    }
+
+    /// The scroll view's phase in the vocabulary of `ChatFollowRule`.
+    private var phase: ScrollPhase {
+        if collectionView.isDragging { return .interacting }
+        if collectionView.isDecelerating { return .decelerating }
+        if isAnimatingScroll { return .animating }
+        if collectionView.isTracking { return .tracking }
+        return .idle
+    }
+
+    /// Content offset at which the landing message sits at the top, below the navigation bar.
+    private var landingOffset: CGFloat? {
+        guard let id = anchorID, let frame = layout.frame(of: id), let item = items[id] else { return nil }
+        return ChatFollowRule.landingOffset(
+            messageTop: snap(frame.minY + item.gap), gap: Self.anchorGap, topInset: collectionView.adjustedContentInset.top
+        )
+    }
+
+    private func scroll(toOffset offset: CGFloat, animated: Bool) {
+        if animated {
+            isAnimatingScroll = true
+            collectionView.setContentOffset(CGPoint(x: 0, y: offset), animated: true)
+        } else {
+            collectionView.contentOffset.y = offset
+        }
+    }
+
+    /// Scrolls to the end of the content by offset (see `ChatFollowRule.endTarget`). While a sent message is landing, the end
+    /// is only followed as far as that message at the top.
+    private func scrollToEnd(animated: Bool) {
+        let e = extent
+        guard let target = ChatFollowRule.endTarget(offset: e.offset, distance: e.distance, landingOffset: landingOffset)
+        else { return }
+        scroll(toOffset: target, animated: animated)
+    }
+
+    // MARK: Refreshing
+
+    private func collectionDidLayout() {
+        guard didInitialPin else { return }
+        refresh()
+    }
+
+    private func refreshIfLaidOut() {
+        guard didInitialPin else { return }
+        refresh()
+    }
+
+    /// Everything that depends on the scroll position or the content's size, after any change of either: pages in older rows,
+    /// lands a sent message, updates the jump button and, while following at rest, puts the view back at the end.
+    private func refresh() {
+        guard !inRefresh else { return }
+        inRefresh = true
+        defer { inRefresh = false }
+        let e = extent
+        isNearTop = e.offset < e.container * Self.prefetchScreens
+        landIfReached(e)
+        refreshBelow(distance: e.distance)
+        repinIfFollowing()
+    }
+
+    /// Puts the view back at the end while following, at rest, and short of it (see `ChatFollowRule.repinTarget`).
+    private func repinIfFollowing() {
+        let e = extent
+        guard let target = ChatFollowRule.repinTarget(
+            isFollowing: state.isFollowing, phase: phase, offset: e.offset, distance: e.distance, landingOffset: landingOffset
+        ) else { return }
+        collectionView.contentOffset.y = target
+    }
+
+    /// The sent message sits at the top: stop following, the reply streams below it without moving the view. Cells far from
+    /// the viewport only have provisional heights, so the message only counts as landed once the content really reaches that
+    /// far (`ChatFollowRule.hasLanded`).
+    private func landIfReached(_ e: (offset: CGFloat, distance: CGFloat, container: CGFloat)) {
+        guard let limit = landingOffset,
+              ChatFollowRule.hasLanded(offset: e.offset, distance: e.distance, landingOffset: limit)
+        else { return }
+        if let hold = ChatFollowRule.landingHold(offset: e.offset, landingOffset: limit) {
+            collectionView.contentOffset.y = hold
+        }
+        anchorID = nil
+        apply(.anchorLanded)
+    }
+
+    /// Updates whether the jump button is offered: real content extends below the visible bottom edge.
+    private func refreshBelow(distance: CGFloat) {
+        let extends = ChatFollowRule.extendsBelow(distance: distance)
+        if extends != state.hasContentBelow { withAnimation(.snappy(duration: 0.2)) { state.hasContentBelow = extends } }
+        if !extends, state.hasNewCard { state.hasNewCard = false }
+    }
+
+    // MARK: Paging in older rows
+
+    /// Requests the next page of older rows while the reader is still screens away from the top. Only at rest: the content
+    /// grows above the viewport, and putting the offset right while a fling is in progress would stop its momentum. The page
+    /// arrives as an update, which keeps what the reader looks at at the same screen y (`restore`).
+    private func loadEarlierIfNeeded() {
+        guard hasEarlier, isNearTop, hasScrolled, phase == .idle, .now >= cooldownUntil else { return }
+        if let since = pagingSince, .now - since < .seconds(2) { return }
+        apply(.pagedEarlier)
+        pagingSince = .now
+        showEarlier()
+        // The next page (if the reader is still near the top) waits for the corrected layout to settle.
+        cooldownUntil = .now + Self.prependCooldown
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: Self.prependCooldown + .milliseconds(50))
+            self?.loadEarlierIfNeeded()
+        }
+    }
+
+    // MARK: UIScrollViewDelegate
+
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        isAnimatingScroll = false
+        hasScrolled = true
+        // The user's own drag or fling: nothing follows or lands from here on, wherever the view is.
+        anchorID = nil
+        userMoved = true
+        apply(.userScrolled)
+    }
+
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        guard didInitialPin else { return }
+        // A fling the finger left behind is the user's too, wherever it began.
+        if ChatFollowRule.isUserScrolling(phase), state.isFollowing { apply(.userScrolled) }
+        refresh()
+    }
+
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        if !decelerate { scrollDidSettle() }
+    }
+
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+        scrollDidSettle()
+    }
+
+    func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
+        isAnimatingScroll = false
+        scrollDidSettle()
+    }
+
+    func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
+        hasScrolled = true
+        anchorID = nil
+        userMoved = true
+        apply(.userScrolled)
+        return true
+    }
+
+    private func scrollDidSettle() {
+        loadEarlierIfNeeded()
+        // A programmatic scroll that ended short of a still-growing end is finished off once the view is at rest.
+        repinIfFollowing()
+    }
+
+    func collectionView(_ collectionView: UICollectionView, shouldHighlightItemAt indexPath: IndexPath) -> Bool { false }
+}
+
+/// A collection view that tells its owner when it has laid out: cells measured, heights changed, the view resized. The owner
+/// puts the offset right in the same layout transaction, before anything is drawn.
+final class TranscriptCollectionView: UICollectionView {
+    var willLayout: (() -> Void)?
+    var didLayout: (() -> Void)?
+    var safeAreaChanged: (() -> Void)?
+
+    override func safeAreaInsetsDidChange() {
+        super.safeAreaInsetsDidChange()
+        safeAreaChanged?()
+    }
+
+    override func layoutSubviews() {
+        willLayout?()
+        super.layoutSubviews()
+        didLayout?()
+    }
+}
+
+/// A transcript cell. It measures its hosted SwiftUI content at the width the layout gives it: the default fitting of a
+/// hosting configuration asks for the content's ideal width, and a paragraph is then one line 3500 pt wide.
+final class TranscriptCollectionCell: UICollectionViewCell {
+    override func preferredLayoutAttributesFitting(
+        _ layoutAttributes: UICollectionViewLayoutAttributes
+    ) -> UICollectionViewLayoutAttributes {
+        let attributes = layoutAttributes.copy() as? UICollectionViewLayoutAttributes ?? layoutAttributes
+        let width = layoutAttributes.size.width
+        let fitted = contentView.systemLayoutSizeFitting(
+            CGSize(width: width, height: UIView.layoutFittingCompressedSize.height),
+            withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel
+        )
+        attributes.size = CGSize(width: width, height: fitted.height)
+        return attributes
+    }
+}

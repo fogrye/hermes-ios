@@ -52,6 +52,32 @@ struct ChatLeakTests {
         let freed = await eventually(timeout: .seconds(10)) { created.model == nil }
         #expect(freed, "the view model outlived its popped screen")
     }
+
+    /// The transcript's collection view keeps the actions and the environment it was given in its cells; a popped screen must
+    /// still free the model they reach (the closures hold it weakly).
+    @Test("the transcript's cells do not keep the model alive")
+    func transcriptCellsDoNotRetainTheModel() async throws {
+        weak var weakModel: ChatViewModel?
+        var window: UIWindow?
+        do {
+            let h = ChatHarness(target: .session(Fixture.summary()), history: Fixture.history())
+            await h.start()
+            weakModel = h.model
+            let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+            window = UIWindow(windowScene: scene)
+            window?.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
+            window?.rootViewController = UIHostingController(rootView: ChatTranscriptView(model: h.model))
+            window?.makeKeyAndVisible()
+            try await Task.sleep(for: .seconds(1))
+            h.stop()
+        }
+        window?.isHidden = true
+        window?.rootViewController = nil
+        window = nil
+        for _ in 0..<30 { await drainMainActor() }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(weakModel == nil, "the view model outlived a transcript that showed it")
+    }
 }
 
 @MainActor
