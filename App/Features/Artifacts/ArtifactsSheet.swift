@@ -108,9 +108,7 @@ struct ArtifactsSheet: View {
 
     @ViewBuilder private var list: some View {
         if !model.isLoaded {
-            ProgressView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .accessibilityIdentifier("artifacts.loading")
+            ArtifactsPlaceholder()
         } else if model.isEmpty {
             ContentUnavailableView {
                 Label(model.turnFilter == nil ? "No Artifacts Yet" : "Nothing in This Turn", systemImage: "square.stack.3d.up")
@@ -204,7 +202,7 @@ struct ArtifactRowView: View {
     private var artifact: Artifact { row.artifact }
 
     var body: some View {
-        HStack(spacing: Theme.Spacing.m) {
+        ArtifactRowLayout(title: artifact.title, detail: detail) {
             if let document = artifact.canvasDocument, let newest = document.versions.last {
                 // A canvas is shown, not named by a glyph: a small picture of the page (the box is there in the first frame).
                 CanvasThumbnail(source: newest.source, kind: document.kind)
@@ -215,8 +213,29 @@ struct ArtifactRowView: View {
                     .frame(width: glyphWidth)
                     .accessibilityHidden(true)
             }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var detail: Text {
+        let line = Text(artifact.detailLine(turn: row.turn, state: state)).foregroundStyle(.secondary)
+        guard let note = state?.freshness.rowNote else { return line }
+        return Text("\(line)\(Text(" · \(note)").foregroundStyle(.orange))")
+    }
+}
+
+/// The layout of an artifact row, shared by the real rows and the placeholder rows of a first load: a leading picture, the
+/// name, and one line saying what happened.
+struct ArtifactRowLayout<Leading: View>: View {
+    let title: String
+    let detail: Text
+    @ViewBuilder var leading: Leading
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.m) {
+            leading
             VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                Text(artifact.title)
+                Text(title)
                     .font(.body)
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -226,13 +245,39 @@ struct ArtifactRowView: View {
                     .fadeTruncation()
             }
         }
-        .accessibilityElement(children: .combine)
     }
+}
 
-    private var detail: Text {
-        let line = Text(artifact.detailLine(turn: row.turn, state: state)).foregroundStyle(.secondary)
-        guard let note = state?.freshness.rowNote else { return line }
-        return Text("\(line)\(Text(" · \(note)").foregroundStyle(.orange))")
+/// What the sheet shows while the artifacts are derived (the first opening of a chat): rows of the real layout with sample
+/// text, redacted, in a section like the first group of the real list.
+private struct ArtifactsPlaceholder: View {
+    @ScaledMetric(relativeTo: .body) private var glyphWidth = 30
+
+    private static let rows = [
+        ("report-q3.csv", "Created · edited twice · 10:10 · 2.4 KB"),
+        ("notes/meeting.md", "Created · 09:41 · 1.1 KB"),
+        ("Sync overview", "Created · 3 versions"),
+        ("build.sh", "Created · edited once · 08:55 · 312 bytes"),
+        ("architecture.png", "Created · 08:20 · 48 KB"),
+    ]
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(Self.rows, id: \.0) { row in
+                    ArtifactRowLayout(title: row.0, detail: Text(row.1).foregroundStyle(.secondary)) {
+                        Image(systemName: "doc.text").font(.title2).frame(width: glyphWidth)
+                    }
+                }
+            } header: {
+                Text("Files")
+            }
+        }
+        .redacted(reason: .placeholder)
+        .scrollDisabled(true)
+        .allowsHitTesting(false)
+        .accessibilityLabel("Loading artifacts")
+        .accessibilityIdentifier("artifacts.loading")
     }
 }
 

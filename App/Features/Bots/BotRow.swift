@@ -27,6 +27,8 @@ struct BotRow: View {
     /// Keeps the row's line counts while it is on screen, so a message that arrives late changes text, not height.
     /// Without one the row is laid out for what it holds. Not part of what the row shows (a reference).
     var shapes: RowShapes<String, BotRowShape>?
+    /// A sample row of a placeholder list: its avatar is the neutral one, whatever the sample's name would draw.
+    var placeholder = false
     var formatter = RelativeTimeFormatter()
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -96,7 +98,7 @@ struct BotRow: View {
     private var avatarView: some View {
         let look = AvatarLook(bot)
         return RowAvatar(
-            badge: AgentBadge(
+            badge: placeholder ? .placeholderAvatar : AgentBadge(
                 name: bot.title, image: avatar, color: look.color, shape: look.shape, emoji: look.emoji, seed: look.seed,
                 hasPhoto: look.hasPhoto
             ),

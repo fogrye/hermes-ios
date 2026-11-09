@@ -106,19 +106,7 @@ struct BotsView: View {
     @ViewBuilder private var content: some View {
         switch stateKey {
         case 0:
-            List {
-                ForEach(0..<6, id: \.self) { index in
-                    SkeletonRow(titleWidth: [0.45, 0.6, 0.35][index % 3])
-                        .padding(.vertical, Theme.Spacing.xs)
-                        .rowDivider(isLast: index == 5)
-                }
-            }
-            .listStyle(.plain)
-            .scrollDisabled(true)
-            .allowsHitTesting(false)
-            .accessibilityElement()
-            .accessibilityLabel("Loading bots")
-            .transition(.opacity)
+            BotsPlaceholder().transition(.opacity)
         case 1:
             ContentUnavailableView {
                 Label("Couldn't load bots", systemImage: "wifi.exclamationmark")

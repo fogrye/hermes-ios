@@ -59,6 +59,18 @@ struct ProjectsView: View {
                 }
                 .listRowBackground(Color.clear)
             }
+            if active.isEmpty, archived.isEmpty, !didLoad {
+                Section {
+                    ForEach(Self.samples, id: \.name) { sample in
+                        ProjectRowLabel(name: sample.name, subtitle: sample.detail, isGit: true)
+                    }
+                } header: {
+                    Text("Projects")
+                }
+                .redacted(reason: .placeholder)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
             if !active.isEmpty {
                 Section {
                     ForEach(active) { entry in row(entry) }
@@ -140,15 +152,10 @@ struct ProjectsView: View {
     private func row(_ entry: ProjectsManager.Entry) -> some View {
         let project = entry.ref.project
         return NavigationLink(value: ProjectRoute.project(id: entry.id)) {
-            HStack(spacing: Theme.Spacing.m) {
-                ProjectAvatar(color: project.color, glyph: project.icon, isGit: entry.isGit, size: 36)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(project.name).foregroundStyle(.primary).lineLimit(2)
-                    Text(subtitle(entry)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                }
-                Spacer(minLength: 0)
-                if entry.isDefault { DefaultTag() }
-            }
+            ProjectRowLabel(
+                name: project.name, subtitle: subtitle(entry), color: project.color, glyph: project.icon, isGit: entry.isGit,
+                isDefault: entry.isDefault
+            )
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button("Delete", systemImage: "trash", role: .destructive) { deleting = entry }
@@ -177,5 +184,34 @@ struct ProjectsView: View {
 
     private func newChat(in entry: ProjectsManager.Entry) {
         openChat(.newChat(profile: entry.ref.profile, workspace: projects.workspace(of: entry.ref.project, folder: nil)))
+    }
+
+    /// Sample rows of the first load (before any list has arrived): a few names of the length real projects have.
+    private static let samples = [
+        (name: "Beacon mobile app", detail: "beacon · 14 chats"),
+        (name: "Documentation site", detail: "docs · 6 chats"),
+        (name: "Home automation", detail: "home · 3 chats"),
+    ]
+}
+
+/// What a row of the Projects screen shows; the placeholder rows of a first load use the same view.
+private struct ProjectRowLabel: View {
+    let name: String
+    let subtitle: String
+    var color: String?
+    var glyph: String?
+    var isGit = false
+    var isDefault = false
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.m) {
+            ProjectAvatar(color: color, glyph: glyph, isGit: isGit, size: 36)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name).foregroundStyle(.primary).lineLimit(2)
+                Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            if isDefault { DefaultTag() }
+        }
     }
 }

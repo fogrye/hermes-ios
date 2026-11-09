@@ -14,36 +14,31 @@ struct EmptyChat: View {
     }
 }
 
-/// Redacted placeholder rows while the stored transcript loads.
+/// The transcript while the stored chat loads (a chat opened for the first time): the last exchange in the text styles and
+/// paddings of the real rows (`UserMessageRow`, an assistant paragraph), redacted, bottom-aligned like the transcript it
+/// stands in for (the real one is anchored to its end), so the history replaces it where it stands.
 struct TranscriptSkeleton: View {
     var body: some View {
-        // Bottom-aligned like the transcript it stands in for (the real one is anchored to its end), with the same
-        // horizontal padding, so content replaces it without moving.
         VStack(alignment: .leading, spacing: Theme.Spacing.l) {
             Spacer()
-            HStack {
-                Spacer(minLength: 80)
-                RoundedRectangle(cornerRadius: Theme.Radius.bubble).fill(.quaternary).frame(height: 44)
+            HStack(spacing: 0) {
+                Spacer(minLength: 56)
+                Text("Can you look at the failing login test and tell me what you would check first?")
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(Theme.userBubble, in: RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))
             }
-            VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-                ForEach([1.0, 0.92, 0.6], id: \.self) { fraction in
-                    RoundedRectangle(cornerRadius: 6).fill(.quaternary)
-                        .frame(height: 14)
-                        .containerRelativeFrame(.horizontal) { width, _ in Self.lineWidth(container: width, fraction: fraction) }
-                }
-            }
+            Text(
+                "Start with the timing of the keyboard. The test taps the field before it has focus, which would explain a "
+                    + "failure one run in five. Add a wait for the focus and run it twice to be sure."
+            )
         }
+        .redacted(reason: .placeholder)
         .padding(.horizontal, Theme.Spacing.l)
         .padding(.top, Theme.Spacing.s)
         .padding(.bottom, Theme.Spacing.l)
         .shimmering()
         .accessibilityLabel("Opening chat")
         .accessibilityIdentifier("chat.loading")
-    }
-
-    /// Width of a skeleton line inside the screen padding; never negative, even before the first layout pass
-    /// (a container narrower than the padding made SwiftUI log "Invalid frame dimension").
-    nonisolated static func lineWidth(container: CGFloat, fraction: CGFloat) -> CGFloat {
-        max(0, container - 2 * Theme.Spacing.l) * fraction
     }
 }

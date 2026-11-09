@@ -59,16 +59,7 @@ struct AgentSkillsView: View {
                                 get: { model.isSkillEnabled(skill) },
                                 set: { value in Task { await model.setSkill(skill, enabled: value) } }
                             )) {
-                                VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                                    Text(skill.name)
-                                    if !skill.description.isEmpty {
-                                        Text(skill.description)
-                                            .font(.footnote)
-                                            .foregroundStyle(.secondary)
-                                            .fadeTruncation()
-                                            .lineLimit(2)
-                                    }
-                                }
+                                SwitchRowLabel(title: skill.name, detail: skill.description)
                             }
                             .accessibilityIdentifier("skill.\(skill.name)")
                         }
@@ -82,7 +73,7 @@ struct AgentSkillsView: View {
         } else if model.hasLoaded {
             ContentUnavailableView("Couldn't load skills", systemImage: "wifi.exclamationmark")
         } else {
-            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            SwitchListPlaceholder(sections: ["Creative", "Research", "Software Development"])
         }
     }
 }
@@ -108,16 +99,7 @@ struct AgentToolsView: View {
                             get: { toolset.enabled },
                             set: { value in Task { await model.setToolset(toolset, enabled: value) } }
                         )) {
-                            VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                                Text(toolset.label)
-                                if !toolset.description.isEmpty {
-                                    Text(toolset.description)
-                                        .font(.footnote)
-                                        .foregroundStyle(.secondary)
-                                        .fadeTruncation()
-                                        .lineLimit(2)
-                                }
-                            }
+                            SwitchRowLabel(title: toolset.label, detail: toolset.description)
                         }
                         .accessibilityIdentifier("toolset.\(toolset.name)")
                     }
@@ -126,7 +108,58 @@ struct AgentToolsView: View {
         } else if model.hasLoaded {
             ContentUnavailableView("Couldn't load tools", systemImage: "wifi.exclamationmark")
         } else {
-            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            SwitchListPlaceholder(sections: [nil])
         }
+    }
+}
+
+/// What a switch row of the skills and tools lists says: the name and up to two lines of what it does.
+private struct SwitchRowLabel: View {
+    let title: String
+    let detail: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
+            Text(title)
+            if !detail.isEmpty {
+                Text(detail)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fadeTruncation()
+                    .lineLimit(2)
+            }
+        }
+    }
+}
+
+/// The skills or tools list until it has loaded: the same switch rows with sample text, in the same sections.
+private struct SwitchListPlaceholder: View {
+    /// Section titles; `nil` for a list without sections.
+    let sections: [String?]
+
+    private static let rows = [
+        ("Web search", "Look things up on the web and read the pages that come back"),
+        ("Code execution", "Run short scripts in a sandbox and use their output"),
+        ("File editing", "Read, create and change files in the working folder"),
+        ("Image generation", "Draw a picture from a description"),
+        ("Scheduling", "Create jobs that run on a timetable"),
+    ]
+
+    var body: some View {
+        List {
+            ForEach(Array(sections.enumerated()), id: \.offset) { _, title in
+                Section {
+                    ForEach(Array(Self.rows.enumerated()), id: \.offset) { index, row in
+                        Toggle(isOn: .constant(index.isMultiple(of: 2))) { SwitchRowLabel(title: row.0, detail: row.1) }
+                    }
+                } header: {
+                    if let title { Text(title) }
+                }
+            }
+        }
+        .redacted(reason: .placeholder)
+        .scrollDisabled(true)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }

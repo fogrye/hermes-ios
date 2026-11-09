@@ -72,8 +72,48 @@ struct ModelPickerSheet: View {
                     .buttonStyle(.borderedProminent)
             }
         } else {
-            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            placeholder
         }
+    }
+
+    /// The list until the catalog has arrived: the same sections and rows with sample models (redacted), the Thinking
+    /// section and the search field where the real list has them.
+    private var placeholder: some View {
+        List {
+            if mode == .chat, let controls, controls.supportsReasoning || controls.supportsFast {
+                ThinkingSection(controls: controls)
+            }
+            ForEach(Self.sampleSections) { section in
+                Section {
+                    ForEach(section.rows) { ModelRow(row: $0) }
+                } header: {
+                    Text(section.title)
+                }
+            }
+            .redacted(reason: .placeholder)
+        }
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search models")
+        .scrollDisabled(true)
+        .allowsHitTesting(false)
+        .accessibilityIdentifier("model.loading")
+    }
+
+    private static let sampleSections: [ModelPickerSection] = [
+        ModelPickerSection(slug: "sample-a", title: "Anthropic", rows: [
+            sampleRow("a", "claude-opus-4-5", "Opus 4.5", reasoning: true),
+            sampleRow("a", "claude-sonnet-4-5", "Sonnet 4.5", reasoning: true),
+            sampleRow("a", "claude-haiku-4-5", "Haiku 4.5"),
+        ]),
+        ModelPickerSection(slug: "sample-b", title: "OpenRouter", rows: [
+            sampleRow("b", "google/gemini-3-pro", "Gemini 3 Pro", reasoning: true),
+            sampleRow("b", "meta-llama/llama-4-maverick", "Llama 4 Maverick"),
+        ]),
+    ]
+
+    private static func sampleRow(_ provider: String, _ model: String, _ title: String, reasoning: Bool = false) -> ModelPickerRow {
+        ModelPickerRow(
+            providerSlug: provider, model: model, title: title, capabilities: ModelCapabilities(reasoning: reasoning), isCurrent: false
+        )
     }
 
     private func list(_ options: ModelOptions) -> some View {

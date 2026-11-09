@@ -149,7 +149,7 @@ struct SettingsView: View {
     private var agentsSection: some View {
         Section {
             if bots.bots.isEmpty {
-                ForEach(0..<2, id: \.self) { _ in agentPlaceholder }
+                agentPlaceholders
             } else {
                 ForEach(Self.ordered(bots.bots)) { bot in
                     NavigationLink(value: AgentRoute(name: bot.name)) {
@@ -169,18 +169,21 @@ struct SettingsView: View {
         }
     }
 
-    private var agentPlaceholder: some View {
-        HStack(spacing: Theme.Spacing.m) {
-            Circle().fill(.quaternary).frame(width: avatarSize, height: avatarSize)
-            VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                Text("Agent name").font(.headline)
-                Text("@handle").font(.subheadline)
-            }
+    /// The agents' rows of a list that has not answered yet: the real row with sample content, as many as the last launch
+    /// saw (`BotsViewModel.cachedLooks`), so what follows does not move when the list arrives.
+    private var agentPlaceholders: some View {
+        let count = max(bots.cachedLooks.count, 2)
+        return ForEach(0..<count, id: \.self) { index in
+            AgentSettingsRow(
+                bot: BotProfile(
+                    name: index == 0 ? "default" : "agent", displayName: index == 0 ? "Hermes" : "Agent name",
+                    model: "claude-sonnet", isDefault: index == 0
+                ),
+                avatar: nil, size: avatarSize, placeholder: true
+            )
             .redacted(reason: .placeholder)
+            .accessibilityHidden(true)
         }
-        .frame(minHeight: avatarSize)
-        .padding(.vertical, Theme.Spacing.xs)
-        .accessibilityHidden(true)
     }
 
     /// The default agent first, then the others by name.
@@ -282,9 +285,15 @@ private struct AgentSettingsRow: View {
     let avatar: UIImage?
     let size: CGFloat
 
+    var placeholder = false
+
     var body: some View {
         HStack(spacing: Theme.Spacing.m) {
-            AvatarView(name: bot.title, image: avatar, look: AvatarLook(bot), size: size)
+            if placeholder {
+                AvatarView(badge: .placeholderAvatar, size: size)
+            } else {
+                AvatarView(name: bot.title, image: avatar, look: AvatarLook(bot), size: size)
+            }
             VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                 Text(bot.isDefault ? "\(bot.title) (Default)" : bot.title).font(.headline).fadeTruncation().lineLimit(1)
                 Text(subtitle).font(.subheadline).foregroundStyle(.secondary).fadeTruncation().lineLimit(1)

@@ -181,19 +181,46 @@ struct MemoryView: View {
         }
     }
 
-    /// Rows of the same height stand in until the first answer, so nothing is inserted above what the reader sees.
-    private var skeleton: some View {
-        Section {
-            ForEach(0..<3, id: \.self) { _ in
-                VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                    Text("Home server is called atlas").font(.body)
-                    Text("Runs Debian 12 and lives in the closet").font(.subheadline)
+    /// The screen as it looks with a few entries per file, until the first answer: the real budget and entry rows with
+    /// sample text, then the sections that do not depend on the answer, so nothing is inserted above what the reader sees.
+    @ViewBuilder private var skeleton: some View {
+        ForEach(MemoryFile.allCases) { file in
+            Section {
+                MemoryBudgetRow(usage: MemoryUsage(used: 1480, limit: file == .memory ? 2200 : 1375), file: file)
+                ForEach(Array(Self.samples(for: file).enumerated()), id: \.offset) { index, text in
+                    NavigationLink {
+                        EmptyView()
+                    } label: {
+                        MemoryEntryRow(entry: MemoryEntry(id: "placeholder-\(file.rawValue)-\(index)", file: file, fingerprint: "", text: text))
+                    }
                 }
-                .redacted(reason: .placeholder)
-                .accessibilityHidden(true)
+            } header: {
+                Text(file.title)
+            } footer: {
+                Text(file.summary)
             }
-        } header: {
-            Text(MemoryFile.memory.title)
+            .redacted(reason: .placeholder)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+        switchesSection
+        providerSection
+        clearSection
+    }
+
+    private static func samples(for file: MemoryFile) -> [String] {
+        switch file {
+        case .memory:
+            [
+                "Home server is called atlas\nRuns Debian 12 and lives in the closet next to the router",
+                "Prefers metric units\nTemperatures in Celsius, distances in kilometres",
+                "Ships releases on Thursdays\nAvoid Friday merges and anything that needs a migration",
+            ]
+        case .user:
+            [
+                "Lives in Lisbon\nWorks in the Europe/Lisbon timezone",
+                "Likes short answers first\nDetails on request",
+            ]
         }
     }
 }

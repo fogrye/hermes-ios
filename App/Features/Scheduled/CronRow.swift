@@ -171,25 +171,3 @@ struct CronRow: View {
         return parts.joined(separator: ", ")
     }
 }
-
-/// Placeholder row with the geometry of `CronRow`: the same text styles, redacted, so the real row takes its place
-/// without moving anything (at any text size).
-struct CronSkeletonRow: View {
-    var body: some View {
-        HStack(alignment: .center, spacing: Theme.Spacing.m) {
-            RowAvatar(badge: AgentBadge(name: " ", image: nil, color: Color(.systemGray5)))
-            VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
-                    Text("Morning briefing").font(.body.weight(.semibold))
-                    Spacer(minLength: 0)
-                    Text("5m ago").font(.subheadline)
-                }
-                Text("Weekdays at 9:00 · in 2h").font(.subheadline)
-            }
-        }
-        .padding(.vertical, Theme.Spacing.xs)
-        .redacted(reason: .placeholder)
-        .shimmering()
-        .accessibilityHidden(true)
-    }
-}

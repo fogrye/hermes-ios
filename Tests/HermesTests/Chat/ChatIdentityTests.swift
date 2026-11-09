@@ -215,13 +215,6 @@ struct ChatIdentityTests {
 
     // MARK: Pure view helpers
 
-    @Test("skeleton lines are never negative, even in a container narrower than the padding")
-    func skeletonWidths() {
-        #expect(TranscriptSkeleton.lineWidth(container: 0, fraction: 0.6) == 0)
-        #expect(TranscriptSkeleton.lineWidth(container: 20, fraction: 1) == 0)
-        #expect(TranscriptSkeleton.lineWidth(container: 402, fraction: 0.5) == (402 - 32) * 0.5)
-    }
-
     @Test("thumbnail boxes fit the maximum side on the long edge and keep the aspect ratio")
     func thumbnailSizes() {
         let wide = AttachmentThumbnail.boxSize(aspect: CGSize(width: 3000, height: 2000), maxSide: 220)

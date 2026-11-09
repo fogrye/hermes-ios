@@ -156,7 +156,7 @@ struct ChatListView: View {
     @ViewBuilder private var content: some View {
         switch stateKey {
         case 0:
-            skeleton.transition(.opacity)
+            ChatsPlaceholder().transition(.opacity)
         case 1:
             ContentUnavailableView {
                 Label("Couldn't load sessions", systemImage: "wifi.exclamationmark")
@@ -172,21 +172,6 @@ struct ChatListView: View {
         default:
             list.transition(.opacity)
         }
-    }
-
-    private var skeleton: some View {
-        List {
-            ForEach(0..<9, id: \.self) { index in
-                SkeletonRow(titleWidth: [0.55, 0.4, 0.7, 0.5, 0.62][index % 5])
-                    .rowDivider(isLast: index == 8)
-            }
-        }
-        .listStyle(.plain)
-        .scrollDisabled(true)
-        .allowsHitTesting(false)
-        .accessibilityElement()
-        .accessibilityLabel("Loading sessions")
-        .accessibilityIdentifier("chats.skeleton")
     }
 
     @ViewBuilder private var emptyState: some View {

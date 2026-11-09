@@ -53,7 +53,7 @@ struct CronView: View {
     @ViewBuilder private var content: some View {
         switch stateKey {
         case 0:
-            skeleton.transition(.opacity)
+            CronPlaceholder().transition(.opacity)
         case 1:
             ContentUnavailableView {
                 Label("Couldn't load scheduled jobs", systemImage: "wifi.exclamationmark")
@@ -69,20 +69,6 @@ struct CronView: View {
         default:
             list.transition(.opacity)
         }
-    }
-
-    private var skeleton: some View {
-        List {
-            ForEach(0..<8, id: \.self) { index in
-                CronSkeletonRow().rowDivider(isLast: index == 7)
-            }
-        }
-        .listStyle(.plain)
-        .scrollDisabled(true)
-        .allowsHitTesting(false)
-        .accessibilityElement()
-        .accessibilityLabel("Loading scheduled jobs")
-        .accessibilityIdentifier("cron.skeleton")
     }
 
     /// A scroll container is required for pull-to-refresh to work on an empty state.
