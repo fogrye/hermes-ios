@@ -91,6 +91,8 @@ struct CanvasCard: View {
             Button(action: open) {
                 Text("Open")
                     .font(.footnote.weight(.semibold))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
                     .background(.tint.opacity(0.14), in: .capsule)
