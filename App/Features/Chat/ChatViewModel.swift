@@ -510,6 +510,11 @@ final class ChatViewModel {
     func showEarlier() {
         presentation.showEarlier(display)
     }
+
+    /// Moves the rendered window straight to the page that holds the transcript item `itemID` (see `RowPresentation.reveal`).
+    func revealRow(holding itemID: String) {
+        presentation.reveal(itemID: itemID, display)
+    }
 }
 
 extension ChatViewModel {

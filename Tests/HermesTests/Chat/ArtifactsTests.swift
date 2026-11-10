@@ -161,6 +161,37 @@ struct ArtifactsTests {
         #expect(landed != nil, "the tool is hidden, the next row that shows takes the jump")
     }
 
+    @Test("Show in Chat moves the window straight to the page that holds an old item, the window paging back would end in")
+    func revealMovesStraightToThePage() {
+        // Far more than one page of weight: a prompt and a long reply, 800 times.
+        let long = String(repeating: "word ", count: 400)
+        var items: [TranscriptItem] = []
+        for number in 0..<800 { items += [user("u\(number)"), assistant("a\(number)", long)] }
+        let display = RowPresentation.Display()
+        var straight = RowPresentation()
+        straight.update(items: items, answered: [], requests: [], display: display, pinsWindow: true, isRunning: false, cwd: folder)
+        #expect(straight.hasEarlier(display), "the chat is longer than the window")
+        #expect(straight.jump(toItem: "a37", visible: straight.rows(display)) == nil, "the item is older than the window")
+
+        var paged = straight
+        var pages = 0
+        while !paged.rows(display).contains(where: { RowPresentation.holds($0, itemID: "a37") }), paged.hasEarlier(display) {
+            paged.showEarlier(display)
+            pages += 1
+        }
+        #expect(pages > 3, "the item is several pages back")
+
+        straight.reveal(itemID: "a37", display)
+        #expect(straight.rows(display).first?.id == paged.rows(display).first?.id, "the same window as paging back page by page")
+        #expect(straight.jump(toItem: "a37", visible: straight.rows(display)) != nil)
+
+        // An item the window already shows, or one that is not there, moves nothing.
+        let start = straight.rows(display).first?.id
+        straight.reveal(itemID: "a799", display)
+        straight.reveal(itemID: "missing", display)
+        #expect(straight.rows(display).first?.id == start)
+    }
+
     @Test("two jumps to the same row are different requests, so the transcript scrolls twice")
     func jumpTokensDiffer() {
         let a = TranscriptJump(rowID: "r", entryID: "e")

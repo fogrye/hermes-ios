@@ -51,19 +51,12 @@ extension ChatViewModel {
         controls.artifacts = ArtifactsRequest(turn: turn)
     }
 
-    /// Scrolls the transcript to the row that holds `itemID`: pages in older rows until it is part of the rendered window.
-    /// A tool call whose rows are hidden by the display preferences lands on the next row that shows.
+    /// Scrolls the transcript to the row that holds `itemID`: the window moves straight to the page that holds it (one
+    /// rebuild, however far back it is). A tool call whose rows are hidden by the display preferences lands on the next row
+    /// that shows.
     func showInTranscript(itemID: String) {
-        var attempts = 0
-        while attempts < 200 {
-            if let jump = presentation.jump(toItem: itemID, visible: rows) {
-                jumpRequest = jump
-                return
-            }
-            guard hasEarlierRows else { return }
-            showEarlier()
-            attempts += 1
-        }
+        revealRow(holding: itemID)
+        if let jump = presentation.jump(toItem: itemID, visible: rows) { jumpRequest = jump }
     }
 
     /// Puts `@file:path` (relative to the chat's folder when inside it) into the composer.
@@ -100,16 +93,6 @@ extension RowPresentation {
         else { return nil }
         for row in all[at...] where window.contains(row.id) { return Self.jump(to: row) }
         return nil
-    }
-
-    private static func holds(_ row: ChatRow, itemID: String) -> Bool {
-        switch row {
-        case let .tools(_, tools): tools.contains { $0.id == itemID }
-        case let .user(message): message.id == itemID
-        case let .assistant(message): message.id == itemID
-        case let .reasoning(block): block.id == itemID
-        default: false
-        }
     }
 
     private static func jump(to row: ChatRow) -> TranscriptJump {

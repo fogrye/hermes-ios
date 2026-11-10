@@ -296,6 +296,31 @@ nonisolated struct RowPresentation {
         refreshEntries()
     }
 
+    /// Moves the window back, in one step, to the page that holds `itemID`: the pages in between are stepped over by index,
+    /// so the rows and entries are built once however far back it is. Nothing happens when the window already reaches it
+    /// or no row holds it.
+    mutating func reveal(itemID: String, _ display: Display) {
+        guard let target = allRows.firstIndex(where: { Self.holds($0, itemID: itemID) }) else { return }
+        var start = TranscriptWindow.start(in: allRows, anchorID: windowAnchorID)
+        guard target < start else { return }
+        while start > target, start > 0 { start = TranscriptWindow.revealedStart(in: allRows, from: start) }
+        windowAnchorID = allRows[start].id
+        self.display = display
+        (windowRows, windowHasEarlier) = Self.window(of: allRows, anchorID: windowAnchorID, display: display)
+        refreshEntries()
+    }
+
+    /// Whether `row` is, or contains, the transcript item `itemID`.
+    static func holds(_ row: ChatRow, itemID: String) -> Bool {
+        switch row {
+        case let .tools(_, tools): tools.contains { $0.id == itemID }
+        case let .user(message): message.id == itemID
+        case let .assistant(message): message.id == itemID
+        case let .reasoning(block): block.id == itemID
+        default: false
+        }
+    }
+
     private mutating func refreshEntries() {
         windowEntries = TranscriptEntry.entries(of: windowRows, replies: replies)
         replies.retain(only: Set(windowRows.compactMap { if case let .assistant(message) = $0 { message.id } else { nil } }))
