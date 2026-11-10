@@ -12,9 +12,13 @@ struct RowShapeTests {
 
     /// What a list does with a row: draw it (the body asks for its shape), then show it.
     private func draw(
-        _ book: RowShapes<String, SessionRowShape>, _ id: String, ideal: SessionRowShape, appears: Bool = true
+        _ book: RowShapes<String, SessionRowShape>,
+        _ id: String,
+        ideal: SessionRowShape,
+        appears: Bool = true,
+        settled: Bool = true
     ) -> SessionRowShape {
-        let shape = book.shape(for: id, size: size) { ideal }
+        let shape = book.shape(for: id, size: size, settled: settled) { ideal }
         if appears { book.appeared(id, size: size) }
         return shape
     }
@@ -22,10 +26,20 @@ struct RowShapeTests {
     @Test func aRowDrawnWithoutAPreviewKeepsItsLinesWhenOneArrivesWhileItIsOnScreen() {
         let book = RowShapes<String, SessionRowShape>()
         let first = draw(book, "a", ideal: SessionRowShape(title: 1, subtitle: 0))
-        // The prefetch lands: the better data wants two lines, the row is on screen and keeps its none.
+        // Other data arrives: the row is on screen and keeps its none.
         let later = draw(book, "a", ideal: SessionRowShape(title: 1, subtitle: 2))
         #expect(first == later)
         #expect(later.subtitle == 0)
+    }
+
+    @Test func aRowDecidedFromPlaceholderDataIsWorkedOutAgainWhenTheRealDataLandsAndThenKept() {
+        let book = RowShapes<String, SessionRowShape>()
+        #expect(draw(book, "a", ideal: SessionRowShape(title: 1, subtitle: 1), settled: false).subtitle == 1)
+        #expect(!book.isPinned("a", size: size))
+        // The last message lands while the row is on screen: two lines, and they stay.
+        #expect(draw(book, "a", ideal: SessionRowShape(title: 1, subtitle: 2)).subtitle == 2)
+        #expect(book.isPinned("a", size: size))
+        #expect(draw(book, "a", ideal: SessionRowShape(title: 1, subtitle: 1)).subtitle == 2)
     }
 
     @Test func aRowDrawnWithTwoLinesKeepsThemWhenTheBetterPreviewIsShort() {

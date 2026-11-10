@@ -135,7 +135,7 @@ struct ToolRow: View, Equatable {
     private func glyph(_ description: ToolDescription) -> some View {
         switch tool.status {
         case .running:
-            ProgressView().controlSize(.small)
+            ProgressView().controlSize(.small).tint(Theme.working)
         case .failed:
             Image(systemName: "exclamationmark.circle").foregroundStyle(.red)
         case .succeeded:
@@ -217,7 +217,7 @@ struct ToolGroupRow: View, Equatable {
                 HStack(spacing: Theme.Spacing.s) {
                     Group {
                         if isRunning {
-                            ProgressView().controlSize(.small)
+                            ProgressView().controlSize(.small).tint(Theme.working)
                         } else if failedCount > 0 {
                             Image(systemName: "exclamationmark.circle").foregroundStyle(.red)
                         } else {

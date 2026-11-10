@@ -131,7 +131,10 @@ private final class ProxySignInSheet: NSObject, WKNavigationDelegate, UIAdaptive
             systemItem: .cancel, primaryAction: UIAction { [weak self] _ in self?.cancel() }
         )
         content.navigationItem.leftBarButtonItem?.accessibilityIdentifier = "proxy.cancel"
-        content.navigationItem.rightBarButtonItem = UIBarButtonItem(customView: spinner)
+        let spinnerItem = UIBarButtonItem(customView: spinner)
+        // The system draws a glass capsule behind a bar item; with the spinner stopped (hidden) that was an empty bubble.
+        spinnerItem.hidesSharedBackground = true
+        content.navigationItem.rightBarButtonItem = spinnerItem
 
         let navigation = UINavigationController(rootViewController: content)
         navigation.modalPresentationStyle = .pageSheet

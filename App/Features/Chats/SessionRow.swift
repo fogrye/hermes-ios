@@ -170,7 +170,10 @@ struct SessionRow: View, Equatable {
     /// The row's line counts: the ones it is pinned to while on screen, else those of what it holds now.
     private func shape(_ preview: RowPreview?, live: RunningTools.Status?) -> SessionRowShape {
         guard let shapes else { return idealShape(preview, live: live) }
-        return shapes.shape(for: session.key, size: dynamicTypeSize) { idealShape(preview, live: live) }
+        // Until the chat's last message is known (its transcript is still being fetched) the row is laid out from the
+        // server's short preview; that shape is not kept, or a row drawn too early would stay too short.
+        let settled = last != nil || session.messageCount == 0
+        return shapes.shape(for: session.key, size: dynamicTypeSize, settled: settled) { idealShape(preview, live: live) }
     }
 
     /// The lines the row needs for what is known now. A step (waiting for an answer, a running tool) shares the line of

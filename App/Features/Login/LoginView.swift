@@ -30,6 +30,8 @@ struct LoginView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .scrollBounceBehavior(.basedOnSize)
+        // The keyboard shrinks the scroll view: keep the end of the form (the Sign in button) in view as it does.
+        .defaultScrollAnchor(.bottom, for: .sizeChanges)
         .background(background)
         .animation(.smooth(duration: 0.3), value: model.stage)
         .animation(.snappy, value: model.errorMessage)

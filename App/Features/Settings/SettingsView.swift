@@ -121,6 +121,14 @@ struct SettingsView: View {
                     .frame(maxWidth: .infinity)
                     .disabled(model.isSigningOut)
                     .accessibilityIdentifier("settings.signOut")
+                    // On iOS 26 a confirmation dialog is a bubble anchored to the view it is attached to: on the Form it
+                    // pointed at the middle of the screen instead of at the button.
+                    .confirmationDialog("Sign out of Hermes?", isPresented: $model.isConfirmingSignOut, titleVisibility: .visible) {
+                        Button("Sign out", role: .destructive) { Task { await model.confirmSignOut() } }
+                            .accessibilityIdentifier("settings.signOut.confirm")
+                    } message: {
+                        Text("You'll need to sign in again to use \(model.serverURL).")
+                    }
             }
         }
         .connectionStatusTitle("Settings")
@@ -135,12 +143,6 @@ struct SettingsView: View {
             await bots.refresh()
         }
         .animation(.easeOut(duration: 0.2), value: model.hasLoaded)
-        .confirmationDialog("Sign out of Hermes?", isPresented: $model.isConfirmingSignOut, titleVisibility: .visible) {
-            Button("Sign out", role: .destructive) { Task { await model.confirmSignOut() } }
-                .accessibilityIdentifier("settings.signOut.confirm")
-        } message: {
-            Text("You'll need to sign in again to use \(model.serverURL).")
-        }
     }
 
     // MARK: Agents
@@ -236,12 +238,11 @@ struct SettingsView: View {
                 } else {
                     Text("Signed-in account").font(.headline).redacted(reason: .placeholder)
                 }
-                // Always two lines: the detail arrives with the identity, after the name (kept with the account) is drawn.
+                // The detail arrives with the identity, after the name (kept with the account) is drawn: its line is held
+                // until the server has answered, and dropped (the card keeps its height) when there is none.
                 if let detail = model.accountDetail, detail != model.accountName {
                     Text(detail).font(.subheadline).foregroundStyle(.secondary)
-                } else if model.hasLoaded {
-                    Text(" ").font(.subheadline).accessibilityHidden(true)
-                } else {
+                } else if !model.hasLoaded {
                     Text("account@example.com").font(.subheadline).redacted(reason: .placeholder)
                 }
             }
@@ -308,7 +309,7 @@ private struct AgentSettingsRow: View {
     }
 
     private var subtitle: String {
-        var parts = ["@\(bot.name)"]
+        var parts = ["@\(BotMentions.handle(of: bot))"]
         if let model = bot.model, !model.isEmpty { parts.append(ModelDisplayName.displayName(model)) }
         if bot.meta?.hidden == true { parts.append("Hidden") }
         return parts.joined(separator: " · ")

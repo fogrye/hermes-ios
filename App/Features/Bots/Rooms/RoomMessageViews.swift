@@ -161,7 +161,7 @@ struct RoomTypingRow: View {
             if case let .working(_, since?) = status.kind {
                 Text(since, style: .timer).font(.footnote.monospacedDigit()).foregroundStyle(.tertiary)
             }
-            ProgressView().controlSize(.mini)
+            ProgressView().controlSize(.mini).tint(Theme.working)
             Spacer(minLength: 0)
         }
         .accessibilityElement(children: .combine)

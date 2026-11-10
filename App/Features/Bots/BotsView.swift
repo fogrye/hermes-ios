@@ -341,7 +341,7 @@ struct BotsView: View {
                             .font(.caption2.weight(.bold))
                             .rotationEffect(.degrees(model.showsHidden ? 90 : 0))
                         Text("Hidden")
-                        Text("\(hidden.count)").foregroundStyle(.tertiary).monospacedDigit()
+                        Text("\(hidden.count)").foregroundStyle(.secondary).monospacedDigit()
                         Spacer(minLength: 0)
                     }
                     .contentShape(.rect)

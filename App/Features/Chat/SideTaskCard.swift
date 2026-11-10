@@ -72,7 +72,7 @@ struct SideTaskCard: View, Equatable {
     private var statusBadge: some View {
         switch task.status {
         case .running:
-            ProgressView().controlSize(.mini)
+            ProgressView().controlSize(.mini).tint(Theme.working)
         case .done:
             Image(systemName: "checkmark.circle.fill").font(.footnote).foregroundStyle(.green)
         case .failed:

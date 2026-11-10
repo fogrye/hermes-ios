@@ -3,9 +3,10 @@ import UIKit
 
 /// What decides the height of a list row: how many lines each of its text slots has. A row's shape is worked out from what
 /// is known when the row is first drawn and then kept for as long as the row is on screen: data that arrives later (a
-/// last-message preview, a description, a schedule that rolls over) replaces the text inside the lines the row already has
-/// and is cut off at their end, it never adds or removes a line under the reader. A row that has left the screen is forgotten
-/// and takes its shape from the data of the moment it is drawn again.
+/// description, a schedule that rolls over) replaces the text inside the lines the row already has and is cut off at their
+/// end, it never adds or removes a line under the reader. A shape decided without the data the row is waiting for
+/// (a chat's last message, still being fetched) is not kept: it is worked out again when that data lands, and only then
+/// pinned. A row that has left the screen is forgotten and takes its shape from the data of the moment it is drawn again.
 ///
 /// The book is a plain reference the rows read in their bodies (nothing observes it).
 @MainActor
@@ -17,28 +18,38 @@ final class RowShapes<ID: Hashable, Shape: Equatable> {
 
     /// Shapes of the rows on screen.
     private var pinned: [Key: Shape] = [:]
-    /// The shape each row was last drawn with while it was not on screen yet (or no longer).
+    /// The shape each row was last drawn with while it was not on screen yet (or no longer); only shapes that were decided
+    /// from all the data they depend on.
     private var drawn: [Key: Shape] = [:]
+    /// The rows on screen.
+    private var visible: Set<Key> = []
 
-    /// The shape of row `id`: the one it is pinned to, or else `ideal()` for the data known now. A new text size is a new
-    /// row (everything changes size then).
-    func shape(for id: ID, size: DynamicTypeSize, ideal: () -> Shape) -> Shape {
+    /// The shape of row `id`: the one it is pinned to, or else `ideal()` for the data known now. `settled` says the data
+    /// `ideal` was worked out from is all there is to wait for; a shape that is not settled is never kept. A new text size
+    /// is a new row (everything changes size then).
+    func shape(for id: ID, size: DynamicTypeSize, settled: Bool = true, ideal: () -> Shape) -> Shape {
         let key = Key(id: id, size: size)
         if let shape = pinned[key] { return shape }
         let shape = ideal()
-        drawn[key] = shape
+        if settled {
+            if visible.contains(key) { pinned[key] = shape } else { drawn[key] = shape }
+        } else {
+            drawn[key] = nil
+        }
         return shape
     }
 
-    /// The row is on screen: what it was drawn with stays until it leaves.
+    /// The row is on screen: what it was drawn with (when that was settled) stays until it leaves.
     func appeared(_ id: ID, size: DynamicTypeSize) {
         let key = Key(id: id, size: size)
+        visible.insert(key)
         if pinned[key] == nil, let shape = drawn[key] { pinned[key] = shape }
     }
 
     /// The row left the screen: its next drawing works the shape out again.
     func disappeared(_ id: ID, size: DynamicTypeSize) {
         let key = Key(id: id, size: size)
+        visible.remove(key)
         pinned[key] = nil
         drawn[key] = nil
     }

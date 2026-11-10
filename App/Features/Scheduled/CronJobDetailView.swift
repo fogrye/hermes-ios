@@ -119,7 +119,7 @@ struct CronJobDetailView: View {
         return Section {
             if running {
                 HStack(spacing: Theme.Spacing.m) {
-                    ProgressView()
+                    ProgressView().tint(Theme.working)
                     Text("Running now…").foregroundStyle(.secondary)
                 }
                 .accessibilityElement(children: .combine)

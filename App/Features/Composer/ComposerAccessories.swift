@@ -290,7 +290,7 @@ struct SideTaskStrip: View {
         VStack(spacing: Theme.Spacing.xs) {
             ForEach(tasks) { task in
                 HStack(spacing: Theme.Spacing.s) {
-                    ProgressView().controlSize(.mini)
+                    ProgressView().controlSize(.mini).tint(Theme.working)
                     Image(systemName: task.kind.symbol).font(.caption).foregroundStyle(task.kind.tint)
                     Text(task.prompt)
                         .font(.footnote)
