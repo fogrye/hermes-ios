@@ -373,6 +373,37 @@ struct ProxySideRequestTests {
         #expect(try store.load()?.proxyCookies == fresh)
         #expect(changes.values == [true, false])
     }
+
+    /// A check that was already running with the old cookies answers "challenged" after the user signed in again: that
+    /// verdict is about the old cookies and must not bring the sign-in prompt back.
+    @Test func aVerdictReachedWithTheOldCookiesDoesNotLapseRenewedOnes() async throws {
+        let changes = ProxyChanges()
+        let fresh = [ProxyCookie(name: "authelia_session", value: "FRESH", domain: ".kuvsh.pro", path: "/", isSecure: true)]
+        let started = Latch()
+        let release = Latch()
+        let transport = FakeHTTPTransport { request in
+            switch request.path {
+            case "/api/auth/me":
+                if request.header("Cookie")?.contains("FRESH") == true { return meOK }
+                await started.signal()
+                await release.wait()
+                return autheliaRedirect
+            default:
+                return autheliaRedirect
+            }
+        }
+        let client = makeClient(changes: changes, transport: transport)
+        let request = Task { _ = try await client.fileData(path: "/p/a.pdf") }
+        await started.wait()  // the core check is out with the old cookies
+
+        await client.renewProxyCookies(fresh)
+        await release.signal()
+
+        await #expect(throws: DashboardError.http(status: 302, detail: nil)) { try await request.value }
+        #expect(changes.values.isEmpty, "the sign-in prompt stays away")
+        #expect(transport.requests(path: "/api/auth/me").count == 2, "asked again with the new cookies")
+        #expect(transport.requests(path: "/api/auth/me").last?.header("Cookie") == "authelia_session=FRESH")
+    }
 }
 
 @Suite("DashboardClient behind a sign-in proxy: every side path carries the credentials")

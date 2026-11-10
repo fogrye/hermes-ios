@@ -21,13 +21,17 @@ extension DashboardClient {
     }
 
     /// The silent re-check, shared by every request that needs it at the same moment (a screen that fails ten calls at once
-    /// asks the gateway once).
+    /// asks the gateway once). A check that started with cookies that were replaced meanwhile is asked again with the new
+    /// ones: its verdict must not lapse a freshly renewed session.
     func coreCheck() async -> CoreCheck {
-        if let inFlight = coreCheckTask { return await inFlight.value }
+        let generation = proxyCookieGeneration
+        if let inFlight = coreCheckTask, inFlight.generation == generation { return await inFlight.task.value }
         let task = Task { await self.performCoreCheck() }
-        coreCheckTask = task
+        coreCheckTask = (generation, task)
         let verdict = await task.value
-        coreCheckTask = nil
+        // Only the check that is current clears the field: a newer one may have taken its place.
+        if let current = coreCheckTask, current.task == task { coreCheckTask = nil }
+        guard generation == proxyCookieGeneration else { return await coreCheck() }
         return verdict
     }
 
@@ -79,7 +83,10 @@ extension DashboardClient {
     /// Replaces the proxy cookies after the user signed in to the proxy again.
     public func renewProxyCookies(_ cookies: [ProxyCookie]) {
         account.proxyCookies = cookies
-        coreCheckTask = nil  // a verdict reached with the old cookies says nothing about the new ones
+        // A verdict reached with the old cookies says nothing about the new ones: checks that are running keep their
+        // generation and are discarded when they land (`coreCheck`).
+        proxyCookieGeneration += 1
+        coreCheckTask = nil
         persistProxyCookies()
         clearProxyLapse()
     }

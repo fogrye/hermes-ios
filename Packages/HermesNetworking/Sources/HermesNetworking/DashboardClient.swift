@@ -25,7 +25,10 @@ public actor DashboardClient: DashboardServicing, CronServicing, MemoryServicing
     var didExpire = false
     /// The proxy answered the core API in place of the gateway; cleared by the next answer from the gateway itself.
     var proxyLapsed = false
-    var coreCheckTask: Task<CoreCheck, Never>?
+    /// The running core check and the cookie generation it started with (see `coreCheck`).
+    var coreCheckTask: (generation: Int, task: Task<CoreCheck, Never>)?
+    /// Counts replacements of the proxy cookies; a core check's verdict counts only for the generation it started with.
+    var proxyCookieGeneration = 0
 
     private static let defaultTimeout: TimeInterval = 30
     private static let transcribeTimeout: TimeInterval = 120
