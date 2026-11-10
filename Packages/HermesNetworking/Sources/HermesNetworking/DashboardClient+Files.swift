@@ -62,10 +62,7 @@ extension DashboardClient: FilesServicing {
         let data: Data
         let response: HTTPURLResponse
         if size <= Self.smallUploadLimit {
-            let encoded = try Data(contentsOf: fileURL).base64EncodedString()
-            let body = try Self.json([
-                "path": .string(path), "data_url": .string("data:application/octet-stream;base64,\(encoded)"), "overwrite": .bool(overwrite),
-            ])
+            let body = try await Self.smallUploadBody(fileURL, to: path, overwrite: overwrite)
             (data, response) = try await send(Call(
                 method: .post, path: "/api/files/upload", body: body, timeout: Self.uploadTimeout, scope: .side
             ))
@@ -73,10 +70,7 @@ extension DashboardClient: FilesServicing {
         } else {
             let staging = FileManager.default.temporaryDirectory.appendingPathComponent("hermes-upload-\(UUID().uuidString)")
             defer { try? FileManager.default.removeItem(at: staging) }
-            let multipart = try MultipartBody.write(
-                fields: [("path", path), ("overwrite", overwrite ? "true" : "false")], fileField: "file",
-                fileName: FilePaths.name(of: path), mimeType: "application/octet-stream", source: fileURL, to: staging
-            )
+            let multipart = try await Self.multipartBody(for: fileURL, to: path, overwrite: overwrite, staging: staging)
             (data, response) = try await authenticated(
                 {
                     var request = transferRequest(.post, "/api/files/upload-stream", query: [])
@@ -93,6 +87,25 @@ extension DashboardClient: FilesServicing {
         }
         try Self.ensureFilesSuccess(data, response)
         return try Self.writtenEntry(in: data)
+    }
+
+    /// The one-request JSON body of a small upload. Reading and base64-encoding the file run off this actor, so other
+    /// requests are not held up behind them.
+    @concurrent
+    private static func smallUploadBody(_ fileURL: URL, to path: String, overwrite: Bool) async throws -> Data {
+        let encoded = try Data(contentsOf: fileURL).base64EncodedString()
+        return try json([
+            "path": .string(path), "data_url": .string("data:application/octet-stream;base64,\(encoded)"), "overwrite": .bool(overwrite),
+        ])
+    }
+
+    /// Copies the file into the multipart body file `staging` (up to 100 MiB), off this actor.
+    @concurrent
+    private static func multipartBody(for fileURL: URL, to path: String, overwrite: Bool, staging: URL) async throws -> MultipartBody {
+        try MultipartBody.write(
+            fields: [("path", path), ("overwrite", overwrite ? "true" : "false")], fileField: "file",
+            fileName: FilePaths.name(of: path), mimeType: "application/octet-stream", source: fileURL, to: staging
+        )
     }
 
     public func makeFolder(at path: String) async throws -> FileEntry {
