@@ -60,7 +60,6 @@ struct CronView: View {
                 Text("Check your connection and try again.")
             } actions: {
                 Button("Try again") { Task { await model.refresh() } }
-                    .buttonStyle(.glass)
             }
             .transition(.opacity)
         case 2:
@@ -78,8 +77,7 @@ struct CronView: View {
             } description: {
                 Text("Jobs run Hermes on a schedule: a morning briefing, a weekly review, a check every 15 minutes.")
             } actions: {
-                Button { editor = makeEditor(.create) } label: { Text("New Job").onAccentLabel() }
-                    .buttonStyle(.glassProminent)
+                Button("New Job") { editor = makeEditor(.create) }
                     .accessibilityIdentifier("cron.empty.new")
             }
             .containerRelativeFrame(.vertical)

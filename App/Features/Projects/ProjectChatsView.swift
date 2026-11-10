@@ -65,7 +65,6 @@ struct ProjectChatsView: View {
                 } actions: {
                     if let workspace = projects.workspace(forNode: nodeID) {
                         Button("New Chat Here") { openChat(.newChat(profile: nil, workspace: workspace)) }
-                            .buttonStyle(.glass)
                     }
                 }
                 .listRowSeparator(.hidden)

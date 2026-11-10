@@ -177,7 +177,6 @@ struct ChatListView: View {
                 Text("Check your connection and try again.")
             } actions: {
                 Button("Try again") { Task { await model.refresh() } }
-                    .buttonStyle(.glass)
             }
             .transition(.opacity)
         case 2:
@@ -201,10 +200,7 @@ struct ChatListView: View {
                 ContentUnavailableView {
                     Label("No sessions yet.", systemImage: "bubble.left.and.bubble.right")
                 } actions: {
-                    NavigationLink(value: projects.newChatTarget(profile: nil)) {
-                        Text("New session").onAccentLabel()
-                    }
-                    .buttonStyle(.glassProminent)
+                    NavigationLink("New session", value: projects.newChatTarget(profile: nil))
                 }
                 .containerRelativeFrame(.vertical)
             }

@@ -113,7 +113,6 @@ struct BotsView: View {
                 Text("Check your connection and try again.")
             } actions: {
                 Button("Try again") { Task { await model.refresh() } }
-                    .buttonStyle(.glass)
             }
             .transition(.opacity)
         case 2:

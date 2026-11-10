@@ -54,7 +54,6 @@ struct ProjectsView: View {
                     Text("A project is a folder on the Hermes host that chats run in.")
                 } actions: {
                     Button("New Project") { editor = ProjectEditorRequest(kind: .new(ProjectDraft())) }
-                        .buttonStyle(.glass)
                         .accessibilityIdentifier("projects.empty.new")
                 }
                 .listRowBackground(Color.clear)
