@@ -261,16 +261,20 @@ struct BotsViewModelTests {
         let (model, gateway, sleeper) = makeModel([bot("a")])
         await model.loadIfNeeded()
         model.start()
+        // `start()` may refetch once on its own (first connected state); count from after that settles so the
+        // assertion is about the burst only.
+        for _ in 0..<5 { await drainMainActor() }
+        let before = gateway.calls.filter { $0 == "listBots" }.count
 
         gateway.update { $0.bots = [bot("a"), bot("b")] }
         for _ in 0..<4 { gateway.emit(GatewayEvent(sessionID: nil, kind: .sessionsChanged)) }
         #expect(await eventually { sleeper.pendingCount == 1 })
-        for _ in 0..<3 { await drainMainActor() }  // the rest of the burst is consumed inside the open window
+        for _ in 0..<20 { await drainMainActor() }  // the window stays open until releaseAll: let the whole burst land in it
         sleeper.releaseAll()
         #expect(await eventually { model.bots.count == 2 })
         await drainMainActor()
         #expect(sleeper.pendingCount == 0, "the burst opened one window, not one per event")
-        #expect(gateway.calls.filter { $0 == "listBots" }.count == 2)
+        #expect(gateway.calls.filter { $0 == "listBots" }.count == before + 1, "one refresh for the whole burst")
         model.stop()
     }
 }

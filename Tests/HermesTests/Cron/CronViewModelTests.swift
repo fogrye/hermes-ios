@@ -102,7 +102,9 @@ struct CronViewModelTests {
         h.cron.update { $0.jobs = [job("a"), job("b")] }
         for _ in 0..<4 { h.gateway.emit(GatewayEvent(sessionID: nil, kind: .cronChanged)) }
         #expect(await eventually { h.sleeper.pendingCount == 1 })
-        for _ in 0..<3 { await drainMainActor() }  // the rest of the burst is consumed inside the open window
+        // The window stays open until `releaseAll`, so the rest of the burst lands inside it however long the events
+        // stream takes; yield generously before releasing so all four are consumed first.
+        for _ in 0..<20 { await drainMainActor() }
         h.sleeper.releaseAll()
         #expect(await eventually { h.model.jobs.count == 2 })
         await drainMainActor()
