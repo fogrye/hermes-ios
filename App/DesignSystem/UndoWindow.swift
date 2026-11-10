@@ -45,6 +45,9 @@ final class UndoWindow {
     /// Whether a change is open (the toast is up and Undo works).
     var isOpen: Bool { open != nil }
 
+    /// Whether a change is open or a settled one is still being sent: what a background flush has to wait for.
+    var hasPendingWork: Bool { open != nil || !commits.isEmpty }
+
     /// Opens a change the screen has applied already. `undo` takes it back on screen; `commit` sends it to the server and
     /// handles a failure (restores and reports).
     func offer(
@@ -71,11 +74,14 @@ final class UndoWindow {
         current.undo()
     }
 
-    /// Sends the open change now and waits for every commit in flight: the app is leaving the foreground, or the screen
-    /// that shows the toast is going away.
+    /// Sends the open change now and waits for every commit in flight, including one that was settled earlier or that
+    /// starts while waiting: the app is leaving the foreground, or the screen that shows the toast is going away.
     func flush() async {
         settle()
-        for task in Array(commits.values) { await task.value }
+        while let (id, task) = commits.first {
+            await task.value
+            commits[id] = nil
+        }
     }
 
     private func expire(_ id: UUID) {

@@ -53,7 +53,7 @@ private struct UndoToastModifier: ViewModifier {
 
     /// The commit is a network request: the system is asked to keep the process running until it is answered.
     private static func flushInBackground(_ window: UndoWindow) {
-        guard window.isOpen else { return }
+        guard window.hasPendingWork else { return }
         let application = UIApplication.shared
         let task = application.beginBackgroundTask(withName: "undo-window-flush")
         Task {

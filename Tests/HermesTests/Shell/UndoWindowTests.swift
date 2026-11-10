@@ -131,4 +131,31 @@ struct UndoWindowTests {
         #expect(log.events.isEmpty)
         #expect(window.notice == nil)
     }
+
+    @Test func aSettledChangeStillBeingSentCountsAsPendingWorkAndAFlushWaitsForIt() async {
+        let (window, sleeper, log) = makeWindow()
+        let gate = AsyncGate()
+        #expect(!window.hasPendingWork)
+        offer(window, "a", log: log, gate: gate)
+        #expect(window.hasPendingWork)
+        #expect(await eventually { sleeper.pendingCount == 1 })
+
+        // The window ends on its own: nothing is open any more, the request is still on its way.
+        sleeper.releaseAll()
+        #expect(await eventually { gate.waiterCount == 1 })
+        #expect(!window.isOpen)
+        #expect(window.hasPendingWork, "an app going to the background must still ask for time for this request")
+
+        var finished = false
+        let flush = Task {
+            await window.flush()
+            finished = true
+        }
+        await drainMainActor()
+        #expect(!finished, "the flush waits for a commit that was settled earlier")
+        gate.open()
+        await flush.value
+        #expect(log.events == ["commit a"])
+        #expect(!window.hasPendingWork)
+    }
 }
