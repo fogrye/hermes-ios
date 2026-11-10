@@ -5,55 +5,48 @@ import SwiftUI
 /// discovered repo and Home, each with its newest three chats and "Show all N".
 extension ChatListView {
     /// `placeholder`: the loading state, the last launch's rows laid out in the cached tree (`chatRow`).
-    func projectList(_ layout: ProjectLayout, placeholder: Placeholder?) -> some View {
+    @ViewBuilder func projectRows(_ layout: ProjectLayout, placeholder: Placeholder?) -> some View {
         let forkTitles = placeholder?.forkTitles ?? model.forkParentTitles()
-        return List {
-            if !layout.pinned.isEmpty {
-                Section {
-                    ForEach(layout.pinned, id: \.key) { session in
-                        chatRow(session, placeholder: placeholder, loadsMore: false, forkParentTitle: forkTitles[session.key])
-                            .rowDivider(isLast: session.key == layout.pinned.last?.key)
-                    }
-                } header: {
-                    Text("Pinned")
-                        .accessibilityIdentifier("chats.section.pinned")
+        if !layout.pinned.isEmpty {
+            Section {
+                ForEach(layout.pinned, id: \.key) { session in
+                    chatRow(session, placeholder: placeholder, loadsMore: false, forkParentTitle: forkTitles[session.key])
+                        .rowDivider(isLast: session.key == layout.pinned.last?.key)
                 }
-            }
-            ForEach(layout.sections) { section in
-                Section {
-                    ForEach(section.rows, id: \.key) { session in
-                        chatRow(session, placeholder: placeholder, loadsMore: false, forkParentTitle: forkTitles[session.key])
-                            .rowDivider(isLast: session.key == section.rows.last?.key)
-                    }
-                    if section.rows.isEmpty {
-                        Text("No chats yet")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .listRowSeparator(.hidden)
-                            .accessibilityIdentifier("chats.project.\(section.id).empty")
-                    }
-                    if section.hiddenCount > 0 || (section.isExpanded && section.total > ProjectGrouping.previewLimit) {
-                        ShowAllRow(section: section) { toggle(section) }
-                    }
-                } header: {
-                    ProjectSectionHeader(
-                        header: section.header, total: section.total, isDefault: projects.lists[""]?.activeID == section.id,
-                        open: { openNode(for: section.header) },
-                        newChat: { startChat(in: section.header) },
-                        makeDefault: { Task { await projects.setActive(section.header.isDeclared ? section.id : nil, profile: nil) } }
-                    )
-                }
+            } header: {
+                Text("Pinned")
+                    .accessibilityIdentifier("chats.section.pinned")
             }
         }
-        .listStyle(.plain)
-        .refreshable { await refreshAll() }
-        // Rows come, go and move between projects; "Show all" opens and closes. Both animate.
-        .animation(.snappy, value: layoutKey(layout))
-        .accessibilityIdentifier("chats.projectList")
+        ForEach(layout.sections) { section in
+            Section {
+                ForEach(section.rows, id: \.key) { session in
+                    chatRow(session, placeholder: placeholder, loadsMore: false, forkParentTitle: forkTitles[session.key])
+                        .rowDivider(isLast: session.key == section.rows.last?.key)
+                }
+                if section.rows.isEmpty {
+                    Text("No chats yet")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .listRowSeparator(.hidden)
+                        .accessibilityIdentifier("chats.project.\(section.id).empty")
+                }
+                if section.hiddenCount > 0 || (section.isExpanded && section.total > ProjectGrouping.previewLimit) {
+                    ShowAllRow(section: section) { toggle(section) }
+                }
+            } header: {
+                ProjectSectionHeader(
+                    header: section.header, total: section.total, isDefault: projects.lists[""]?.activeID == section.id,
+                    open: { openNode(for: section.header) },
+                    newChat: { startChat(in: section.header) },
+                    makeDefault: { Task { await projects.setActive(section.header.isDeclared ? section.id : nil, profile: nil) } }
+                )
+            }
+        }
     }
 
     /// Changes when rows are inserted, removed or move between sections, or a section opens or closes.
-    private func layoutKey(_ layout: ProjectLayout) -> [String] {
+    func layoutKey(_ layout: ProjectLayout) -> [String] {
         layout.pinned.map { "pinned:\($0.key.storageKey)" }
             + layout.sections.flatMap { section in
                 ["\(section.id):\(section.isExpanded)"] + section.rows.map { "\(section.id):\($0.key.storageKey)" }

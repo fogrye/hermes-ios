@@ -27,18 +27,21 @@ struct ChatListView: View {
     var body: some View {
         content
             .animation(.easeOut(duration: 0.2), value: stateKey)
+            .animation(.default, value: projects.grouping)
             .connectionStatusTitle("Chats")
             // `.automatic`: the field is tucked under the large title and comes down with a pull (`.always` left the title
             // collapsed on every cold launch). The list, loading state included, is one scroll view for the life of the
-            // screen, so the bar lays the title, the field and "Date | Projects" out once: the field no longer drops in when
+            // screen, so the bar lays the title, the field and the view-options menu out once: the field no longer drops in when
             // the rows arrive (it did when the skeleton was a list of its own and the bar met a second scroll view).
             .searchable(
                 text: $model.searchText, isPresented: $isSearching, placement: .navigationBarDrawer(displayMode: .automatic),
                 prompt: "Search sessions"
             )
             .onChange(of: model.searchRequests) { isSearching = true }
-            .toolbar { projectsButton }
-            .safeAreaInset(edge: .top, spacing: 0) { groupingControl }
+            .toolbar {
+                projectsButton
+                groupingMenu
+            }
             .overlay(alignment: .bottomTrailing) { newChatButton }
             .contentMargins(.bottom, 72, for: .scrollContent)
             .task { await model.revalidate() }
@@ -87,22 +90,28 @@ struct ChatListView: View {
         }
     }
 
-    /// "Date | Projects": how the list is grouped, as a segmented control in reach instead of a menu item. It is there from
-    /// the first frame on every host with projects (`isSupported`, kept from the last launch), loading state included, and
-    /// only leaves while a search shows its flat result: a control that waited for the account's projects would push the
-    /// list down when they arrive.
-    @ViewBuilder private var groupingControl: some View {
-        if projects.isSupported, !model.isSearching {
-            Picker("Group by", selection: $projects.grouping) {
-                Text("Date").tag(ChatGrouping.date)
-                    .accessibilityIdentifier("chats.group.date")
-                Text("Projects").tag(ChatGrouping.project)
-                    .accessibilityIdentifier("chats.group.project")
+    /// "Group By → Date | Project": a view-options menu in the bar (as Files and Mail do) instead of a control under it, so
+    /// the list never reserves a row for it. It is there from the first frame on every host with projects (`isSupported`,
+    /// kept from the last launch), loading state included, so it never appears late.
+    @ToolbarContentBuilder private var groupingMenu: some ToolbarContent {
+        if projects.isSupported {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Section("Group By") {
+                        Picker("Group By", selection: $projects.grouping) {
+                            Text("Date").tag(ChatGrouping.date)
+                                .accessibilityIdentifier("chats.group.date")
+                            Text("Project").tag(ChatGrouping.project)
+                                .accessibilityIdentifier("chats.group.project")
+                        }
+                        .pickerStyle(.inline)
+                    }
+                } label: {
+                    Image(systemName: "line.3.horizontal.decrease")
+                }
+                .accessibilityLabel("View Options")
+                .accessibilityIdentifier("chats.group")
             }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, Theme.Spacing.l)
-            .padding(.vertical, Theme.Spacing.xs)
-            .accessibilityIdentifier("chats.group")
         }
     }
 
@@ -209,46 +218,53 @@ struct ChatListView: View {
     /// last launch listed, in the same list (`Placeholder`).
     @ViewBuilder private var list: some View {
         let placeholder = stateKey == 0 ? Placeholder(model.placeholderRows(now: now)) : nil
-        if groupsByProject,
-           let layout = placeholder.map({ projects.layout(rows: $0.rows, pinned: $0.rows.filter(\.pinned)) })
-           ?? projects.layout(rows: model.sessions, pinned: model.pinnedRows) {
-            projectList(layout, placeholder: placeholder)
-        } else {
-            dateList(placeholder: placeholder)
-        }
-    }
-
-    /// The date-grouped rows; their ages and the date sections follow `now`.
-    private func dateList(placeholder: Placeholder?) -> some View {
-        let sections = placeholder.map { model.placeholderSections($0.rows, now: now) } ?? model.sections(now: now)
-        let trigger = placeholder == nil ? model.prefetchTrigger(in: sections) : []
-        let forkTitles = placeholder?.forkTitles ?? model.forkParentTitles()
-        return List {
-            ForEach(sections) { section in
-                Section {
-                    ForEach(section.sessions, id: \.key) { session in
-                        chatRow(
-                            session, placeholder: placeholder, loadsMore: trigger.contains(session.key),
-                            forkParentTitle: forkTitles[session.key]
-                        )
-                            .rowDivider(isLast: session.key == section.sessions.last?.key)
-                    }
-                } header: {
-                    Text(section.title)
-                        .accessibilityIdentifier("chats.section.\(section.key.identifier)")
-                }
-            }
-            if model.isLoadingMore {
-                ProgressView()
-                    .frame(maxWidth: .infinity)
-                    .listRowSeparator(.hidden)
+        let layout = groupsByProject
+            ? placeholder.map({ projects.layout(rows: $0.rows, pinned: $0.rows.filter(\.pinned)) })
+                ?? projects.layout(rows: model.sessions, pinned: model.pinnedRows)
+            : nil
+        let sections = layout == nil ? placeholder.map { model.placeholderSections($0.rows, now: now) } ?? model.sections(now: now) : []
+        // One list, one scroll view, for both groupings: switching the grouping from the view-options menu changes its rows
+        // only, so the navigation bar's title and search field stay where they are (two lists made the bar re-lay out).
+        List {
+            if let layout {
+                projectRows(layout, placeholder: placeholder)
+            } else {
+                dateRows(sections, placeholder: placeholder)
             }
         }
         .listStyle(.plain)
         .refreshable { await refreshAll() }
         // Changes whenever rows are inserted, removed, moved between sections or re-pinned, so those animate.
-        .animation(.snappy, value: sections.flatMap { section in section.sessions.map { "\(section.key):\($0.key.storageKey)" } })
+        .animation(
+            .snappy,
+            value: layout.map(layoutKey) ?? sections.flatMap { section in section.sessions.map { "\(section.key):\($0.key.storageKey)" } }
+        )
         .accessibilityIdentifier("chats.list")
+    }
+
+    /// The date-grouped rows; their ages and the date sections follow `now`.
+    @ViewBuilder private func dateRows(_ sections: [SessionSection], placeholder: Placeholder?) -> some View {
+        let trigger = placeholder == nil ? model.prefetchTrigger(in: sections) : []
+        let forkTitles = placeholder?.forkTitles ?? model.forkParentTitles()
+        ForEach(sections) { section in
+            Section {
+                ForEach(section.sessions, id: \.key) { session in
+                    chatRow(
+                        session, placeholder: placeholder, loadsMore: trigger.contains(session.key),
+                        forkParentTitle: forkTitles[session.key]
+                    )
+                        .rowDivider(isLast: session.key == section.sessions.last?.key)
+                }
+            } header: {
+                Text(section.title)
+                    .accessibilityIdentifier("chats.section.\(section.key.identifier)")
+            }
+        }
+        if model.isLoadingMore {
+            ProgressView()
+                .frame(maxWidth: .infinity)
+                .listRowSeparator(.hidden)
+        }
     }
 
     /// What the loading state draws: the last launch's rows (or samples), and the fork titles among them.
