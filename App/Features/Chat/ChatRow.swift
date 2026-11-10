@@ -56,10 +56,11 @@ nonisolated enum ChatRow: Identifiable, Hashable {
         aliases: [String: String] = [:],
         isRunning: Bool = true,
         revealedTurns: Set<String> = [],
-        cwd: String? = nil
+        cwd: String? = nil,
+        turnCache: TurnActionsCache = TurnActionsCache()
     ) -> [Self] {
         let layout = ApprovalLayout(items: items, answered: answered, requests: requests, gated: gated)
-        let turns = TurnActions.collect(items: items, isRunning: isRunning, aliases: aliases, revealed: revealedTurns, cwd: cwd)
+        let turns = turnCache.collect(items: items, isRunning: isRunning, aliases: aliases, revealed: revealedTurns, cwd: cwd)
         var rows: [Self] = []
         rows.reserveCapacity(items.count + answered.count + sideTasks.count + requests.count)
         var tools: [ToolActivity] = []
@@ -229,6 +230,8 @@ nonisolated struct RowPresentation {
     /// What the transcript shows: `windowRows`, with every reply cut into one entry per Markdown block.
     private var windowEntries: [TranscriptEntry] = []
     private let replies = ReplyBlocks()
+    /// The turn rows of finished turns, reused until a turn changes (see `TurnActionsCache`).
+    private let turnCache = TurnActionsCache()
 
     /// The rows to render: the window's tail of `allRows` under the display preferences.
     func rows(_ display: Display) -> [ChatRow] {
@@ -268,7 +271,7 @@ nonisolated struct RowPresentation {
         )
         let built = ChatRow.build(
             items: items, answered: answered, sideTasks: sideTasks, requests: requests, gated: gated, aliases: aliases,
-            isRunning: isRunning, revealedTurns: expandedIDs, cwd: cwd
+            isRunning: isRunning, revealedTurns: expandedIDs, cwd: cwd, turnCache: turnCache
         )
         for row in built where knownIDs.insert(row.id).inserted && animatesNewRows {
             freshIDs.insert(row.id)

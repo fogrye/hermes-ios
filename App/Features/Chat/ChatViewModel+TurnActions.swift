@@ -13,6 +13,11 @@ extension ChatViewModel {
         }.count
     }
 
+    /// The text Copy and Share take for the turn that ends with the bubble `itemID` (see `TurnActions.text`).
+    func turnText(endingAt itemID: String) -> String {
+        TurnActions.text(endingAt: itemID, in: transcript.items)
+    }
+
     func branchTurn(_ turn: TurnActions) {
         Task {
             guard let rowID = turn.rowID else {

@@ -6,6 +6,8 @@ import SwiftUI
 struct TurnActionsRow: View, Equatable {
     let turn: TurnActions
     let canRewind: Bool
+    /// The turn's text, worked out when Copy or Share is tapped (never while the row is built).
+    let text: () -> String
     let onBranch: () -> Void
     let onRegenerate: () -> Void
     let onArtifacts: () -> Void
@@ -20,12 +22,12 @@ struct TurnActionsRow: View, Equatable {
                 symbol: "arrow.triangle.branch", label: "Branch in new chat", identifier: "chat.turn.branch",
                 isEnabled: turn.rowID != nil || turn.isLast, action: onBranch
             )
-            MessageCopyButton(text: turn.text, identifier: "chat.turn.copy")
+            MessageCopyButton(text: text, identifier: "chat.turn.copy")
             MessageActionButton(
                 symbol: "arrow.clockwise", label: "Regenerate", identifier: "chat.turn.regenerate", isEnabled: canRewind,
                 action: onRegenerate
             )
-            MessageShareButton(text: turn.text, identifier: "chat.turn.share")
+            MessageShareButton(text: text, identifier: "chat.turn.share")
             if turn.artifactCount > 0 {
                 MessageActionButton(
                     symbol: "square.stack.3d.up",

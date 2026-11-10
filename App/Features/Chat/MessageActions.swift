@@ -32,16 +32,16 @@ struct MessageActionButton: View {
     }
 }
 
-/// Copies a message's whole text; the glyph turns into a checkmark for a moment.
+/// Copies a message's whole text; the glyph turns into a checkmark for a moment. The text is worked out on the tap.
 struct MessageCopyButton: View {
-    let text: String
+    let text: () -> String
     let identifier: String
 
     @State private var copied = false
 
     var body: some View {
         MessageActionButton(symbol: copied ? "checkmark" : "doc.on.doc", label: copied ? "Copied" : "Copy", identifier: identifier) {
-            UIPasteboard.general.string = text
+            UIPasteboard.general.string = text()
             copied = true
             Task {
                 try? await Task.sleep(for: .seconds(1.5))
@@ -51,16 +51,18 @@ struct MessageCopyButton: View {
     }
 }
 
-/// Shares a message's whole text through the system share sheet.
+/// Shares a message's whole text through the system share sheet. The text is worked out on the tap.
 struct MessageShareButton: View {
-    let text: String
+    let text: () -> String
     let identifier: String
 
     var body: some View {
-        ShareLink(item: text) { MessageActionGlyph(symbol: "square.and.arrow.up") }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Share")
-            .accessibilityIdentifier(identifier)
+        MessageActionButton(symbol: "square.and.arrow.up", label: "Share", identifier: identifier) {
+            guard let top = InAppBrowser.topViewController() else { return }
+            let controller = UIActivityViewController(activityItems: [text()], applicationActivities: nil)
+            controller.popoverPresentationController?.sourceView = top.view
+            top.present(controller, animated: true)
+        }
     }
 }
 
@@ -73,11 +75,11 @@ struct UserMessageActionsRow: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            MessageCopyButton(text: text, identifier: "chat.message.copy")
+            MessageCopyButton(text: { text }, identifier: "chat.message.copy")
             MessageActionButton(
                 symbol: "pencil", label: "Edit & Resend", identifier: "chat.message.edit", isEnabled: canEdit, action: onEdit
             )
-            MessageShareButton(text: text, identifier: "chat.message.share")
+            MessageShareButton(text: { text }, identifier: "chat.message.share")
         }
         .foregroundStyle(.secondary)
         .accessibilityElement(children: .contain)

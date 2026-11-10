@@ -60,7 +60,7 @@ struct DisclosureMotionTests {
         static func actions(toggle: @escaping (String) -> Void) -> ChatRowActions {
             ChatRowActions(
                 toggle: toggle, openAttachment: { _, _ in }, retryMessage: { _ in }, retryTurn: {}, editMessage: { _ in },
-                regenerate: { _ in }, answerApproval: { _, _ in }, dismissSide: { _ in }, branchTurn: { _ in },
+                regenerate: { _ in }, answerApproval: { _, _ in }, dismissSide: { _ in }, branchTurn: { _ in }, turnText: { _ in "" },
                 showArtifacts: { _ in }, retrySide: { _ in }, answerClarify: { _, _ in },
                 images: MediaImageLoader(dashboard: FakeDashboard())
             )

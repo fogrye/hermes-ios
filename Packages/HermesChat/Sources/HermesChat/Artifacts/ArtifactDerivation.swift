@@ -17,16 +17,27 @@ import HermesMarkdown
 /// Links are not artifacts: a URL a reply mentions is a reference, not something the chat made.
 public enum ArtifactDerivation {
     /// Every artifact of `items`. `cwd` is the chat's folder (relative paths resolve against it). `startingTurn` numbers the
-    /// first user message of `items` as `startingTurn + 1`.
-    public static func derive(items: [TranscriptItem], cwd: String? = nil, startingTurn: Int = 0) -> ArtifactSet {
-        var builder = Builder(cwd: cwd, turn: startingTurn)
+    /// first user message of `items` as `startingTurn + 1`. `parse` turns a settled reply into blocks: a caller that already
+    /// shows the replies passes its memoized parser, so a reply is never parsed twice.
+    public static func derive(
+        items: [TranscriptItem],
+        cwd: String? = nil,
+        startingTurn: Int = 0,
+        parse: @escaping (String) -> [MarkdownBlock] = MarkdownParser.parse
+    ) -> ArtifactSet {
+        var builder = Builder(cwd: cwd, turn: startingTurn, parse: parse)
         for item in items { builder.visit(item) }
         return builder.finish()
     }
 
     /// The artifacts of one turn: the items from its user message (inclusive) to the next one.
-    public static func derive(turnItems: ArraySlice<TranscriptItem>, turn: Int, cwd: String? = nil) -> ArtifactSet {
-        derive(items: Array(turnItems), cwd: cwd, startingTurn: max(turn - 1, 0))
+    public static func derive(
+        turnItems: ArraySlice<TranscriptItem>,
+        turn: Int,
+        cwd: String? = nil,
+        parse: @escaping (String) -> [MarkdownBlock] = MarkdownParser.parse
+    ) -> ArtifactSet {
+        derive(items: Array(turnItems), cwd: cwd, startingTurn: max(turn - 1, 0), parse: parse)
     }
 
     /// Paths as ids and comparisons use them: `/private/tmp/x` (what macOS hosts resolve to) is `/tmp/x`.
@@ -56,15 +67,17 @@ public enum ArtifactDerivation {
 private struct Builder {
     let cwd: String?
     var turn: Int
+    private let parse: (String) -> [MarkdownBlock]
     private var lastDate: Date?
     private var sequence = 0
     private var index: [String: Int] = [:]
     private var artifacts: [Artifact] = []
     private var turns: [Int: ArtifactTurn] = [:]
 
-    init(cwd: String?, turn: Int) {
+    init(cwd: String?, turn: Int, parse: @escaping (String) -> [MarkdownBlock]) {
         self.cwd = cwd
         self.turn = turn
+        self.parse = parse
     }
 
     mutating func finish() -> ArtifactSet {
@@ -102,7 +115,7 @@ private struct Builder {
         guard !message.isStreaming else { return }
         if let date = message.timestamp { lastDate = date }
         guard !message.text.isEmpty else { return }
-        scan(blocks: MarkdownParser.parse(message.text), itemID: message.id, date: message.timestamp ?? lastDate)
+        scan(blocks: parse(message.text), itemID: message.id, date: message.timestamp ?? lastDate)
     }
 
     private mutating func visit(_ tool: ToolActivity) {

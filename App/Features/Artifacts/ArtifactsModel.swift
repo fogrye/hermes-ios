@@ -45,7 +45,7 @@ final class ArtifactsIndex {
     func current(for input: ArtifactsInput) async -> ArtifactSet {
         guard stamp != input.stamp else { return set }
         let derived = await Task.detached(priority: .userInitiated) {
-            ArtifactDerivation.derive(items: input.items, cwd: input.folder)
+            ArtifactDerivation.derive(items: input.items, cwd: input.folder, parse: MarkdownBlocks.cached)
         }.value
         guard !Task.isCancelled else { return set }
         set = derived

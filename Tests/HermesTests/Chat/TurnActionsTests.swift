@@ -25,7 +25,9 @@ struct TurnActionsTests {
         let items = [user("row-1"), assistant("row-2", "one"), assistant("row-3", "two"), user("row-4"), assistant("row-5", "three")]
         let turns = TurnActions.collect(items: items, isRunning: false)
         #expect(Set(turns.keys) == ["row-3", "row-5"])
-        #expect(turns["row-3"]?.text == "one\n\ntwo", "copy takes the whole turn")
+        #expect(TurnActions.text(endingAt: "row-3", in: items) == "one\n\ntwo", "copy takes the whole turn")
+        #expect(TurnActions.text(endingAt: "row-5", in: items) == "three", "and only that turn")
+        #expect(TurnActions.text(endingAt: "nope", in: items).isEmpty)
         #expect(turns["row-3"]?.isLast == false)
         #expect(turns["row-5"]?.isLast == true)
         #expect(turns["row-5"]?.rowID == 5)
@@ -33,6 +35,32 @@ struct TurnActionsTests {
         let running = TurnActions.collect(items: items, isRunning: true)
         #expect(Set(running.keys) == ["row-3"], "the running turn has no row yet")
         #expect(TurnActions.collect(items: [user("row-1"), assistant("live-1", "x", streaming: true)], isRunning: false).isEmpty)
+    }
+
+    @Test("finished turns are reused between batches; only a turn whose items changed is worked out again")
+    func cacheReusesFinishedTurns() {
+        let cache = TurnActionsCache()
+        var items = [user("row-1"), assistant("row-2", "one"), user("row-3"), assistant("row-4", "two")]
+        let first = TurnActions.collect(items: items, isRunning: false, revealed: ["turn-row-2"], cache: cache)
+        #expect(cache.derivations == 2, "the revealed turn and the newest one were derived")
+
+        // The next turn streams: the earlier turns are compared, not derived again.
+        items += [user("row-5"), assistant("live-1", "th", streaming: true)]
+        for text in ["thr", "thre", "three"] {
+            items[5] = assistant("live-1", text, streaming: true)
+            _ = TurnActions.collect(items: items, isRunning: true, revealed: ["turn-row-2"], cache: cache)
+        }
+        #expect(cache.derivations == 2, "a running newest turn has no row, so nothing is derived for it")
+
+        items[5] = assistant("row-6", "three")
+        let done = TurnActions.collect(items: items, isRunning: false, revealed: ["turn-row-2"], cache: cache)
+        #expect(cache.derivations == 3, "only the turn that just finished was derived")
+        #expect(done["row-2"] == first["row-2"] && done["row-4"]?.isLast == false && done["row-6"]?.isLast == true)
+
+        // A turn that changes (a reloaded history) is derived again.
+        items[1] = assistant("row-2", "one, edited")
+        _ = TurnActions.collect(items: items, isRunning: false, revealed: ["turn-row-2"], cache: cache)
+        #expect(cache.derivations == 4)
     }
 
     @Test("rows: the newest turn always shows its row, earlier ones only once revealed")

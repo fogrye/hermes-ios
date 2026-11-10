@@ -127,6 +127,7 @@ struct ChatTranscriptView: View {
             answerApproval: { [weak model] in model?.answer($0, choice: $1) },
             dismissSide: { [weak model] in model?.dismissSideTask(id: $0) },
             branchTurn: { [weak model] in model?.branchTurn($0) },
+            turnText: { [weak model] in model?.turnText(endingAt: $0) ?? "" },
             showArtifacts: { [weak model] in model?.showArtifacts(turn: $0) },
             retrySide: { [weak model] in model?.retrySideTask(id: $0) },
             answerClarify: { [weak model] in model?.answer($0, answers: $1) },

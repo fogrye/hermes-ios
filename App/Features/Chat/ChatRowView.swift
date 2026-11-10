@@ -14,6 +14,8 @@ struct ChatRowActions {
     var answerApproval: (ApprovalRequest, ApprovalChoice) -> Void
     var dismissSide: (String) -> Void
     var branchTurn: (TurnActions) -> Void
+    /// The text of the turn that ends with this item (Copy and Share), worked out on the tap.
+    var turnText: (String) -> String
     /// Opens the artifacts of the turn with this number.
     var showArtifacts: (Int) -> Void
     var retrySide: (String) -> Void
@@ -85,7 +87,7 @@ struct ChatRowView: View, Equatable {
             AnsweredNote(note: note)
         case let .turn(turn):
             TurnActionsRow(
-                turn: turn, canRewind: canRewind, onBranch: { actions.branchTurn(turn) },
+                turn: turn, canRewind: canRewind, text: { actions.turnText(turn.itemID) }, onBranch: { actions.branchTurn(turn) },
                 onRegenerate: { actions.regenerate(turn.itemID) }, onArtifacts: { actions.showArtifacts(turn.number) }
             )
             .equatable()
