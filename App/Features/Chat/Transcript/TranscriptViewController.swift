@@ -73,15 +73,15 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
     var consumeJump: () -> Void = {}
     /// Told which item a cell was configured for (tests count them: a streamed batch must touch only the tail).
     var cellConfigured: ((String) -> Void)?
-
-    // Scroll model.
-    private var didInitialPin = false
-    /// The follow state is still the one of opening the chat (ends by itself once the layout has settled).
     /// Told which item a cell was filled with and whether it may fade in (tests check a row never fades in twice).
     var cellFilled: ((String, Bool) -> Void)?
     /// Items whose cells have been on screen. A row fades in the first time only: the reader scrolling back reuses cells,
     /// and a cell bound to a displayed item shows it settled. Forgotten when the item leaves the transcript.
     private var displayed: Set<String> = []
+
+    // Scroll model.
+    private var didInitialPin = false
+    /// The follow state is still the one of opening the chat (ends by itself once the layout has settled).
     private var followsFromOpen = true
     /// The user message a send is landing at the top: following the end stops once it gets there.
     private var anchorID: String?
@@ -200,9 +200,15 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
         return probe.preferredLayoutAttributesFitting(attributes).size.height
     }
 
+    /// The type size changed: every height is stale, but the reader keeps their place. The rows keep the heights they had
+    /// (provisional, `TranscriptMetrics.resetMeasurements`), the visible ones are measured again, and the row at the top
+    /// of the screen goes back to the screen y it was at. While the end is followed the end stays put instead.
     private func contentSizeCategoryChanged() {
+        let anchor = state.isFollowing ? nil : captureAnchor()
         layout.resetMeasurements()
         reconfigure(ids: ids)
+        collectionView.layoutIfNeeded()
+        restore(anchor)
     }
 
     /// Before the collection's first layout pass: start at the end. Without it the collection lays out (and measures) the top
@@ -217,15 +223,9 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
         collectionView.contentOffset.y = content + insets.bottom - collectionView.bounds.height
         startSettlingOpening()
     }
-    /// The type size changed: every height is stale, but the reader keeps their place. The rows keep the heights they had
-    /// (provisional, `TranscriptMetrics.resetMeasurements`), the visible ones are measured again, and the row at the top
-    /// of the screen goes back to the screen y it was at. While the end is followed the end stays put instead.
 
-        let anchor = state.isFollowing ? nil : captureAnchor()
     // MARK: Updates
 
-        collectionView.layoutIfNeeded()
-        restore(anchor)
     /// Applies what the chat screen has now. Rows that did not change are not touched.
     func update(
         _ input: TranscriptInput, actions: ChatRowActions, toggleTurn: @escaping (String) -> Void
@@ -316,6 +316,7 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
             snapshot = dataSource.snapshot()
         }
         snapshot.reconfigureItems(reconfiguringAll ? newIDs : changed)
+        if structural { displayed.formIntersection(newIDs) }
         ids = newIDs
         let prepends = structural && newIDs.first != oldIDs.first
         let commit: () -> Void = { [self] in
@@ -333,7 +334,6 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
             return
         }
         runDisclosure(motion, commit: commit)
-        if structural { displayed.formIntersection(newIDs) }
     }
 
     /// Whether `new` is `old` with some rows taken out (an answered card, an undone turn) and nothing else changed.
@@ -607,6 +607,11 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
     }
 
     func collectionView(_ collectionView: UICollectionView, shouldHighlightItemAt indexPath: IndexPath) -> Bool { false }
+
+    func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
+        guard ids.indices.contains(indexPath.item) else { return }
+        displayed.insert(ids[indexPath.item])
+    }
 }
 
 /// A collection view that tells its owner when it has laid out: cells measured, heights changed, the view resized. The owner
@@ -626,16 +631,21 @@ final class TranscriptCollectionView: UICollectionView {
         super.layoutSubviews()
         didLayout?()
     }
-
-    func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
-        guard ids.indices.contains(indexPath.item) else { return }
-        displayed.insert(ids[indexPath.item])
-    }
 }
 
 /// A transcript cell. It measures its hosted SwiftUI content at the width the layout gives it: the default fitting of a
 /// hosting configuration asks for the content's ideal width, and a paragraph is then one line 3500 pt wide.
 final class TranscriptCollectionCell: UICollectionViewCell {
+    /// The item this cell was last bound to, and whether that item may fade in (it had not been on screen before). Set
+    /// when the cell is bound to an item; a reconfigure of the same item keeps both, so a fade under way is not cut.
+    var boundID: String?
+    var fadesIn = true
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        boundID = nil
+    }
+
     override func preferredLayoutAttributesFitting(
         _ layoutAttributes: UICollectionViewLayoutAttributes
     ) -> UICollectionViewLayoutAttributes {
@@ -655,16 +665,6 @@ extension TranscriptViewController {
     // MARK: Disclosure motion
 
     /// How many joining rows an update measures ahead (`measuredJoiningRows`).
-    /// The item this cell was last bound to, and whether that item may fade in (it had not been on screen before). Set
-    /// when the cell is bound to an item; a reconfigure of the same item keeps both, so a fade under way is not cut.
-    var boundID: String?
-    var fadesIn = true
-
-    override func prepareForReuse() {
-        super.prepareForReuse()
-        boundID = nil
-    }
-
     private static let measuredJoinLimit = 6
 
     /// What a disclosure (or a row that appears or leaves by a tap) changes, measured before anything moves.
@@ -709,6 +709,14 @@ extension TranscriptViewController {
         let existing = Set(old)
         let joining = new.filter { !existing.contains($0) }
         guard !joining.isEmpty, joining.count <= Self.measuredJoinLimit else { return [:] }
+        // A block of a reply streams in by the dozen: with one among the joiners nothing is measured ahead, so look before
+        // measuring (each measurement is a layout pass on a cell of its own).
+        let hasBlock = joining.contains { id in
+            guard let item = items[id] else { return false }
+            if case .block = item.content { return true }
+            return false
+        }
+        guard !hasBlock else { return [:] }
         var heights: [String: CGFloat] = [:]
         for id in joining {
             if let height = measuredHeight(of: id) { heights[id] = height }
@@ -726,14 +734,6 @@ extension TranscriptViewController {
         // row that slides up under it.
         let clipped = motion.changing.keys.compactMap { id in dataSource.indexPath(for: id).flatMap { collectionView.cellForItem(at: $0) } }
         for cell in clipped {
-        // A block of a reply streams in by the dozen: with one among the joiners nothing is measured ahead, so look before
-        // measuring (each measurement is a layout pass on a cell of its own).
-        let hasBlock = joining.contains { id in
-            guard let item = items[id] else { return false }
-            if case .block = item.content { return true }
-            return false
-        }
-        guard !hasBlock else { return [:] }
             cell.clipsToBounds = true
             cell.contentView.clipsToBounds = true
         }
