@@ -77,6 +77,11 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
     // Scroll model.
     private var didInitialPin = false
     /// The follow state is still the one of opening the chat (ends by itself once the layout has settled).
+    /// Told which item a cell was filled with and whether it may fade in (tests check a row never fades in twice).
+    var cellFilled: ((String, Bool) -> Void)?
+    /// Items whose cells have been on screen. A row fades in the first time only: the reader scrolling back reuses cells,
+    /// and a cell bound to a displayed item shows it settled. Forgotten when the item leaves the transcript.
+    private var displayed: Set<String> = []
     private var followsFromOpen = true
     /// The user message a send is landing at the top: following the end stops once it gets there.
     private var anchorID: String?
@@ -147,10 +152,18 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
 
     private func configure(_ cell: TranscriptCollectionCell, id: String) {
         cellConfigured?(id)
-        fill(cell, id: id)
+        // A cell that is bound to an item decides once whether the item may fade in: only if it was never on screen. A row
+        // that has been shown (and is back because the reader scrolled) never fades in again; a reconfigure keeps the
+        // decision, so a fade under way is not cut short.
+        if cell.boundID != id {
+            cell.boundID = id
+            cell.fadesIn = !displayed.contains(id)
+        }
+        cellFilled?(id, cell.fadesIn)
+        fill(cell, id: id, fades: cell.fadesIn)
     }
 
-    private func fill(_ cell: TranscriptCollectionCell, id: String) {
+    private func fill(_ cell: TranscriptCollectionCell, id: String, fades: Bool = true) {
         guard let item = items[id], let environment else {
             cell.contentConfiguration = nil
             return
@@ -159,7 +172,7 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
         let toggle = toggleTurn
         cell.backgroundConfiguration = .clear()
         cell.contentConfiguration = UIHostingConfiguration {
-            TranscriptCellContent(item: item, actions: actions, toggleTurn: toggle)
+            TranscriptCellContent(item: item, actions: actions, toggleTurn: toggle, fades: fades)
                 .id(item.id)
                 .transcriptEnvironment(environment)
         }
@@ -204,9 +217,15 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
         collectionView.contentOffset.y = content + insets.bottom - collectionView.bounds.height
         startSettlingOpening()
     }
+    /// The type size changed: every height is stale, but the reader keeps their place. The rows keep the heights they had
+    /// (provisional, `TranscriptMetrics.resetMeasurements`), the visible ones are measured again, and the row at the top
+    /// of the screen goes back to the screen y it was at. While the end is followed the end stays put instead.
 
+        let anchor = state.isFollowing ? nil : captureAnchor()
     // MARK: Updates
 
+        collectionView.layoutIfNeeded()
+        restore(anchor)
     /// Applies what the chat screen has now. Rows that did not change are not touched.
     func update(
         _ input: TranscriptInput, actions: ChatRowActions, toggleTurn: @escaping (String) -> Void
@@ -314,6 +333,7 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
             return
         }
         runDisclosure(motion, commit: commit)
+        if structural { displayed.formIntersection(newIDs) }
     }
 
     /// Whether `new` is `old` with some rows taken out (an answered card, an undone turn) and nothing else changed.
@@ -465,67 +485,6 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
         scroll(toOffset: target, animated: abs(target - collectionView.contentOffset.y) < collectionView.bounds.height * 2)
     }
 
-    // MARK: Geometry
-
-    private var scale: CGFloat { max(1, traitCollection.displayScale) }
-
-    private func snap(_ value: CGFloat) -> CGFloat { (value * scale).rounded() / scale }
-
-    private var viewportHeight: CGFloat {
-        max(0, collectionView.bounds.height - collectionView.adjustedContentInset.top - collectionView.adjustedContentInset.bottom)
-    }
-
-    /// The largest content offset: the end of the content above the bottom inset.
-    private var maxOffset: CGFloat {
-        max(
-            -collectionView.adjustedContentInset.top,
-            collectionView.contentSize.height + collectionView.adjustedContentInset.bottom - collectionView.bounds.height
-        )
-    }
-
-    /// `offset` is the content offset, `distance` how far real content extends below the visible bottom edge (0 at the end,
-    /// negative when overscrolled): the measurements `ChatFollowRule` works with.
-    private var extent: (offset: CGFloat, distance: CGFloat, container: CGFloat) {
-        let view = collectionView!
-        let distance = view.contentSize.height + view.adjustedContentInset.bottom - (view.contentOffset.y + view.bounds.height)
-        return (snap(view.contentOffset.y), snap(distance), view.bounds.height)
-    }
-
-    /// The scroll view's phase in the vocabulary of `ChatFollowRule`.
-    private var phase: ScrollPhase {
-        if collectionView.isDragging { return .interacting }
-        if collectionView.isDecelerating { return .decelerating }
-        if isAnimatingScroll { return .animating }
-        if collectionView.isTracking { return .tracking }
-        return .idle
-    }
-
-    /// Content offset at which the landing message sits at the top, below the navigation bar.
-    private var landingOffset: CGFloat? {
-        guard let id = anchorID, let frame = layout.frame(of: id), let item = items[id] else { return nil }
-        return ChatFollowRule.landingOffset(
-            messageTop: snap(frame.minY + item.gap), gap: Self.anchorGap, topInset: collectionView.adjustedContentInset.top
-        )
-    }
-
-    private func scroll(toOffset offset: CGFloat, animated: Bool) {
-        if animated {
-            isAnimatingScroll = true
-            collectionView.setContentOffset(CGPoint(x: 0, y: offset), animated: true)
-        } else {
-            collectionView.contentOffset.y = offset
-        }
-    }
-
-    /// Scrolls to the end of the content by offset (see `ChatFollowRule.endTarget`). While a sent message is landing, the end
-    /// is only followed as far as that message at the top.
-    private func scrollToEnd(animated: Bool) {
-        let e = extent
-        guard let target = ChatFollowRule.endTarget(offset: e.offset, distance: e.distance, landingOffset: landingOffset)
-        else { return }
-        scroll(toOffset: target, animated: animated)
-    }
-
     // MARK: Refreshing
 
     private func collectionDidLayout() {
@@ -667,6 +626,11 @@ final class TranscriptCollectionView: UICollectionView {
         super.layoutSubviews()
         didLayout?()
     }
+
+    func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
+        guard ids.indices.contains(indexPath.item) else { return }
+        displayed.insert(ids[indexPath.item])
+    }
 }
 
 /// A transcript cell. It measures its hosted SwiftUI content at the width the layout gives it: the default fitting of a
@@ -691,6 +655,16 @@ extension TranscriptViewController {
     // MARK: Disclosure motion
 
     /// How many joining rows an update measures ahead (`measuredJoiningRows`).
+    /// The item this cell was last bound to, and whether that item may fade in (it had not been on screen before). Set
+    /// when the cell is bound to an item; a reconfigure of the same item keeps both, so a fade under way is not cut.
+    var boundID: String?
+    var fadesIn = true
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        boundID = nil
+    }
+
     private static let measuredJoinLimit = 6
 
     /// What a disclosure (or a row that appears or leaves by a tap) changes, measured before anything moves.
@@ -737,8 +711,6 @@ extension TranscriptViewController {
         guard !joining.isEmpty, joining.count <= Self.measuredJoinLimit else { return [:] }
         var heights: [String: CGFloat] = [:]
         for id in joining {
-            guard let item = items[id] else { continue }
-            if case .block = item.content { return [:] }
             if let height = measuredHeight(of: id) { heights[id] = height }
         }
         return heights
@@ -754,6 +726,14 @@ extension TranscriptViewController {
         // row that slides up under it.
         let clipped = motion.changing.keys.compactMap { id in dataSource.indexPath(for: id).flatMap { collectionView.cellForItem(at: $0) } }
         for cell in clipped {
+        // A block of a reply streams in by the dozen: with one among the joiners nothing is measured ahead, so look before
+        // measuring (each measurement is a layout pass on a cell of its own).
+        let hasBlock = joining.contains { id in
+            guard let item = items[id] else { return false }
+            if case .block = item.content { return true }
+            return false
+        }
+        guard !hasBlock else { return [:] }
             cell.clipsToBounds = true
             cell.contentView.clipsToBounds = true
         }
@@ -779,4 +759,68 @@ extension TranscriptViewController {
         )
     }
 
+}
+
+/// What the scroll rules read of the collection: offsets, distances, the phase and the landing position.
+extension TranscriptViewController {
+    // MARK: Geometry
+
+    private var scale: CGFloat { max(1, traitCollection.displayScale) }
+
+    private func snap(_ value: CGFloat) -> CGFloat { (value * scale).rounded() / scale }
+
+    private var viewportHeight: CGFloat {
+        max(0, collectionView.bounds.height - collectionView.adjustedContentInset.top - collectionView.adjustedContentInset.bottom)
+    }
+
+    /// The largest content offset: the end of the content above the bottom inset.
+    private var maxOffset: CGFloat {
+        max(
+            -collectionView.adjustedContentInset.top,
+            collectionView.contentSize.height + collectionView.adjustedContentInset.bottom - collectionView.bounds.height
+        )
+    }
+
+    /// `offset` is the content offset, `distance` how far real content extends below the visible bottom edge (0 at the end,
+    /// negative when overscrolled): the measurements `ChatFollowRule` works with.
+    private var extent: (offset: CGFloat, distance: CGFloat, container: CGFloat) {
+        let view = collectionView!
+        let distance = view.contentSize.height + view.adjustedContentInset.bottom - (view.contentOffset.y + view.bounds.height)
+        return (snap(view.contentOffset.y), snap(distance), view.bounds.height)
+    }
+
+    /// The scroll view's phase in the vocabulary of `ChatFollowRule`.
+    private var phase: ScrollPhase {
+        if collectionView.isDragging { return .interacting }
+        if collectionView.isDecelerating { return .decelerating }
+        if isAnimatingScroll { return .animating }
+        if collectionView.isTracking { return .tracking }
+        return .idle
+    }
+
+    /// Content offset at which the landing message sits at the top, below the navigation bar.
+    private var landingOffset: CGFloat? {
+        guard let id = anchorID, let frame = layout.frame(of: id), let item = items[id] else { return nil }
+        return ChatFollowRule.landingOffset(
+            messageTop: snap(frame.minY + item.gap), gap: Self.anchorGap, topInset: collectionView.adjustedContentInset.top
+        )
+    }
+
+    private func scroll(toOffset offset: CGFloat, animated: Bool) {
+        if animated {
+            isAnimatingScroll = true
+            collectionView.setContentOffset(CGPoint(x: 0, y: offset), animated: true)
+        } else {
+            collectionView.contentOffset.y = offset
+        }
+    }
+
+    /// Scrolls to the end of the content by offset (see `ChatFollowRule.endTarget`). While a sent message is landing, the end
+    /// is only followed as far as that message at the top.
+    private func scrollToEnd(animated: Bool) {
+        let e = extent
+        guard let target = ChatFollowRule.endTarget(offset: e.offset, distance: e.distance, landingOffset: landingOffset)
+        else { return }
+        scroll(toOffset: target, animated: animated)
+    }
 }

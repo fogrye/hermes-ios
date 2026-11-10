@@ -19,7 +19,10 @@ extension ChatViewModel {
         let folder = workspaceFolder
         return ArtifactsInput(
             items: items, folder: folder,
-            stamp: .init(itemCount: items.count, lastItemID: items.last?.id, eventCount: eventCount, folder: folder)
+            stamp: .init(
+                itemCount: items.count, lastItemID: items.last?.id, eventCount: eventCount, folder: folder,
+                revision: transcriptRevision
+            )
         )
     }
 

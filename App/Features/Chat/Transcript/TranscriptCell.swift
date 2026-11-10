@@ -44,6 +44,9 @@ struct TranscriptCellContent: View {
     let actions: ChatRowActions
     /// A tap on any block of a reply shows or hides the actions under it.
     let toggleTurn: (String) -> Void
+    /// The item may fade in. False for an item that was on screen before (a cell reused for it as the reader scrolls back):
+    /// a row that has appeared once never fades in again.
+    var fades = true
 
     var body: some View {
         content
@@ -61,8 +64,8 @@ struct TranscriptCellContent: View {
         switch item.content {
         case let .row(row, expansion, isAnswering, offersRetry, animatesIn, canRewind):
             ChatRowView(
-                row: row, expansion: expansion, isAnswering: isAnswering, offersRetry: offersRetry, animatesIn: animatesIn,
-                canRewind: canRewind, actions: actions
+                row: row, expansion: expansion, isAnswering: isAnswering, offersRetry: offersRetry,
+                animatesIn: animatesIn && fades, canRewind: canRewind, actions: actions
             )
             .equatable()
         case let .block(messageID, block, isStreaming, isLast, fadesIn):
@@ -71,10 +74,10 @@ struct TranscriptCellContent: View {
                 .equatable()
                 .contentShape(.rect)
                 .onTapGesture { toggleTurn("turn-\(messageID)") }
-                .fadesIn(active: fadesIn)
+                .fadesIn(active: fadesIn && fades)
         case let .status(text, startedAt):
             StatusLine(text: text, startedAt: startedAt)
-                .fadesIn()
+                .fadesIn(active: fades)
         }
     }
 }

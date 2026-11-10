@@ -75,6 +75,32 @@ struct ArtifactsTests {
         #expect(index.stamp != stamp)
     }
 
+    @Test("a refreshed history with the same length and last item is derived again once the transcript revision moved")
+    func revisionRederives() async {
+        let index = ArtifactsIndex()
+        func make(_ items: [TranscriptItem], revision: Int) -> ArtifactsModel {
+            let suite = TestDefaults.make(prefix: "ArtifactsTests")
+            let source = ArtifactsInput(
+                items: items, folder: folder,
+                stamp: .init(itemCount: items.count, lastItemID: items.last?.id, eventCount: 0, folder: folder, revision: revision)
+            )
+            return ArtifactsModel(index: index, turn: nil, files: nil, defaults: suite) { source }
+        }
+        let before = make(items, revision: 1)
+        await before.refresh()
+        #expect(before.visibleArtifacts.count == 3)
+        // The same number of items and the same last item, but the history was replaced and one tool call wrote elsewhere.
+        var replaced = items
+        replaced[1] = write("t1", path: "/work/z.txt")
+        let stale = make(replaced, revision: 1)
+        await stale.refresh()
+        #expect(stale.visibleArtifacts.contains { $0.id == "path:/work/a.txt" }, "unchanged stamp: the cached derivation is kept")
+        let fresh = make(replaced, revision: 2)
+        await fresh.refresh()
+        #expect(fresh.visibleArtifacts.contains { $0.id == "path:/work/z.txt" })
+        #expect(!fresh.visibleArtifacts.contains { $0.id == "path:/work/a.txt" })
+    }
+
     @Test("grouping by turn lists each turn's artifacts, newest turn first; a turn filter shows one flat section")
     func grouping() async {
         let model = makeModel()

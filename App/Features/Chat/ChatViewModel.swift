@@ -107,6 +107,9 @@ final class ChatViewModel {
     @ObservationIgnored var outgoing: [String: OutgoingMessage] = [:]
     @ObservationIgnored var answered: [AnsweredRequest] = []
     @ObservationIgnored var eventCount = 0
+    /// Bumped by every `transcriptDidChange`: the artifacts stamp's proof that the transcript changed, also when a refreshed
+    /// history has the same length and last item (`replaceHistory`).
+    @ObservationIgnored var transcriptRevision = 0
     @ObservationIgnored var needsAttach = true
     /// Events and requests that wait for a resume/create/history load in flight (see `AttachBuffer`).
     @ObservationIgnored var attachBuffer = AttachBuffer()
@@ -483,6 +486,7 @@ final class ChatViewModel {
     // MARK: Rows
 
     func transcriptDidChange() {
+        transcriptRevision &+= 1
         // A side task that still runs shows in the strip above the composer (always on screen, with its prompt); its card
         // appears in the transcript with the answer, so one task is never drawn twice.
         let finishedSide = controls.side.tasks.filter { !$0.isRunning }

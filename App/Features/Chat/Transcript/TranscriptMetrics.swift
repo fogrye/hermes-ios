@@ -95,12 +95,14 @@ nonisolated struct TranscriptMetrics {
         return new - old.height
     }
 
-    /// Forgets every measurement (the width or the type size changed): every item is provisional again.
+    /// Forgets every measurement (the width or the type size changed): every item is provisional again, at the height it
+    /// had. Nothing moves by the reset itself, so the reader's place holds until a row is measured again (a row measured
+    /// above what the reader sees then moves the view by its change, as when scrolling into unmeasured rows), whereas
+    /// resetting to a guess would move every row above the reader at once.
     mutating func resetMeasurements() {
         measuredSum = 0
         measuredCount = 0
-        let estimate = defaultEstimate
-        for id in ids { sizes[id] = Size(height: estimate, measured: false) }
+        for id in ids { sizes[id]?.measured = false }
         rebuild()
     }
 

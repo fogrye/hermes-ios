@@ -12,6 +12,9 @@ struct ArtifactsInput: Sendable {
         var lastItemID: String?
         var eventCount: Int
         var folder: String?
+        /// Bumped by every change of the chat's transcript (`ChatViewModel.transcriptDidChange`): a refreshed history can
+        /// have the same length and last item and still differ.
+        var revision = 0
     }
 
     var items: [TranscriptItem]
