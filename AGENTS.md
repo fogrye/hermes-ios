@@ -25,4 +25,4 @@ Any change that adds or alters UI must also pass a slow, deliberate motion and p
 
 ## Collaboration
 - Commit only your own paths, in small commits that build. Shared hot files (`ChatViewModel*`, `ComposerView`, `TranscriptModels`, `GatewayModels`, `ServiceProtocols`, `project.yml`, `FakeServices`) change additively; tell other agents when you land.
-- Clean up simulator clones, DerivedData, isolated homes and scratch you create.
+- Clean up simulator clones, DerivedData, isolated homes and scratch you create. Put your scratch under `/tmp/hermes-ios/<name>`, your DerivedData under `.build/DD-<Name>`, and remove them with `scripts/clean.sh agent <Name>` (or `scripts/clean.sh path <path>`). Never run `rm -rf` yourself: the script only deletes inside `.build`, `Packages/*/.build` and `/tmp/hermes-ios`. Stop only processes you started (by PID); delete only simulator clones you created.
