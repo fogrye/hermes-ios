@@ -7,9 +7,14 @@ public struct ShareDestination: Codable, Equatable, Sendable {
     /// The stored session to add to; `nil` starts a new chat with `profile`.
     public var sessionID: String?
 
-    public init(profile: String? = nil, sessionID: String? = nil) {
+    /// The gateway the destination was picked from (`ShareContext.serverID`). The app takes a share over only while it
+    /// is signed in to that gateway; `nil` (a share made before this was kept) is accepted anywhere.
+    public var serverID: String?
+
+    public init(profile: String? = nil, sessionID: String? = nil, serverID: String? = nil) {
         self.profile = profile
         self.sessionID = sessionID
+        self.serverID = serverID
     }
 
     public var isNewChat: Bool { sessionID == nil }

@@ -7,10 +7,11 @@ enum DestinationChoice: Hashable {
     case newChat(ShareContext.Agent)
     case chat(ShareContext.Chat)
 
-    var shareDestination: ShareDestination {
+    /// The destination as the app reads it, stamped with the gateway the choice was made from.
+    func shareDestination(serverID: String?) -> ShareDestination {
         switch self {
-        case let .newChat(agent): ShareDestination(profile: agent.profile)
-        case let .chat(chat): ShareDestination(profile: chat.profile, sessionID: chat.sessionID)
+        case let .newChat(agent): ShareDestination(profile: agent.profile, serverID: serverID)
+        case let .chat(chat): ShareDestination(profile: chat.profile, sessionID: chat.sessionID, serverID: serverID)
         }
     }
 
@@ -179,7 +180,8 @@ final class ShareModel {
         guard canSend, let store, let content else { return }
         isSending = true
         let manifest = ShareImport(
-            id: shareID, destination: destination.shareDestination, text: composedText, attachments: content.attachments,
+            id: shareID, destination: destination.shareDestination(serverID: context.serverID), text: composedText,
+            attachments: content.attachments,
             autoSend: autoSend
         )
         do {

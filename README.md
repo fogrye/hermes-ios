@@ -148,6 +148,7 @@ Code: `ShareExtension/` (target `HermesShareExtension`, a `com.apple.share-servi
 - **Stable layout.** Every row of the sheet is laid out from what the providers advertise (links, text, one chip per file, the destination from the snapshot), so reading only fills rows in place.
 
 Not verified: a physical device (App Group provisioning for `xyz.kuvshynov.hermes.share`; whether `UIScene.open` from the extension is honored on every iOS release).
+- **Which account.** The snapshot carries a digest of the gateway (`serverID`) and the extension stamps every share with it. `ShareInbox` hands a share only to the account signed in to that gateway: when it is opened by link for another gateway it is dropped, and when the app claims the oldest waiting share by hand it skips one made for another gateway (it stays for its own). A share without a stamp (made before it existed) goes to anyone.
 
 ## Files
 

@@ -51,16 +51,25 @@ public struct ShareContext: Codable, Equatable, Sendable {
     public var signedIn: Bool
     /// The gateway the account uses, for the line under the title ("kuvsh.pro").
     public var serverName: String?
+    /// Identifies the gateway (a digest of its address): a share is stamped with it, so the app hands it only to the
+    /// account it was made for. `nil` in a snapshot written before this was kept.
+    public var serverID: String?
     public var agents: [Agent]
     public var chats: [Chat]
     public var updatedAt: Date
 
     public init(
-        signedIn: Bool, serverName: String? = nil, agents: [Agent] = [], chats: [Chat] = [], updatedAt: Date = Date()
+        signedIn: Bool,
+        serverName: String? = nil,
+        serverID: String? = nil,
+        agents: [Agent] = [],
+        chats: [Chat] = [],
+        updatedAt: Date = Date()
     ) {
         version = Self.currentVersion
         self.signedIn = signedIn
         self.serverName = serverName
+        self.serverID = serverID
         self.agents = agents
         self.chats = chats
         self.updatedAt = updatedAt

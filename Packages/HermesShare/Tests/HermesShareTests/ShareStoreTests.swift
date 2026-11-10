@@ -71,6 +71,35 @@ struct ShareStoreTests {
         #expect(store.pending().map(\.id) == [older.id, newer.id])
     }
 
+    @Test func aShareMadeForAnotherServerIsNeverHandedToThisAccount() throws {
+        let test = TestContainer()
+        defer { test.remove() }
+        let store = ShareImportStore(container: test.container)
+        let foreign = manifest(created: Date(timeIntervalSince1970: 1_000), destination: .init(profile: "ops", serverID: "other"))
+        let mine = manifest(created: Date(timeIntervalSince1970: 2_000), destination: .init(serverID: "mine"))
+        let unstamped = manifest(created: Date(timeIntervalSince1970: 3_000))
+        for item in [foreign, mine, unstamped] { try stage(store, item) }
+
+        // The oldest share is another account's: it is skipped (and stays for its own), the next one is taken.
+        #expect(store.claim(id: nil, forServer: "mine")?.manifest.id == mine.id)
+        #expect(store.pending().map(\.id) == [foreign.id, unstamped.id])
+        #expect(store.claim(id: nil, forServer: "mine")?.manifest.id == unstamped.id, "a share without a stamp goes to anyone")
+        #expect(store.claim(id: nil, forServer: "mine") == nil)
+        #expect(store.claim(id: nil, forServer: "other")?.manifest.id == foreign.id, "its own account still gets it")
+    }
+
+    @Test func aShareOpenedByLinkForAnotherServerIsDropped() throws {
+        let test = TestContainer()
+        defer { test.remove() }
+        let store = ShareImportStore(container: test.container)
+        let foreign = manifest(destination: .init(serverID: "other"))
+        try stage(store, foreign)
+
+        #expect(store.claim(id: foreign.id, forServer: "mine") == nil)
+        #expect(store.pending().isEmpty, "the session it was made in is gone: nothing is left behind")
+        #expect(store.claim(id: foreign.id, forServer: "other") == nil)
+    }
+
     @Test func idsThatAreNotFileNamesAreRefused() throws {
         let test = TestContainer()
         defer { test.remove() }

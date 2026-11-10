@@ -68,6 +68,23 @@ public struct ShareImportStore: Sendable {
         return ClaimedShare(manifest: manifest, directory: target)
     }
 
+    /// Takes over the share `id`, or the oldest waiting one when `id` is `nil`, for the account signed in to the gateway
+    /// `serverID`. A share stamped for another gateway is never handed over: when asked for by id it is dropped (the
+    /// session it was made in is gone), otherwise it is skipped and stays for its own account. Shares without a stamp
+    /// (made before it existed) go to anyone.
+    public func claim(id: String?, forServer serverID: String) -> ClaimedShare? {
+        let waiting = pending()
+        func isFor(_ share: ShareImport) -> Bool { share.destination.serverID.map { $0 == serverID } ?? true }
+        guard let id else {
+            return waiting.first(where: isFor).flatMap { claim(id: $0.id) }
+        }
+        if let share = waiting.first(where: { $0.id == id }), !isFor(share) {
+            if claim(id: id) != nil { finish(id: id) }
+            return nil
+        }
+        return claim(id: id)
+    }
+
     /// Removes a claimed share's files (the app has them in memory or has given up on them).
     public func finish(id: String) {
         guard let directory = try? directory(id: id, in: container.claimed) else { return }
