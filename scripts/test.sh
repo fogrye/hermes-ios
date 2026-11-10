@@ -62,8 +62,10 @@ ui)
 live)
     require_live
     export HERMES_LIVE=1
-    # Read-only suite against HERMES_LIVE_URL.
-    (cd "$root/Packages/HermesNetworking" && swift test --scratch-path "$root/.build/spm/HermesNetworking" --filter HermesNetworkingIntegrationTests)
+    # Read-only suite against HERMES_LIVE_URL. HERMES_LIVE_TURN is unset for it: the filter below leaves LiveGatewayTests out,
+    # and a stray export must never be what lets one spend a model turn on the read-only dashboard.
+    (cd "$root/Packages/HermesNetworking" && env -u HERMES_LIVE_TURN \
+        swift test --scratch-path "$root/.build/spm/HermesNetworking" --filter HermesNetworkingIntegrationTests)
     # The gateway turn creates (and deletes) a session and spends a model turn: only on the throwaway dashboard.
     if [ -n "${HERMES_UITEST_MUTATE_URL:-}" ]; then
         (cd "$root/Packages/HermesNetworking" && HERMES_LIVE_TURN=1 HERMES_LIVE_URL="$HERMES_UITEST_MUTATE_URL" \

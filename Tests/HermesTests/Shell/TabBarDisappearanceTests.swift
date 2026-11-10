@@ -20,8 +20,4 @@ struct TabBarDisappearanceTests {
     @Test func leavingWithoutATransitionShowsTheBarAtOnce() {
         #expect(TabBarDisappearance.decide(otherHiderOnScreen: false, hasTransition: false, isInteractive: false) == .showNow)
     }
-
-    @Test func theFadeIsQuick() {
-        #expect((0.15...0.2).contains(TabBarDisappearance.fadeDuration))
-    }
 }

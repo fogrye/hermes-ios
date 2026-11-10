@@ -14,6 +14,7 @@ included:
   - Packages/HermesShare/Sources
   - Packages/HermesShare/Tests
   - ShareExtension
+  - Widgets
 excluded:
   - .build
   - Hermes.xcodeproj
@@ -120,7 +121,7 @@ custom_rules:
     severity: error
   no_disable_without_reason:
     name: "swiftlint:disable needs a reason"
-    regex: "swiftlint:disable(?::\\w+)?\\s+\\w+(?:,\\s*\\w+)*(?![,\\w])(?!\\s+-\\s\\S)"
+    regex: "swiftlint:disable(?::\\w+)?\\s+\\w++(?:[\\s,]++\\w++)*+(?!\\s+-\\s\\S)"
     match_kinds: [comment]
     message: "Say why after the rule name: // swiftlint:disable:next rule_name - reason."
     severity: error

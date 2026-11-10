@@ -26,8 +26,18 @@ struct LiveGatewayTests {
         let client = GatewayClient(connectionURL: { try await dashboard.gatewayConnectionURL() })
         let events = client.events()
         await client.start()
-        defer { Task { await client.stop() } }
+        // The socket is closed before the test ends, whatever happened in between (a task started from a `defer` may
+        // never run before the process exits).
+        do {
+            try await exercise(client: client, events: events, dashboard: dashboard)
+        } catch {
+            await client.stop()
+            throw error
+        }
+        await client.stop()
+    }
 
+    private func exercise(client: GatewayClient, events: AsyncStream<GatewayEvent>, dashboard: DashboardClient) async throws {
         var states = client.connectionStates().makeAsyncIterator()
         while let state = await states.next() {
             if state == .connected { break }
