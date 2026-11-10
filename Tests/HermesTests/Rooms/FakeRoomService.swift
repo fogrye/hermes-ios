@@ -35,6 +35,7 @@ final class FakeRoomService: RoomServicing {
         /// Errors thrown once by the next call of that method.
         var onceErrors: [String: any Error] = [:]
         var sendGate: AsyncGate?
+        var listGate: AsyncGate?
         var nextSeq: [String: Int] = [:]
     }
 
@@ -89,7 +90,10 @@ final class FakeRoomService: RoomServicing {
 
     func listRooms() async throws -> [HostedRoom] {
         try record("list", failing: "list")
-        return state.withLock { state in state.rooms.compactMap { try? room($0.roomID, in: state) } }
+        let listed = state.withLock { state in state.rooms.compactMap { try? room($0.roomID, in: state) } }
+        // The answer is read when the call is made and delivered when the gate opens: a poll that started before a change.
+        await state.withLock { $0.listGate }?.wait()
+        return listed
     }
 
     func createRoom(id: String, name: String, members: [RoomMemberDraft]) async throws -> HostedRoom {

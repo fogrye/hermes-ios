@@ -207,5 +207,35 @@ struct RoomsViewModelTests {
         model.remove(roomID: "b")
         #expect(model.rooms.map(\.id) == ["a"])
     }
+
+    /// A poll that started before a local change answers with the list as it was: that answer must not undo the change.
+    @Test func aPollThatWasAlreadyRunningDoesNotUndoACreateDisbandOrRename() async {
+        let service = FakeRoomService()
+        service.seed(Fixture.room("a", name: "A"))
+        service.seed(Fixture.room("c", name: "C"))
+        let (model, _, _) = makeModel(service)
+        await model.loadIfNeeded()
+
+        let gate = AsyncGate()
+        service.update { $0.listGate = gate }
+        let poll = Task { await model.refresh() }
+        #expect(await eventually { gate.waiterCount == 1 })
+
+        model.add(Fixture.room("b", name: "B"))
+        model.rename(roomID: "a", to: "Alpha")
+        model.remove(roomID: "c")
+        gate.open()
+        await poll.value
+
+        #expect(Set(model.rooms.map(\.id)) == ["a", "b"], "the old answer neither dropped the new room nor brought the disbanded one back")
+        #expect(model.rooms.first { $0.id == "a" }?.room.name == "Alpha")
+
+        // The next poll starts after the change and is believed.
+        service.update { $0.listGate = nil }
+        service.seed(Fixture.room("b", name: "B"))
+        service.update { $0.rooms.removeAll { $0.roomID == "c" } }
+        await model.refresh()
+        #expect(Set(model.rooms.map(\.id)) == ["a", "b"])
+    }
 }
 // swiftlint:enable line_length

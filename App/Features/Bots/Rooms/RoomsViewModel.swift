@@ -219,10 +219,18 @@ final class RoomsViewModel {
 
     // MARK: Changes made elsewhere on screen
 
+    /// A change made here is newer than any fetch that started before it: such a fetch's answer is dropped when it lands
+    /// (it would put the room back, or take the new name away, until the next poll).
+    private func supersedeRunningFetches() {
+        fetchesApplied = fetchesStarted
+        if loadState == .loading { loadState = rooms.isEmpty ? .idle : .loaded }
+    }
+
     /// A room was created: it shows at once, before the next poll.
     func add(_ room: HostedRoom) {
         guard !rooms.contains(where: { $0.id == room.roomID }) else { return }
         rooms.insert(Row(room: room, preview: nil, previewDate: nil, needsYou: false, working: false), at: 0)
+        supersedeRunningFetches()
         if loadState == .idle { loadState = .loaded }
     }
 
@@ -231,11 +239,13 @@ final class RoomsViewModel {
         rooms.removeAll { $0.id == roomID }
         summaries[roomID] = nil
         cache?.remove(roomID: roomID)
+        supersedeRunningFetches()
     }
 
     /// A room was renamed.
     func rename(roomID: String, to name: String) {
         guard let index = rooms.firstIndex(where: { $0.id == roomID }) else { return }
         rooms[index].room.name = name
+        supersedeRunningFetches()
     }
 }
