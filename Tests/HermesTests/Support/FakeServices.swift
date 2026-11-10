@@ -211,6 +211,8 @@ final class FakeGateway: GatewayServicing {
         var eventContinuations: [UUID: AsyncStream<GatewayEvent>.Continuation] = [:]
         var requestContinuations: [UUID: AsyncStream<ServerRequest>.Continuation] = [:]
         var stateContinuations: [UUID: AsyncStream<GatewayConnectionState>.Continuation] = [:]
+        /// How many times each event subscriber asked for its next event (see `handledEventCount`).
+        var eventPulls: [UUID: Int] = [:]
         var connectionState: GatewayConnectionState = .connected
         var nextRuntimeID = 1
         var resumeRunning = false
@@ -315,12 +317,22 @@ final class FakeGateway: GatewayServicing {
     }
 
     func events() -> AsyncStream<GatewayEvent> {
-        let (stream, continuation) = AsyncStream.makeStream(of: GatewayEvent.self)
+        let (inner, continuation) = AsyncStream.makeStream(of: GatewayEvent.self)
         let id = UUID()
         state.withLock { $0.eventContinuations[id] = continuation }
         continuation.onTermination = { [weak self] _ in self?.state.withLock { _ = $0.eventContinuations.removeValue(forKey: id) } }
-        return stream
+        // The consumer's own task pulls through this closure, so counting its pulls adds no hop to the delivery.
+        let source = EventSource(inner, continuation)
+        return AsyncStream(unfolding: { [weak self] in
+            self?.state.withLock { $0.eventPulls[id, default: 0] += 1 }
+            return await source.next()
+        })
     }
+
+    /// The events the subscribers have finished handling: a subscriber that handles each event before it asks for the next
+    /// (every `for await` loop does) has handled n events once it asked n + 1 times. Tests wait on this instead of draining
+    /// the main actor N times and hoping the burst they emitted has been consumed.
+    var handledEventCount: Int { state.withLock { $0.eventPulls.values.reduce(0) { $0 + max($1 - 1, 0) } } }
 
     func serverRequests() -> AsyncStream<ServerRequest> {
         let (stream, continuation) = AsyncStream.makeStream(of: ServerRequest.self)
@@ -571,4 +583,20 @@ func eventually(timeout: Duration = .seconds(10), _ condition: () -> Bool) async
         }
     }
     return condition()
+}
+
+/// The iterator of a `FakeGateway` event stream, advanced by the one task that consumes that stream, one `next()` at a time.
+/// Dropping the consumer's stream ends the underlying one, so the subscriber is forgotten as it was with a plain stream.
+private final class EventSource: @unchecked Sendable { // single consumer, sequential next() calls: no concurrent access
+    private var iterator: AsyncStream<GatewayEvent>.Iterator
+    private let continuation: AsyncStream<GatewayEvent>.Continuation
+
+    init(_ stream: AsyncStream<GatewayEvent>, _ continuation: AsyncStream<GatewayEvent>.Continuation) {
+        iterator = stream.makeAsyncIterator()
+        self.continuation = continuation
+    }
+
+    deinit { continuation.finish() }
+
+    func next() async -> GatewayEvent? { await iterator.next() }
 }

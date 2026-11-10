@@ -99,12 +99,13 @@ struct CronViewModelTests {
         let h = makeHarness([job("a")])
         await h.model.loadIfNeeded()
         h.model.start()
+        #expect(await eventually { h.gateway.hasEventSubscribers })
+        let handled = h.gateway.handledEventCount
         h.cron.update { $0.jobs = [job("a"), job("b")] }
         for _ in 0..<4 { h.gateway.emit(GatewayEvent(sessionID: nil, kind: .cronChanged)) }
         #expect(await eventually { h.sleeper.pendingCount == 1 })
-        // The window stays open until `releaseAll`, so the rest of the burst lands inside it however long the events
-        // stream takes; yield generously before releasing so all four are consumed first.
-        for _ in 0..<20 { await drainMainActor() }
+        // The window stays open until `releaseAll`: release it only once the subscriber has handled the whole burst.
+        #expect(await eventually { h.gateway.handledEventCount == handled + 4 }, "the burst was not consumed")
         h.sleeper.releaseAll()
         #expect(await eventually { h.model.jobs.count == 2 })
         await drainMainActor()

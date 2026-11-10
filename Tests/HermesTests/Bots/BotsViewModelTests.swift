@@ -263,13 +263,16 @@ struct BotsViewModelTests {
         model.start()
         // `start()` may refetch once on its own (first connected state); count from after that settles so the
         // assertion is about the burst only.
-        for _ in 0..<5 { await drainMainActor() }
+        #expect(await eventually { gateway.hasEventSubscribers && sleeper.pendingCount == 0 })
+        await drainMainActor()
         let before = gateway.calls.filter { $0 == "listBots" }.count
+        let handled = gateway.handledEventCount
 
         gateway.update { $0.bots = [bot("a"), bot("b")] }
         for _ in 0..<4 { gateway.emit(GatewayEvent(sessionID: nil, kind: .sessionsChanged)) }
         #expect(await eventually { sleeper.pendingCount == 1 })
-        for _ in 0..<20 { await drainMainActor() }  // the window stays open until releaseAll: let the whole burst land in it
+        // The window stays open until releaseAll: release it only once the subscriber has handled the whole burst.
+        #expect(await eventually { gateway.handledEventCount == handled + 4 }, "the burst was not consumed")
         sleeper.releaseAll()
         #expect(await eventually { model.bots.count == 2 })
         await drainMainActor()
