@@ -17,7 +17,7 @@ struct CronView: View {
     var body: some View {
         content
             .animation(.easeOut(duration: 0.2), value: stateKey)
-            .navigationTitle("Schedules")
+            .connectionStatusTitle("Schedules")
             .navigationBarTitleDisplayMode(.large)
             // `cron.changed` keeps the list current; this loads it the first time, refreshes it when stale and backs the
             // push with a 30 s poll while the tab is on screen.

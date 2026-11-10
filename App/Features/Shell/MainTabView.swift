@@ -38,7 +38,6 @@ struct MainTabView: View {
             Tab("Chats", systemImage: "bubble.left.and.bubble.right", value: AppTab.chats) {
                 NavigationStack(path: $chatsPath) {
                     ChatListView(model: session.chatList, bots: session.bots, projects: session.projects, open: { chatsPath.append($0) })
-                        .connectionStatusTitle(session.status)
                         .chatDestinations(session: session)
                         .agentDestinations(session: session)
                 }
@@ -58,7 +57,6 @@ struct MainTabView: View {
                         roomResolver: session.roomsEnvironment?.resolver ?? RoomMemberResolver(bots: nil),
                         newRoom: { openNewRoom() }
                     )
-                    .connectionStatusTitle(session.status)
                     .chatDestinations(session: session)
                     .agentDestinations(session: session)
                     .navigationDestination(for: RoomRoute.self) { route in
@@ -78,7 +76,6 @@ struct MainTabView: View {
             Tab("Schedules", systemImage: "clock.arrow.circlepath", value: AppTab.scheduled) {
                 NavigationStack(path: $scheduledPath) {
                     CronView(model: session.cron, bots: session.bots, makeEditor: session.makeCronEditor)
-                        .connectionStatusTitle(session.status)
                         .chatDestinations(session: session)
                         .agentDestinations(session: session)
                 }
@@ -89,7 +86,6 @@ struct MainTabView: View {
             Tab("Settings", systemImage: "gearshape", value: AppTab.settings) {
                 NavigationStack {
                     SettingsView(model: session.settings, bots: session.bots, status: session.status)
-                        .connectionStatusTitle(session.status)
                         .agentDestinations(session: session)
                 }
             }

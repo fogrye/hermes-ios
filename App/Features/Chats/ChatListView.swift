@@ -27,7 +27,7 @@ struct ChatListView: View {
     var body: some View {
         content
             .animation(.easeOut(duration: 0.2), value: stateKey)
-            .navigationTitle("Chats")
+            .connectionStatusTitle("Chats")
             // `.automatic`: the field is tucked under the large title and comes down with a pull (`.always` left the title
             // collapsed on every cold launch). The list, loading state included, is one scroll view for the life of the
             // screen, so the bar lays the title, the field and "Date | Projects" out once: the field no longer drops in when

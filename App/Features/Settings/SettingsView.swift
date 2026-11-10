@@ -123,7 +123,7 @@ struct SettingsView: View {
                     .accessibilityIdentifier("settings.signOut")
             }
         }
-        .navigationTitle("Settings")
+        .connectionStatusTitle("Settings")
         // The session already loaded these when it started; this only refreshes values older than half a minute.
         .task {
             await model.revalidate()
