@@ -24,11 +24,15 @@ struct CanvasPageView: View {
         let network = CanvasNetworkState.shared
         let key = key
         let allows = network.allows(key)
+        // The controller keeps these closures, so they hold the environment value and a binding, never this view (which
+        // holds the controller).
+        let open = openURL
+        let setBlocked = $blocked
         ZStack(alignment: .bottom) {
             CanvasWebView(
                 controller: controller, html: HTMLSandbox.document(source: source, kind: kind), allowsNetwork: allows,
-                interactive: interactive, openLink: { openURL($0) },
-                onBlocked: { count in withAnimation(.easeOut(duration: 0.2)) { blocked = count } }
+                interactive: interactive, openLink: { open($0) },
+                onBlocked: { count in withAnimation(.easeOut(duration: 0.2)) { setBlocked.wrappedValue = count } }
             )
             .background(Color.white)
             .ignoresSafeArea(edges: underneath)

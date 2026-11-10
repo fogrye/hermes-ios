@@ -17,15 +17,19 @@ public extension HTMLSandbox {
     /// - The top-level page is only ever the one the loader asked for (`isOurLoad`). A link the reader tapped (also
     ///   one that asks for a new window) opens outside the preview; a script's redirect, `meta refresh`, form post or
     ///   `window.open` goes nowhere.
+    /// - A link opens only while `isTouched`: the page is one the reader can touch (not the picture of a page in a
+    ///   reply) and a finger was on it a moment ago (`HTMLTouchGate`). A script's `a.click()` is reported as a link
+    ///   activation like a tap, so without this a page could open any address by itself, sending out what it knows
+    ///   while its network is off.
     /// - Frames load only with network access (they are blocked by the page's policy anyway); a frame may navigate
     ///   itself, the way a player or a map does.
     static func navigation(
-        url: URL?, isMainFrame: Bool, isOurLoad: Bool, isLinkClick: Bool, allowNetwork: Bool
+        url: URL?, isMainFrame: Bool, isOurLoad: Bool, isLinkClick: Bool, isTouched: Bool, allowNetwork: Bool
     ) -> HTMLNavigationDecision {
         let scheme = url?.scheme?.lowercased()
         if isMainFrame {
             if isOurLoad { return .allow }
-            guard isLinkClick, let url, let scheme, openableSchemes.contains(scheme) else { return .cancel }
+            guard isLinkClick, isTouched, let url, let scheme, openableSchemes.contains(scheme) else { return .cancel }
             return .open(url)
         }
         guard let scheme else { return .cancel }
@@ -36,6 +40,24 @@ public extension HTMLSandbox {
 
     private static let openableSchemes: Set<String> = ["http", "https", "mailto", "tel"]
     private static let frameSchemes: Set<String> = ["http", "https", "blob", "data"]
+}
+
+/// When a finger last touched a page, so a link opens only as the answer to a touch. The web view records every touch
+/// (`CanvasWKWebView`); a navigation asks `isRecent`.
+public struct HTMLTouchGate: Sendable {
+    /// How long after a touch (its start, a move, its end) a link activation still counts as the reader's.
+    public static let window: Duration = .seconds(1)
+
+    private var last: ContinuousClock.Instant?
+
+    public init() {}
+
+    public mutating func touched(at now: ContinuousClock.Instant = .now) { last = now }
+
+    public func isRecent(at now: ContinuousClock.Instant = .now) -> Bool {
+        guard let last else { return false }
+        return last <= now && now - last <= Self.window
+    }
 }
 
 /// The network choice made for each page, kept on the device so a page that is scrolled away, reloaded, opened full screen,
@@ -63,6 +85,16 @@ public struct HTMLNetworkChoices {
         let prefix = key + "="
         guard let entry = entries.last(where: { $0.hasPrefix(prefix) }) else { return nil }
         return entry.hasSuffix("=1")
+    }
+
+    /// Every kept choice by page key (the latest for a key wins), read once so a caller can answer from memory.
+    public func all() -> [String: Bool] {
+        var result: [String: Bool] = [:]
+        for entry in entries {
+            guard let separator = entry.firstIndex(of: "=") else { continue }
+            result[String(entry[..<separator])] = entry.hasSuffix("=1")
+        }
+        return result
     }
 
     /// Whether this page may use the network: its own choice, else the app setting. The one answer every place that shows

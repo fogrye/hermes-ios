@@ -182,7 +182,9 @@ final class MathRenderer {
         case unavailable
     }
 
-    /// `drawOnce`, given up after `renderTimeout` (the web view is then thrown away with whatever it is stuck on).
+    /// `drawOnce`, given up after `renderTimeout` (the web view is then thrown away with whatever it is stuck on). A formula
+    /// that ran out of time on a page that had not finished loading (a slow first load of KaTeX) is not the formula's fault:
+    /// it is `unavailable`, so a later request tries it again, and only one that was being laid out is `failed`.
     private func drawWithTimeout(_ span: MathSpan) async -> Outcome {
         await withCheckedContinuation { continuation in
             var resumed = false
@@ -195,9 +197,10 @@ final class MathRenderer {
             Task { @MainActor in
                 try? await Task.sleep(for: Self.renderTimeout)
                 guard !resumed else { return }
+                let pageLoaded = self.loader?.isLoaded ?? false
                 work.cancel()
                 self.resetWebView()
-                finish(.failed)
+                finish(pageLoaded ? .failed : .unavailable)
             }
         }
     }
@@ -366,6 +369,7 @@ final class MathRenderer {
     }
 
     private func resetWebView() {
+        loader?.cancel()
         web?.removeFromSuperview()
         web = nil
         loader = nil
@@ -415,6 +419,10 @@ private final class MathPageLoader: NSObject, WKNavigationDelegate {
         if isLoaded || failed { return }
         await withCheckedContinuation { waiters.append($0) }
     }
+
+    /// Gives up on the page: whoever waits for it is resumed (and finds it not loaded). Called when the web view is
+    /// dropped, so no task is left suspended on a page that will never report.
+    func cancel() { settle(loaded: false) }
 
     private func settle(loaded: Bool) {
         isLoaded = loaded

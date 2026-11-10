@@ -68,6 +68,7 @@ public enum TeXPlainText {
         let s: [Unicode.Scalar]
         var i = 0
         var depth = 0
+        static let maxDepth = 32
 
         init(_ scalars: [Unicode.Scalar]) { s = scalars }
 
@@ -80,7 +81,7 @@ public enum TeXPlainText {
                 case "{":
                     i += 1
                     depth += 1
-                    out += depth < 32 ? parseSequence(until: "}") : ""
+                    out += depth < Self.maxDepth ? parseSequence(until: "}") : ""
                     depth -= 1
                     if i < s.count, s[i] == "}" { i += 1 }
                 case "}":
@@ -118,7 +119,7 @@ public enum TeXPlainText {
             if s[i] == "{" {
                 i += 1
                 depth += 1
-                let inner = depth < 32 ? parseSequence(until: "}") : ""
+                let inner = depth < Self.maxDepth ? parseSequence(until: "}") : ""
                 depth -= 1
                 if i < s.count, s[i] == "}" { i += 1 }
                 return inner
@@ -131,7 +132,10 @@ public enum TeXPlainText {
 
         private mutating func command() -> String {
             i += 1
-            guard i < s.count else { return "" }
+            // `\frac\frac\frac…` and `^\sqrt\sqrt…` nest through the arguments without a brace: depth counts them too.
+            depth += 1
+            defer { depth -= 1 }
+            guard i < s.count, depth < Self.maxDepth else { return "" }
             var name = ""
             if s[i].properties.isAlphabetic {
                 while i < s.count, s[i].properties.isAlphabetic, s[i].isASCII {

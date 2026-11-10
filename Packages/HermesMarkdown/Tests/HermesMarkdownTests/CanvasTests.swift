@@ -75,10 +75,7 @@ struct CanvasDocumentTests {
 @Suite("CanvasNetworkState")
 struct CanvasNetworkStateTests {
     private func defaults() -> UserDefaults {
-        let suite = "CanvasNetworkStateTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defaults.removePersistentDomain(forName: suite)
-        return defaults
+        ScratchDefaults(prefix: "CanvasNetworkStateTests")!
     }
 
     @Test("one choice is seen under every spelling of the page: inline block, full screen, Artifacts, a thumbnail")
@@ -122,6 +119,23 @@ struct CanvasNetworkStateTests {
         state.set(true, for: "a")
         #expect(changed.value)
     }
+
+    @Test("choices are answered from memory, survive a new state and forget the oldest like the stored list")
+    func rememberedChoices() {
+        let suite = defaults()
+        let state = CanvasNetworkState(defaults: suite)
+        state.set(true, for: "first")
+        for index in 0..<HTMLNetworkChoices.capacity { state.set(index.isMultiple(of: 2), for: "page\(index)") }
+        #expect(!state.hasChoice("first"), "the oldest was forgotten")
+        #expect(state.allows("page0") && !state.allows("page1") && state.hasChoice("page1"))
+        // Answers come from memory: the stored list is not read per question.
+        suite.removeObject(forKey: HTMLNetworkChoices.storageKey)
+        #expect(state.allows("page0"))
+        // A fresh state starts from what is stored.
+        state.set(true, for: "kept")
+        let reborn = CanvasNetworkState(defaults: suite)
+        #expect(reborn.allows("kept") && reborn.hasChoice("kept"))
+    }
 }
 
 private final class ChangeFlag: Sendable {
@@ -130,5 +144,37 @@ private final class ChangeFlag: Sendable {
     var value: Bool {
         get { state.withLock { $0 } }
         set { state.withLock { $0 = newValue } }
+    }
+}
+
+@MainActor
+@Suite("Canvas card facts")
+struct PageFactsTests {
+    @Test("the name and the key are worked out once per text, however often the card is redrawn")
+    func oncePerText() {
+        let facts = PageFacts()
+        let page = "<title>Pizza</title><p>x</p>"
+        for _ in 0..<50 {
+            #expect(facts.title(of: page, kind: .html, writing: false) == "Pizza")
+            #expect(facts.key(kind: .html, source: page) == HTMLNetworkChoices.pageKey(kind: .html, source: page))
+        }
+        #expect(facts.titleScans == 1 && facts.keyHashes == 1)
+        let other = page + "<p>more</p>"
+        #expect(facts.title(of: other, kind: .html, writing: false) == "Pizza")
+        #expect(facts.titleScans == 2)
+    }
+
+    @Test("while the page is written a name once found stays, and the settled page is read once more")
+    func writing() {
+        let facts = PageFacts()
+        var text = "<title>Pizza</title>"
+        #expect(facts.title(of: text, kind: .html, writing: true) == "Pizza")
+        for index in 0..<100 {
+            text += "<p>\(index)</p>"
+            #expect(facts.title(of: text, kind: .html, writing: true) == "Pizza")
+        }
+        #expect(facts.titleScans == 1, "deltas did not rescan")
+        #expect(facts.title(of: text, kind: .html, writing: false) == "Pizza")
+        #expect(facts.titleScans == 2)
     }
 }

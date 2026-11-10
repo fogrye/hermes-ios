@@ -28,6 +28,7 @@ final class CanvasWebController: NSObject, WKNavigationDelegate {
     /// The URL of the page load we asked for and no navigation has claimed yet.
     private var expected: URL?
     private var blockedURIs: Set<String> = []
+    private var touches = HTMLTouchGate()
 
     var openLink: (URL) -> Void = { _ in }
     /// The number of distinct external requests the page's policy refused so far (0 when the page (re)loads).
@@ -39,6 +40,9 @@ final class CanvasWebController: NSObject, WKNavigationDelegate {
         super.init()
         messages.onBlocked = { [weak self] uri in self?.receive(blocked: uri) }
     }
+
+    /// Whether the reader can touch the page (the viewer); the picture of a page in a reply never opens a link.
+    var isInteractive = false
 
     var web: WKWebView {
         if let storage { return storage }
@@ -79,14 +83,26 @@ final class CanvasWebController: NSObject, WKNavigationDelegate {
         }
     }
 
+    /// Lets go of the web view and of everything that could keep the controller or its page alive: the closures of the
+    /// view that showed it (which hold that view and so the controller itself), the page's text and the web view's
+    /// handlers. Called when the view goes; a controller is made again on first use of `web`.
     func tearDown() {
+        openLink = { _ in }
+        onBlocked = { _ in }
+        onFinished = {}
+        lastHTML = ""
+        handler.html = ""
+        messages.onBlocked = { _ in }
+        expected = nil
+        blockedURIs = []
+        loaded = nil
         guard let web = storage else { return }
         web.stopLoading()
         web.configuration.userContentController.removeAllUserScripts()
         web.configuration.userContentController.removeAllScriptMessageHandlers()
         web.navigationDelegate = nil
+        (web as? CanvasWKWebView)?.onTouch = {}
         storage = nil
-        loaded = nil
     }
 
     /// The whole page as one PDF (not only what is on screen).
@@ -116,6 +132,7 @@ final class CanvasWebController: NSObject, WKNavigationDelegate {
         configuration.userContentController.add(messages, contentWorld: world, name: "blocked")
         let web = CanvasWKWebView(frame: .zero, configuration: configuration)
         web.navigationDelegate = self
+        web.onTouch = { [weak self] in self?.touches.touched() }
         // A page is a page: in light appearance, on white unless it paints its own background, whatever the app looks like.
         // The web view itself is clear, so the colour under the page (the safe area, an overscroll) is the page's own.
         web.overrideUserInterfaceStyle = .light
@@ -160,7 +177,8 @@ final class CanvasWebController: NSObject, WKNavigationDelegate {
         }
         switch HTMLSandbox.navigation(
             url: url, isMainFrame: isMainFrame, isOurLoad: isOurLoad,
-            isLinkClick: navigationAction.navigationType == .linkActivated, allowNetwork: allowsNetwork
+            isLinkClick: navigationAction.navigationType == .linkActivated,
+            isTouched: isInteractive && touches.isRecent(), allowNetwork: allowsNetwork
         ) {
         case .allow: decisionHandler(.allow)
         case .cancel: decisionHandler(.cancel)
@@ -242,6 +260,7 @@ struct CanvasWebView: UIViewRepresentable {
     func updateUIView(_ web: WKWebView, context: Context) {
         web.scrollView.isScrollEnabled = interactive
         web.isUserInteractionEnabled = interactive
+        controller.isInteractive = interactive
         controller.openLink = openLink
         controller.onBlocked = onBlocked
         controller.load(html: html, allowsNetwork: allowsNetwork)
@@ -256,9 +275,13 @@ struct CanvasWebView: UIViewRepresentable {
 /// them by padding the scrolled content instead. WebKit's own handling lays the page out inside the safe area and fills what is
 /// left under the bars with a colour of its own (white), which shows as a strip next to a page with a background.
 final class CanvasWKWebView: WKWebView {
+    /// A finger touched the page: it started, moved, ended or was cancelled.
+    var onTouch: () -> Void = {}
+
     override init(frame: CGRect, configuration: WKWebViewConfiguration) {
         super.init(frame: frame, configuration: configuration)
         scrollView.contentInsetAdjustmentBehavior = .never
+        addGestureRecognizer(TouchNoter { [weak self] in self?.onTouch() })
     }
 
     @available(*, unavailable)
@@ -274,5 +297,24 @@ final class CanvasWKWebView: WKWebView {
         // The page starts under the bar: keep the scroll position at the page's start (or where the reader is).
         if moved != 0 { scrollView.contentOffset.y -= moved }
     }
+}
+
+/// Notes that a finger is on a view without taking part: it never recognises anything, so it neither delays nor cancels a
+/// touch for the page or its scroll view. What the web view reports as a link tap is only believed shortly after one.
+private final class TouchNoter: UIGestureRecognizer {
+    private let noted: () -> Void
+
+    init(_ noted: @escaping () -> Void) {
+        self.noted = noted
+        super.init(target: nil, action: nil)
+        cancelsTouchesInView = false
+        delaysTouchesBegan = false
+        delaysTouchesEnded = false
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) { noted() }
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) { noted() }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { noted() }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { noted() }
 }
 #endif

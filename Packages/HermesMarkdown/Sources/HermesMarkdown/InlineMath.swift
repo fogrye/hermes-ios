@@ -20,7 +20,8 @@ public enum InlineMathSegment: Hashable, Sendable {
 ///
 /// The rules are those of Pandoc/GitHub, tightened for chat output where `$` mostly means money or a shell variable:
 /// - a `$` opens math only when the next character is not white space, and closes at the first following `$` that
-///   does not follow white space and is not followed by a digit (`$5 and $10` is prose);
+///   does not follow white space and is not followed by a digit, a letter or `{` (`$5 and $10` is prose, and so is
+///   `PATH=$HOME/bin:$PATH`, where the second `$` opens a variable);
 /// - an unescaped `$` that cannot close ends the search: a formula never spans another `$`;
 /// - `\$` is a literal dollar, code spans (`` `…` ``) are skipped whole;
 /// - content that has no TeX marker (`\ ^ _ { } = + < >`) and reads like words (`$5 apples and 6$`) is prose;
@@ -109,6 +110,10 @@ public enum InlineMath {
 
     private static func isSpace(_ b: UInt8) -> Bool { b == 0x20 || b == 0x09 || b == 0x0A || b == 0x0D }
     private static func isDigit(_ b: UInt8) -> Bool { b >= 0x30 && b <= 0x39 }
+    /// What a closing `$` may not be followed by: a digit (a price), an ASCII letter or `{` (a shell variable).
+    private static func startsWord(_ b: UInt8) -> Bool {
+        isDigit(b) || (b >= 0x41 && b <= 0x5A) || (b >= 0x61 && b <= 0x7A) || b == 0x7B
+    }
 
     static func scan(_ b: [UInt8]) -> [Found] {
         var found: [Found] = []
@@ -214,7 +219,7 @@ public enum InlineMath {
             }
             if c == 0x0A, j + 1 < n, b[j + 1] == 0x0A { return nil }
             if c == 0x24 {
-                guard j > open + 1, !isSpace(b[j - 1]), j + 1 >= n || !isDigit(b[j + 1]) else { return nil }
+                guard j > open + 1, !isSpace(b[j - 1]), j + 1 >= n || !startsWord(b[j + 1]) else { return nil }
                 return make(b, open: open, contentStart: open + 1, contentEnd: j, end: j + 1, display: false)
             }
             j += 1

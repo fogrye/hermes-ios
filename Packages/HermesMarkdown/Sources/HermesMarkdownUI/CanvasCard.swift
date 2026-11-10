@@ -27,12 +27,28 @@ struct CanvasCard: View {
     @State private var viewingSource = false
     @State private var opening = false
     @State private var presented: CanvasDocument?
+    @State private var facts = PageFacts()
     #if canImport(UIKit)
     @State private var controller = CanvasWebController()
     #endif
 
+    init(source: String, kind: HTMLSandbox.Kind, style: MarkdownStyle, isWriting: Bool = false) {
+        self.source = source
+        self.kind = kind
+        self.style = style
+        self.isWriting = isWriting
+    }
+
+    #if canImport(UIKit)
+    /// A card that shows its page in `controller`, which the caller keeps a handle to (the tests watch it go).
+    init(source: String, kind: HTMLSandbox.Kind, style: MarkdownStyle, isWriting: Bool = false, controller: CanvasWebController) {
+        self.init(source: source, kind: kind, style: style, isWriting: isWriting)
+        _controller = State(initialValue: controller)
+    }
+    #endif
+
     private var title: String {
-        if let title = HTMLSandbox.title(of: source, kind: kind) { return title }
+        if let title = facts.title(of: source, kind: kind, writing: isWriting) { return title }
         guard isWriting else { return HTMLSandbox.fallbackTitle(for: kind) }
         return kind == .svg ? "Drawing…" : "Writing page…"
     }
@@ -111,29 +127,35 @@ struct CanvasCard: View {
         .frame(height: headerHeight)
     }
 
-    private var optionsMenu: some View {
-        let key = HTMLNetworkChoices.pageKey(kind: kind, source: source)
-        let network = CanvasNetworkState.shared
-        return Menu {
-            Button("Open", systemImage: "arrow.up.left.and.arrow.down.right", action: open)
-            Button("View Source", systemImage: "chevron.left.forwardslash.chevron.right") { viewingSource = true }
-            Button("Copy Source", systemImage: "doc.on.doc") { CodeBlockView.copyToPasteboard(source) }
-            Section("Lets this page load images, scripts, fonts, videos and frames from the internet, and send requests.") {
-                Toggle(isOn: network.binding(for: key)) {
-                    Label(
-                        network.allows(key) ? "Network On" : "Network Off",
-                        systemImage: network.allows(key) ? "network" : "network.slash"
-                    )
+    /// The page's options. While the page is still being written the slot is empty (the box stays the same size): the menu
+    /// is hidden then, and building it would hash the whole text on every delta.
+    @ViewBuilder private var optionsMenu: some View {
+        if isWriting {
+            Color.clear.frame(width: 32, height: 44)
+        } else {
+            let key = facts.key(kind: kind, source: source)
+            let network = CanvasNetworkState.shared
+            Menu {
+                Button("Open", systemImage: "arrow.up.left.and.arrow.down.right", action: open)
+                Button("View Source", systemImage: "chevron.left.forwardslash.chevron.right") { viewingSource = true }
+                Button("Copy Source", systemImage: "doc.on.doc") { CodeBlockView.copyToPasteboard(source) }
+                Section("Lets this page load images, scripts, fonts, videos and frames from the internet, and send requests.") {
+                    Toggle(isOn: network.binding(for: key)) {
+                        Label(
+                            network.allows(key) ? "Network On" : "Network Off",
+                            systemImage: network.allows(key) ? "network" : "network.slash"
+                        )
+                    }
                 }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 32, height: 44)
+                    .contentShape(Rectangle())
             }
-        } label: {
-            Image(systemName: "ellipsis")
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .frame(width: 32, height: 44)
-                .contentShape(Rectangle())
+            .accessibilityLabel("Page options")
         }
-        .accessibilityLabel("Page options")
     }
 
     // MARK: Page
@@ -201,5 +223,38 @@ struct CanvasCard: View {
             opening = false
         }
         #endif
+    }
+}
+
+/// What a card works out from its page's text, once per text: the name (a scan of the start of the page) and the network
+/// key (a hash of all of it). A card is redrawn for every delta while its page is written and by every network change, and
+/// neither may cost a pass over the text each time. A plain object the card keeps in `@State` and never reads for display
+/// changes, so filling it in a `body` redraws nothing.
+@MainActor
+final class PageFacts {
+    private var titledSource: String?
+    private var titleValue: String?
+    private var keyedSource: String?
+    private var keyValue = ""
+    private(set) var titleScans = 0
+    private(set) var keyHashes = 0
+
+    /// The page's name. While the page is being written a name once found stays: it is not looked for again on every
+    /// delta, and the settled page is scanned once more for its exact name.
+    func title(of source: String, kind: HTMLSandbox.Kind, writing: Bool) -> String? {
+        if titledSource == source { return titleValue }
+        if writing, titleValue != nil { return titleValue }
+        titleScans += 1
+        titleValue = HTMLSandbox.title(of: source, kind: kind)
+        titledSource = source
+        return titleValue
+    }
+
+    func key(kind: HTMLSandbox.Kind, source: String) -> String {
+        if keyedSource == source { return keyValue }
+        keyHashes += 1
+        keyValue = HTMLNetworkChoices.pageKey(kind: kind, source: source)
+        keyedSource = source
+        return keyValue
     }
 }

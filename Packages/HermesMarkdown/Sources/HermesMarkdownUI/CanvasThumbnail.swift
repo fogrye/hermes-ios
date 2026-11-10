@@ -20,7 +20,14 @@ final class CanvasSnapshots {
     static let diskLimit = 300
 
     private let memory = NSCache<NSString, UIImage>()
-    private var inFlight: [String: Task<UIImage?, Never>] = [:]
+    /// The render of one page and how many views wait for it.
+    @MainActor private final class Job {
+        let task: Task<UIImage?, Never>
+        var waiters = 1
+        init(_ task: Task<UIImage?, Never>) { self.task = task }
+    }
+
+    private var inFlight: [String: Job] = [:]
     private var busy = false
     private var waiting: [CheckedContinuation<Void, Never>] = []
     private let folder: URL
@@ -31,7 +38,11 @@ final class CanvasSnapshots {
         memory.countLimit = 120
     }
 
-    private func cacheKey(_ key: String, network: Bool) -> String { "\(key)-\(network ? "n" : "o")" }
+    /// Part of every cache key (memory and disk): raised whenever the page's document, its policy or the picture's layout
+    /// change, so pictures made by an older build are not kept.
+    static let version = 1
+
+    private func cacheKey(_ key: String, network: Bool) -> String { "v\(Self.version)-\(key)-\(network ? "n" : "o")" }
 
     /// The picture if it is in memory: available in a view's first frame.
     func cached(key: String, network: Bool) -> UIImage? { memory.object(forKey: cacheKey(key, network: network) as NSString) }
@@ -40,26 +51,46 @@ final class CanvasSnapshots {
     func image(source: String, kind: HTMLSandbox.Kind, key: String, network: Bool) async -> UIImage? {
         let name = cacheKey(key, network: network)
         if let image = memory.object(forKey: name as NSString) { return image }
-        if let task = inFlight[name] { return await task.value }
-        let folder = folder
-        let task = Task { [weak self] () -> UIImage? in
-            if let data = await Task.detached(priority: .utility, operation: { try? Data(contentsOf: folder.appendingPathComponent("\(name).jpg")) }).value,
-               let image = UIImage(data: data) {
-                self?.memory.setObject(image, forKey: name as NSString)
+        let job: Job
+        if let running = inFlight[name] {
+            running.waiters += 1
+            job = running
+        } else {
+            let folder = folder
+            let task = Task { [weak self] () -> UIImage? in
+                if let data = await Task.detached(priority: .utility, operation: { try? Data(contentsOf: folder.appendingPathComponent("\(name).jpg")) }).value,
+                   let image = UIImage(data: data) {
+                    self?.memory.setObject(image, forKey: name as NSString)
+                    return image
+                }
+                guard let self, let image = await self.render(source: source, kind: kind, network: network) else { return nil }
+                memory.setObject(image, forKey: name as NSString)
+                if let data = image.jpegData(compressionQuality: 0.75) {
+                    let limit = Self.diskLimit
+                    Task.detached(priority: .utility) { Self.store(data, as: name, in: folder, limit: limit) }
+                }
                 return image
             }
-            guard let self, let image = await self.render(source: source, kind: kind, network: network) else { return nil }
-            memory.setObject(image, forKey: name as NSString)
-            if let data = image.jpegData(compressionQuality: 0.75) {
-                let limit = Self.diskLimit
-                Task.detached(priority: .utility) { Self.store(data, as: name, in: folder, limit: limit) }
-            }
-            return image
+            job = Job(task)
+            inFlight[name] = job
         }
-        inFlight[name] = task
-        let image = await task.value
-        inFlight[name] = nil
+        // The render is one task shared by everyone who asked for the page; it stops when the last of them goes (the
+        // Artifacts sheet closed, the row scrolled away), instead of rendering on for views that no longer exist.
+        let image = await withTaskCancellationHandler {
+            await job.task.value
+        } onCancel: {
+            Task { @MainActor in self.leave(job, name: name) }
+        }
+        if inFlight[name] === job { inFlight[name] = nil }
         return image
+    }
+
+    /// One of the waiters of `job` is gone; the last to go stops the render.
+    private func leave(_ job: Job, name: String) {
+        job.waiters -= 1
+        guard job.waiters <= 0 else { return }
+        job.task.cancel()
+        if inFlight[name] === job { inFlight[name] = nil }
     }
 
     nonisolated private static func store(_ data: Data, as name: String, in folder: URL, limit: Int) {
@@ -93,6 +124,7 @@ final class CanvasSnapshots {
     private func render(source: String, kind: HTMLSandbox.Kind, network: Bool) async -> UIImage? {
         await acquire()
         defer { release() }
+        // Cancelled while it waited its turn (its view went): the queue moves on without a web view being made.
         guard !Task.isCancelled, let window = Self.window else { return nil }
         let controller = CanvasWebController()
         let web = controller.web

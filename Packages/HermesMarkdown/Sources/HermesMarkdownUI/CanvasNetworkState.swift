@@ -13,12 +13,16 @@ public final class CanvasNetworkState {
 
     @ObservationIgnored private let choices: HTMLNetworkChoices
     @ObservationIgnored private var defaultValue: Bool
+    /// The reader's choices, read from the defaults once and kept here: asking is a dictionary lookup, never a decode of
+    /// the stored list (a card asks on every redraw).
+    @ObservationIgnored private var remembered: [String: Bool]
     /// Bumped by every change, so a view that asked for any page is redrawn when one changes.
     private var revision = 0
 
     public init(defaults: UserDefaults = .standard) {
         choices = HTMLNetworkChoices(defaults: defaults)
         defaultValue = choices.allowsByDefault
+        remembered = choices.all()
         // The Settings switch writes the default straight to the defaults; follow it.
         NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification, object: defaults, queue: .main
@@ -30,17 +34,19 @@ public final class CanvasNetworkState {
     /// Whether the page may use the network: its own choice, else the Settings default.
     public func allows(_ key: String) -> Bool {
         _ = revision
-        return choices.allows(page: key)
+        return remembered[key] ?? defaultValue
     }
 
     /// Whether the reader made a choice for this page (as opposed to the default applying).
     public func hasChoice(_ key: String) -> Bool {
         _ = revision
-        return choices.choice(forPage: key) != nil
+        return remembered[key] != nil
     }
 
     public func set(_ allowed: Bool, for key: String) {
         choices.record(allowed, forPage: key)
+        // The stored list forgets its oldest entries; so does this.
+        remembered = choices.all()
         revision += 1
     }
 

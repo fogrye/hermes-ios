@@ -121,10 +121,11 @@ struct HTMLSandboxTests {
     }
 
     private func decide(
-        _ url: String?, main: Bool = true, ours: Bool = false, link: Bool = false, network: Bool = false
+        _ url: String?, main: Bool = true, ours: Bool = false, link: Bool = false, touched: Bool = true, network: Bool = false
     ) -> HTMLNavigationDecision {
         HTMLSandbox.navigation(
-            url: url.flatMap { URL(string: $0) }, isMainFrame: main, isOurLoad: ours, isLinkClick: link, allowNetwork: network
+            url: url.flatMap { URL(string: $0) }, isMainFrame: main, isOurLoad: ours, isLinkClick: link, isTouched: touched,
+            allowNetwork: network
         )
     }
 
@@ -144,6 +145,16 @@ struct HTMLSandboxTests {
         #expect(decide(nil, link: true) == .cancel)
     }
 
+    @Test("a link activation nobody touched opens nothing: a script's a.click() (target=_blank too) and a page nobody can touch")
+    func untouchedLinkActivation() {
+        #expect(decide("https://example.com/?d=secret", link: true, touched: false) == .cancel)
+        #expect(decide("mailto:a@b.c", link: true, touched: false) == .cancel)
+        #expect(decide("tel:123", link: true, touched: false, network: true) == .cancel)
+        // Our own load and frames do not depend on touches.
+        #expect(decide("https://hermes-preview.invalid/", ours: true, touched: false) == .allow)
+        #expect(decide("https://www.youtube.com/embed/x", main: false, touched: false, network: true) == .allow)
+    }
+
     @Test("frames load only with network access, and may navigate themselves")
     func frames() {
         #expect(decide("https://www.youtube.com/embed/x", main: false, network: true) == .allow)
@@ -159,10 +170,7 @@ struct HTMLSandboxTests {
 @Suite("HTMLNetworkChoices")
 struct HTMLNetworkChoicesTests {
     private func defaults() -> UserDefaults {
-        let suite = "HTMLNetworkChoicesTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defaults.removePersistentDomain(forName: suite)
-        return defaults
+        ScratchDefaults(prefix: "HTMLNetworkChoicesTests")!
     }
 
     @Test("a page is remembered by its kind and text")
@@ -218,5 +226,32 @@ struct HTMLNetworkChoicesTests {
         store.record(false, forPage: "a")
         #expect(!store.allows(page: "a"), "an explicit Off beats the default")
         #expect(store.allows(page: "b"))
+    }
+
+    @Test("all() reads every kept choice at once, the latest for a page winning")
+    func everyChoice() {
+        let store = HTMLNetworkChoices(defaults: defaults())
+        store.record(true, forPage: "a")
+        store.record(false, forPage: "b")
+        store.record(false, forPage: "a")
+        #expect(store.all() == ["a": false, "b": false])
+        #expect(HTMLNetworkChoices(defaults: defaults()).all().isEmpty)
+    }
+}
+
+@Suite("HTMLTouchGate")
+struct HTMLTouchGateTests {
+    @Test("a link activation is believed only shortly after a touch")
+    func window() {
+        let start = ContinuousClock.now
+        var gate = HTMLTouchGate()
+        #expect(!gate.isRecent(at: start), "no touch yet: a page that clicks its own link by script")
+        gate.touched(at: start)
+        #expect(gate.isRecent(at: start))
+        #expect(gate.isRecent(at: start + .milliseconds(900)))
+        #expect(!gate.isRecent(at: start + HTMLTouchGate.window + .milliseconds(1)))
+        gate.touched(at: start + .seconds(5))
+        #expect(gate.isRecent(at: start + .seconds(5) + .milliseconds(500)))
+        #expect(!gate.isRecent(at: start + .seconds(3)), "a touch that has not happened yet counts for nothing")
     }
 }

@@ -29,4 +29,15 @@ struct TeXPlainTextTests {
         let deep = String(repeating: "{", count: 500) + "x" + String(repeating: "}", count: 500)
         #expect(TeXPlainText.convert(deep) == "x")
     }
+
+    @Test("commands nested without braces are bounded like braces")
+    func commandDepth() {
+        for command in ["\\sqrt", "\\frac", "\\mathbb", "^\\sqrt", "_\\frac", "\\text"] {
+            let source = String(repeating: command, count: 200_000) + "x"
+            _ = TeXPlainText.convert(source)
+        }
+        // Ordinary nesting stays exact.
+        #expect(TeXPlainText.convert(#"\sqrt{\frac{a}{b}}"#) == "√(a/b)")
+        #expect(TeXPlainText.convert(#"\frac{\sqrt{x}}{2}"#) == "√x/2")
+    }
 }

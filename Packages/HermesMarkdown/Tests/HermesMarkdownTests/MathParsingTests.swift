@@ -60,6 +60,10 @@ struct InlineMathProseTests {
     func shell() {
         #expect(InlineMath.segments(in: "use $HOME/bin and $PATH") == [.text("use $HOME/bin and $PATH")])
         #expect(InlineMath.segments(in: "echo $1 $2") == [.text("echo $1 $2")])
+        #expect(InlineMath.segments(in: "export PATH=$HOME/bin:$PATH") == [.text("export PATH=$HOME/bin:$PATH")])
+        #expect(InlineMath.segments(in: "cd $HOME/src:${PWD}") == [.text("cd $HOME/src:${PWD}")])
+        // Ordinary formulas still close.
+        #expect(InlineMath.segments(in: "$x$ and $y$.") == [math("x"), .text(" and "), math("y"), .text(".")])
     }
 
     @Test("escaped dollars")
