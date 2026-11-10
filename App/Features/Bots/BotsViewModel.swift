@@ -8,12 +8,12 @@ import UIKit
 @Observable
 final class BotsViewModel {
     private(set) var bots: [BotProfile] = [] {
-        didSet { persistLooks() }
+        didSet { schedulePersistLooks() }
     }
     var loadState: LoadState { live.state }
     /// Decoded, downsampled avatar thumbnails by profile name, ready for the rows.
     private(set) var avatarImages: [String: UIImage] = [:] {
-        didSet { persistLooks() }
+        didSet { schedulePersistLooks() }
     }
     /// How each agent looked when the last launch saw it, by name: what rows draw until the list has loaded, so the first
     /// frame already shows the final avatar. Seeded once, synchronously, when the model is created.
@@ -74,6 +74,10 @@ final class BotsViewModel {
     @ObservationIgnored private var photoDigests: [String: String] = [:]
     /// Roster writes run one after the other, off the main actor.
     @ObservationIgnored private var persistChain: Task<Void, Never> = Task {}
+    /// The one deferred roster write that every change since it was scheduled shares (see `schedulePersistLooks`).
+    @ObservationIgnored private var persistTask: Task<Void, Never>?
+    /// How long changes to the roster and the pictures are gathered before they are compared and written once.
+    private static let persistDelay = Duration.milliseconds(150)
     @ObservationIgnored private var graceTask: Task<Void, Never>?
     @ObservationIgnored private let firstPaintGrace: Duration
 
@@ -474,7 +478,20 @@ final class BotsViewModel {
 
     /// Keeps the roster (every agent's look, which pictures are generated faces) and the thumbnails of this server on disk,
     /// off the main actor, whenever one of them changed. Nothing is written before the list has loaded in this launch.
-    private func persistLooks() {
+    /// A list answer and every picture decoded after it change the roster one after the other: the changes of a batch are
+    /// gathered for `persistDelay` and the roster is built and compared once, not once per picture.
+    private func schedulePersistLooks() {
+        guard looks != nil, hasLoadedRoster, persistTask == nil else { return }
+        persistTask = Task { [weak self] in
+            try? await Task.sleep(for: Self.persistDelay)
+            guard !Task.isCancelled else { return }
+            self?.persistLooksNow()
+        }
+    }
+
+    private func persistLooksNow() {
+        persistTask?.cancel()
+        persistTask = nil
         guard let looks, hasLoadedRoster else { return }
         var photos: [String: AgentLookPersistence.Photo] = [:]
         var writes: [String: UIImage] = [:]
@@ -506,8 +523,9 @@ final class BotsViewModel {
         await looks.save(roster, writing: encoded).value
     }
 
-    /// Resolves once every roster write started so far is on disk.
+    /// Resolves once every roster write started so far is on disk (a write still gathering changes starts at once).
     func persistenceFlushed() async {
+        if persistTask != nil { persistLooksNow() }
         await persistChain.value
     }
 
