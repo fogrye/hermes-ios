@@ -199,6 +199,8 @@ final class BotsViewModel {
     func bot(named name: String) -> BotProfile? { bots.first { $0.name == name } }
 
     /// Shows an edit at once on every screen; the next fetch replaces it with what the server holds.
+    /// Identifies the bytes of the picture `avatarImage(named:)` shows (changes when the picture does).
+    func avatarDigest(named name: String) -> String? { photoDigests[name] }
     func applyLocally(_ name: String, _ edit: (inout BotProfile) -> Void) {
         guard let index = bots.firstIndex(where: { $0.name == name }) else { return }
         edit(&bots[index])
@@ -501,7 +503,7 @@ final class BotsViewModel {
         for (name, image) in images {
             if let data = AgentLookPersistence.encode(image) { encoded[name] = data }
         }
-        looks.save(roster, writing: encoded)
+        await looks.save(roster, writing: encoded).value
     }
 
     /// Resolves once every roster write started so far is on disk.

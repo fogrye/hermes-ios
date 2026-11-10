@@ -21,22 +21,24 @@ final class ShareInbox {
     }
 
     private let store: ShareImportStore?
+    /// The gateway the signed-in account uses: shares made for another one are not taken over.
+    private let serverID: String
     private var prefills: [String: Prefill] = [:]
     /// `ChatTarget.newChat` instances of shares start high so they never equal the ones `/new` counts up from.
     private var nextInstance = 1_000_000
 
-    init(store: ShareImportStore?) {
+    init(store: ShareImportStore?, serverID: String) {
         self.store = store
+        self.serverID = serverID
     }
 
     /// Takes the share `id` over, or the oldest waiting one when `id` is `nil` (the app was opened by hand while a share
-    /// waited). Reads the folder off the main actor.
+    /// waited). Reads the folder off the main actor. A share stamped for another gateway than this account's is not
+    /// taken (see `ShareImportStore.claim(id:forServer:)`).
     func claim(id: String?) async -> ClaimedShare? {
         guard let store else { return nil }
-        return await Task.detached(priority: .userInitiated) { () -> ClaimedShare? in
-            let target = id ?? store.pending().first?.id
-            return target.flatMap { store.claim(id: $0) }
-        }.value
+        let serverID = serverID
+        return await Task.detached(priority: .userInitiated) { store.claim(id: id, forServer: serverID) }.value
     }
 
     /// Remembers what the chat that opens as `target` starts with; its model takes it (`take`).

@@ -47,7 +47,6 @@ final class FilesStore {
         policy = policyStore.load() ?? .open
         uploads = UploadCenter(service: service)
         uploads.onFolderChanged = { [weak self] folder in self?.invalidate(folder) }
-        FileStaging.purgeAbandoned()
     }
 
     // MARK: Listings
@@ -206,6 +205,17 @@ final class FilesStore {
         downloadTasks[path]?.cancel()
     }
 
+    // MARK: Session end
+
+    /// The session ended: uploads and downloads in flight are cancelled and the queue is dropped, so nothing reaches the
+    /// old server afterwards.
+    func stop() {
+        uploads.stop()
+        downloadTasks.values.forEach { $0.cancel() }
+        downloadTasks = [:]
+        downloads = [:]
+    }
+
     func isDownloading(_ path: String) -> Bool { downloads[path] != nil }
 }
 
@@ -224,7 +234,8 @@ nonisolated enum FileStaging {
         return directory
     }
 
-    /// Files a previous run left behind (a share sheet that never reported back, a killed app).
+    /// Files a previous run left behind (a share sheet that never reported back, a killed app). Called once, at launch,
+    /// off the main actor: never while a session's downloads or a Quick Look / share sheet may be using the directory.
     static func purgeAbandoned() {
         try? FileManager.default.removeItem(at: root)
     }

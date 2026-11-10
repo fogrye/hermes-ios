@@ -13,7 +13,12 @@ enum ShareContextBuilder {
     /// The default agent first, then pinned agents and the most recently active; hidden agents are not offered. Chats are
     /// the listed ones (no archived or hidden row, no Bot Chat), newest first.
     static func build(
-        serverName: String?, bots: [BotProfile], sessions: [SessionSummary], avatarFile: (BotProfile) -> String?, now: Date = Date()
+        serverName: String?,
+        serverID: String? = nil,
+        bots: [BotProfile],
+        sessions: [SessionSummary],
+        avatarFile: (BotProfile) -> String?,
+        now: Date = Date()
     ) -> ShareContext {
         let visible = bots.filter { $0.meta?.hidden != true }
         let ordered = visible.sorted { lhs, rhs in
@@ -40,7 +45,7 @@ enum ShareContextBuilder {
                     agentTitle: owner?.title, avatarFile: owner.flatMap(avatarFile), lastActive: session.lastActive
                 )
             }
-        return ShareContext(signedIn: true, serverName: serverName, agents: agents, chats: Array(chats), updatedAt: now)
+        return ShareContext(signedIn: true, serverName: serverName, serverID: serverID, agents: agents, chats: Array(chats), updatedAt: now)
     }
 }
 
@@ -51,16 +56,21 @@ enum ShareContextBuilder {
 final class ShareContextPublisher {
     private let store: ShareContextStore
     private let serverName: String?
+    private let serverID: String?
     private weak var chatList: ChatListViewModel?
     private weak var bots: BotsViewModel?
     private var avatarFiles: [String: String] = [:]
-    private var pictureDigests: [ObjectIdentifier: String] = [:]
+    /// Avatars rendered for the snapshot being built, not written yet.
+    private var newAvatars: [String: Data] = [:]
+    /// Snapshot writes run one after the other, off the main actor.
+    private var writeChain: Task<Void, Never> = Task {}
     private var scheduled: Task<Void, Never>?
     private var isStopped = false
 
-    init(container: ShareContainer, serverName: String?, chatList: ChatListViewModel, bots: BotsViewModel) {
+    init(container: ShareContainer, serverName: String?, serverID: String?, chatList: ChatListViewModel, bots: BotsViewModel) {
         store = ShareContextStore(container: container)
         self.serverName = serverName
+        self.serverID = serverID
         self.chatList = chatList
         self.bots = bots
     }
@@ -82,26 +92,33 @@ final class ShareContextPublisher {
         // Before the lists answer there is nothing to say yet: what the last launch left is closer to the truth.
         if bots.bots.isEmpty, store.read()?.signedIn == true { return }
         let context = ShareContextBuilder.build(
-            serverName: serverName, bots: bots.bots, sessions: chatList.sessions, avatarFile: { avatarFile(for: $0, bots: bots) }
+            serverName: serverName, serverID: serverID, bots: bots.bots, sessions: chatList.sessions,
+            avatarFile: { avatarFile(for: $0, bots: bots) }
         )
-        do {
-            try store.write(context)
-        } catch {
-            AppLog.share.error("writing the share snapshot failed: \(String(describing: error), privacy: .public)")
+        pruneSignatures(keeping: Set(context.agents.compactMap(\.avatarFile)))
+        let avatars = newAvatars
+        newAvatars = [:]
+        let store = store
+        let previous = writeChain
+        writeChain = Task {
+            await previous.value
+            await Self.write(context, to: store, avatars: avatars)
         }
-        pruneAvatars(keeping: Set(context.agents.compactMap(\.avatarFile)))
     }
 
-    /// The session ended; whatever is still scheduled must not write "signed in" again.
-    func stop() {
+    /// The session ended; whatever is still scheduled must not write "signed in" again, and a write in flight is waited
+    /// for, so the "signed out" snapshot that follows is the last word.
+    func stop() async {
         isStopped = true
         scheduled?.cancel()
         scheduled = nil
+        await writeChain.value
     }
 
     // MARK: Avatars
 
-    /// A small PNG of the agent's avatar, named after what it shows (a changed look is a new file).
+    /// The file of the agent's avatar, named after what it shows (a changed look or picture is a new file). A file that
+    /// does not exist yet is rendered here (the renderer needs the main actor) and queued for `publishNow`'s write.
     private func avatarFile(for bot: BotProfile, bots: BotsViewModel) -> String? {
         let snapshot = AgentLookSnapshot(bot)
         let look = AvatarLook(snapshot)
@@ -109,42 +126,48 @@ final class ShareContextPublisher {
         if look.hasPhoto, image == nil { return nil } // the picture is still on its way: the sheet shows the initial
         let signature = [
             bot.name, snapshot.title, snapshot.color ?? "", snapshot.shape ?? "", snapshot.emoji ?? "", snapshot.custom ? "custom" : "",
-            look.hasPhoto ? "photo" : "", image.map(pictureDigest) ?? "",
+            look.hasPhoto ? "photo" : "", bots.avatarDigest(named: bot.name) ?? "",
         ].joined(separator: "|")
         if let cached = avatarFiles[signature] { return cached }
         let digest = SHA256.hash(data: Data(signature.utf8)).prefix(6).map { String(format: "%02x", $0) }.joined()
         let fileName = "avatar.\(ProfileScope.normalized(bot.name) ?? "default").\(digest).png"
-        let directory = store.container.avatars
-        if !FileManager.default.fileExists(atPath: directory.appendingPathComponent(fileName).path) {
+        if !FileManager.default.fileExists(atPath: store.container.avatars.appendingPathComponent(fileName).path) {
             let renderer = ImageRenderer(content: AvatarView(name: snapshot.title, image: image, look: look, size: 36))
             renderer.scale = 3
             guard let png = renderer.uiImage?.pngData() else { return nil }
-            do {
-                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-                try png.write(to: directory.appendingPathComponent(fileName), options: .atomic)
-            } catch {
-                AppLog.share.error("saving an avatar for the share sheet failed: \(String(describing: error), privacy: .public)")
-                return nil
-            }
+            newAvatars[fileName] = png
         }
         avatarFiles[signature] = fileName
         return fileName
     }
 
-    /// Identifies a picture by its bytes, computed once per image object.
-    private func pictureDigest(_ image: UIImage) -> String {
-        let key = ObjectIdentifier(image)
-        if let known = pictureDigests[key] { return known }
-        let head = image.pngData().map { Data($0.prefix(8192)) } ?? Data()
-        let digest = SHA256.hash(data: head).prefix(6).map { String(format: "%02x", $0) }.joined()
-        pictureDigests[key] = digest
-        return digest
+    /// Forgets the look signatures whose file the sheet no longer lists.
+    private func pruneSignatures(keeping names: Set<String>) {
+        avatarFiles = avatarFiles.filter { names.contains($0.value) }
     }
 
-    private func pruneAvatars(keeping names: Set<String>) {
+    /// Writes what `publishNow` decided on, off the main actor: the new avatars, then the snapshot that names them, then the
+    /// removal of every avatar file the snapshot does not name.
+    @concurrent
+    private static func write(_ context: ShareContext, to store: ShareContextStore, avatars: [String: Data]) async {
         let directory = store.container.avatars
-        for stale in (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? [] where !names.contains(stale) {
-            try? FileManager.default.removeItem(at: directory.appendingPathComponent(stale))
+        let fileManager = FileManager.default
+        for (file, png) in avatars {
+            do {
+                try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+                try png.write(to: directory.appendingPathComponent(file), options: .atomic)
+            } catch {
+                AppLog.share.error("saving an avatar for the share sheet failed: \(String(describing: error), privacy: .public)")
+            }
+        }
+        do {
+            try store.write(context)
+        } catch {
+            AppLog.share.error("writing the share snapshot failed: \(String(describing: error), privacy: .public)")
+        }
+        let names = Set(context.agents.compactMap(\.avatarFile))
+        for stale in (try? fileManager.contentsOfDirectory(atPath: directory.path)) ?? [] where !names.contains(stale) {
+            try? fileManager.removeItem(at: directory.appendingPathComponent(stale))
         }
     }
 

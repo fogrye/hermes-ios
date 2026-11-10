@@ -92,10 +92,11 @@ nonisolated struct BotRowSnapshot: Codable, Equatable, Sendable {
     }
 }
 
-/// The agent roster of one server as it was last seen, kept in a small JSON file under Caches next to the downsampled
-/// pictures of the agents that have one (bounded, replaceable: losing it only means avatars settle once the Bots list
-/// loads, as on a first launch). Read once and synchronously when the Bots list is created, so the first frame already
-/// has the final look; written off the main actor.
+/// The agent roster of one server as it was last seen, kept in a small JSON file next to the downsampled pictures of the
+/// agents that have one, in `AgentLooks/` of the server's cache directory (`ServerCache`; bounded, replaceable: losing it
+/// only means avatars settle once the Bots list loads, as on a first launch). Read once and synchronously when the Bots
+/// list is created, so the first frame already has the final look; written by the server's serial writer, off the main
+/// actor. Writes are incremental (a picture is written once), so the caller issues them one after the other.
 nonisolated struct AgentLookPersistence: Sendable {
     /// Agents remembered per server, and how many of them keep a picture (a 256 px PNG of at most `maxPhotoBytes`).
     static let maxAgents = 64
@@ -127,13 +128,18 @@ nonisolated struct AgentLookPersistence: Sendable {
         var photoData: [String: Data] = [:]
     }
 
-    let directory: URL?
+    let cache: ServerCache
+
+    init(cache: ServerCache) {
+        self.cache = cache
+    }
 
     init(server: String, directory: URL? = nil) {
-        let base = directory ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
-        let digest = SHA256.hash(data: Data(server.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
-        self.directory = base?.appendingPathComponent("AgentLooks", isDirectory: true).appendingPathComponent(digest, isDirectory: true)
+        self.init(cache: ServerCache(server: server, directory: directory))
     }
+
+    /// `AgentLooks/` in the server's cache directory.
+    var directory: URL? { cache.url("AgentLooks") }
 
     private var rosterURL: URL? { directory?.appendingPathComponent("roster.json") }
 
@@ -151,10 +157,15 @@ nonisolated struct AgentLookPersistence: Sendable {
         return stored
     }
 
-    /// Stores `roster` (capped) and the thumbnails in `photos` (encoded bytes by agent name), and removes every file the
-    /// roster does not refer to.
-    func save(_ roster: Roster, writing photos: [String: Data]) {
-        guard let directory, let rosterURL else { return }
+    /// Queues the roster (capped) and the thumbnails in `photos` (encoded bytes by agent name) for writing by the
+    /// server's serial writer, which also removes every file the roster does not refer to.
+    @discardableResult
+    func save(_ roster: Roster, writing photos: [String: Data]) -> Task<Void, Never> {
+        cache.perform("AgentLooks") { Self.write(roster, photos: photos, to: $0.appendingPathComponent("AgentLooks", isDirectory: true)) }
+    }
+
+    private static func write(_ roster: Roster, photos: [String: Data], to directory: URL) {
+        let rosterURL = directory.appendingPathComponent("roster.json")
         let fileManager = FileManager.default
         try? fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
         var stored = roster
@@ -178,9 +189,9 @@ nonisolated struct AgentLookPersistence: Sendable {
         }
     }
 
-    func erase() {
-        guard let directory else { return }
-        try? FileManager.default.removeItem(at: directory)
+    @discardableResult
+    func erase() -> Task<Void, Never> {
+        cache.perform("AgentLooks") { try? FileManager.default.removeItem(at: $0.appendingPathComponent("AgentLooks", isDirectory: true)) }
     }
 
     /// The file name of an agent's thumbnail (the name itself never becomes a path component).

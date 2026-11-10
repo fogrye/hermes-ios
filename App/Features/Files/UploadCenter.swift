@@ -47,6 +47,7 @@ final class UploadCenter {
     /// The names each folder had when its uploads were queued (lower-cased): the collision check needs no request.
     @ObservationIgnored private var knownNames: [String: Set<String>] = [:]
     @ObservationIgnored private var runner: Task<Void, Never>?
+    @ObservationIgnored private var isStopped = false
     @ObservationIgnored private var current: (id: UUID, task: Task<FileEntry, any Error>)?
 
     init(service: any FilesServicing) {
@@ -70,6 +71,10 @@ final class UploadCenter {
     /// Queues `files` for `folder`. `existingNames` are the names the folder shows now: a file of the same name (compared
     /// without case, like a Mac's file system) asks for a decision before anything is sent.
     func enqueue(_ files: [StagedUpload], into folder: String, existingNames: [String]) {
+        guard !isStopped else {
+            files.forEach { $0.remove() }
+            return
+        }
         var taken = knownNames[folder] ?? []
         taken.formUnion(existingNames.map { $0.lowercased() })
         for file in files {
@@ -135,10 +140,22 @@ final class UploadCenter {
 
     // MARK: Running
 
+    /// The session ended: the upload in flight is cancelled, the queue is dropped (its staged files with it) and nothing
+    /// is sent again, whatever is enqueued afterwards.
+    func stop() {
+        isStopped = true
+        runner?.cancel()
+        runner = nil
+        current?.task.cancel()
+        for job in jobs { job.staged.remove() }
+        jobs = []
+        knownNames = [:]
+    }
+
     private func startRunner() {
-        guard runner == nil, jobs.contains(where: { $0.state == .waiting }) else { return }
+        guard !isStopped, runner == nil, jobs.contains(where: { $0.state == .waiting }) else { return }
         runner = Task { [weak self] in
-            while let self, let next = self.jobs.first(where: { $0.state == .waiting }) {
+            while let self, !Task.isCancelled, let next = self.jobs.first(where: { $0.state == .waiting }) {
                 await self.run(next.id)
             }
             self?.runnerFinished()

@@ -33,8 +33,9 @@ final class TranscriptCache {
     private var previewStamps: [SessionKey: Stamp] = [:]
     /// Chats whose preview was set by a finished turn and awaits the stamp of the list that follows it.
     private var adopting: Set<SessionKey> = []
-    private let persistence: ChatPreviewPersistence?
+    private let persistence: ListSnapshotPersistence<[PersistedPreview]>?
     private var saveTask: Task<Void, Never>?
+    private let saveDelay: Duration
 
     /// `persistence` keeps the previews between launches: they are read here, so the first list a launch fetches already
     /// has them, and the stamps they were read at make `sessionsListed` report the chats that changed since.
@@ -42,12 +43,14 @@ final class TranscriptCache {
         capacity: Int = 20,
         rowBudget: Int = 4_000,
         previews: ChatPreviewStore = ChatPreviewStore(),
-        persistence: ChatPreviewPersistence? = nil
+        persistence: ListSnapshotPersistence<[PersistedPreview]>? = nil,
+        saveDelay: Duration = .seconds(1)
     ) {
         self.capacity = max(1, capacity)
         self.rowBudget = max(1, rowBudget)
         self.previews = previews
         self.persistence = persistence
+        self.saveDelay = saveDelay
         for saved in persistence?.load() ?? [] {
             let stamp = Stamp(lastActive: saved.lastActive, messageCount: saved.messageCount)
             previews.seed(ChatPreview(text: saved.text, fromUser: saved.fromUser), for: saved.key)
@@ -110,16 +113,19 @@ final class TranscriptCache {
         stamps.removeAll()
         previewStamps.removeAll()
         adopting.removeAll()
-        previews.removeAll()
-        if let persistence { Task.detached(priority: .utility) { persistence.erase() } }
+        previews.removeAll()  // notifies `didChange`, which schedules a save of nothing: cancelled next
+        saveTask?.cancel()
+        saveTask = nil
+        persistence?.erase()
     }
 
-    /// Writes the previews (with the stamps they were read at) a moment after the last change.
+    /// Writes the previews (with the stamps they were read at) a moment after the last change. The snapshot is taken on
+    /// the main actor; the writer encodes and writes it.
     private func persistSoon() {
         guard let persistence, saveTask == nil else { return }
-        saveTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(1))
-            guard let self else { return }
+        saveTask = Task { [weak self, saveDelay] in
+            try? await Task.sleep(for: saveDelay)
+            guard !Task.isCancelled, let self else { return }
             saveTask = nil
             let entries = previews.previews.compactMap { key, preview in
                 previewStamps[key].map {
@@ -128,7 +134,7 @@ final class TranscriptCache {
                     )
                 }
             }
-            await Task.detached(priority: .utility) { persistence.save(entries) }.value
+            persistence.save(PersistedPreview.bounded(entries))
         }
     }
 

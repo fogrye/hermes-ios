@@ -132,6 +132,8 @@ final class AwaitingInput {
     }
 
     func stop() {
+        onRequestResolved = nil
+        onRequestsReplaced = nil
         live.stop()
         tasks.forEach { $0.cancel() }
         tasks = []

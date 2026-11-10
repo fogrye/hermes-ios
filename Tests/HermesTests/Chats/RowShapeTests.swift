@@ -97,38 +97,60 @@ struct ChatPreviewLifecycleTests {
         FileManager.default.temporaryDirectory.appendingPathComponent("hermes-previews-\(UUID().uuidString)", isDirectory: true)
     }
 
-    @Test func savedPreviewsFillTheStoreBeforeAnyRowIsDrawn() {
+    private func previews(_ server: String, _ directory: URL) -> ListSnapshotPersistence<[PersistedPreview]> {
+        ListSnapshotPersistence(name: "Previews", server: server, directory: directory)
+    }
+
+    @Test func savedPreviewsFillTheStoreBeforeAnyRowIsDrawn() async {
         let dir = directory()
         defer { try? FileManager.default.removeItem(at: dir) }
-        let persistence = ChatPreviewPersistence(server: "https://hermes.example", directory: dir)
-        persistence.save([
+        await previews("https://hermes.example", dir).save([
             PersistedPreview(
                 key: key, text: "Done. The test passes now.", fromUser: false, lastActive: Date(timeIntervalSince1970: 100), messageCount: 4
             ),
-        ])
-        let cache = TranscriptCache(persistence: ChatPreviewPersistence(server: "https://hermes.example", directory: dir))
+        ]).value
+        let cache = TranscriptCache(persistence: previews("https://hermes.example", dir))
         #expect(cache.previews.preview(for: key) == ChatPreview(text: "Done. The test passes now.", fromUser: false))
     }
 
-    @Test func anotherServerHasItsOwnPreviews() {
+    @Test func anotherServerHasItsOwnPreviews() async {
         let dir = directory()
         defer { try? FileManager.default.removeItem(at: dir) }
-        ChatPreviewPersistence(server: "https://a.example", directory: dir).save([
+        await previews("https://a.example", dir).save([
             PersistedPreview(key: key, text: "A", fromUser: false, lastActive: nil, messageCount: 1),
-        ])
-        let other = TranscriptCache(persistence: ChatPreviewPersistence(server: "https://b.example", directory: dir))
+        ]).value
+        let other = TranscriptCache(persistence: previews("https://b.example", dir))
         #expect(other.previews.preview(for: key) == nil)
     }
 
-    @Test func theFileIsBounded() {
+    @Test func theBoundKeepsTheNewestChatsNotAnArbitraryOnes() {
+        let many = (0..<(PersistedPreview.limit + 50)).map {
+            PersistedPreview(
+                key: SessionKey(id: "s\($0)", profile: nil), text: "t", fromUser: false,
+                lastActive: $0.isMultiple(of: 7) ? nil : Date(timeIntervalSince1970: Double($0)), messageCount: 1
+            )
+        }
+        let kept = PersistedPreview.bounded(many.shuffled())
+        #expect(kept.count == PersistedPreview.limit)
+        let oldestKept = kept.compactMap(\.lastActive).min()
+        let droppedDates = Set(many.compactMap(\.lastActive)).subtracting(kept.compactMap(\.lastActive))
+        #expect(droppedDates.allSatisfy { $0 < (oldestKept ?? .distantPast) }, "everything dropped is older than everything kept")
+        #expect(kept.filter { $0.lastActive == nil }.count < many.filter { $0.lastActive == nil }.count, "undated ones go first")
+        #expect(PersistedPreview.bounded(Array(many.prefix(10))).count == 10)
+    }
+
+    @Test func signingOutErasesThePreviewsAndStopsASaveThatWasWaiting() async throws {
         let dir = directory()
         defer { try? FileManager.default.removeItem(at: dir) }
-        let persistence = ChatPreviewPersistence(server: "https://hermes.example", directory: dir)
-        let many = (0..<(ChatPreviewPersistence.limit + 50)).map {
-            PersistedPreview(key: SessionKey(id: "s\($0)", profile: nil), text: "t", fromUser: false, lastActive: nil, messageCount: 1)
-        }
-        persistence.save(many)
-        #expect(persistence.load().count == ChatPreviewPersistence.limit)
+        let persistence = previews("https://hermes.example", dir)
+        let cache = TranscriptCache(persistence: persistence, saveDelay: .milliseconds(30))
+        cache.store(Fixture.history(), for: key)
+        cache.removeAll()
+        // The save that was waiting for its delay must not write the previews back after the erase.
+        try await Task.sleep(for: .milliseconds(200))
+        await persistence.cache.settled()
+        #expect(persistence.load() == nil)
+        #expect(persistence.cache.writesIssued == 1, "only the erase")
     }
 
     @Test func aFinishedTurnSetsThePreviewAndTheNextListKeepsIt() {

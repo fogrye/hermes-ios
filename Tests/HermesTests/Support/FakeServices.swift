@@ -78,6 +78,8 @@ final class FakeDashboard: DashboardServicing, ProxySessionRenewing {
     }
 
     let state = Mutex(State())
+    /// What the file browser's routes (`FilesServicing`, see `SessionEndTests`) answer from.
+    let files = FakeFiles()
 
     var calls: [String] { state.withLock { $0.calls } }
 

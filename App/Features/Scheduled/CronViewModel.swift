@@ -159,7 +159,7 @@ final class CronViewModel {
         let rows = jobs.map(CronRowSnapshot.init)
         guard rows != writtenRows else { return }
         writtenRows = rows
-        Task { await snapshot.saveInBackground(rows) }
+        snapshot.save(rows)
     }
 
     /// Shows a job the server just answered with, in place (or appends it).

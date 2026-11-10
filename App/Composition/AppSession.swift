@@ -62,11 +62,13 @@ final class AppSession {
     @ObservationIgnored var proxySignIn: (@MainActor () async -> Void)?
 
     @ObservationIgnored private var connectionTask: Task<Void, Never>?
-    /// Agent pages by profile name, kept for the session so reopening one shows what it last knew at once.
-    @ObservationIgnored private var agentPages: [String: AgentPageViewModel] = [:]
-    /// Memory screens by profile name (same idea as the agent pages).
-    @ObservationIgnored private var memoryModels: [String: MemoryViewModel] = [:]
     @ObservationIgnored private let memory: any MemoryServicing
+    /// The server's cached lists on disk (`nil` in tests); wiped when the session ends.
+    @ObservationIgnored private let cache: ServerCache?
+    /// Everything that is stopped when the session ends.
+    @ObservationIgnored private let scoped: [any SessionScoped]
+    @ObservationIgnored private let sessionTasks = SessionTasks()
+    @ObservationIgnored private let agentScreens = AgentScreens()
     @ObservationIgnored private var warmUpTask: Task<Void, Never>?
     /// The gateway start; exposed so callers (and tests) can wait for it.
     @ObservationIgnored private(set) var startTask: Task<Void, Never>?
@@ -82,16 +84,13 @@ final class AppSession {
         preferences: Preferences,
         media: MediaFactory,
         defaults: UserDefaults,
-        previewPersistence: ChatPreviewPersistence? = nil,
-        agentLooks: AgentLookPersistence? = nil,
+        cache: ServerCache? = nil,
         shareContainer: ShareContainer? = nil,
-        projectsPersistence: ProjectsPersistence? = nil,
-        chatsSnapshot: ListSnapshotPersistence<[SessionSummary]>? = nil,
-        cronSnapshot: ListSnapshotPersistence<[CronRowSnapshot]>? = nil,
         sleep: @escaping Sleep = Sleeper.real,
         signOut: @escaping () async -> Void
     ) {
         self.account = account
+        self.cache = cache
         self.dashboard = dashboard
         self.gateway = gateway
         self.preferences = preferences
@@ -101,15 +100,19 @@ final class AppSession {
         files = (dashboard as? any FilesServicing).map { FilesStore(service: $0, server: server, defaults: defaults) }
         chatList = ChatListViewModel(
             dashboard: dashboard, gateway: gateway, pins: LocalPinStore(server: server, defaults: defaults), sleep: sleep,
-            snapshot: chatsSnapshot
+            snapshot: cache.map { ListSnapshotPersistence(name: "Chats", cache: $0) }
         )
         awaitingInput = AwaitingInput(gateway: gateway)
         bots = BotsViewModel(
-            gateway: gateway, sections: BotSectionStore(server: server, defaults: defaults), looks: agentLooks, sleep: sleep
+            gateway: gateway, sections: BotSectionStore(server: server, defaults: defaults),
+            looks: cache.map(AgentLookPersistence.init(cache:)), sleep: sleep
         )
-        self.cron = CronViewModel(cron: cron, gateway: gateway, sleep: sleep, snapshot: cronSnapshot)
+        self.cron = CronViewModel(
+            cron: cron, gateway: gateway, sleep: sleep, snapshot: cache.map { ListSnapshotPersistence(name: "Schedules", cache: $0) }
+        )
         self.projects = ProjectsModel(
-            service: projects, gateway: gateway, preferences: preferences, persistence: projectsPersistence, sleep: sleep
+            service: projects, gateway: gateway, server: server, defaults: defaults,
+            persistence: cache.map { ListSnapshotPersistence(name: "Projects", cache: $0) }, sleep: sleep
         )
         let models = ModelCatalog(dashboard: dashboard)
         self.models = models
@@ -120,7 +123,7 @@ final class AppSession {
             account: account, dashboard: dashboard, preferences: preferences, catalog: models, filter: modelFilter,
             signOut: signOut
         )
-        let transcripts = TranscriptCache(persistence: previewPersistence)
+        let transcripts = TranscriptCache(persistence: cache.map { ListSnapshotPersistence(name: "Previews", cache: $0) })
         self.transcripts = transcripts
         prefetcher = HistoryPrefetcher(dashboard: dashboard, cache: transcripts)
         let toolsAwaitingInput = awaitingInput
@@ -138,12 +141,24 @@ final class AppSession {
         let environment = (gateway as? any RoomServicing).map { RoomsEnvironment(service: $0, bots: botsModel, sleep: sleep) }
         roomsEnvironment = environment
         rooms = environment?.makeRoomsViewModel()
-        shareInbox = ShareInbox(store: shareContainer.map(ShareImportStore.init(container:)))
+        let serverDigest = ServerCache.digest(server: server)
+        shareInbox = ShareInbox(store: shareContainer.map(ShareImportStore.init(container:)), serverID: serverDigest)
         let sharedChatList = chatList
         let serverName = account.server.baseURL.host(percentEncoded: false)
         sharePublisher = shareContainer.map {
-            ShareContextPublisher(container: $0, serverName: serverName, chatList: sharedChatList, bots: botsModel)
+            ShareContextPublisher(
+                container: $0, serverName: serverName, serverID: serverDigest, chatList: sharedChatList, bots: botsModel
+            )
         }
+        // Stopped in this order when the session ends: the models that call into the Live Activity before it, which
+        // goes last because its stop waits for the activities to end.
+        var scoped: [any SessionScoped] = []
+        if let sharePublisher { scoped.append(sharePublisher) }
+        scoped += [prefetcher, chatList, self.projects, awaitingInput, runningTools, bots, self.cron]
+        if let rooms { scoped.append(rooms) }
+        if let files { scoped.append(files) }
+        scoped += [agentScreens, sessionTasks, liveActivity]
+        self.scoped = scoped
     }
 
     /// Opens the gateway and starts the long-lived subscriptions, then warms everything the tabs show (chat list,
@@ -220,15 +235,13 @@ final class AppSession {
 
     /// The socket is checked at once and every live list revalidates.
     private func reconnectAndRefresh() {
-        let gateway = gateway
-        let awaitingInput = awaitingInput
-        Task {
+        sessionTasks.run { [gateway, awaitingInput] in
             await gateway.reconnectNow()
             // The socket died while suspended: ask which chats still wait once it is back.
             await awaitingInput.refresh()
         }
         chatList.requestRefresh()
-        Task {
+        sessionTasks.run { [bots, cron, projects] in
             await bots.revalidate()
             await cron.revalidate()
             await projects.revalidate()
@@ -261,32 +274,24 @@ final class AppSession {
         reconnectAndRefresh()
     }
 
-    /// Stops the gateway and every subscription.
+    /// Stops the gateway and everything the session owns. What the user took out of a list and could still undo is sent
+    /// first (the gateway and the account are still there); then every session-scoped object is stopped, so nothing
+    /// reaches the old server afterwards, and the server's cached lists leave the disk.
     func end() async {
-        sharePublisher?.stop()
+        // The warm-up's requests stop first (it is cancelled and waited for: nothing it still had to ask goes out later).
+        warmUpTask?.cancel()
+        await warmUpTask?.value
+        warmUpTask = nil
+        await chatList.undoWindow.flush()
+        await cron.undoWindow.flush()
         connectionTask?.cancel()
         connectionTask = nil
-        warmUpTask?.cancel()
-        warmUpTask = nil
-        prefetcher.cancelAll()
-        awaitingInput.onRequestResolved = nil
-        awaitingInput.onRequestsReplaced = nil
-        liveActivity.onAnswered = nil
-        await liveActivity.stop()
-        chatList.onSessionsLoaded = nil
+        for object in scoped { await object.stop() }
         transcripts.removeAll()
-        chatList.stop()
-        projects.onSessionMoved = nil
-        projects.stop()
-        awaitingInput.stop()
-        runningTools.stop()
-        bots.stop()
-        cron.stop()
-        rooms?.stop()
-        agentPages.values.forEach { $0.stop() }
         await startTask?.value
         startTask = nil
         await gateway.stop()
+        await cache?.wipe()
     }
 
     /// The New Agent sheet's model; `cloneFrom` starts it as a copy of that agent ("Duplicate").
@@ -301,36 +306,31 @@ final class AppSession {
 
     /// The page of agent `name` (created on first use).
     func agentPage(named name: String) -> AgentPageViewModel {
-        if let page = agentPages[name] { return page }
-        let page = AgentPageViewModel(
-            name: name, gateway: gateway, dashboard: dashboard, bots: bots, catalog: models, filter: modelFilter
-        )
-        page.onModelChanged = { [weak self] in
-            guard let self, name == "default" else { return }
-            Task { await self.settings.load() }
+        agentScreens.page(named: name) {
+            let page = AgentPageViewModel(
+                name: name, gateway: gateway, dashboard: dashboard, bots: bots, catalog: models, filter: modelFilter
+            )
+            page.onModelChanged = { [weak self] in
+                guard let self, name == "default" else { return }
+                sessionTasks.run { await self.settings.load() }
+            }
+            page.onDeleted = { [weak self] name in self?.agentWasDeleted(name) }
+            return page
         }
-        page.onDeleted = { [weak self] name in self?.agentWasDeleted(name) }
-        agentPages[name] = page
-        return page
     }
 
     /// The memory screen of agent `name` (created on first use).
     func memoryModel(for name: String) -> MemoryViewModel {
-        if let model = memoryModels[name] { return model }
-        let model = MemoryViewModel(name: name, memory: memory)
-        memoryModels[name] = model
-        return model
+        agentScreens.memory(for: name) { MemoryViewModel(name: name, memory: memory) }
     }
 
     /// Nothing about a deleted agent stays: its page, row, cached chats and model catalog go, the lists refetch.
     private func agentWasDeleted(_ name: String) {
-        agentPages[name] = nil
-        memoryModels[name]?.stop()
-        memoryModels[name] = nil
+        agentScreens.forget(name)
         bots.forget(name)
         transcripts.remove(profile: name)
         models.forget(profile: name)
-        Task {
+        sessionTasks.run { [bots, chatList] in
             await bots.refresh()
             chatList.requestRefresh()
         }

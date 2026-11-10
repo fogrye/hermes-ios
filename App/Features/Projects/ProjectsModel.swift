@@ -7,7 +7,8 @@ import Observation
 /// Creating and editing projects is `ProjectsManager`.
 ///
 /// Everything the first frame needs (the grouped list, Run In's default, a chat's header chip) comes from the snapshot the
-/// last launch kept (`ProjectsPersistence`), read once when this is created; the server's answer replaces it in place.
+/// last launch kept (`ListSnapshotPersistence<ProjectsSnapshot>`), read once when this is created; the server's answer
+/// replaces it in place.
 @MainActor
 @Observable
 final class ProjectsModel {
@@ -33,18 +34,31 @@ final class ProjectsModel {
     private(set) var placementRevision = 0
     var toast: ToastMessage?
 
+    /// How the Chats list groups its rows: by date (the default) or by project, as Desktop's "Group by". Kept per server.
     var grouping: ChatGrouping {
-        get { preferences.chatGrouping }
-        set { preferences.chatGrouping = newValue }
+        didSet { if grouping != oldValue { groupingStore.save(grouping) } }
+    }
+
+    nonisolated static let groupingPrefix = "projects.grouping."
+    /// Where the choice was kept before it was per server: one value for every account.
+    nonisolated static let legacyGroupingKey = "preferences.chatGrouping"
+
+    /// This server's choice. A choice from before it was per server goes to the first server that asks, once.
+    private static func storedGrouping(_ store: PerServerDefaults<ChatGrouping>, defaults: UserDefaults) -> ChatGrouping {
+        if let kept = store.load() { return kept }
+        guard let legacy = defaults.string(forKey: legacyGroupingKey) else { return .date }
+        defaults.removeObject(forKey: legacyGroupingKey)
+        guard let adopted = ChatGrouping(rawValue: legacy) else { return .date }
+        store.save(adopted)
+        return adopted
     }
 
     @ObservationIgnored private(set) var index: ProjectIndex?
     @ObservationIgnored let service: any ProjectsServicing
     @ObservationIgnored private let gateway: any GatewayServicing
-    @ObservationIgnored private let preferences: Preferences
-    @ObservationIgnored private let persistence: ProjectsPersistence?
+    @ObservationIgnored private let groupingStore: PerServerDefaults<ChatGrouping>
+    @ObservationIgnored private let persistence: ListSnapshotPersistence<ProjectsSnapshot>?
     @ObservationIgnored private let live: LiveRefresh
-    @ObservationIgnored private var persistChain: Task<Void, Never> = Task {}
     /// Profiles whose list is being fetched, so a burst of callers asks once.
     @ObservationIgnored private var listTasks: [String: Task<Void, Never>] = [:]
     /// Called after a chat was moved (its row takes the new folder at once).
@@ -53,8 +67,9 @@ final class ProjectsModel {
     init(
         service: any ProjectsServicing,
         gateway: any GatewayServicing,
-        preferences: Preferences,
-        persistence: ProjectsPersistence? = nil,
+        server: String,
+        defaults: UserDefaults,
+        persistence: ListSnapshotPersistence<ProjectsSnapshot>? = nil,
         refreshCoalescing: Duration = .milliseconds(800),
         staleAfter: TimeInterval = 20,
         sleep: @escaping Sleep = Sleeper.real,
@@ -62,7 +77,9 @@ final class ProjectsModel {
     ) {
         self.service = service
         self.gateway = gateway
-        self.preferences = preferences
+        let groupingStore = PerServerDefaults<ChatGrouping>(prefix: Self.groupingPrefix, server: server, defaults: defaults)
+        self.groupingStore = groupingStore
+        grouping = Self.storedGrouping(groupingStore, defaults: defaults)
         self.persistence = persistence
         live = LiveRefresh(
             gateway: gateway, configuration: .init(coalescing: refreshCoalescing, staleAfter: staleAfter), sleep: sleep, now: now,
@@ -87,6 +104,7 @@ final class ProjectsModel {
 
     func start() { live.start() }
     func stop() {
+        onSessionMoved = nil
         live.stop()
         listTasks.values.forEach { $0.cancel() }
         listTasks = [:]
@@ -355,13 +373,7 @@ final class ProjectsModel {
     // MARK: Persistence
 
     private func schedulePersist() {
-        guard let persistence else { return }
-        let snapshot = ProjectsSnapshot(tree: tree, lists: lists, isSupported: isSupported)
-        let previous = persistChain
-        persistChain = Task {
-            await previous.value
-            persistence.save(snapshot)
-        }
+        persistence?.save(ProjectsSnapshot(tree: tree, lists: lists, isSupported: isSupported).bounded())
     }
 }
 

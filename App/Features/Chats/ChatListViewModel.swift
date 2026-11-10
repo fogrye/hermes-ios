@@ -212,6 +212,7 @@ final class ChatListViewModel {
     }
 
     func stop() {
+        onSessionsLoaded = nil
         live.stop()
         searchTask?.cancel()
         searchTask = nil
@@ -274,7 +275,7 @@ final class ChatListViewModel {
         let rows = Array((pinned + loadedRows.filter { !$0.pinned }).prefix(Self.snapshotLimit))
         guard rows != writtenRows else { return }
         writtenRows = rows
-        Task { await snapshot.saveInBackground(rows) }
+        snapshot.save(rows)
     }
 
     /// Infinite scroll: the rows whose appearance should load the next page, judged in display order (pins render

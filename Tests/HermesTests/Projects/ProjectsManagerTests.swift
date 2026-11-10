@@ -22,7 +22,7 @@ struct ProjectsManagerTests {
         let service = FakeProjects()
         service.update { $0.lists = ["": ProjectList(projects: projects, activeID: activeID)] }
         let model = ProjectsModel(
-            service: service, gateway: FakeGateway(), preferences: Preferences(defaults: TestDefaults.make()), sleep: noSleep
+            service: service, gateway: FakeGateway(), server: "https://test.example", defaults: TestDefaults.make(), sleep: noSleep
         )
         return Harness(manager: ProjectsManager(projects: model), model: model, service: service)
     }

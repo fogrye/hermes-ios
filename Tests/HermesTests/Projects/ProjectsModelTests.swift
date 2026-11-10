@@ -55,11 +55,10 @@ struct ProjectsModelTests {
         let model: ProjectsModel
         let service: FakeProjects
         let gateway: FakeGateway
-        let preferences: Preferences
     }
 
     private func makeHarness(
-        tree: ProjectTree? = nil, lists: [String: ProjectList] = [:], persistence: ProjectsPersistence? = nil
+        tree: ProjectTree? = nil, lists: [String: ProjectList] = [:], persistence: ListSnapshotPersistence<ProjectsSnapshot>? = nil
     ) -> Harness {
         let service = FakeProjects()
         service.update {
@@ -67,11 +66,11 @@ struct ProjectsModelTests {
             $0.lists = lists
         }
         let gateway = FakeGateway()
-        let preferences = Preferences(defaults: TestDefaults.make())
         let model = ProjectsModel(
-            service: service, gateway: gateway, preferences: preferences, persistence: persistence, sleep: noSleep, now: { testNow }
+            service: service, gateway: gateway, server: "https://test.example", defaults: TestDefaults.make(),
+            persistence: persistence, sleep: noSleep, now: { testNow }
         )
-        return Harness(model: model, service: service, gateway: gateway, preferences: preferences)
+        return Harness(model: model, service: service, gateway: gateway)
     }
 
     private func loaded(_ tree: ProjectTree, lists: [String: ProjectList] = [:]) async -> Harness {
@@ -130,12 +129,28 @@ struct ProjectsModelTests {
         #expect(h.model.layout(rows: [Self.session("a")], pinned: []) == nil)
     }
 
-    @Test func theGroupingChoiceIsRemembered() {
+    @Test func theGroupingChoiceIsRememberedPerServer() {
         let defaults = TestDefaults.make()
-        let preferences = Preferences(defaults: defaults)
-        #expect(preferences.chatGrouping == .date)
-        preferences.chatGrouping = .project
-        #expect(Preferences(defaults: defaults).chatGrouping == .project)
+        func model(_ server: String) -> ProjectsModel {
+            ProjectsModel(service: FakeProjects(), gateway: FakeGateway(), server: server, defaults: defaults, sleep: noSleep)
+        }
+        let mine = model("https://a.example")
+        #expect(mine.grouping == .date)
+        mine.grouping = .project
+        #expect(model("https://a.example").grouping == .project)
+        #expect(model("https://b.example").grouping == .date, "another server keeps its own choice")
+    }
+
+    @Test func aChoiceMadeBeforeItWasPerServerMovesToTheFirstServerThatAsks() {
+        let defaults = TestDefaults.make()
+        defaults.set("project", forKey: ProjectsModel.legacyGroupingKey)
+        func model(_ server: String) -> ProjectsModel {
+            ProjectsModel(service: FakeProjects(), gateway: FakeGateway(), server: server, defaults: defaults, sleep: noSleep)
+        }
+        #expect(model("https://a.example").grouping == .project, "the old choice is not lost")
+        #expect(defaults.string(forKey: ProjectsModel.legacyGroupingKey) == nil, "and is moved, not shared")
+        #expect(model("https://b.example").grouping == .date)
+        #expect(model("https://a.example").grouping == .project)
     }
 
     // MARK: The shared-folder path rule
@@ -289,9 +304,9 @@ struct ProjectsModelTests {
     @Test func theCachedTreeGroupsTheListInTheVeryFirstFrame() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("hermes-projects-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
-        let persistence = ProjectsPersistence(server: "https://test.example", directory: directory)
+        let persistence = ListSnapshotPersistence<ProjectsSnapshot>(name: "Projects", server: "https://test.example", directory: directory)
         let list = ProjectList(projects: [ProjectInfo(id: "p_1", name: "Atlas", primaryPath: "/r/atlas")], activeID: "p_1")
-        persistence.save(ProjectsSnapshot(tree: Self.tree(atlasIDs: ["a1"], atlasCount: 1), lists: ["": list]))
+        await persistence.save(ProjectsSnapshot(tree: Self.tree(atlasIDs: ["a1"], atlasCount: 1), lists: ["": list])).value
 
         let h = makeHarness(persistence: persistence)
         // Nothing has been asked of the server: this is what the first frame draws.
@@ -311,11 +326,10 @@ struct ProjectsModelTests {
     @Test func theTreeIsSavedForTheNextLaunch() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("hermes-projects-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
-        let persistence = ProjectsPersistence(server: "https://test.example", directory: directory)
+        let persistence = ListSnapshotPersistence<ProjectsSnapshot>(name: "Projects", server: "https://test.example", directory: directory)
         let h = makeHarness(tree: Self.tree(atlasIDs: ["a1"], atlasCount: 1), persistence: persistence)
         await h.model.refresh()
-        let saved = await eventually { persistence.load()?.tree != nil }
-        #expect(saved)
+        await persistence.cache.settled()
         #expect(persistence.load()?.tree?.projects.map(\.id) == ["p_1", "p_2", "/r/auto", ProjectTreeNode.noProjectID])
     }
 

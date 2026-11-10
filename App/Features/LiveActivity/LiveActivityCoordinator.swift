@@ -70,8 +70,10 @@ final class LiveActivityCoordinator {
     /// The gateway socket is up. While it is down the heartbeat stays quiet, so an activity that cannot be updated
     /// goes stale on its own instead of being kept fresh by a process that knows nothing new.
     @ObservationIgnored private var isConnected = true
-    @ObservationIgnored private var isReconciling = false
+    @ObservationIgnored private(set) var isReconciling = false
     @ObservationIgnored private var adoption: Task<Void, Never>?
+    /// The reconcile and adoption that follow the app becoming active again (one per return to the foreground).
+    @ObservationIgnored private var sceneTasks: [UUID: Task<Void, Never>] = [:]
     /// Loads what naming and attributing a chat needs when nothing knows it yet (cold start); set by the composition root.
     @ObservationIgnored var prepareIdentity: @MainActor (_ storedID: String) async -> Void = { _ in }
     /// An approval was answered from outside the app (or found already answered): `(request id, stored session id)`.
@@ -153,6 +155,9 @@ final class LiveActivityCoordinator {
         tasks = []
         adoption?.cancel()
         adoption = nil
+        sceneTasks.values.forEach { $0.cancel() }
+        sceneTasks = [:]
+        onAnswered = nil
         await endEverything(dismissAt: nil)
     }
 
@@ -161,9 +166,11 @@ final class LiveActivityCoordinator {
         isActive = newValue
         if newValue {
             endBackgroundTask()
-            Task {
+            let id = UUID()
+            sceneTasks[id] = Task {
                 await reconcile()
                 await adoptRunningSessions()
+                sceneTasks[id] = nil
             }
         } else {
             startDueActivities()

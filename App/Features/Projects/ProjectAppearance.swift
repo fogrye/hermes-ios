@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// How the Chats list groups its rows.
-enum ChatGrouping: String, CaseIterable, Identifiable {
+nonisolated enum ChatGrouping: String, CaseIterable, Identifiable, Codable {
     case date
     case project
 

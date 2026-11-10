@@ -1,38 +1,45 @@
-import CryptoKit
 import Foundation
 
-/// The rows a content list (Chats, Schedules) showed when the last launch saw it, in a JSON file under Caches per server
-/// and list: the next cold start draws its loading state from them (the same rows, sections and line counts, redacted),
-/// so the answer replaces them in place and nothing moves. Replaceable: losing the file only means the loading state
-/// falls back to sample rows. Reads happen once, when the list's model is made; writes run off the main actor.
+/// One value a list (Chats, Schedules, the chat previews, the project tree) showed when the last launch saw it, as a JSON
+/// file in the server's cache directory (`ServerCache`): the next cold start draws its loading state from it (the same
+/// rows, sections and line counts, redacted), so the answer replaces it in place and nothing moves. Replaceable: losing
+/// the file only means the loading state falls back to sample rows. Reads happen once, when the model is made; writes
+/// are encoded and written by the server's serial writer, off the main actor, and are ordered.
 nonisolated struct ListSnapshotPersistence<Value: Codable & Sendable>: Sendable {
-    let url: URL?
+    let name: String
+    let cache: ServerCache
+
+    init(name: String, cache: ServerCache) {
+        self.name = name
+        self.cache = cache
+    }
 
     init(name: String, server: String, directory: URL? = nil) {
-        let base = directory ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
-        let digest = SHA256.hash(data: Data(server.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
-        url = base?.appendingPathComponent("ListSnapshots", isDirectory: true).appendingPathComponent("\(name)-\(digest).json")
+        self.init(name: name, cache: ServerCache(server: server, directory: directory))
     }
+
+    var url: URL? { cache.url("\(name).json") }
 
     func load() -> Value? {
         guard let url, let data = try? Data(contentsOf: url) else { return nil }
         return try? JSONDecoder().decode(Value.self, from: data)
     }
 
-    func save(_ value: Value) {
-        guard let url else { return }
-        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        guard let data = try? JSONEncoder().encode(value) else { return }
-        try? data.write(to: url, options: .atomic)
+    /// Queues `value` for writing; the task finishes when the file is written (or the write was superseded).
+    @discardableResult
+    func save(_ value: Value) -> Task<Void, Never> {
+        let file = "\(name).json"
+        return cache.perform(name) { directory in
+            guard let data = try? JSONEncoder().encode(value) else { return }
+            ServerCache.write(data, to: directory.appendingPathComponent(file))
+        }
     }
 
-    /// Writes `value` on a background thread.
-    @concurrent func saveInBackground(_ value: Value) async {
-        save(value)
-    }
-
-    func erase() {
-        guard let url else { return }
-        try? FileManager.default.removeItem(at: url)
+    @discardableResult
+    func erase() -> Task<Void, Never> {
+        let file = "\(name).json"
+        return cache.perform(name) { directory in
+            try? FileManager.default.removeItem(at: directory.appendingPathComponent(file))
+        }
     }
 }

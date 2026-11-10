@@ -8,6 +8,8 @@ import HermesShare
 /// Builds the production object graph. The only place that knows the concrete service types.
 enum LiveComposition {
     static func makeAppModel(options: LaunchOptions = .current) -> AppModel {
+        // Downloads a previous run left in tmp (a killed app, a share sheet that never reported back).
+        Task.detached(priority: .utility) { FileStaging.purgeAbandoned() }
         let store = KeychainAccountStore()
         let preferences = Preferences()
         let model = AppModel(
@@ -24,18 +26,8 @@ enum LiveComposition {
                 onSessionExpired: hooks.onSessionExpired
             )
             let gateway = GatewayClient(connectionRequest: { try await dashboard.gatewayConnectionRequest() })
-            let previews = ChatPreviewPersistence(server: account.server.description)
-            if options.resetState { previews.erase() }
-            let agentLooks = AgentLookPersistence(server: account.server.description)
-            if options.resetState { agentLooks.erase() }
-            let projectsCache = ProjectsPersistence(server: account.server.description)
-            if options.resetState { projectsCache.erase() }
-            let chatsSnapshot = ListSnapshotPersistence<[SessionSummary]>(name: "Chats", server: account.server.description)
-            let cronSnapshot = ListSnapshotPersistence<[CronRowSnapshot]>(name: "Schedules", server: account.server.description)
-            if options.resetState {
-                chatsSnapshot.erase()
-                cronSnapshot.erase()
-            }
+            let cache = ServerCache(server: account.server.description)
+            if options.resetState { cache.resetNow() }
             return AppSession(
                 account: account,
                 dashboard: dashboard,
@@ -46,12 +38,8 @@ enum LiveComposition {
                 preferences: preferences,
                 media: .live,
                 defaults: .standard,
-                previewPersistence: previews,
-                agentLooks: agentLooks,
+                cache: cache,
                 shareContainer: .live(),
-                projectsPersistence: projectsCache,
-                chatsSnapshot: chatsSnapshot,
-                cronSnapshot: cronSnapshot,
                 signOut: hooks.signOut
             )
         }

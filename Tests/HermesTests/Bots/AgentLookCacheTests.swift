@@ -258,7 +258,7 @@ struct AgentLookCacheTests {
         #expect(files.sorted() == ["roster.json"], "no orphan file")
     }
 
-    @Test func theFilesAreBoundedPerServerAndEraseable() throws {
+    @Test func theFilesAreBoundedPerServerAndEraseable() async throws {
         let directory = makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let persistence = AgentLookPersistence(server: server, directory: directory)
@@ -273,7 +273,7 @@ struct AgentLookCacheTests {
         let oversize = "a\(AgentLookPersistence.maxPhotos + 8)"
         photos[oversize] = AgentLookPersistence.Photo(file: AgentLookPersistence.photoFile(for: oversize), digest: "big")
         data[oversize] = Data(count: AgentLookPersistence.maxPhotoBytes + 1)
-        persistence.save(AgentLookPersistence.Roster(agents: many, photos: photos), writing: data)
+        await persistence.save(AgentLookPersistence.Roster(agents: many, photos: photos), writing: data).value
 
         let stored = persistence.load()
         #expect(stored.roster.agents.count == AgentLookPersistence.maxAgents)
@@ -281,15 +281,15 @@ struct AgentLookCacheTests {
         #expect(stored.photoData[oversize] == nil, "a thumbnail over the size cap is not kept")
         #expect(AgentLookPersistence(server: "https://other.example", directory: directory).load().roster.agents.isEmpty, "per server")
 
-        persistence.erase()
+        await persistence.erase().value
         #expect(persistence.load().roster.agents.isEmpty)
     }
 
-    @Test func anUnreadableOrForeignRosterFileLoadsAsEmpty() throws {
+    @Test func anUnreadableOrForeignRosterFileLoadsAsEmpty() async throws {
         let directory = makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let persistence = AgentLookPersistence(server: server, directory: directory)
-        persistence.save(AgentLookPersistence.Roster(agents: [AgentLookSnapshot(name: "a", title: "A")]), writing: [:])
+        await persistence.save(AgentLookPersistence.Roster(agents: [AgentLookSnapshot(name: "a", title: "A")]), writing: [:]).value
         let url = try #require(persistence.directory).appendingPathComponent("roster.json")
         try Data("not json".utf8).write(to: url)
         #expect(persistence.load().roster.agents.isEmpty)
