@@ -40,7 +40,7 @@ struct ArtifactsTests {
     }
 
     private func makeModel(index: ArtifactsIndex = ArtifactsIndex(), turn: Int? = nil, items: [TranscriptItem]? = nil) -> ArtifactsModel {
-        let suite = UserDefaults(suiteName: "ArtifactsTests-\(UUID().uuidString)") ?? .standard
+        let suite = TestDefaults.make(prefix: "ArtifactsTests")
         let source = input(items ?? self.items)
         return ArtifactsModel(index: index, turn: turn, files: nil, defaults: suite) { source }
     }
@@ -120,7 +120,7 @@ struct ArtifactsTests {
 
     @Test("grouping by kind follows the fixed section order and is remembered")
     func kindSections() async {
-        let suite = UserDefaults(suiteName: "ArtifactsTests-\(UUID().uuidString)") ?? .standard
+        let suite = TestDefaults.make(prefix: "ArtifactsTests")
         let source = input(items)
         let model = ArtifactsModel(index: ArtifactsIndex(), files: nil, defaults: suite) { source }
         await model.refresh()

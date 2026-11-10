@@ -22,7 +22,7 @@ struct LinkOpeningTests {
 
     @Test("the default is the in-app browser")
     func defaultSetting() throws {
-        let defaults = try #require(UserDefaults(suiteName: "LinkOpeningTests.\(UUID().uuidString)"))
+        let defaults = TestDefaults.make(prefix: "LinkOpeningTests")
         #expect(LinkOpening.opensInApp(defaults: defaults))
         defaults.set(false, forKey: LinkOpening.storageKey)
         #expect(!LinkOpening.opensInApp(defaults: defaults))

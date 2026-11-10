@@ -7,7 +7,7 @@ import Testing
 @MainActor
 struct OpeningModelStateTests {
     private func snapshots(server: String = UUID().uuidString) -> (ModelSnapshotStore, UserDefaults) {
-        let defaults = UserDefaults(suiteName: "OpeningModelStateTests-\(UUID().uuidString)")!
+        let defaults = TestDefaults.make(prefix: "OpeningModelStateTests")
         return (ModelSnapshotStore(server: server, defaults: defaults), defaults)
     }
 

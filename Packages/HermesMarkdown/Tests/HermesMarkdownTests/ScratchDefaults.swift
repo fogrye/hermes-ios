@@ -12,5 +12,6 @@ final class ScratchDefaults: UserDefaults {
         removePersistentDomain(forName: domain)
     }
 
-    deinit { removePersistentDomain(forName: domain) }
+    // Not `self`: a method called on an object that is being freed may retain it, which is fatal.
+    deinit { UserDefaults.standard.removePersistentDomain(forName: domain) }
 }

@@ -156,7 +156,7 @@ struct ModelIdentityTests {
     }
 
     @Test func snapshotsRestoreTheExactPairPerSession() {
-        let defaults = UserDefaults(suiteName: "ModelIdentityTests-\(UUID().uuidString)")!
+        let defaults = TestDefaults.make(prefix: "ModelIdentityTests")
         let store = ModelSnapshotStore(server: "https://a.example", defaults: defaults)
         store.save(
             ModelControls.Remembered(model: openRouter.model, provider: openRouter.provider, reasoning: "low", fast: false),

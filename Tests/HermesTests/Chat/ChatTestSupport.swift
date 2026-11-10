@@ -25,7 +25,7 @@ extension ChatSessionContext {
         knownSession: @escaping @MainActor (SessionKey) -> SessionSummary? = { _ in nil },
         deleteSession: @escaping @MainActor (SessionKey) -> Void = { _ in }
     ) -> ChatSessionContext {
-        let defaults = UserDefaults(suiteName: "hermes.tests.\(UUID().uuidString)")!
+        let defaults = TestDefaults.make(prefix: "hermes.tests")
         let server = "http://127.0.0.1:1"
         return ChatSessionContext(
             drafts: drafts,
@@ -86,8 +86,7 @@ final class ChatHarness {
         knownSession: @escaping @MainActor (SessionKey) -> SessionSummary? = { _ in nil },
         sleep: @escaping Sleep = { _ in }
     ) {
-        let suite = "hermes.tests.\(UUID().uuidString)"
-        preferences = Preferences(defaults: UserDefaults(suiteName: suite)!)
+        preferences = Preferences(defaults: TestDefaults.make(prefix: "hermes.tests"))
         dashboard.update { $0.messagesResult = .success(history) }
         configure(dashboard, gateway)
         let recorder = recorder
