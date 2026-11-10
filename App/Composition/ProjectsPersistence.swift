@@ -9,6 +9,9 @@ nonisolated struct ProjectsSnapshot: Codable, Equatable, Sendable {
     var tree: ProjectTree?
     /// Each agent's stored projects by profile name (`""` is the default agent).
     var lists: [String: ProjectList] = [:]
+    /// `false` once the host has shown it has no project tree (an older Hermes), so the next launch draws the Chats list
+    /// without "Date | Projects" from its first frame; `nil` in a snapshot written before this was kept.
+    var isSupported: Bool?
 
     /// Bounds that keep the file small: the tree's nodes carry only their newest chats' rows, and the chats' ids stop at
     /// this many per node (the grouping places the rest by folder).

@@ -81,6 +81,14 @@ final class ChatListViewModel {
     @ObservationIgnored private var overlays: [Overlay] = []
     /// Called with the displayed sessions after every successful first-page fetch (feeds the transcript prefetch).
     @ObservationIgnored var onSessionsLoaded: (([SessionSummary]) -> Void)?
+    /// The first rows the last launch listed (server pin flags), read once when the model is made: the loading state draws
+    /// these, so the answer replaces them in place. Empty on a first launch with this server.
+    @ObservationIgnored let lastLaunchRows: [SessionSummary]
+    @ObservationIgnored private let snapshot: ListSnapshotPersistence<[SessionSummary]>?
+    /// What `snapshot` holds now, so only a change is written.
+    @ObservationIgnored private var writtenRows: [SessionSummary]
+    /// How many rows the snapshot keeps: more than a screen at the smallest text size.
+    nonisolated static let snapshotLimit = 30
 
     /// An optimistic change. Incoming server data is passed through every overlay so a fetch that raced the request
     /// cannot resurrect a deleted row or revert a just-made edit. After the request succeeds the overlay stays until
@@ -103,8 +111,12 @@ final class ChatListViewModel {
         configuration: Configuration = Configuration(),
         sleep: @escaping Sleep = Sleeper.real,
         now: @escaping () -> Date = Date.init,
-        calendar: Calendar = .current
+        calendar: Calendar = .current,
+        snapshot: ListSnapshotPersistence<[SessionSummary]>? = nil
     ) {
+        self.snapshot = snapshot
+        lastLaunchRows = snapshot?.load() ?? []
+        writtenRows = lastLaunchRows
         self.dashboard = dashboard
         self.configuration = configuration
         self.sleep = sleep
@@ -149,13 +161,29 @@ final class ChatListViewModel {
         DateGrouping.group(pins.ordered(visibleSessions), now: date, calendar: calendar)
     }
 
+    /// The rows of the loading state: the last launch's rows with today's pins, in list order, or sample rows on a first
+    /// launch with this server.
+    func placeholderRows(now date: Date) -> [SessionSummary] {
+        if lastLaunchRows.isEmpty { return ChatsPlaceholder.samples(now: date) }
+        return pins.ordered(lastLaunchRows.map(pins.applying(to:)))
+    }
+
+    /// `rows` (`placeholderRows`) in the list's date sections.
+    func placeholderSections(_ rows: [SessionSummary], now date: Date) -> [SessionSection] {
+        DateGrouping.group(rows, now: date, calendar: calendar)
+    }
+
     /// The title of the chat each fork row was branched from, for the rows whose parent is among the loaded ones (a fork
     /// whose parent is not loaded has no entry: its row says "Forked chat").
     func forkParentTitles() -> [SessionKey: String] {
-        guard loadedRows.contains(where: { $0.forkParentID != nil }) else { return [:] }
-        let titles = Dictionary(loadedRows.compactMap { row in row.title.map { (row.key, $0) } }, uniquingKeysWith: { first, _ in first })
+        Self.forkParentTitles(in: loadedRows)
+    }
+
+    nonisolated static func forkParentTitles(in rows: [SessionSummary]) -> [SessionKey: String] {
+        guard rows.contains(where: { $0.forkParentID != nil }) else { return [:] }
+        let titles = Dictionary(rows.compactMap { row in row.title.map { (row.key, $0) } }, uniquingKeysWith: { first, _ in first })
         var result: [SessionKey: String] = [:]
-        for row in loadedRows {
+        for row in rows {
             if let parent = row.forkParentID, let title = titles[SessionKey(id: parent, profile: row.profile)] { result[row.key] = title }
         }
         return result
@@ -231,11 +259,22 @@ final class ChatListViewModel {
             nextOffset = limit
             canLoadMore = !page.sessions.isEmpty && limit < page.total
             onSessionsLoaded?(sessions)
+            rememberRows()
         } catch {
             if live.fail(error, message: "Couldn't load sessions", hasData: !loadedRows.isEmpty), report, !live.state.isFailed {
                 toast = .error("Couldn't load sessions")
             }
         }
+    }
+
+    /// Keeps the first rows for the next launch's loading state (pinned rows first, as the list shows them).
+    private func rememberRows() {
+        guard let snapshot else { return }
+        let pinned = loadedRows.filter(\.pinned)
+        let rows = Array((pinned + loadedRows.filter { !$0.pinned }).prefix(Self.snapshotLimit))
+        guard rows != writtenRows else { return }
+        writtenRows = rows
+        Task { await snapshot.saveInBackground(rows) }
     }
 
     /// Infinite scroll: the rows whose appearance should load the next page, judged in display order (pins render

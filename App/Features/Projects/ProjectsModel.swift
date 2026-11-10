@@ -21,8 +21,11 @@ final class ProjectsModel {
         didSet { if lists != oldValue { schedulePersist() } }
     }
 
-    /// False once the host has shown it has no project tree (an older Hermes): the grouping switch is withdrawn.
-    private(set) var isSupported = true
+    /// False once the host has shown it has no project tree (an older Hermes): the grouping switch is withdrawn. Kept with
+    /// the snapshot, so it is known in the first frame.
+    private(set) var isSupported = true {
+        didSet { if isSupported != oldValue { schedulePersist() } }
+    }
     var loadState: LoadState { live.state }
     /// Projects whose "Show all" is open in the grouped list.
     private(set) var expanded: Set<String> = []
@@ -75,6 +78,7 @@ final class ProjectsModel {
         if let snapshot = persistence?.load() {
             tree = snapshot.tree
             lists = snapshot.lists
+            isSupported = snapshot.isSupported ?? true
             index = snapshot.tree.map(ProjectIndex.init)
         }
     }
@@ -230,14 +234,6 @@ final class ProjectsModel {
         isSupported && (lists[Self.key(profile)]?.projects.contains { !$0.archived } ?? false)
     }
 
-    /// Whether the account has a project of its own, for any agent: the Chats list then offers "Date | Projects". From the
-    /// cached tree and lists, so it is known in the first frame.
-    var hasProjects: Bool {
-        guard isSupported else { return false }
-        return tree?.projects.contains(where: \.isDeclared) == true
-            || lists.values.contains { $0.projects.contains { !$0.archived } }
-    }
-
     /// Where an agent's new chats start: its active project's primary folder; `nil` lets the host decide (Desktop's
     /// detached "no project" chat).
     func activeWorkspace(forProfile profile: String?) -> ChatWorkspace? {
@@ -360,7 +356,7 @@ final class ProjectsModel {
 
     private func schedulePersist() {
         guard let persistence else { return }
-        let snapshot = ProjectsSnapshot(tree: tree, lists: lists)
+        let snapshot = ProjectsSnapshot(tree: tree, lists: lists, isSupported: isSupported)
         let previous = persistChain
         persistChain = Task {
             await previous.value

@@ -44,6 +44,12 @@ final class CronViewModel {
     /// The history refreshes and run watchers in flight (`stop()` cancels them).
     @ObservationIgnored private var historyTasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var runWatchers: [String: Task<Void, Never>] = [:]
+    /// The jobs the last launch listed, read once when the model is made: the loading state draws these, so the answer
+    /// replaces them in place. Empty on a first launch with this server.
+    @ObservationIgnored let lastLaunchJobs: [CronJob]
+    @ObservationIgnored private let snapshot: ListSnapshotPersistence<[CronRowSnapshot]>?
+    /// What `snapshot` holds now, so only a change is written.
+    @ObservationIgnored private var writtenRows: [CronRowSnapshot]
 
     struct Configuration {
         /// How long "Job deleted · Undo" stays before the server is asked.
@@ -66,11 +72,15 @@ final class CronViewModel {
         gateway: any GatewayServicing,
         configuration: Configuration = Configuration(),
         sleep: @escaping Sleep = Sleeper.real,
-        now: @escaping () -> Date = Date.init
+        now: @escaping () -> Date = Date.init,
+        snapshot: ListSnapshotPersistence<[CronRowSnapshot]>? = nil
     ) {
         self.cron = cron
         self.configuration = configuration
         self.sleep = sleep
+        self.snapshot = snapshot
+        writtenRows = snapshot?.load() ?? []
+        lastLaunchJobs = writtenRows.map(\.job)
         undoWindow = UndoWindow(duration: configuration.undoWindow, sleep: sleep)
         live = LiveRefresh(
             gateway: gateway,
@@ -84,6 +94,11 @@ final class CronViewModel {
     // MARK: Derived
 
     var sections: [CronJobSection] { CronJobList.sections(jobs) }
+
+    /// The sections of the loading state: the last launch's jobs, or sample jobs on a first launch with this server.
+    func placeholderSections(now: Date) -> [CronJobSection] {
+        CronJobList.sections(lastLaunchJobs.isEmpty ? CronPlaceholder.samples(now: now) : lastLaunchJobs)
+    }
 
     func job(id: String) -> CronJob? { jobs.first { $0.id == id } }
 
@@ -132,9 +147,19 @@ final class CronViewModel {
                 return job
             }
             refreshStaleHistories()
+            rememberRows()
         } catch {
             live.fail(error, message: ErrorText.describe(CronFailure.from(error)), hasData: !jobs.isEmpty)
         }
+    }
+
+    /// Keeps the jobs' rows for the next launch's loading state.
+    private func rememberRows() {
+        guard let snapshot else { return }
+        let rows = jobs.map(CronRowSnapshot.init)
+        guard rows != writtenRows else { return }
+        writtenRows = rows
+        Task { await snapshot.saveInBackground(rows) }
     }
 
     /// Shows a job the server just answered with, in place (or appends it).
@@ -341,5 +366,39 @@ final class CronViewModel {
             String(job.lastRunAt?.timeIntervalSince1970 ?? 0), job.latestExecution?.id ?? "", String(job.isRunning),
             job.lastStatusText ?? "",
         ].joined(separator: "|")
+    }
+}
+
+/// What a job's row shows (name, schedule, next and last run, the agent), kept per server for the next launch's loading
+/// state (`ListSnapshotPersistence`).
+nonisolated struct CronRowSnapshot: Codable, Equatable, Sendable {
+    var id: String
+    var name: String
+    var schedule: String
+    var enabled: Bool
+    var state: String
+    var nextRunAt: Date?
+    var lastRunAt: Date?
+    var lastStatus: String?
+    var profile: String?
+
+    init(_ job: CronJob) {
+        id = job.id
+        name = job.displayName
+        schedule = job.scheduleText
+        enabled = job.enabled
+        // A run in progress is not one any more when the snapshot is read.
+        state = job.state == "running" ? "scheduled" : job.state
+        nextRunAt = job.nextRunAt
+        lastRunAt = job.lastRunAt
+        lastStatus = job.lastStatusText
+        profile = job.profile
+    }
+
+    var job: CronJob {
+        CronJob(
+            id: id, name: name, scheduleDisplay: schedule, enabled: enabled, state: state, nextRunAt: nextRunAt, lastRunAt: lastRunAt,
+            lastStatusText: lastStatus, profile: profile
+        )
     }
 }

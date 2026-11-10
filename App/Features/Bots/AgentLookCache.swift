@@ -50,6 +50,48 @@ nonisolated struct AgentLookSnapshot: Codable, Equatable, Sendable {
     }
 }
 
+/// What an agent's Bots row held besides its look: the texts that decide its line counts, and what orders and files it.
+/// The roster keeps one per agent, so the next launch's loading state draws the same rows, in the same sections and order
+/// with the same heights (redacted), and the answer replaces them in place.
+nonisolated struct BotRowSnapshot: Codable, Equatable, Sendable {
+    var name: String
+    var description: String?
+    var model: String?
+    /// The bot chat's id, newest message and its time.
+    var sessionID: String?
+    var preview: String?
+    var lastActive: Date?
+    var created: Double?
+    var pinned = false
+    var hidden = false
+    var sectionID: String?
+    var sectionName: String?
+
+    init(_ bot: BotProfile) {
+        name = bot.name
+        description = [bot.meta?.description, bot.description].compactMap { $0 }.first { !$0.isEmpty }
+        model = bot.model
+        sessionID = bot.canonicalSession?.id
+        preview = bot.canonicalSession?.preview
+        lastActive = bot.lastActive
+        created = bot.meta?.created
+        pinned = bot.meta?.pinned ?? false
+        hidden = bot.meta?.hidden ?? false
+        sectionID = bot.meta?.sectionID
+        sectionName = bot.meta?.sectionName
+    }
+
+    /// The agent as its row draws it, with the look the roster kept for it.
+    func profile(look: AgentLookSnapshot?) -> BotProfile {
+        BotProfile(
+            name: name, displayName: look?.title, description: description, model: model, isDefault: look?.isDefault ?? false,
+            lastSession: sessionID == nil ? lastActive.map { BotSessionRef(id: "", lastActive: $0) } : nil,
+            canonicalSession: sessionID.map { BotSessionRef(id: $0, preview: preview, lastActive: lastActive) },
+            meta: BotMeta(pinned: pinned, hidden: hidden, sectionID: sectionID, sectionName: sectionName, created: created)
+        )
+    }
+}
+
 /// The agent roster of one server as it was last seen, kept in a small JSON file under Caches next to the downsampled
 /// pictures of the agents that have one (bounded, replaceable: losing it only means avatars settle once the Bots list
 /// loads, as on a first launch). Read once and synchronously when the Bots list is created, so the first frame already
@@ -75,6 +117,8 @@ nonisolated struct AgentLookPersistence: Sendable {
         /// Agents whose server-side picture is Desktop's raster of a generated face, not a photo (they are drawn from
         /// their look), so a launch does not first take them for photos.
         var faceRasters: [String] = []
+        /// Every agent's row as the Bots list last drew it, in roster order (`nil` in a roster written before rows were kept).
+        var rows: [BotRowSnapshot]?
     }
 
     struct Stored: Sendable {

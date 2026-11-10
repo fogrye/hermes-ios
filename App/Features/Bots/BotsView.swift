@@ -89,8 +89,8 @@ struct BotsView: View {
             }
     }
 
-    /// Which screen the tab shows; a change crossfades (skeleton → rows), the first appearance never animates. Rows whose
-    /// pictures are still on their way (a cold start with nothing cached) stay behind the skeleton, so no row ever draws
+    /// Which screen the tab shows; a change crossfades (loading → rows), the first appearance never animates. Rows whose
+    /// pictures are still on their way (a cold start with nothing cached) stay in the loading state, so no row ever draws
     /// an avatar that then changes.
     private var stateKey: Int {
         let bots = model.visibleBots
@@ -103,10 +103,9 @@ struct BotsView: View {
         return 3
     }
 
+    /// The loading state is the list itself with the last launch's agents, so the answer replaces them in place.
     @ViewBuilder private var content: some View {
         switch stateKey {
-        case 0:
-            BotsPlaceholder().transition(.opacity)
         case 1:
             ContentUnavailableView {
                 Label("Couldn't load bots", systemImage: "wifi.exclamationmark")
@@ -128,9 +127,15 @@ struct BotsView: View {
 
     // MARK: List
 
+    /// The agents in their sections; while loading, the last launch's agents (texts, order, sections) as `BotRow` lays them
+    /// out, redacted and inert. Those rows keep no line counts: the live row works its own out when it replaces them in place.
     private var list: some View {
-        let blocks = model.blocks
+        let loading = stateKey == 0
+        let source = loading ? model.placeholderBots(now: now) : model.bots
+        let blocks = loading ? model.placeholderBlocks(source) : model.blocks
+        let hidden = loading ? BotsViewModel.hidden(source) : model.hiddenBots
         let sectioned = !model.sections.sections.isEmpty
+        let first = loading ? blocks.lazy.flatMap(\.bots).first?.id : nil
         return List {
             roomsSection
             ForEach(blocks) { block in
@@ -138,17 +143,17 @@ struct BotsView: View {
                     if block.section != nil || !block.bots.isEmpty {
                         Section {
                             if !model.sections.isCollapsed(block.id) {
-                                rows(of: block)
+                                rows(of: block, loading: loading, first: first)
                             }
                         } header: {
                             header(of: block)
                         }
                     }
                 } else {
-                    Section { rows(of: block) }
+                    Section { rows(of: block, loading: loading, first: first) }
                 }
             }
-            hiddenSection
+            hiddenSection(hidden, loading: loading)
         }
         .listStyle(.plain)
         .refreshable { await model.pullToRefresh() }
@@ -175,7 +180,7 @@ struct BotsView: View {
         }
     }
 
-    @ViewBuilder private func rows(of block: BotSectionBlock) -> some View {
+    @ViewBuilder private func rows(of block: BotSectionBlock, loading: Bool, first: String?) -> some View {
         if block.bots.isEmpty, block.section != nil {
             Text("No agents here. Use “Move to Section” on an agent.")
                 .font(.footnote)
@@ -184,7 +189,18 @@ struct BotsView: View {
                 .listRowSeparator(.hidden)
         }
         ForEach(block.bots) { bot in
-            row(bot).rowDivider(isLast: bot.id == block.bots.last?.id)
+            row(bot, loading: loading, first: first).rowDivider(isLast: bot.id == block.bots.last?.id)
+        }
+    }
+
+    /// The live row, or while loading the same `BotRow` with the agent's last known texts, redacted and inert.
+    @ViewBuilder private func row(_ bot: BotProfile, loading: Bool, first: String?, dimmed: Bool = false) -> some View {
+        if loading {
+            BotRow(bot: bot, avatar: nil, now: now, placeholder: true)
+                .opacity(dimmed ? 0.55 : 1)
+                .placeholderRow(label: bot.id == first ? "Loading bots" : nil, identifier: "bots.skeleton")
+        } else {
+            row(bot, dimmed: dimmed)
         }
     }
 
@@ -308,13 +324,12 @@ struct BotsView: View {
 
     // MARK: Hidden
 
-    @ViewBuilder private var hiddenSection: some View {
-        let hidden = model.hiddenBots
+    @ViewBuilder private func hiddenSection(_ hidden: [BotProfile], loading: Bool) -> some View {
         if !hidden.isEmpty {
             Section {
                 if model.showsHidden {
                     ForEach(hidden) { bot in
-                        row(bot, dimmed: true)
+                        row(bot, loading: loading, first: nil, dimmed: true)
                             .rowDivider(isLast: bot.id == hidden.last?.id)
                     }
                 }

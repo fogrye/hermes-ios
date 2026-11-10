@@ -18,6 +18,9 @@ final class BotsViewModel {
     /// How each agent looked when the last launch saw it, by name: what rows draw until the list has loaded, so the first
     /// frame already shows the final avatar. Seeded once, synchronously, when the model is created.
     private(set) var cachedLooks: [String: AgentLookSnapshot] = [:]
+    /// The agents as the last launch's Bots list drew them (texts, order, filing), read with the roster: the loading state
+    /// draws these rows. Empty on a first launch with this server.
+    @ObservationIgnored private(set) var lastLaunchBots: [BotProfile] = []
     /// The agent list has loaded in this launch: from here on an agent that is not in it is unknown, not "not loaded yet".
     private(set) var hasLoadedRoster = false
     /// Set once the first screens may draw their avatars: the list loaded and every picture it announced is here (or its
@@ -106,6 +109,7 @@ final class BotsViewModel {
         let stored = looks.load()
         writtenRoster = stored.roster
         cachedLooks = Dictionary(stored.roster.agents.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
+        lastLaunchBots = (stored.roster.rows ?? []).map { $0.profile(look: cachedLooks[$0.name]) }
         faceRasters = Set(stored.roster.faceRasters)
         for (name, photo) in stored.roster.photos {
             guard let data = stored.photoData[name], let image = UIImage(data: data) else { continue }
@@ -160,14 +164,31 @@ final class BotsViewModel {
     }
 
     /// Agents hidden from the list (they stay reachable from their page and under "Hidden"), by name.
-    var hiddenBots: [BotProfile] {
-        bots.filter { $0.meta?.hidden ?? false }.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
-    }
+    var hiddenBots: [BotProfile] { Self.hidden(bots) }
 
     /// The headings of the list: the user's sections in order and Unassigned last; one block holding everyone when there are
     /// no sections.
     var blocks: [BotSectionBlock] {
         BotSections.blocks(of: visibleBots, sections: sections.sections)
+    }
+
+    // MARK: Loading state
+
+    /// The agents the loading state draws: the loaded ones while their pictures are still on their way, else the last
+    /// launch's, else sample rows (a first launch with this server).
+    func placeholderBots(now: Date) -> [BotProfile] {
+        if !bots.isEmpty { return bots }
+        return lastLaunchBots.isEmpty ? BotsPlaceholder.samples(now: now) : lastLaunchBots
+    }
+
+    /// The headings of the loading state, as `blocks` lays out `placeholderBots`.
+    func placeholderBlocks(_ bots: [BotProfile]) -> [BotSectionBlock] {
+        BotSections.blocks(of: BotSections.sorted(bots.filter { !($0.meta?.hidden ?? false) }), sections: sections.sections)
+    }
+
+    /// The hidden agents of the loading state, as `hiddenBots` orders them.
+    nonisolated static func hidden(_ bots: [BotProfile]) -> [BotProfile] {
+        bots.filter { $0.meta?.hidden ?? false }.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
     }
 
     nonisolated static func sorted(_ bots: [BotProfile]) -> [BotProfile] { BotSections.sorted(bots) }
@@ -460,9 +481,9 @@ final class BotsViewModel {
             photos[bot.name] = AgentLookPersistence.Photo(file: AgentLookPersistence.photoFile(for: bot.name), digest: digest)
             if writtenRoster.photos[bot.name]?.digest != digest { writes[bot.name] = image }
         }
+        let kept = bots.prefix(AgentLookPersistence.maxAgents)
         let roster = AgentLookPersistence.Roster(
-            agents: bots.prefix(AgentLookPersistence.maxAgents).map(AgentLookSnapshot.init), photos: photos,
-            faceRasters: faceRasters.sorted()
+            agents: kept.map(AgentLookSnapshot.init), photos: photos, faceRasters: faceRasters.sorted(), rows: kept.map(BotRowSnapshot.init)
         )
         guard roster != writtenRoster || !writes.isEmpty else { return }
         writtenRoster = roster

@@ -86,6 +86,8 @@ final class AppSession {
         agentLooks: AgentLookPersistence? = nil,
         shareContainer: ShareContainer? = nil,
         projectsPersistence: ProjectsPersistence? = nil,
+        chatsSnapshot: ListSnapshotPersistence<[SessionSummary]>? = nil,
+        cronSnapshot: ListSnapshotPersistence<[CronRowSnapshot]>? = nil,
         sleep: @escaping Sleep = Sleeper.real,
         signOut: @escaping () async -> Void
     ) {
@@ -98,13 +100,14 @@ final class AppSession {
         let server = account.server.description
         files = (dashboard as? any FilesServicing).map { FilesStore(service: $0, server: server, defaults: defaults) }
         chatList = ChatListViewModel(
-            dashboard: dashboard, gateway: gateway, pins: LocalPinStore(server: server, defaults: defaults), sleep: sleep
+            dashboard: dashboard, gateway: gateway, pins: LocalPinStore(server: server, defaults: defaults), sleep: sleep,
+            snapshot: chatsSnapshot
         )
         awaitingInput = AwaitingInput(gateway: gateway)
         bots = BotsViewModel(
             gateway: gateway, sections: BotSectionStore(server: server, defaults: defaults), looks: agentLooks, sleep: sleep
         )
-        self.cron = CronViewModel(cron: cron, gateway: gateway, sleep: sleep)
+        self.cron = CronViewModel(cron: cron, gateway: gateway, sleep: sleep, snapshot: cronSnapshot)
         self.projects = ProjectsModel(
             service: projects, gateway: gateway, preferences: preferences, persistence: projectsPersistence, sleep: sleep
         )

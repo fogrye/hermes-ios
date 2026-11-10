@@ -169,20 +169,17 @@ struct SettingsView: View {
         }
     }
 
-    /// The agents' rows of a list that has not answered yet: the real row with sample content, as many as the last launch
-    /// saw (`BotsViewModel.cachedLooks`), so what follows does not move when the list arrives.
+    /// The agents' rows of a list that has not answered yet: the real row, redacted, with the agents the last launch saw
+    /// (`BotsViewModel.lastLaunchBots`; two samples on a first launch), so what follows does not move when the list arrives.
     private var agentPlaceholders: some View {
-        let count = max(bots.cachedLooks.count, 2)
-        return ForEach(0..<count, id: \.self) { index in
-            AgentSettingsRow(
-                bot: BotProfile(
-                    name: index == 0 ? "default" : "agent", displayName: index == 0 ? "Hermes" : "Agent name",
-                    model: "claude-sonnet", isDefault: index == 0
-                ),
-                avatar: nil, size: avatarSize, placeholder: true
-            )
-            .redacted(reason: .placeholder)
-            .accessibilityHidden(true)
+        let known = Self.ordered(bots.lastLaunchBots)
+        let agents = known.isEmpty
+            ? [BotProfile(name: "default", model: "claude-sonnet", isDefault: true), BotProfile(name: "agent", displayName: "Agent name")]
+            : known
+        return ForEach(agents) { bot in
+            AgentSettingsRow(bot: bot, avatar: nil, size: avatarSize, placeholder: true)
+                .redacted(reason: .placeholder)
+                .accessibilityHidden(true)
         }
     }
 
@@ -236,11 +233,15 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                 if model.isIdentityKnown {
                     Text(model.accountName).font(.headline)
-                    if let detail = model.accountDetail, detail != model.accountName {
-                        Text(detail).font(.subheadline).foregroundStyle(.secondary)
-                    }
                 } else {
                     Text("Signed-in account").font(.headline).redacted(reason: .placeholder)
+                }
+                // Always two lines: the detail arrives with the identity, after the name (kept with the account) is drawn.
+                if let detail = model.accountDetail, detail != model.accountName {
+                    Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                } else if model.hasLoaded {
+                    Text(" ").font(.subheadline).accessibilityHidden(true)
+                } else {
                     Text("account@example.com").font(.subheadline).redacted(reason: .placeholder)
                 }
             }

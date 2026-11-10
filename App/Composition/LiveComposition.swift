@@ -30,6 +30,12 @@ enum LiveComposition {
             if options.resetState { agentLooks.erase() }
             let projectsCache = ProjectsPersistence(server: account.server.description)
             if options.resetState { projectsCache.erase() }
+            let chatsSnapshot = ListSnapshotPersistence<[SessionSummary]>(name: "Chats", server: account.server.description)
+            let cronSnapshot = ListSnapshotPersistence<[CronRowSnapshot]>(name: "Schedules", server: account.server.description)
+            if options.resetState {
+                chatsSnapshot.erase()
+                cronSnapshot.erase()
+            }
             return AppSession(
                 account: account,
                 dashboard: dashboard,
@@ -44,6 +50,8 @@ enum LiveComposition {
                 agentLooks: agentLooks,
                 shareContainer: .live(),
                 projectsPersistence: projectsCache,
+                chatsSnapshot: chatsSnapshot,
+                cronSnapshot: cronSnapshot,
                 signOut: hooks.signOut
             )
         }

@@ -40,8 +40,8 @@ struct CronView: View {
 
     // MARK: States
 
-    /// Which screen the tab shows; a change crossfades (skeleton → rows), the first appearance never animates. Rows whose
-    /// agents are not known yet (a cold start with nothing cached) stay behind the skeleton until the Bots list has
+    /// Which screen the tab shows; a change crossfades (loading → rows), the first appearance never animates. Rows whose
+    /// agents are not known yet (a cold start with nothing cached) stay in the loading state until the Bots list has
     /// answered, so no row ever draws an avatar that then changes.
     private var stateKey: Int {
         if model.jobs.isEmpty, model.loadState == .idle || model.loadState == .loading { return 0 }
@@ -50,10 +50,9 @@ struct CronView: View {
         return model.sections.isEmpty ? 2 : 3
     }
 
+    /// The loading state is the list itself with the last launch's jobs, so the answer replaces them in place.
     @ViewBuilder private var content: some View {
         switch stateKey {
-        case 0:
-            CronPlaceholder().transition(.opacity)
         case 1:
             ContentUnavailableView {
                 Label("Couldn't load scheduled jobs", systemImage: "wifi.exclamationmark")
@@ -91,14 +90,25 @@ struct CronView: View {
 
     // MARK: List
 
+    /// The jobs in their sections; while loading, the last launch's jobs as `CronRow` lays them out, redacted and inert. Those
+    /// rows keep no line counts (`shapes`): the live row works its own out when it replaces them in place.
     private var list: some View {
-        let sections = model.sections
+        let loading = stateKey == 0
+        let sections = loading ? model.placeholderSections(now: now) : model.sections
+        let first = sections.first?.jobs.first?.id
         return List {
             ForEach(sections) { section in
                 Section {
                     ForEach(section.jobs) { job in
-                        row(for: job)
-                            .rowDivider(isLast: job.id == section.jobs.last?.id)
+                        Group {
+                            if loading {
+                                CronRow(job: job, now: now, running: false, agent: .placeholderAvatar)
+                                    .placeholderRow(label: job.id == first ? "Loading scheduled jobs" : nil, identifier: "cron.skeleton")
+                            } else {
+                                row(for: job)
+                            }
+                        }
+                        .rowDivider(isLast: job.id == section.jobs.last?.id)
                     }
                 } header: {
                     Text(section.title)

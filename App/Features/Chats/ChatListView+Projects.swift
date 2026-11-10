@@ -4,13 +4,14 @@ import SwiftUI
 /// The Chats list grouped by project (Desktop's "Group by → Projects"): the pinned chats, then one section per project, auto
 /// discovered repo and Home, each with its newest three chats and "Show all N".
 extension ChatListView {
-    func projectList(_ layout: ProjectLayout) -> some View {
-        let forkTitles = model.forkParentTitles()
+    /// `placeholder`: the loading state, the last launch's rows laid out in the cached tree (`chatRow`).
+    func projectList(_ layout: ProjectLayout, placeholder: Placeholder?) -> some View {
+        let forkTitles = placeholder?.forkTitles ?? model.forkParentTitles()
         return List {
             if !layout.pinned.isEmpty {
                 Section {
                     ForEach(layout.pinned, id: \.key) { session in
-                        row(for: session, now: now, loadsMore: false, forkParentTitle: forkTitles[session.key])
+                        chatRow(session, placeholder: placeholder, loadsMore: false, forkParentTitle: forkTitles[session.key])
                             .rowDivider(isLast: session.key == layout.pinned.last?.key)
                     }
                 } header: {
@@ -21,7 +22,7 @@ extension ChatListView {
             ForEach(layout.sections) { section in
                 Section {
                     ForEach(section.rows, id: \.key) { session in
-                        row(for: session, now: now, loadsMore: false, forkParentTitle: forkTitles[session.key])
+                        chatRow(session, placeholder: placeholder, loadsMore: false, forkParentTitle: forkTitles[session.key])
                             .rowDivider(isLast: session.key == section.rows.last?.key)
                     }
                     if section.rows.isEmpty {
