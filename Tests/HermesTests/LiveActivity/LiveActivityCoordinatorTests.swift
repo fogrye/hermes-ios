@@ -68,6 +68,8 @@ struct LiveActivityCoordinatorTests {
         #expect(await eventually { host.activities.isEmpty })
         #expect(host.ended.first?.state.phase == .done)
         #expect(host.ended.first?.state.step == "Ended", "nothing saw how it ended: not \"Finished\"")
+        // Stops the heartbeat and every timer the injected sleep really waits for.
+        await coordinator.stop()
     }
 
     @Test func reconnectKeepsTheActivityOfATurnThatStillRuns() async throws {
@@ -84,7 +86,11 @@ struct LiveActivityCoordinatorTests {
         gateway.setConnectionState(.connected)
 
         #expect(await eventually { gateway.calls.contains("resume(stored1)") })
+        // The server's answer is handled after the call is seen: wait until the reconcile is over before asserting what it
+        // left behind (right after the call, "one activity and none ended" is true whatever the reply does with it).
+        #expect(await eventually { !coordinator.isReconciling })
         #expect(host.activities.count == 1)
         #expect(host.ended.isEmpty)
+        await coordinator.stop()
     }
 }
