@@ -22,6 +22,7 @@ Any change that adds or alters UI must also pass a slow, deliberate motion and p
 ## Servers and data
 - Never mutate the user's real `~/.hermes`. Writes and model turns go to an isolated dashboard (`HERMES_HOME=/tmp/...`, `--isolated`) with a no-credentials mock provider. Mutating UI tests run only with `HERMES_UITEST_MUTATE_URL` pointing at such a server.
 - Never invent an endpoint, RPC or JSON shape: verify against the Hermes source or a running server, and decode tolerantly.
+- Creating test profiles with the CLI: always pass `--no-alias` (`hermes profile create --no-alias …`). Without it Hermes writes a wrapper script into the user's real `~/.local/bin` even for an isolated `HERMES_HOME`.
 
 ## Collaboration
 - Commit only your own paths, in small commits that build. Shared hot files (`ChatViewModel*`, `ComposerView`, `TranscriptModels`, `GatewayModels`, `ServiceProtocols`, `project.yml`, `FakeServices`) change additively; tell other agents when you land.
