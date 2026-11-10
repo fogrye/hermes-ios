@@ -25,8 +25,6 @@ nonisolated enum ApprovalIntentRelay {
         handler.withLock { $0 = newHandler }
     }
 
-    static var isInstalled: Bool { handler.withLock { $0 != nil } }
-
     static func deliver(_ answer: ApprovalAnswer) async {
         guard let current = handler.withLock({ $0 }) else { return }
         await current(answer)
