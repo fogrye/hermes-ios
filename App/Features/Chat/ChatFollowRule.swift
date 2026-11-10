@@ -53,12 +53,14 @@ enum ChatFollowRule {
     /// The longest it keeps trying to reach the end of a long chat.
     nonisolated static let openLimit = Duration.seconds(6)
 
-    /// Whether the opening grace period is over. After `openGrace` it ends once the end is reached: the rows above the
+    /// Whether the opening grace period is over. After `grace` it ends once the end is reached: the rows above the
     /// reader are measured as they come into view, so the content height keeps changing for a while; ending then would
-    /// leave the view short of the end. Never later than `openLimit`. `distance` is `nil` before the first measurement.
-    nonisolated static func openSettled(elapsed: Duration, distance: CGFloat?) -> Bool {
-        if elapsed >= openLimit { return true }
-        guard elapsed >= openGrace, let distance else { return false }
+    /// leave the view short of the end. Never later than `limit`. `distance` is `nil` before the first measurement.
+    nonisolated static func openSettled(
+        elapsed: Duration, distance: CGFloat?, grace: Duration = openGrace, limit: Duration = openLimit
+    ) -> Bool {
+        if elapsed >= limit { return true }
+        guard elapsed >= grace, let distance else { return false }
         return !extendsBelow(distance: distance)
     }
 

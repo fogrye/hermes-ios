@@ -53,6 +53,10 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
     static let endMargin = Theme.Spacing.l
     /// How often opening a chat checks that the end is reached.
     private static let openTick = Duration.milliseconds(150)
+    private let openGrace: Duration
+    private let openLimit: Duration
+    /// The time the paging throttle reads (tests move it instead of waiting).
+    private let clock: () -> ContinuousClock.Instant
     private static let animatedToggle = 0.25
 
     let state: TranscriptScrollState
@@ -106,9 +110,22 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
     private var lastSideCardCount: Int?
     private var lastJumpToken: UUID?
 
-    init(state: TranscriptScrollState, actions: ChatRowActions, pixel: CGFloat) {
+    /// `openGrace` and `openLimit`: how long opening a chat keeps the end pinned at least and at most (see
+    /// `ChatFollowRule.openSettled`); `clock`: what the paging throttle reads. The tests shorten and move them instead of
+    /// sleeping through them.
+    init(
+        state: TranscriptScrollState,
+        actions: ChatRowActions,
+        pixel: CGFloat,
+        openGrace: Duration = ChatFollowRule.openGrace,
+        openLimit: Duration = ChatFollowRule.openLimit,
+        clock: @escaping () -> ContinuousClock.Instant = { .now }
+    ) {
         self.state = state
         self.actions = actions
+        self.openGrace = openGrace
+        self.openLimit = openLimit
+        self.clock = clock
         layout = TranscriptLayout(topPadding: Theme.Spacing.s, bottomPadding: Self.endMargin, pixel: pixel)
         super.init(nibName: nil, bundle: nil)
         state.jumpToBottom = { [weak self] in self?.jumpToBottom() }
@@ -414,7 +431,9 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
             while true {
                 try? await Task.sleep(for: Self.openTick)
                 guard let self, followsFromOpen else { return }
-                if ChatFollowRule.openSettled(elapsed: .now - start, distance: extent.distance) {
+                if ChatFollowRule.openSettled(
+                    elapsed: .now - start, distance: extent.distance, grace: openGrace, limit: openLimit
+                ) {
                     apply(.openSettled)
                     return
                 }
@@ -555,9 +574,9 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
     /// is moving that goes through the layout (`TranscriptLayout.shiftOffset`), which keeps the momentum.
     private func loadEarlierIfNeeded() {
         guard hasEarlier, isNearTop, hasScrolled, !isApplying else { return }
-        if let since = pagingSince, .now - since < .seconds(2) { return }
+        if let since = pagingSince, clock() - since < .seconds(2) { return }
         apply(.pagedEarlier)
-        pagingSince = .now
+        pagingSince = clock()
         showEarlier()
     }
 

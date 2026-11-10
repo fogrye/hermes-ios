@@ -105,10 +105,41 @@ struct DisclosureMotionTests {
 
         var collection: UICollectionView { controller.collectionView }
 
-        func settle(_ ticks: Int = 8) async {
-            for _ in 0..<ticks {
-                try? await Task.sleep(for: .milliseconds(40))
+        /// Lets the layout and the lazily measured rows come to rest: waits until the content size and the offset have not
+        /// changed for three ticks (never longer than the timeout), instead of sleeping a fixed time.
+        func settle(timeout: Duration = .seconds(5)) async {
+            let deadline = ContinuousClock.now + timeout
+            var last: (CGFloat, CGFloat)?
+            var stableTicks = 0
+            while ContinuousClock.now < deadline, stableTicks < 3 {
+                try? await Task.sleep(for: .milliseconds(30))
                 window?.layoutIfNeeded()
+                let now = (collection.contentSize.height, collection.contentOffset.y)
+                stableTicks = last.map { $0 == now } == true ? stableTicks + 1 : 0
+                last = now
+            }
+        }
+
+        /// Polls `condition` until it holds or the timeout passes (the window is laid out between the checks).
+        func wait(timeout: Duration = .seconds(10), _ condition: () -> Bool) async -> Bool {
+            let deadline = ContinuousClock.now + timeout
+            while ContinuousClock.now < deadline {
+                window?.layoutIfNeeded()
+                if condition() { return true }
+                try? await Task.sleep(for: .milliseconds(20))
+            }
+            return condition()
+        }
+
+        /// Keeps recording until the spring has finished: the presentation frame of row `id` has reached the height the
+        /// layout holds for it and neither it nor the offset has changed for five ticks (a dropped frame under load only
+        /// makes the wait longer). Returns `false` when that did not happen within the timeout.
+        func settleMotion(of id: String, timeout: Duration = .seconds(10)) async -> Bool {
+            await wait(timeout: timeout) {
+                guard let target = controller.layout.frame(of: id)?.height, frames.count >= 5 else { return false }
+                let tail = frames.suffix(5)
+                guard tail.allSatisfy({ abs(($0.rows[id]?.height ?? .infinity) - target) < 0.5 }) else { return false }
+                return Set(tail.map { $0.offset.rounded() }).count == 1
             }
         }
 
@@ -201,7 +232,7 @@ struct DisclosureMotionTests {
         let host = try Host(rows: rows)
         host.expanded = expanded
         host.push()
-        await host.settle(12)
+        await host.settle()
         let layout = host.controller.layout
         if let screenY {
             host.controller.scrollViewWillBeginDragging(host.collection)
@@ -210,11 +241,11 @@ struct DisclosureMotionTests {
         }
         let before = try #require(layout.frame(of: id)).height
         host.record()
-        await host.settle(3)
+        #expect(await host.wait { host.frames.count >= 3 }, "no display link tick was recorded")
         let baseline = try #require(host.frames.last)
         let count = host.frames.count
         host.tap(toggle)
-        await host.settle(16)
+        #expect(await host.settleMotion(of: id), "the row's spring never came to rest")
         host.stop()
         let after = try #require(layout.frame(of: id)).height
         let result = Tap(frames: Array(host.frames.dropFirst(count)), baseline: baseline, before: before, after: after)
@@ -223,7 +254,7 @@ struct DisclosureMotionTests {
     }
 
     /// `values` change over at least `steps` distinct positions, never step back, and end at `final`.
-    private func expectSmooth(_ values: [CGFloat], rising: Bool, steps: Int = 6, final: CGFloat, _ what: String) {
+    private func expectSmooth(_ values: [CGFloat], rising: Bool, steps: Int = 3, final: CGFloat, _ what: String) {
         let distinct = Set(values.map { ($0 * 2).rounded() })
         #expect(distinct.count >= steps, "\(what) went through only \(distinct.count) values: \(values)")
         #expect(

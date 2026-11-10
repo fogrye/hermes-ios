@@ -18,8 +18,7 @@ struct ChatLeakTests {
             weakModel = h.model
             h.stop()
         }
-        for _ in 0..<30 { await drainMainActor() }
-        #expect(weakModel == nil, "the view model outlived its screen")
+        #expect(await eventually { weakModel == nil }, "the view model outlived its screen")
     }
 
     /// The real screen: a `ChatView` pushed on a navigation stack and popped again must free its model. What the screen
@@ -42,15 +41,38 @@ struct ChatLeakTests {
         router.path = [1]
         let opened = await eventually(timeout: .seconds(20)) { created.model?.phase == .ready }
         #expect(opened, "the chat never opened")
-        // Let the screen appear fully (its key actions are installed on appear).
-        try await Task.sleep(for: .seconds(1))
+        // The screen has appeared fully (its key actions are installed on appear): the push has finished and the
+        // transcript shows cells. Popping an earlier one would pass without testing anything.
+        let root = try #require(window?.rootViewController)
+        let shown = await eventually(timeout: .seconds(20)) {
+            Self.hasFinishedPushing(root) && Self.transcript(in: window)?.visibleCells.isEmpty == false
+        }
+        #expect(shown, "the screen never finished appearing")
         router.path = []
-        try await Task.sleep(for: .seconds(1))
+        #expect(await eventually(timeout: .seconds(20)) { Self.transcript(in: window) == nil }, "the popped screen is still on screen")
         window?.isHidden = true
         window?.rootViewController = nil
         window = nil
         let freed = await eventually(timeout: .seconds(10)) { created.model == nil }
         #expect(freed, "the view model outlived its popped screen")
+    }
+
+    /// The transcript's collection view in the window, when the chat screen is on it.
+    private static func transcript(in window: UIWindow?) -> UICollectionView? {
+        func find(_ view: UIView) -> UICollectionView? {
+            if let collection = view as? TranscriptCollectionView { return collection }
+            for child in view.subviews { if let found = find(child) { return found } }
+            return nil
+        }
+        return window.flatMap(find)
+    }
+
+    /// The navigation stack has two screens and is not in the middle of a transition.
+    private static func hasFinishedPushing(_ controller: UIViewController) -> Bool {
+        if let navigation = controller as? UINavigationController {
+            return navigation.viewControllers.count > 1 && navigation.transitionCoordinator == nil
+        }
+        return controller.children.contains { hasFinishedPushing($0) }
     }
 
     /// The transcript's collection view keeps the actions and the environment it was given in its cells; a popped screen must
@@ -68,15 +90,16 @@ struct ChatLeakTests {
             window?.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
             window?.rootViewController = UIHostingController(rootView: ChatTranscriptView(model: h.model))
             window?.makeKeyAndVisible()
-            try await Task.sleep(for: .seconds(1))
+            #expect(
+                await eventually(timeout: .seconds(20)) { Self.transcript(in: window)?.visibleCells.isEmpty == false },
+                "the transcript never showed a cell"
+            )
             h.stop()
         }
         window?.isHidden = true
         window?.rootViewController = nil
         window = nil
-        for _ in 0..<30 { await drainMainActor() }
-        try await Task.sleep(for: .milliseconds(300))
-        #expect(weakModel == nil, "the view model outlived a transcript that showed it")
+        #expect(await eventually { weakModel == nil }, "the view model outlived a transcript that showed it")
     }
 }
 

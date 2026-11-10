@@ -13,6 +13,12 @@ import UIKit
 struct TranscriptControllerTests {
     private static let insets = UIEdgeInsets(top: 116, left: 0, bottom: 134, right: 0)
 
+    /// What the controller's paging throttle reads: the tests move it instead of waiting.
+    @MainActor
+    private final class TestClock {
+        var now = ContinuousClock.now
+    }
+
     @MainActor
     private final class Host {
         let state = TranscriptScrollState()
@@ -21,10 +27,18 @@ struct TranscriptControllerTests {
         var configured: [String] = []
         var input: TranscriptInput
 
-        init(items: [TranscriptCellItem]) throws {
-            controller = TranscriptViewController(state: state, actions: Self.actions(), pixel: 1.0 / 3)
+        init(
+            items: [TranscriptCellItem],
+            hasEarlier: Bool = false,
+            openGrace: Duration = ChatFollowRule.openGrace,
+            openLimit: Duration = ChatFollowRule.openLimit,
+            clock: @escaping () -> ContinuousClock.Instant = { .now }
+        ) throws {
+            controller = TranscriptViewController(
+                state: state, actions: Self.actions(), pixel: 1.0 / 3, openGrace: openGrace, openLimit: openLimit, clock: clock
+            )
             input = TranscriptInput(
-                items: items, hasEarlier: false, sendCount: 0, newestUserID: nil, newestRequestRowID: nil, sideCardCount: 0,
+                items: items, hasEarlier: hasEarlier, sendCount: 0, newestUserID: nil, newestRequestRowID: nil, sideCardCount: 0,
                 jump: nil, insets: TranscriptControllerTests.insets,
                 environment: TranscriptEnvironment(
                     openURL: OpenURLAction { _ in .discarded }, showToast: ShowToastAction(), markdownMedia: nil,
@@ -67,11 +81,32 @@ struct TranscriptControllerTests {
                 - (collection.contentOffset.y + collection.bounds.height)
         }
 
-        func settle() async {
-            for _ in 0..<6 {
-                try? await Task.sleep(for: .milliseconds(40))
+        /// Lets the layout and the lazily measured rows come to rest: waits until the content size and the offset have not
+        /// changed for three ticks (never longer than the timeout), instead of sleeping a fixed time.
+        func settle(timeout: Duration = .seconds(5)) async {
+            let deadline = ContinuousClock.now + timeout
+            var last: (CGFloat, CGFloat)?
+            var stableTicks = 0
+            while ContinuousClock.now < deadline, stableTicks < 3 {
+                try? await Task.sleep(for: .milliseconds(30))
                 window?.layoutIfNeeded()
+                let now = (collection.contentSize.height, collection.contentOffset.y)
+                stableTicks = last.map { $0 == now } == true ? stableTicks + 1 : 0
+                last = now
             }
+        }
+
+        /// Polls `condition` (laying the window out first, so a layout pass is never what it waits for) until it holds or the
+        /// timeout passes.
+        func wait(timeout: Duration = .seconds(10), _ condition: () -> Bool) async -> Bool {
+            let deadline = ContinuousClock.now + timeout
+            while ContinuousClock.now < deadline {
+                window?.layoutIfNeeded()
+                if condition() { return true }
+                try? await Task.sleep(for: .milliseconds(20))
+            }
+            window?.layoutIfNeeded()
+            return condition()
         }
 
         func close() {
@@ -224,11 +259,8 @@ struct TranscriptControllerTests {
         #expect(host.state.hasNewCard)
         #expect(host.state.hasContentBelow)
         host.state.jumpToBottom()
-        try await Task.sleep(for: .seconds(1))
-        await host.settle()
-        #expect(abs(host.distance) < 1, "jump left distance \(host.distance) offset \(host.collection.contentOffset.y)")
-        #expect(host.state.isFollowing)
-        #expect(!host.state.hasNewCard)
+        #expect(await host.wait { abs(host.distance) < 1 && host.state.isFollowing && !host.state.hasNewCard },
+                "jump left distance \(host.distance) offset \(host.collection.contentOffset.y)")
         host.close()
     }
 
@@ -247,18 +279,58 @@ struct TranscriptControllerTests {
 
     @Test("a request card arriving below a reader who has not moved is scrolled into view once")
     func requestIsRevealed() async throws {
-        let host = try Host(items: Self.blocks(0..<200))
-        // Past the opening grace, nothing follows; the view is then moved by the program, not by the user.
-        try await Task.sleep(for: .seconds(2))
-        #expect(!host.state.isFollowing)
+        // The opening grace is cut to nothing: after the first tick nothing follows, and the view is then moved by the
+        // program, not by the user.
+        let host = try Host(items: Self.blocks(0..<200), openGrace: .zero, openLimit: .zero)
+        #expect(await host.wait { !host.state.isFollowing })
         host.collection.contentOffset.y -= 2500
         await host.settle()
         #expect(abs(host.distance) > 100)
         host.input.newestRequestRowID = "request-1"
         host.push()
-        try await Task.sleep(for: .seconds(1.5))
+        #expect(await host.wait { abs(host.distance) < 1 }, "the card stayed out of sight")
+        host.close()
+    }
+
+    @Test("near the top the next page is requested after a user scroll only, once, and again after the throttle")
+    func pagingTrigger() async throws {
+        let clock = TestClock()
+        let host = try Host(items: Self.blocks(100..<300), hasEarlier: true, clock: { clock.now })
+        var requested = 0
+        host.controller.showEarlier = { requested += 1 }
         await host.settle()
-        #expect(abs(host.distance) < 1, "the card stayed out of sight")
+        let top = -host.collection.adjustedContentInset.top
+
+        // The view reaches the top by itself (layout, a jump): nothing pages in without a user scroll.
+        host.collection.contentOffset.y = top
+        await host.settle()
+        #expect(requested == 0, "a page was requested without the user scrolling")
+
+        // The user drags near the top: one page is requested.
+        host.controller.scrollViewWillBeginDragging(host.collection)
+        host.collection.contentOffset.y = top + 40
+        #expect(await host.wait { requested == 1 }, "no page was requested near the top (\(requested))")
+
+        // Still near the top, inside the throttle: no second request, however much the view moves.
+        for step in 1...5 {
+            host.collection.contentOffset.y = top + 40 + CGFloat(step) * 7
+            host.window?.layoutIfNeeded()
+        }
+        clock.now += .seconds(1.9)
+        host.collection.contentOffset.y = top + 20
+        host.window?.layoutIfNeeded()
+        #expect(requested == 1, "the throttle let \(requested) requests through")
+
+        // Past the throttle the next movement asks again.
+        clock.now += .milliseconds(200)
+        host.collection.contentOffset.y = top + 30
+        #expect(await host.wait { requested == 2 }, "no second page after the throttle (\(requested))")
+
+        // A reader far from the top is not paged.
+        clock.now += .seconds(10)
+        host.collection.contentOffset.y = host.collection.contentSize.height - host.collection.bounds.height
+        host.window?.layoutIfNeeded()
+        #expect(requested == 2)
         host.close()
     }
 
@@ -270,8 +342,6 @@ struct TranscriptControllerTests {
         await host?.settle()
         host?.close()
         host = nil
-        for _ in 0..<20 { await drainMainActor() }
-        try await Task.sleep(for: .milliseconds(200))
-        #expect(weakController == nil, "the transcript controller outlived its screen")
+        #expect(await eventually { weakController == nil }, "the transcript controller outlived its screen")
     }
 }
