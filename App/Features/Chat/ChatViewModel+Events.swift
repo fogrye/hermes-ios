@@ -42,7 +42,7 @@ extension ChatViewModel {
 
     private func accept(_ event: GatewayEvent) {
         guard let runtime, event.sessionID == runtime.runtimeID else { return }
-        eventCount += 1
+        if event.kind.changesTranscript { eventCount += 1 }
         pendingEvents.append(event)
         switch event.kind {
         case .messageDelta, .reasoningDelta, .thinkingStatus, .toolProgress:

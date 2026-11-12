@@ -116,6 +116,8 @@ final class ChatViewModel {
     @ObservationIgnored var flushTask: Task<Void, Never>?
     @ObservationIgnored var outgoing: [String: OutgoingMessage] = [:]
     @ObservationIgnored var answered: [AnsweredRequest] = []
+    /// Events of this chat's session that can change its transcript (`GatewayEvent.Kind.changesTranscript`); the info,
+    /// title, status and ready signals a reconnect brings do not count, or a cached chat would be dropped by every one.
     @ObservationIgnored var eventCount = 0
     /// Bumped by every `transcriptDidChange`: the artifacts stamp's proof that the transcript changed, also when a refreshed
     /// history has the same length and last item (`replaceHistory`).

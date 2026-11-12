@@ -53,6 +53,19 @@ public struct GatewayEvent: Hashable, Sendable {
         case sessionControl(SessionControl)
         case approvalCancelled(requestIDs: [String])
         case unknown(type: String)
+
+        /// Whether the event can add to or change the stored transcript. The ready, info, title, status, control and
+        /// list-change signals only change chrome (a reconnect brings `session.info` again), so a cached copy of the
+        /// chat stays valid through them.
+        public var changesTranscript: Bool {
+            switch self {
+            case .gatewayReady, .sessionInfo, .sessionTitle, .sessionsChanged, .cronChanged, .statusUpdate, .thinkingStatus,
+                 .sessionControl, .unknown:
+                false
+            default:
+                true
+            }
+        }
     }
 }
 
