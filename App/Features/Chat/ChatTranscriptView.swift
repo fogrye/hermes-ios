@@ -84,10 +84,11 @@ struct ChatTranscriptView: View {
             chatFiles: chatFiles, canvasResolver: canvasResolver
         )
         let sendCount = model.sendCount
+        let sendKind = model.sendKind
         let newestRequestRowID = model.newestRequestRowID
         let sideCardCount = model.sideCardCount
         let jump = model.jumpRequest
-        let newestUserID = rows.newestUserRowID
+        let replyStartID = rows.newestReplyStartEntryID
         let actions = actions
         let toggleTurn = toggleTurn
         let showEarlier: () -> Void = { [weak model] in model?.showEarlier() }
@@ -97,7 +98,7 @@ struct ChatTranscriptView: View {
             let safe = proxy.safeAreaInsets
             TranscriptCollection(
                 input: TranscriptInput(
-                    items: items, hasEarlier: hasEarlier, sendCount: sendCount, newestUserID: newestUserID,
+                    items: items, hasEarlier: hasEarlier, sendCount: sendCount, sendKind: sendKind, replyStartID: replyStartID,
                     newestRequestRowID: newestRequestRowID, sideCardCount: sideCardCount, jump: jump,
                     insets: UIEdgeInsets(top: safe.top, left: 0, bottom: safe.bottom, right: 0), environment: environment
                 ),

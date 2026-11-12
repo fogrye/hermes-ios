@@ -18,6 +18,8 @@ extension ChatViewModel {
         let localID = "side-\(UUID().uuidString)"
         controls.side.begin(id: localID, kind: kind, prompt: prompt, afterItemID: transcript.items.last?.id, at: now())
         animateNewRows()
+        sendKind = .aside
+        sendCount += 1
         transcriptDidChange()
         Task { await requestSideTask(localID: localID, kind: kind, prompt: prompt) }
     }

@@ -24,7 +24,8 @@ struct TranscriptReuseTests {
         init(items: [TranscriptCellItem]) throws {
             controller = TranscriptViewController(state: state, actions: Self.actions(), pixel: 1.0 / 3)
             input = TranscriptInput(
-                items: items, hasEarlier: false, sendCount: 0, newestUserID: nil, newestRequestRowID: nil, sideCardCount: 0,
+                items: items, hasEarlier: false, sendCount: 0, sendKind: .message, replyStartID: nil, newestRequestRowID: nil,
+                sideCardCount: 0,
                 jump: nil, insets: TranscriptReuseTests.insets,
                 environment: TranscriptEnvironment(
                     openURL: OpenURLAction { _ in .discarded }, showToast: ShowToastAction(), markdownMedia: nil,
@@ -102,9 +103,11 @@ struct TranscriptReuseTests {
 
         // Far up and back to the end, the way a finger moves: cells that leave one edge are reused for rows entering the
         // other.
+        host.controller.collectionView.forcedDragging = true
         host.controller.scrollViewWillBeginDragging(host.collection)
         host.filled.removeAll()
         await host.scroll(to: -host.collection.adjustedContentInset.top)
+        host.controller.collectionView.forcedDragging = false
         await host.settle()
         let atTop = host.filled.map { $0.id }
         #expect(host.filled.contains { !first.contains($0.id) })
@@ -150,8 +153,10 @@ struct TranscriptReuseTests {
         let host = try Host(items: items)
         await host.settle()
         // The reader leaves the end and is somewhere in history.
+        host.controller.collectionView.forcedDragging = true
         host.controller.scrollViewWillBeginDragging(host.collection)
         host.collection.contentOffset.y -= 4000
+        host.controller.collectionView.forcedDragging = false
         await host.settle()
         // A row starts exactly at the top of what the reader sees (a partly visible first row would keep the rows below it
         // still instead, which is a different rule).

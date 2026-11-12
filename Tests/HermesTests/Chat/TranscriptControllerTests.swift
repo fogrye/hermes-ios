@@ -38,7 +38,8 @@ struct TranscriptControllerTests {
                 state: state, actions: Self.actions(), pixel: 1.0 / 3, openGrace: openGrace, openLimit: openLimit, clock: clock
             )
             input = TranscriptInput(
-                items: items, hasEarlier: hasEarlier, sendCount: 0, newestUserID: nil, newestRequestRowID: nil, sideCardCount: 0,
+                items: items, hasEarlier: hasEarlier, sendCount: 0, sendKind: .message, replyStartID: nil,
+                newestRequestRowID: nil, sideCardCount: 0,
                 jump: nil, insets: TranscriptControllerTests.insets,
                 environment: TranscriptEnvironment(
                     openURL: OpenURLAction { _ in .discarded }, showToast: ShowToastAction(), markdownMedia: nil,
@@ -74,6 +75,32 @@ struct TranscriptControllerTests {
         }
 
         var collection: UICollectionView { controller.collectionView }
+
+        /// The finger drags the content by `delta` (positive reveals later content) and lets go.
+        func drag(by delta: CGFloat) {
+            let view = controller.collectionView!
+            view.forcedDragging = true
+            controller.scrollViewWillBeginDragging(view)
+            view.contentOffset.y += delta
+            view.forcedDragging = false
+            controller.scrollViewDidEndDragging(view, willDecelerate: false)
+        }
+
+        /// A user message, `rows` rows of thinking and tools, and then the reply `replyBlocks` blocks long: what the
+        /// transcript holds while a turn streams (`replyBlocks` 0: no reply text yet).
+        func turn(base: [TranscriptCellItem], thinking: Int, replyBlocks: Int) -> [TranscriptCellItem] {
+            var items = base
+            items.append(TranscriptControllerTests.block(0, id: "u1"))
+            for index in 0..<thinking { items.append(TranscriptControllerTests.block(3000 + index, id: "t#\(index)")) }
+            for index in 0..<replyBlocks { items.append(TranscriptControllerTests.block(index, id: "r1#\(index)")) }
+            return items
+        }
+
+        /// The reply start's top on screen, relative to the top of the visible area.
+        func replyTop() -> CGFloat? {
+            guard let frame = controller.layout.frame(of: "r1#0") else { return nil }
+            return frame.minY + 10 - collection.contentOffset.y - collection.adjustedContentInset.top
+        }
 
         /// How far content still extends below the visible bottom edge.
         var distance: CGFloat {
@@ -179,9 +206,8 @@ struct TranscriptControllerTests {
     func readerStays() async throws {
         let host = try Host(items: Self.blocks(0..<200))
         await host.settle()
-        host.controller.scrollViewWillBeginDragging(host.collection)
+        host.drag(by: -3000)
         #expect(!host.state.isFollowing)
-        host.collection.contentOffset.y -= 3000
         await host.settle()
         let offset = host.collection.contentOffset.y
         var items = Self.blocks(0..<200)
@@ -198,8 +224,7 @@ struct TranscriptControllerTests {
     func prependKeepsThePlace() async throws {
         let host = try Host(items: Self.blocks(100..<300))
         await host.settle()
-        host.controller.scrollViewWillBeginDragging(host.collection)
-        host.collection.contentOffset.y -= 2500
+        host.drag(by: -2500)
         await host.settle()
         let layout = host.controller.layout
         let visibleTop = host.collection.contentOffset.y + host.collection.adjustedContentInset.top
@@ -213,37 +238,162 @@ struct TranscriptControllerTests {
         host.close()
     }
 
-    @Test("a send follows the reply until the message reaches the top, then the view holds still")
-    func sendLandsThenHolds() async throws {
-        let host = try Host(items: Self.blocks(0..<150))
+    @Test("a send follows thinking and tools past the user message and stops when the reply's top reaches the top")
+    func sendFollowsThenStopsAtTheReply() async throws {
+        let base = Self.blocks(0..<150)
+        let host = try Host(items: base)
         await host.settle()
-        var items = Self.blocks(0..<150)
-        items.append(Self.block(0, id: "u1"))
         host.input.sendCount = 1
-        host.input.newestUserID = "u1"
-        host.update(items)
+        host.input.sendKind = .message
+        host.update(host.turn(base: base, thinking: 0, replyBlocks: 0))
         await host.settle()
         #expect(host.state.isFollowing, "a send follows the end")
         #expect(abs(host.distance) < 1)
-        for index in 0..<16 {
-            items.append(Self.block(1000 + index))
-            host.update(items)
+
+        // Thinking and tool rows grow past a screen: the user message leaves the top, the end stays in view.
+        for count in 1...20 {
+            host.update(host.turn(base: base, thinking: count, replyBlocks: 0))
             await host.settle()
+            #expect(host.state.isFollowing, "stopped while thinking (\(count) rows)")
+            #expect(abs(host.distance) < 1)
         }
-        #expect(!host.state.isFollowing, "the message has reached the top: nothing follows any more")
-        let layout = host.controller.layout
-        let message = try #require(layout.frame(of: "u1"))
-        let top = message.minY + 10 - host.collection.contentOffset.y
-        let inset = host.collection.adjustedContentInset.top
-        #expect(top >= inset && top < inset + 30, "the message landed at y=\(top) (inset \(inset))")
+        let message = try #require(host.controller.layout.frame(of: "u1"))
+        #expect(message.maxY < host.collection.contentOffset.y + host.collection.adjustedContentInset.top,
+                "the user message did not leave the screen: the view stopped at it")
+
+        // The reply appears and grows: followed until its top is at the top of the viewport.
+        host.input.replyStartID = "r1#0"
+        var landedAt: Int?
+        for count in 1...30 {
+            host.update(host.turn(base: base, thinking: 20, replyBlocks: count))
+            await host.settle()
+            if landedAt == nil, !host.state.isFollowing { landedAt = count }
+            if landedAt == nil { #expect(abs(host.distance) < 1, "lost the end at reply block \(count)") }
+        }
+        #expect(landedAt != nil, "never stopped")
+        let top = try #require(host.replyTop())
+        #expect(top >= 0 && top < 20, "the reply landed at y=\(top) below the top of the visible area")
+        #expect(host.state.hasContentBelow, "the jump button appears when the reply stops")
+
+        // From there nothing moves the view.
         let offset = host.collection.contentOffset.y
-        for index in 0..<4 {
-            items.append(Self.block(2000 + index))
-            host.update(items)
+        for count in 31...36 {
+            host.update(host.turn(base: base, thinking: 20, replyBlocks: count))
             await host.settle()
         }
         #expect(abs(host.collection.contentOffset.y - offset) < 0.5, "the reply streaming below moved the view")
-        #expect(host.state.hasContentBelow)
+        #expect(!host.state.isFollowing)
+        host.close()
+    }
+
+    @Test("a user scroll away stops following at once, a touch that moves nothing does not, and back at the end it follows again")
+    func userScrollCancelsAndResumes() async throws {
+        let base = Self.blocks(0..<150)
+        let host = try Host(items: base)
+        await host.settle()
+        host.input.sendCount = 1
+        host.update(host.turn(base: base, thinking: 6, replyBlocks: 0))
+        await host.settle()
+        host.drag(by: -3)
+        await host.settle()
+        #expect(host.state.isFollowing, "a drag that leaves the end where it is changes nothing")
+        #expect(abs(host.distance) < 1)
+
+        host.drag(by: -400)
+        #expect(!host.state.isFollowing, "scrolling up stops following at once")
+        await host.settle()
+        #expect(host.state.hasContentBelow, "the jump button shows with it")
+        let offset = host.collection.contentOffset.y
+        host.update(host.turn(base: base, thinking: 12, replyBlocks: 0))
+        await host.settle()
+        #expect(abs(host.collection.contentOffset.y - offset) < 0.5, "streaming moved a reader who scrolled up")
+
+        host.drag(by: 10_000)
+        #expect(host.state.isFollowing, "back at the end the transcript follows again")
+        await host.settle()
+        #expect(abs(host.distance) < 1)
+        #expect(!host.state.hasContentBelow, "the jump button is gone with it")
+
+        // The stop rule of the turn is still armed: the reply lands at the top and stops the following.
+        host.input.replyStartID = "r1#0"
+        for count in 1...30 { host.update(host.turn(base: base, thinking: 12, replyBlocks: count)); await host.settle() }
+        #expect(!host.state.isFollowing)
+        let top = try #require(host.replyTop())
+        #expect(top >= 0 && top < 20, "the reply landed at y=\(top)")
+        host.close()
+    }
+
+    @Test("the jump button follows again and the reply stops it at the top, with the same rule")
+    func jumpResumesWithTheStopRule() async throws {
+        let base = Self.blocks(0..<150)
+        let host = try Host(items: base)
+        await host.settle()
+        host.input.sendCount = 1
+        host.input.replyStartID = "r1#0"
+        host.update(host.turn(base: base, thinking: 4, replyBlocks: 1))
+        await host.settle()
+        host.drag(by: -500)
+        #expect(!host.state.isFollowing)
+        host.state.jumpToBottom()
+        #expect(host.state.isFollowing)
+        #expect(await host.wait { abs(host.distance) < 1 })
+        for count in 2...30 { host.update(host.turn(base: base, thinking: 4, replyBlocks: count)); await host.settle() }
+        #expect(!host.state.isFollowing, "the reply reached the top")
+        let top = try #require(host.replyTop())
+        #expect(top >= 0 && top < 20, "the reply landed at y=\(top)")
+        host.close()
+    }
+
+    @Test("a keyboard that rises or leaves keeps the end while following and never moves a landed reply")
+    func keyboardInsets() async throws {
+        let base = Self.blocks(0..<150)
+        let host = try Host(items: base)
+        await host.settle()
+        host.input.sendCount = 1
+        host.update(host.turn(base: base, thinking: 6, replyBlocks: 0))
+        await host.settle()
+        let closed = host.input.insets
+        for bottom in [closed.bottom + 300, closed.bottom, closed.bottom + 300] {
+            host.input.insets.bottom = bottom
+            host.push()
+            await host.settle()
+            #expect(host.state.isFollowing)
+            #expect(abs(host.distance) < 1, "the end left the view with the inset at \(bottom)")
+        }
+        host.input.replyStartID = "r1#0"
+        for count in 1...30 { host.update(host.turn(base: base, thinking: 6, replyBlocks: count)); await host.settle() }
+        #expect(!host.state.isFollowing, "landed with the keyboard up")
+        let landed = host.collection.contentOffset.y
+        for bottom in [closed.bottom, closed.bottom + 300, closed.bottom] {
+            host.input.insets.bottom = bottom
+            host.push()
+            await host.settle()
+            #expect(abs(host.collection.contentOffset.y - landed) < 0.5, "the keyboard moved the landed reply (inset \(bottom))")
+            #expect(!host.state.isFollowing)
+        }
+        host.close()
+    }
+
+    @Test("a queued message that goes out by itself does not pull a reader away, a side question does")
+    func queuedAndAsideSends() async throws {
+        let base = Self.blocks(0..<150)
+        let host = try Host(items: base)
+        await host.settle()
+        host.drag(by: -1500)
+        await host.settle()
+        let offset = host.collection.contentOffset.y
+        host.input.sendCount = 1
+        host.input.sendKind = .queued
+        host.update(host.turn(base: base, thinking: 0, replyBlocks: 0))
+        await host.settle()
+        #expect(!host.state.isFollowing)
+        #expect(abs(host.collection.contentOffset.y - offset) < 0.5)
+
+        host.input.sendCount = 2
+        host.input.sendKind = .aside
+        host.push()
+        #expect(host.state.isFollowing, "a side question jumps to the end")
+        #expect(await host.wait { abs(host.distance) < 1 })
         host.close()
     }
 
@@ -251,8 +401,7 @@ struct TranscriptControllerTests {
     func sideCardDotAndJump() async throws {
         let host = try Host(items: Self.blocks(0..<150))
         await host.settle()
-        host.controller.scrollViewWillBeginDragging(host.collection)
-        host.collection.contentOffset.y -= 3000
+        host.drag(by: -3000)
         await host.settle()
         host.input.sideCardCount = 1
         host.push()
@@ -277,14 +426,15 @@ struct TranscriptControllerTests {
         host.close()
     }
 
-    @Test("a request card arriving below a reader who has not moved is scrolled into view once")
+    @Test("a request card arriving below a landed reply is scrolled into view once")
     func requestIsRevealed() async throws {
-        // The opening grace is cut to nothing: after the first tick nothing follows, and the view is then moved by the
-        // program, not by the user.
-        let host = try Host(items: Self.blocks(0..<200), openGrace: .zero, openLimit: .zero)
-        #expect(await host.wait { !host.state.isFollowing })
-        host.collection.contentOffset.y -= 2500
+        let base = Self.blocks(0..<150)
+        let host = try Host(items: base)
         await host.settle()
+        host.input.sendCount = 1
+        host.input.replyStartID = "r1#0"
+        for count in 1...30 { host.update(host.turn(base: base, thinking: 4, replyBlocks: count)); await host.settle() }
+        #expect(!host.state.isFollowing, "the reply landed")
         #expect(abs(host.distance) > 100)
         host.input.newestRequestRowID = "request-1"
         host.push()

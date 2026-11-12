@@ -374,10 +374,3 @@ nonisolated struct RowPresentation {
         identity = current
     }
 }
-
-extension Array where Element == ChatRow {
-    /// The newest user message: the one a send lands at the top of the viewport.
-    nonisolated var newestUserRowID: String? {
-        last { if case .user = $0 { true } else { false } }?.id
-    }
-}

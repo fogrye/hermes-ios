@@ -29,14 +29,16 @@ extension ChatViewModel {
         show(OutgoingMessage(localID: Self.newLocalID(), text: content.text, attachments: content.attachments))
     }
 
-    /// The message shows at once as the newest user row (the view anchors it at the top); delivery follows in order.
-    /// `preview` replaces the attachment thumbnails (a rewound message keeps the ones it already has on the host).
-    func show(_ message: OutgoingMessage, preview: [MessageAttachment]? = nil) {
+    /// The message shows at once as the newest user row (the view jumps to the end and follows it); delivery follows in
+    /// order. `preview` replaces the attachment thumbnails (a rewound message keeps the ones it already has on the host).
+    /// `kind` says how the transcript scrolls for it (a queued message that goes out by itself does not pull a reader away).
+    func show(_ message: OutgoingMessage, preview: [MessageAttachment]? = nil, kind: ChatFollowRule.SendKind = .message) {
         outgoing[message.localID] = message
         animateNewRows()
         let thumbnails = preview ?? message.attachments.map(Self.preview(of:))
         let shown = message.displayText ?? message.text
         updateTranscript { $0.appendLocalUserMessage(id: message.localID, text: shown, attachments: thumbnails, at: now()) }
+        sendKind = kind
         sendCount += 1
         transcriptDidChange()
         enqueueDelivery(message)

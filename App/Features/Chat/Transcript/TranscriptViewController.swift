@@ -20,10 +20,13 @@ final class TranscriptScrollState {
 struct TranscriptInput {
     var items: [TranscriptCellItem]
     var hasEarlier: Bool
-    /// Bumped on every user send: the transcript follows the end until that message sits at the top.
+    /// Bumped on every message that reaches the transcript (a send, a queued message going out, a side question): the
+    /// transcript jumps to the end and follows it, as `sendKind` says (see `ChatFollowRule.SendKind`).
     var sendCount: Int
-    /// The newest user message (the one a send lands at the top).
-    var newestUserID: String?
+    var sendKind: ChatFollowRule.SendKind
+    /// The first block of the reply to the newest user message (`nil` while it has no text): a send follows the end until
+    /// that block's top reaches the top of the viewport.
+    var replyStartID: String?
     var newestRequestRowID: String?
     var sideCardCount: Int
     var jump: TranscriptJump?
@@ -41,13 +44,13 @@ struct TranscriptInput {
 /// (`reconfigureItems`, never a reload).
 ///
 /// The scroll model is `ChatFollowRule`: the controller feeds it the offsets, distances and phases UIKit reports and moves
-/// the view only through it (follow the end after opening and after a send until that message reaches the top, hold the
+/// the view only through it (follow the end after opening and after a send until the turn's reply reaches the top, hold the
 /// reading position otherwise, page in older rows while keeping what the reader sees at the same screen y).
 @MainActor
 final class TranscriptViewController: UIViewController, UICollectionViewDelegate {
     /// How many screens above the first visible row the next page of older rows is requested.
     private static let prefetchScreens: CGFloat = 3
-    /// Space between the navigation bar and the user message a send lands at the top.
+    /// Space between the navigation bar and the top of the reply a send lands at the top.
     private static let anchorGap = Theme.Spacing.s
     /// Space kept between the end of the content and the composer.
     static let endMargin = Theme.Spacing.l
@@ -87,8 +90,14 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
     private var didInitialPin = false
     /// The follow state is still the one of opening the chat (ends by itself once the layout has settled).
     private var followsFromOpen = true
-    /// The user message a send is landing at the top: following the end stops once it gets there.
-    private var anchorID: String?
+    /// The stop rule of a send is armed: following the end stops once the reply (`replyStartID`) has reached the top of the
+    /// viewport. Kept through the user's own scrolling (getting back to the end follows again with the same rule) and
+    /// dropped once the reply has been at the top or the reader navigated elsewhere.
+    private var replyStopArmed = false
+    /// The reply start of the newest user message as last given.
+    private var replyStartID: String?
+    /// The entry whose top the end is followed up to: the reply start while the stop rule is armed.
+    private var anchorID: String? { replyStopArmed ? replyStartID : nil }
     /// The user has dragged the transcript since the last send (a request arriving then is not scrolled into view).
     private var userMoved = false
     /// The user has touched the transcript at least once (nothing pages in on open or from layout changes alone).
@@ -258,6 +267,7 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
         environment = input.environment
         setInsets(input.insets)
         applyItems(input.items, reconfiguringAll: environmentChanged)
+        replyStartID = input.replyStartID
         handleEvents(input)
         refreshIfLaidOut()
     }
@@ -410,7 +420,7 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
             hasSeenInput = true
         }
         if hasSeenInput {
-            if lastSendCount != input.sendCount { landSentMessage(newestUserID: input.newestUserID) }
+            if lastSendCount != input.sendCount { landSentMessage(input.sendKind) }
             if lastRequestRowID != input.newestRequestRowID { revealRequest(input.newestRequestRowID) }
             if let lastCount = lastSideCardCount, input.sideCardCount > lastCount { noteSideCard() }
         }
@@ -434,17 +444,18 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
                 if ChatFollowRule.openSettled(
                     elapsed: .now - start, distance: extent.distance, grace: openGrace, limit: openLimit
                 ) {
-                    apply(.openSettled)
+                    followsFromOpen = false
+                    apply(.openSettled(atEnd: ChatFollowRule.isAtEnd(distance: extent.distance)))
                     return
                 }
             }
         }
     }
 
-    /// The jump button: scroll to the latest content and follow it until the user scrolls away.
+    /// The jump button: scroll to the latest content and follow it until the user scrolls away. The stop rule of the turn
+    /// stays as it was: a reply that has not reached the top yet still stops the following there.
     func jumpToBottom() {
         followsFromOpen = false
-        anchorID = nil
         apply(.jumpTapped)
         scrollToEnd(animated: true)
     }
@@ -459,13 +470,17 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
         }
     }
 
-    /// A send follows the end (the new message and the status line appear right above the composer, the reply fills in
-    /// below them) until the message has risen to the top of the viewport; from there the reply streams below it and the
-    /// view stays put. Nothing is reserved below the reply: a chat shorter than the screen just fills up.
-    private func landSentMessage(newestUserID: String?) {
+    /// A message arrives. Unless it is a queued one that went out by itself while the reader reads, the transcript jumps to
+    /// the end and follows it (the new message, thinking, tool rows and the reply fill in right above the composer), and the
+    /// stop rule is armed for the turn: following ends when the top of the reply has risen to the top of the viewport; from
+    /// there the reply streams below it and the view stays put. Nothing is reserved below the reply: a chat shorter than
+    /// the screen just fills up.
+    private func landSentMessage(_ kind: ChatFollowRule.SendKind) {
         followsFromOpen = false
+        let following = state.isFollowing
+        replyStopArmed = ChatFollowRule.sendArmsReplyStop(kind, isFollowing: following)
+        guard ChatFollowRule.sendFollows(kind, isFollowing: following) else { return }
         userMoved = false
-        anchorID = newestUserID
         apply(.sent)
     }
 
@@ -496,7 +511,7 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
     /// scrolling would; the jump button brings the end back.
     private func reveal(_ jump: TranscriptJump) {
         followsFromOpen = false
-        anchorID = nil
+        replyStopArmed = false
         userMoved = true
         apply(.userScrolled)
         guard let frame = layout.frame(of: jump.entryID) else { return }
@@ -517,7 +532,10 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
     }
 
     /// Everything that depends on the scroll position or the content's size, after any change of either: pages in older rows,
-    /// lands a sent message, updates the jump button and, while following at rest, puts the view back at the end.
+    /// lands the reply of a send, updates the jump button and, while following at rest, puts the view back at the end.
+    /// While a snapshot is being applied the re-pin still runs (a disclosure's offset follows the end inside its animation),
+    /// but the landing waits for the end of the update: the offset is put right there (`restore`), which would undo a landing
+    /// made in a layout pass in the middle of it and leave the view short of the reply with nothing following.
     private func refresh() {
         guard !inRefresh else { return }
         inRefresh = true
@@ -525,9 +543,11 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
         let e = extent
         isNearTop = e.offset < e.container * Self.prefetchScreens
         loadEarlierIfNeeded()
-        landIfReached(e)
-        refreshBelow(distance: e.distance)
+        if !isApplying { landIfReached(e) }
         repinIfFollowing()
+        // A re-pin that scrolled to the landing offset lands the reply in the same pass.
+        if !isApplying { landIfReached(extent) }
+        refreshBelow(distance: extent.distance)
     }
 
     /// Puts the view back at the end while following, at rest, and short of it (see `ChatFollowRule.repinTarget`).
@@ -545,23 +565,27 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
         collectionView.contentOffset.y = target
     }
 
-    /// The sent message sits at the top: stop following, the reply streams below it without moving the view. Cells far from
-    /// the viewport only have provisional heights, so the message only counts as landed once the content really reaches that
-    /// far (`ChatFollowRule.hasLanded`).
+    /// The reply sits at the top: stop following, it streams below without moving the view. Cells far from the viewport
+    /// only have provisional heights, so the reply only counts as landed once the content really reaches that far
+    /// (`ChatFollowRule.hasLanded`). A reader who is away from the end and scrolled past the reply's top has used the stop
+    /// up (nothing follows, nothing moves): it is not armed any more when they come back to the end.
     private func landIfReached(_ e: (offset: CGFloat, distance: CGFloat, container: CGFloat)) {
         guard let limit = landingOffset,
               ChatFollowRule.hasLanded(offset: e.offset, distance: e.distance, landingOffset: limit)
         else { return }
+        replyStopArmed = false
+        guard state.isFollowing else { return }
         if let hold = ChatFollowRule.landingHold(offset: e.offset, landingOffset: limit) {
             collectionView.contentOffset.y = hold
         }
-        anchorID = nil
         apply(.anchorLanded)
     }
 
-    /// Updates whether the jump button is offered: real content extends below the visible bottom edge.
+    /// Updates whether the jump button is offered: real content extends below the visible bottom edge and the end is not
+    /// followed. While it is followed the view is about to be put back at the end (content that just grew is "below" for a
+    /// pass), so the state does not flip back and forth with every streamed batch.
     private func refreshBelow(distance: CGFloat) {
-        let extends = ChatFollowRule.extendsBelow(distance: distance)
+        let extends = ChatFollowRule.extendsBelow(distance: distance) && !state.isFollowing
         if extends != state.hasContentBelow { withAnimation(.snappy(duration: 0.2)) { state.hasContentBelow = extends } }
         if !extends, state.hasNewCard { state.hasNewCard = false }
     }
@@ -585,16 +609,19 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         isAnimatingScroll = false
         hasScrolled = true
-        // The user's own drag or fling: nothing follows or lands from here on, wherever the view is.
-        anchorID = nil
+        // A touch alone changes nothing: whether the user's scroll stops following (or brings it back) is decided by where
+        // it takes the content (`scrollViewDidScroll`), so a tap, a bounce at the end or a keyboard drag that leaves the
+        // content where it is never loses the end.
         userMoved = true
-        apply(.userScrolled)
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         guard didInitialPin else { return }
-        // A fling the finger left behind is the user's too, wherever it began.
-        if ChatFollowRule.isUserScrolling(phase), state.isFollowing { apply(.userScrolled) }
+        // The finger moved the content away from the end (a fling the finger left behind is the user's too, wherever it
+        // began), or brought it back.
+        if let event = ChatFollowRule.scrollEvent(phase: phase, distance: extent.distance, isFollowing: state.isFollowing) {
+            apply(event)
+        }
         refresh()
     }
 
@@ -613,7 +640,6 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
 
     func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
         hasScrolled = true
-        anchorID = nil
         userMoved = true
         apply(.userScrolled)
         return true
@@ -639,6 +665,10 @@ final class TranscriptCollectionView: UICollectionView {
     var willLayout: (() -> Void)?
     var didLayout: (() -> Void)?
     var safeAreaChanged: (() -> Void)?
+    /// Tests drive a drag without a finger: while set, the view reports `isDragging` as this.
+    var forcedDragging: Bool?
+
+    override var isDragging: Bool { forcedDragging ?? super.isDragging }
 
     override func safeAreaInsetsDidChange() {
         super.safeAreaInsetsDidChange()

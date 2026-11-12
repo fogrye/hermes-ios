@@ -71,8 +71,10 @@ final class ChatViewModel {
     /// The rows, which of them fade in, the rendered window and the disclosure state (see `RowPresentation`).
     private(set) var presentation = RowPresentation()
     var answeringRequestIDs: Set<String> = []
-    /// Bumped on every user send (the view scrolls to the bottom).
+    /// Bumped on every message that reaches the transcript (the view jumps to the bottom and follows, see `sendKind`).
     var sendCount = 0
+    /// How the message behind the last `sendCount` bump is treated by the transcript's scroll (`ChatFollowRule.SendKind`).
+    var sendKind = ChatFollowRule.SendKind.message
     /// The transcript holds a user message the server has (Undo needs one). Mirrored in `transcriptDidChange` so the
     /// "…" menu does not read the whole transcript, which changes with every streamed batch.
     private(set) var hasSentUserMessage = false

@@ -58,7 +58,7 @@ extension ChatViewModel {
         guard !transcript.isRunning, !controls.isQueuePaused, !controls.queue.isEmpty,
               controls.books.pendingDeliveries == 0, transcript.pendingRequests.isEmpty,
               !isReconnecting, !transcript.hasUnsettledOutgoingMessage, let next = controls.popQueued() else { return }
-        show(OutgoingMessage(localID: Self.newLocalID(), text: next.text, attachments: next.attachments))
+        show(OutgoingMessage(localID: Self.newLocalID(), text: next.text, attachments: next.attachments), kind: .queued)
     }
 
     func deleteQueued(_ id: QueuedMessage.ID) {

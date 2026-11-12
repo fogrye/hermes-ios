@@ -30,20 +30,54 @@ struct ChatScrollRuleTests {
         #expect(!follow(true, [.sent, .anchorLanded, .anchorLanded]), "landing twice changes nothing")
     }
 
-    @Test("a send lands the newest user message, whatever follows it")
-    func sendLandsTheNewestUserMessage() {
-        #expect([ChatRow]().newestUserRowID == nil)
-        #expect([answer("a0")].newestUserRowID == nil)
-        #expect([user("u0"), answer("a0"), user("u1")].newestUserRowID == "u1")
-        #expect([user("u0"), answer("a0"), user("u1"), answer("a1"), answer("a2")].newestUserRowID == "u1")
+    @Test("a send stops at the first reply block after the newest user message; thinking and tools are followed, not landed")
+    func sendLandsTheReplyStart() {
+        #expect([ChatRow]().newestReplyStartEntryID == nil)
+        #expect([answer("a0")].newestReplyStartEntryID == nil, "no user message")
+        #expect([user("u0"), answer("a0"), user("u1")].newestReplyStartEntryID == nil, "the new turn has no reply yet")
+        #expect([user("u0"), answer("a0"), user("u1"), answer("a1"), answer("a2")].newestReplyStartEntryID == "a1#0")
+        let reasoning = ChatRow.reasoning(ReasoningBlock(id: "r1", text: "thinking"))
+        #expect([user("u1"), reasoning, answer("a1")].newestReplyStartEntryID == "a1#0", "reasoning is not the reply")
     }
 
-    @Test("any drag or fling of the user cancels following, at any distance and in any direction")
+    @Test("the finger moving the content away from the end stops following; back at the end it follows again")
+    func scrollEvents() {
+        let far = ChatFollowRule.belowThreshold + 1
+        #expect(ChatFollowRule.scrollEvent(phase: .interacting, distance: far, isFollowing: true) == .userScrolled)
+        #expect(ChatFollowRule.scrollEvent(phase: .decelerating, distance: far, isFollowing: true) == .userScrolled)
+        #expect(ChatFollowRule.scrollEvent(phase: .interacting, distance: 3, isFollowing: true) == nil, "a touch that keeps the end")
+        #expect(ChatFollowRule.scrollEvent(phase: .interacting, distance: -20, isFollowing: true) == nil, "a bounce past the end")
+        #expect(ChatFollowRule.scrollEvent(phase: .interacting, distance: far, isFollowing: false) == nil)
+        #expect(ChatFollowRule.scrollEvent(phase: .interacting, distance: 0, isFollowing: false) == .reachedEnd)
+        #expect(ChatFollowRule.scrollEvent(phase: .decelerating, distance: -5, isFollowing: false) == .reachedEnd)
+        for phase in [ScrollPhase.idle, .tracking, .animating] {
+            #expect(ChatFollowRule.scrollEvent(phase: phase, distance: far, isFollowing: true) == nil, "\(phase)")
+            #expect(ChatFollowRule.scrollEvent(phase: phase, distance: 0, isFollowing: false) == nil, "\(phase)")
+        }
+        #expect(follow(false, [.reachedEnd]))
+        #expect(!follow(true, [.reachedEnd, .userScrolled]))
+    }
+
+    @Test("a queued message that went out by itself does not pull a reader away; the others jump to the end")
+    func sendKinds() {
+        for following in [true, false] {
+            #expect(ChatFollowRule.sendFollows(.message, isFollowing: following))
+            #expect(ChatFollowRule.sendFollows(.aside, isFollowing: following))
+            #expect(ChatFollowRule.sendArmsReplyStop(.message, isFollowing: following))
+            #expect(!ChatFollowRule.sendArmsReplyStop(.aside, isFollowing: following), "a side question has no reply to stop at")
+        }
+        #expect(ChatFollowRule.sendFollows(.queued, isFollowing: true))
+        #expect(!ChatFollowRule.sendFollows(.queued, isFollowing: false))
+        #expect(ChatFollowRule.sendArmsReplyStop(.queued, isFollowing: true))
+        #expect(!ChatFollowRule.sendArmsReplyStop(.queued, isFollowing: false))
+    }
+
+    @Test("a user scroll away from the end cancels following, in any direction and at any distance")
     func dragCancels() {
         #expect(!follow(true, [.userScrolled]))
-        #expect(!follow(true, [.sent, .userScrolled]), "a drag before the message landed")
-        // Once cancelled, nothing but a send or the button resumes it.
-        #expect(!follow(true, [.userScrolled, .userScrolled, .openSettled, .pagedEarlier]))
+        #expect(!follow(true, [.sent, .userScrolled]), "a drag before the reply landed")
+        // Once cancelled, nothing but a send, the button or the finger returning to the end resumes it.
+        #expect(!follow(true, [.userScrolled, .userScrolled, .openSettled(atEnd: false), .pagedEarlier]))
         #expect(follow(false, [.userScrolled, .jumpTapped]))
         #expect(follow(false, [.userScrolled, .sent]))
         #expect(!follow(false, [.jumpTapped, .userScrolled]), "a drag after the button stops the following again")
@@ -64,9 +98,10 @@ struct ChatScrollRuleTests {
         #expect(!follow(false, [.jumpTapped, .anchorLanded]))
     }
 
-    @Test("opening lands at the end and follows it while the rows settle; the grace period ends it")
+    @Test("opening lands at the end and follows it while the rows settle; a grace period that ends at the end keeps following")
     func openingSettles() {
-        #expect(!follow(true, [.openSettled]))
+        #expect(follow(true, [.openSettled(atEnd: true)]), "an opened chat resting at its end follows it")
+        #expect(!follow(true, [.openSettled(atEnd: false)]))
         #expect(!follow(true, [.userScrolled]), "reading from the start of the chat cancels")
         #expect(!follow(true, [.pagedEarlier]))
     }

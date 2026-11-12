@@ -41,7 +41,8 @@ struct DisclosureMotionTests {
             self.rows = rows
             controller = TranscriptViewController(state: state, actions: Self.actions(toggle: { _ in }), pixel: 1.0 / 3)
             input = TranscriptInput(
-                items: [], hasEarlier: false, sendCount: 0, newestUserID: nil, newestRequestRowID: nil, sideCardCount: 0,
+                items: [], hasEarlier: false, sendCount: 0, sendKind: .message, replyStartID: nil, newestRequestRowID: nil,
+                sideCardCount: 0,
                 jump: nil, insets: DisclosureMotionTests.insets,
                 environment: TranscriptEnvironment(
                     openURL: OpenURLAction { _ in .discarded }, showToast: ShowToastAction(), markdownMedia: nil,
@@ -235,8 +236,10 @@ struct DisclosureMotionTests {
         await host.settle()
         let layout = host.controller.layout
         if let screenY {
+            host.controller.collectionView.forcedDragging = true
             host.controller.scrollViewWillBeginDragging(host.collection)
             host.collection.contentOffset.y = try #require(layout.frame(of: id)).minY - screenY
+            host.controller.collectionView.forcedDragging = false
             await host.settle()
         }
         let before = try #require(layout.frame(of: id)).height

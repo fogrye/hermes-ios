@@ -3,14 +3,19 @@ import SwiftUI
 /// How the transcript scrolls, as pure rules (the view only feeds them scroll phase, offsets and distances).
 ///
 /// The model is the one of ChatGPT and Claude, without reserved blank space:
-/// - **Send** follows the end while the reply starts to fill in, until the new user message reaches the top of the
-///   viewport (below the navigation bar): from there the reply grows downward past the bottom edge and nothing moves
-///   the view any more. Nothing is reserved below the reply, so a short chat just fills up from the bottom.
-/// - **Nothing moves the view by itself** once the message is at the top, or the user touched the transcript: streaming
-///   growth, the composer resizing and the keyboard rising or leaving change what is hidden, never the reading position.
-///   Only an explicit tap on the jump button (or a send) starts following the end again.
-/// - **Any drag or fling of the user stops following at once**, wherever the view is.
-/// - The jump button is offered whenever content extends below the viewport and nothing follows it.
+/// - **Send** jumps to the end and follows it: the sent message, then thinking, reasoning, tool rows, approvals and the
+///   streaming reply grow right above the composer. It follows until the top of the turn's reply (its first block of
+///   text, never the thinking or the tool rows before it) reaches the top of the viewport (below the navigation bar):
+///   from there the reply grows downward past the bottom edge and nothing moves the view any more. Nothing is reserved
+///   below the reply, so a short chat or a short reply just fills up from the bottom and keeps following.
+/// - **Nothing moves the view by itself** once the reply is at the top, or the user scrolled away: streaming growth, the
+///   composer resizing and the keyboard rising or leaving change what is hidden, never the reading position.
+/// - **The user moving the content away from the end stops following at once**, wherever the view is (a touch that does
+///   not move the content, a bounce past the end and a keyboard drag that leaves the content where it is do not count).
+///   Getting back to the end by the finger (or tapping the jump button) follows again, with the same stop rule for the
+///   turn as long as the reply has not reached the top yet.
+/// - **The jump button shows exactly while the end is not followed** and content extends below the viewport, so it is
+///   hidden whenever the view sits at the end following it.
 ///
 /// Every input is a measurement that is the same with the keyboard raised or lowered (`distance` is how far real content
 /// extends below the visible bottom edge, `offset` the content offset): the keyboard only changes the viewport height and
@@ -23,28 +28,62 @@ enum ChatFollowRule {
     nonisolated static let settled: CGFloat = 0.5
 
     /// What happened to the transcript, as far as following the end is concerned.
-    enum Event: Equatable {
-        /// The user sent a message: follow the end until that message sits at the top of the viewport.
+    nonisolated enum Event: Equatable {
+        /// The user sent a message: follow the end until the reply of that turn sits at the top of the viewport.
         case sent
-        /// The sent message reached the top of the viewport: the reply streams below it without moving the view.
+        /// The reply reached the top of the viewport: it streams below without moving the view.
         case anchorLanded
         /// The user tapped the jump button: scroll to the latest content and follow it.
         case jumpTapped
-        /// The grace period after opening a chat (which lands at the end and follows it while the rows settle) is over.
-        case openSettled
+        /// The grace period after opening a chat (which lands at the end and follows it while the rows settle) is over,
+        /// with the view at the end of the content or short of it.
+        case openSettled(atEnd: Bool)
         /// Older rows were paged in: the reader is away from the end.
         case pagedEarlier
-        /// The finger (or the momentum it left) moves the transcript: any drag, in any direction, at any distance.
+        /// The finger (or the momentum it left) moved the content away from the end.
         case userScrolled
+        /// The finger (or its momentum) brought the view back to the end.
+        case reachedEnd
     }
 
     /// Whether the end is followed (new content scrolls into view) after `event`. Streaming growth, the composer
-    /// resizing, the keyboard and programmatic scrolls never change it; a tap or a send starts it; the user's own drag or
-    /// fling, the sent message reaching the top and the end of the opening grace period stop it.
+    /// resizing, the keyboard and programmatic scrolls never change it; a tap, a send or the finger returning to the end
+    /// starts it; the user's own scroll away from the end, the reply reaching the top and a grace period that ended short
+    /// of the end stop it. An opened chat that rests at its end keeps following it.
     nonisolated static func following(_ current: Bool, after event: Event) -> Bool {
         switch event {
-        case .anchorLanded, .openSettled, .pagedEarlier, .userScrolled: false
-        case .jumpTapped, .sent: true
+        case .anchorLanded, .pagedEarlier, .userScrolled: false
+        case .jumpTapped, .sent, .reachedEnd: true
+        case let .openSettled(atEnd): atEnd
+        }
+    }
+
+    /// How a message that reaches the transcript is treated.
+    nonisolated enum SendKind: Equatable {
+        /// The user sent it (Send, Edit & Resend, Regenerate, a queued message's Send now, a steer): jump to the end,
+        /// follow it, stop at the top of the reply.
+        case message
+        /// A queued message that went out by itself when the turn ended: the reader is not pulled away from what they read;
+        /// a transcript that follows its end keeps following, with the stop rule armed for the new turn.
+        case queued
+        /// A side question (`/btw`, `/bg`): jump to the end and follow it, there is no reply of the transcript's turn to stop at.
+        case aside
+    }
+
+    /// Whether the view jumps to the end and follows it for a message of `kind`.
+    nonisolated static func sendFollows(_ kind: SendKind, isFollowing: Bool) -> Bool {
+        switch kind {
+        case .message, .aside: true
+        case .queued: isFollowing
+        }
+    }
+
+    /// Whether the stop rule (follow until the reply's top reaches the top) is armed for a message of `kind`.
+    nonisolated static func sendArmsReplyStop(_ kind: SendKind, isFollowing: Bool) -> Bool {
+        switch kind {
+        case .message: true
+        case .queued: isFollowing
+        case .aside: false
         }
     }
 
@@ -61,7 +100,7 @@ enum ChatFollowRule {
     ) -> Bool {
         if elapsed >= limit { return true }
         guard elapsed >= grace, let distance else { return false }
-        return !extendsBelow(distance: distance)
+        return isAtEnd(distance: distance)
     }
 
     /// Whether `phase` is the user's own scrolling (a drag in progress or its momentum), as opposed to the programmatic
@@ -73,15 +112,25 @@ enum ChatFollowRule {
         }
     }
 
-    // MARK: Landing a sent message
+    /// What the user's scrolling does to following, if anything: the content moved away from the end while the end is
+    /// followed stops it; the finger bringing the view back to the end (a fling into the end, a bounce past it) starts it.
+    /// A touch or a drag that leaves the content within `belowThreshold` of the end changes nothing, so a tap, a keyboard
+    /// dragged away that does not move the content, or a rubber band at the end never lose the end.
+    nonisolated static func scrollEvent(phase: ScrollPhase, distance: CGFloat, isFollowing: Bool) -> Event? {
+        guard isUserScrolling(phase) else { return nil }
+        if isAtEnd(distance: distance) { return isFollowing ? nil : .reachedEnd }
+        return isFollowing ? .userScrolled : nil
+    }
 
-    /// The content offset at which the message whose top is at content y `messageTop` sits `gap` below the navigation bar
+    // MARK: Landing the reply of a sent message
+
+    /// The content offset at which the reply whose top is at content y `messageTop` sits `gap` below the navigation bar
     /// (`topInset` high): the offset at which a send stops following.
     nonisolated static func landingOffset(messageTop: CGFloat, gap: CGFloat, topInset: CGFloat) -> CGFloat {
         messageTop - gap - topInset
     }
 
-    /// Whether the message has really reached the top: the view is at (or past) its landing offset *and* content reaches
+    /// Whether the reply has really reached the top: the view is at (or past) its landing offset *and* content reaches
     /// that far (`distance` is not negative). Rows far from the viewport only have estimated heights, so a scroll toward a
     /// landing the content cannot reach yet is clamped back; that does not count, the end keeps being followed.
     nonisolated static func hasLanded(offset: CGFloat, distance: CGFloat, landingOffset: CGFloat) -> Bool {
@@ -123,8 +172,27 @@ enum ChatFollowRule {
         distance > belowThreshold
     }
 
+    /// Whether the view rests at the end of the content, within rounding and the margin (also when it is pulled past it).
+    nonisolated static func isAtEnd(distance: CGFloat) -> Bool {
+        !extendsBelow(distance: distance)
+    }
+
     /// Whether the jump-to-latest button shows: content extends below the viewport and nothing is following it.
     nonisolated static func showsJumpButton(hasContentBelow: Bool, isFollowing: Bool) -> Bool {
         hasContentBelow && !isFollowing
+    }
+}
+
+/// The reply a send stops at.
+extension Array where Element == ChatRow {
+    /// The entry (`TranscriptEntry.blockID`) of the first block of the first reply that follows the newest user message:
+    /// the turn's reply start, which is what a send lands at the top. Thinking, reasoning, tool rows, approval cards and
+    /// status lines before it are followed, never landed; `nil` until the reply has text.
+    nonisolated var newestReplyStartEntryID: String? {
+        guard let user = lastIndex(where: { if case .user = $0 { true } else { false } }) else { return nil }
+        for row in self[(user + 1)...] {
+            if case let .assistant(message) = row { return TranscriptEntry.blockID(of: message.id, at: 0) }
+        }
+        return nil
     }
 }
