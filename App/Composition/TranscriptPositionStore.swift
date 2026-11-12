@@ -15,6 +15,9 @@ nonisolated struct TranscriptPosition: Codable, Equatable, Sendable {
         var id: String
         /// Where the row's top is, relative to the top of what the reader sees; negative: the row starts above it.
         var offset: Double
+        /// The row's height then: a row that is shorter when the place is restored keeps part of itself on screen
+        /// (`TranscriptRestore.place`); `nil` in a place saved before heights were kept.
+        var height: Double?
     }
 
     /// How many rows are kept (the one at the top of the screen and the stable ones before it).

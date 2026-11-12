@@ -104,7 +104,7 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
     /// Where the reader left the chat, until the first layout takes it (`TranscriptInput.restore`).
     private var pendingRestore: TranscriptPosition?
     /// The row the view opened on and where its top is held, until the reader takes the view over (`keepRestoredPlace`).
-    private var restoreHold: (id: String, offset: CGFloat)?
+    private var restoreHold: (id: String, offset: CGFloat, height: CGFloat?)?
     private var lastUnreadBelow = false
     /// Where the reader is, told whenever it is worth keeping (a scroll came to rest, the screen is left, the app goes to the
     /// background); the chat screen keeps it (`TranscriptPositionStore`). The closure holds the model weakly.
@@ -753,13 +753,15 @@ extension TranscriptViewController {
     /// Where the view opens when the reader left in the middle: the content offset that puts the saved row back at its place on
     /// screen, and that row with the place to hold it at (`keepRestoredPlace`). `nil` when the transcript opens at its end
     /// (nothing saved, the rows are gone, a transcript that fits the screen, or a place within the margin of the end).
-    private func restoredPlace(viewport: CGFloat, end: CGFloat) -> (offset: CGFloat, hold: (id: String, offset: CGFloat))? {
+    private func restoredPlace(
+        viewport: CGFloat, end: CGFloat
+    ) -> (offset: CGFloat, hold: (id: String, offset: CGFloat, height: CGFloat?))? {
         guard let position = pendingRestore, !position.isAtEnd, !ids.isEmpty, layout.metrics.total > viewport,
               let target = TranscriptRestore.target(for: position, topInset: insets.top, frame: { layout.frame(of: $0) })
         else { return nil }
         let offset = min(max(target.contentOffset, -insets.top), end)
         guard end - offset > ChatFollowRule.belowThreshold else { return nil }
-        return (offset, (target.id, target.saved + target.contentOffset - offset))
+        return (offset, (target.id, target.saved + target.contentOffset - offset, target.height))
     }
 
     /// The row the view opened on is measured when it is first laid out, and a row that starts above the screen moves the offset
@@ -771,7 +773,7 @@ extension TranscriptViewController {
         guard let hold = restoreHold, !collectionView.isDragging, !collectionView.isDecelerating,
               let frame = layout.frame(of: hold.id)
         else { return }
-        let wanted = max(hold.offset, TranscriptRestore.lowestOffset(forHeight: frame.height))
+        let wanted = TranscriptRestore.place(saved: hold.offset, savedHeight: hold.height, height: frame.height)
         let y = frame.minY - (collectionView.contentOffset.y + collectionView.adjustedContentInset.top)
         if abs(y - wanted) > ChatFollowRule.settled { collectionView.contentOffset.y += y - wanted }
     }

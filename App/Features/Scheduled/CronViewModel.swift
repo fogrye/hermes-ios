@@ -44,8 +44,9 @@ final class CronViewModel {
     /// The history refreshes and run watchers in flight (`stop()` cancels them).
     @ObservationIgnored private var historyTasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var runWatchers: [String: Task<Void, Never>] = [:]
-    /// The jobs the last launch listed, read once when the model is made: the loading state draws these, so the answer
-    /// replaces them in place. Empty on a first launch with this server.
+    /// The jobs the last launch listed, read once when the model is made. They are the list's jobs until the server answers
+    /// (stale-while-revalidate: drawn live in the first frame, also when the server is unreachable). Empty on a first
+    /// launch with this server.
     @ObservationIgnored let lastLaunchJobs: [CronJob]
     @ObservationIgnored private let snapshot: ListSnapshotPersistence<[CronRowSnapshot]>?
     /// What `snapshot` holds now, so only a change is written.
@@ -81,6 +82,7 @@ final class CronViewModel {
         self.snapshot = snapshot
         writtenRows = snapshot?.load() ?? []
         lastLaunchJobs = writtenRows.map(\.job)
+        jobs = lastLaunchJobs
         undoWindow = UndoWindow(duration: configuration.undoWindow, sleep: sleep)
         live = LiveRefresh(
             gateway: gateway,
@@ -95,9 +97,10 @@ final class CronViewModel {
 
     var sections: [CronJobSection] { CronJobList.sections(jobs) }
 
-    /// The sections of the loading state: the last launch's jobs, or sample jobs on a first launch with this server.
+    /// The sections of the loading state (only drawn while the avatars wait): the jobs on hand, or sample jobs on a first
+    /// launch with this server.
     func placeholderSections(now: Date) -> [CronJobSection] {
-        CronJobList.sections(lastLaunchJobs.isEmpty ? CronPlaceholder.samples(now: now) : lastLaunchJobs)
+        CronJobList.sections(jobs.isEmpty ? CronPlaceholder.samples(now: now) : jobs)
     }
 
     func job(id: String) -> CronJob? { jobs.first { $0.id == id } }

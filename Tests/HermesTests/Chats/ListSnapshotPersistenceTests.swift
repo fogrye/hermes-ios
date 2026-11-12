@@ -205,28 +205,40 @@ struct ListSnapshotPersistenceTests {
         return (model, dashboard)
     }
 
-    @Test func chatsKeepsTheFirstThirtyRowsPinnedFirstAndTheNextLaunchStartsFromThem() async throws {
+    @Test func chatsKeepsTheFirstFiftyRowsPinnedFirstAndTheNextLaunchStartsFromThem() async throws {
         let directory = makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = ListSnapshotPersistence<[SessionSummary]>(name: "Chats", server: server, directory: directory)
-        // 45 sessions, newest first; the two pinned ones are the oldest.
-        let sessions = (0..<43).map { makeSession("s\($0)", hoursAgo: Double($0) + 1) }
+        // 65 sessions, newest first; the two pinned ones are the oldest.
+        let sessions = (0..<63).map { makeSession("s\($0)", hoursAgo: Double($0) + 1) }
             + [makeSession("pin-1", pinned: true, hoursAgo: 900), makeSession("pin-2", pinned: true, hoursAgo: 901)]
         let (model, _) = chatModel(sessions, snapshot: store)
         #expect(model.lastLaunchRows.isEmpty, "a first launch with this server")
+        #expect(!model.hasRows)
 
         await model.loadIfNeeded()
         await store.cache.settled()
 
         let saved = try #require(store.load())
         #expect(saved.count == ChatListViewModel.snapshotLimit)
-        #expect(ChatListViewModel.snapshotLimit == 30)
+        #expect(ChatListViewModel.snapshotLimit == 50)
         #expect(saved.prefix(2).map(\.id) == ["pin-1", "pin-2"], "pinned rows first, as the list shows them")
-        #expect(saved.dropFirst(2).map(\.id) == (0..<28).map { "s\($0)" }, "then the newest, in the list's order")
+        #expect(saved.dropFirst(2).map(\.id) == (0..<48).map { "s\($0)" }, "then the newest, in the list's order")
 
-        // The next launch.
-        let (relaunched, _) = chatModel([], snapshot: store)
+        // The next launch: the saved rows are the list's rows before any answer, and an unreachable server leaves them.
+        let (relaunched, dashboard) = chatModel([], snapshot: store)
         #expect(relaunched.lastLaunchRows == saved)
+        #expect(relaunched.hasRows, "the first frame draws the real rows")
+        #expect(Set(relaunched.sessions.map(\.id)) == Set(saved.map(\.id)))
+        dashboard.update { $0.sessionsResult = .failure(URLError(.notConnectedToInternet)) }
+        await relaunched.loadIfNeeded()
+        #expect(relaunched.loadState == .loaded, "no full-screen failure while rows are on hand")
+        #expect(relaunched.hasRows)
+        #expect(Set(relaunched.sessions.map(\.id)) == Set(saved.map(\.id)))
+        // The server answers: the rows reconcile with what it says.
+        dashboard.update { $0.sessionsResult = .success(SessionPage(sessions: [makeSession("new")], total: 1)) }
+        await relaunched.revalidate()
+        #expect(relaunched.sessions.map(\.id) == ["new"])
         // Another server starts from nothing.
         let (stranger, _) = chatModel(
             [], snapshot: ListSnapshotPersistence<[SessionSummary]>(name: "Chats", server: "https://other.example", directory: directory)
@@ -278,6 +290,7 @@ struct ListSnapshotPersistenceTests {
         )
         #expect(relaunched.lastLaunchJobs.map(\.id) == jobs.map(\.id))
         #expect(relaunched.lastLaunchJobs.map(\.enabled) == jobs.map(\.enabled))
+        #expect(relaunched.jobs.map(\.id) == jobs.map(\.id), "the list's jobs before any answer, live")
         let strangerStore = ListSnapshotPersistence<[CronRowSnapshot]>(name: "Schedules", server: "https://other.example", directory: directory)
         let stranger = CronViewModel(
             cron: FakeCron(), gateway: FakeGateway(), sleep: ManualSleeper().sleep, now: { testNow }, snapshot: strangerStore

@@ -18,8 +18,8 @@ final class BotsViewModel {
     /// How each agent looked when the last launch saw it, by name: what rows draw until the list has loaded, so the first
     /// frame already shows the final avatar. Seeded once, synchronously, when the model is created.
     private(set) var cachedLooks: [String: AgentLookSnapshot] = [:]
-    /// The agents as the last launch's Bots list drew them (texts, order, filing), read with the roster: the loading state
-    /// draws these rows. Empty on a first launch with this server.
+    /// The agents as the last launch's Bots list drew them (texts, order, filing), read with the roster: `bots` starts as
+    /// these, so the list draws live rows in the first frame (also offline). Empty on a first launch with this server.
     @ObservationIgnored private(set) var lastLaunchBots: [BotProfile] = []
     /// The agent list has loaded in this launch: from here on an agent that is not in it is unknown, not "not loaded yet".
     private(set) var hasLoadedRoster = false
@@ -114,6 +114,7 @@ final class BotsViewModel {
         writtenRoster = stored.roster
         cachedLooks = Dictionary(stored.roster.agents.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
         lastLaunchBots = (stored.roster.rows ?? []).map { $0.profile(look: cachedLooks[$0.name]) }
+        bots = lastLaunchBots
         faceRasters = Set(stored.roster.faceRasters)
         for (name, photo) in stored.roster.photos {
             guard let data = stored.photoData[name], let image = UIImage(data: data) else { continue }
@@ -127,12 +128,13 @@ final class BotsViewModel {
     /// How an agent looks: from the loaded list, or from what the last launch saw until the list has loaded. A `nil` scope is
     /// the default agent; a `nil` result means nobody knows the agent (never seen, or deleted).
     func lookSnapshot(forProfile scope: String?) -> AgentLookSnapshot? {
+        // Until the list has loaded, the seeded rows (`bots`) carry only what a row draws; the look is the cached one.
         if let scope {
-            if let bot = bots.first(where: { $0.name == scope }) { return AgentLookSnapshot(bot) }
-            return hasLoadedRoster ? nil : cachedLooks[scope]
+            if !hasLoadedRoster, let cached = cachedLooks[scope] { return cached }
+            return bots.first(where: { $0.name == scope }).map(AgentLookSnapshot.init)
         }
-        if let bot = bots.first(where: \.isDefault) { return AgentLookSnapshot(bot) }
-        return hasLoadedRoster ? nil : cachedLooks.values.first(where: \.isDefault)
+        if !hasLoadedRoster, let cached = cachedLooks.values.first(where: \.isDefault) { return cached }
+        return bots.first(where: \.isDefault).map(AgentLookSnapshot.init)
     }
 
     /// Whether rows of these agents (`nil`: the default agent) can draw their final avatars now. A cold start with
@@ -178,11 +180,10 @@ final class BotsViewModel {
 
     // MARK: Loading state
 
-    /// The agents the loading state draws: the loaded ones while their pictures are still on their way, else the last
-    /// launch's, else sample rows (a first launch with this server).
+    /// The agents the loading state draws (only while pictures are on their way): the agents on hand, else sample rows (a
+    /// first launch with this server).
     func placeholderBots(now: Date) -> [BotProfile] {
-        if !bots.isEmpty { return bots }
-        return lastLaunchBots.isEmpty ? BotsPlaceholder.samples(now: now) : lastLaunchBots
+        bots.isEmpty ? BotsPlaceholder.samples(now: now) : bots
     }
 
     /// The headings of the loading state, as `blocks` lays out `placeholderBots`.

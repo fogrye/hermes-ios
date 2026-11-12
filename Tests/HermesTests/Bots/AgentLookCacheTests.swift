@@ -74,7 +74,7 @@ struct AgentLookCacheTests {
         await loaded(first)
 
         let (second, gateway) = makeModel(roster(), directory: directory)
-        #expect(second.bots.isEmpty && second.loadState == .idle, "nothing is faked: the list is still to load")
+        #expect(second.bots.map(\.name) == first.bots.map(\.name) && second.loadState == .idle, "last launch's rows, list still to load")
         #expect(!second.hasLoadedRoster)
         for name in ["drop", "emoji", "face", "photo", nil] {
             #expect(second.avatarBadge(forProfile: name) == first.avatarBadge(forProfile: name), "\(name ?? "default") is final at once")

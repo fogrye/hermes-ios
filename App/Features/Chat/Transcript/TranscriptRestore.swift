@@ -17,7 +17,9 @@ nonisolated enum TranscriptRestore {
         var index = min(first, ids.count - 1)
         while index >= 0, anchors.count < TranscriptPosition.depth {
             let id = ids[index]
-            if isStable(id), let frame = frame(id) { anchors.append(.init(id: id, offset: Double(frame.minY - visibleTop))) }
+            if isStable(id), let frame = frame(id) {
+                anchors.append(.init(id: id, offset: Double(frame.minY - visibleTop), height: Double(frame.height)))
+            }
             index -= 1
         }
         return anchors
@@ -29,6 +31,14 @@ nonisolated enum TranscriptRestore {
         -(height - min(height, minimumVisible))
     }
 
+    /// Where the row's top goes: where the reader saw it (`saved`), unless the row is shorter now than it was (`savedHeight`;
+    /// unknown counts as shorter): then at least `minimumVisible` of it stays on screen. A row that kept its height (or grew)
+    /// returns exactly the saved place, also when only a sliver of it was on screen.
+    static func place(saved: CGFloat, savedHeight: CGFloat?, height: CGFloat) -> CGFloat {
+        let shrank = savedHeight.map { height < $0 - 0.5 } ?? true
+        return shrank ? max(saved, lowestOffset(forHeight: height)) : saved
+    }
+
     /// Where the view goes: the row it lands on, where that row's top is relative to the top of the screen (`offset`, after the
     /// adjustment for a row that got shorter; `saved` as it was remembered) and the content offset that puts it there.
     struct Target: Equatable {
@@ -36,6 +46,8 @@ nonisolated enum TranscriptRestore {
         var offset: CGFloat
         var saved: CGFloat
         var contentOffset: CGFloat
+        /// The row's height when its place was saved (`nil` for a place saved before heights were kept).
+        var height: CGFloat?
     }
 
     /// The place the first remembered row that is still there goes back to (`topInset` below the top of the view). `nil` when
@@ -44,8 +56,11 @@ nonisolated enum TranscriptRestore {
         for anchor in position.anchors {
             guard let frame = frame(anchor.id) else { continue }
             let saved = CGFloat(anchor.offset)
-            let offset = max(saved, lowestOffset(forHeight: frame.height))
-            return Target(id: anchor.id, offset: offset, saved: saved, contentOffset: frame.minY - offset - topInset)
+            let savedHeight = anchor.height.map { CGFloat($0) }
+            let offset = place(saved: saved, savedHeight: savedHeight, height: frame.height)
+            return Target(
+                id: anchor.id, offset: offset, saved: saved, contentOffset: frame.minY - offset - topInset, height: savedHeight
+            )
         }
         return nil
     }

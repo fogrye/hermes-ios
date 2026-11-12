@@ -44,6 +44,14 @@ struct ChatTranscriptView: View {
         // bar and the composer stay put. A chat that opens from the cache never shows a skeleton.
         Group {
             switch model.phase {
+            case _ where rows.isEmpty && model.isUnavailableOffline:
+                ContentUnavailableView {
+                    Label("Not available offline", systemImage: "wifi.slash")
+                } description: {
+                    Text("This chat isn't saved on this device. It opens when Hermes is reachable again.")
+                }
+                .accessibilityIdentifier("chat.offline")
+                .transition(.opacity)
             case .failed(let message) where rows.isEmpty:
                 ContentUnavailableView {
                     Label("Couldn't open chat", systemImage: "exclamationmark.triangle")
@@ -66,6 +74,7 @@ struct ChatTranscriptView: View {
 
     private func contentKind(_ rows: [ChatRow]) -> Int {
         switch model.phase {
+        case _ where rows.isEmpty && model.isUnavailableOffline: 3
         case .failed where rows.isEmpty: 1
         case .loading where rows.isEmpty: 0
         default: 2

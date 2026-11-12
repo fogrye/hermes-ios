@@ -81,14 +81,15 @@ final class ChatListViewModel {
     @ObservationIgnored private var overlays: [Overlay] = []
     /// Called with the displayed sessions after every successful first-page fetch (feeds the transcript prefetch).
     @ObservationIgnored var onSessionsLoaded: (([SessionSummary]) -> Void)?
-    /// The first rows the last launch listed (server pin flags), read once when the model is made: the loading state draws
-    /// these, so the answer replaces them in place. Empty on a first launch with this server.
+    /// The first rows the last launch listed (server pin flags), read once when the model is made. They are the list's
+    /// rows until the server answers (stale-while-revalidate: drawn live in the first frame, also when the server is
+    /// unreachable), and the answer replaces them in place. Empty on a first launch with this server.
     @ObservationIgnored let lastLaunchRows: [SessionSummary]
     @ObservationIgnored private let snapshot: ListSnapshotPersistence<[SessionSummary]>?
     /// What `snapshot` holds now, so only a change is written.
     @ObservationIgnored private var writtenRows: [SessionSummary]
-    /// How many rows the snapshot keeps: more than a screen at the smallest text size.
-    nonisolated static let snapshotLimit = 30
+    /// How many rows the snapshot keeps: every chat the saved-chats cache can hold (50 plus the pinned ones).
+    nonisolated static let snapshotLimit = 50
 
     /// An optimistic change. Incoming server data is passed through every overlay so a fetch that raced the request
     /// cannot resurrect a deleted row or revert a just-made edit. After the request succeeds the overlay stays until
@@ -116,6 +117,7 @@ final class ChatListViewModel {
     ) {
         self.snapshot = snapshot
         lastLaunchRows = snapshot?.load() ?? []
+        loadedRows = lastLaunchRows
         writtenRows = lastLaunchRows
         self.dashboard = dashboard
         self.configuration = configuration
@@ -161,11 +163,11 @@ final class ChatListViewModel {
         DateGrouping.group(pins.ordered(visibleSessions), now: date, calendar: calendar)
     }
 
-    /// The rows of the loading state: the last launch's rows with today's pins, in list order, or sample rows on a first
-    /// launch with this server.
+    /// The rows of the loading state (only drawn while the avatars wait): the rows on hand with today's pins, or sample
+    /// rows on a first launch with this server.
     func placeholderRows(now date: Date) -> [SessionSummary] {
-        if lastLaunchRows.isEmpty { return ChatsPlaceholder.samples(now: date) }
-        return pins.ordered(lastLaunchRows.map(pins.applying(to:)))
+        if loadedRows.isEmpty { return ChatsPlaceholder.samples(now: date) }
+        return pins.ordered(sessions)
     }
 
     /// `rows` (`placeholderRows`) in the list's date sections.

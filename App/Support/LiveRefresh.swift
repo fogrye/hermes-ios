@@ -133,7 +133,8 @@ final class LiveRefresh {
         case .failed:
             await refresh()
         case .loaded:
-            guard let lastLoadedAt, now().timeIntervalSince(lastLoadedAt) >= staleAfter else { return }
+            // Rows kept from the last launch (a failed first fetch leaves them as `.loaded`) have never been fetched.
+            if let lastLoadedAt, now().timeIntervalSince(lastLoadedAt) < staleAfter { return }
             await fetch?(false)
         }
     }

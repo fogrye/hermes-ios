@@ -133,8 +133,10 @@ struct TranscriptPositionTests {
     private static func rows(_ range: Range<Int>) -> [TranscriptCellItem] { range.map(row) }
 
     /// A host whose reader has scrolled to the middle, and where it was: the position the screen would have saved.
-    private func leaveInTheMiddle(count: Int = 200, scroll: CGFloat = -3000) async throws -> TranscriptPosition {
-        let host = try Host(items: Self.rows(0..<count), stable: ChatViewModel.isStablePositionID)
+    private func leaveInTheMiddle(
+        count: Int = 200, scroll: CGFloat = -3000, bottomInset: CGFloat? = nil
+    ) async throws -> TranscriptPosition {
+        let host = try Host(items: Self.rows(0..<count), bottomInset: bottomInset, stable: ChatViewModel.isStablePositionID)
         await host.settle()
         host.drag(by: scroll)
         await host.settle()
@@ -211,6 +213,12 @@ struct TranscriptPositionTests {
         let shrunk = TranscriptPosition(anchors: [.init(id: "b", offset: -300)], lastID: nil)
         let kept = try #require(TranscriptRestore.target(for: shrunk, topInset: 0, frame: { frames[$0] }))
         #expect(kept.offset == -(80 - TranscriptRestore.minimumVisible) && kept.contentOffset == 1_000 + (80 - TranscriptRestore.minimumVisible))
+        // The row has the height it was saved with: it goes back exactly where it was, though only a sliver of it showed.
+        let sliver = TranscriptPosition(anchors: [.init(id: "b", offset: -70, height: 80)], lastID: nil)
+        #expect(try #require(TranscriptRestore.target(for: sliver, topInset: 0, frame: { frames[$0] })).offset == -70)
+        // It is shorter now than it was (saved at 120): the rule for a shrunk row applies.
+        let taller = TranscriptPosition(anchors: [.init(id: "b", offset: -70, height: 120)], lastID: nil)
+        #expect(try #require(TranscriptRestore.target(for: taller, topInset: 0, frame: { frames[$0] })).offset == -(80 - TranscriptRestore.minimumVisible))
         #expect(TranscriptRestore.target(for: TranscriptPosition(anchors: [.init(id: "x", offset: 0)], lastID: nil), topInset: 0, frame: { frames[$0] }) == nil)
     }
 
@@ -261,6 +269,48 @@ struct TranscriptPositionTests {
             #expect(!host.state.isFollowing)
         }
         host.close()
+    }
+
+    @Test("a place saved with the keyboard up opens exactly right with the keyboard up or down")
+    func savedWithTheKeyboardUp() async throws {
+        let position = try await leaveInTheMiddle(bottomInset: 134 + 300)
+        let anchor = try #require(position.anchors.first)
+        for bottom: CGFloat in [134, 134 + 300] {
+            let host = try Host(items: Self.rows(0..<200), restore: position, bottomInset: bottom, stable: ChatViewModel.isStablePositionID)
+            host.window?.layoutIfNeeded()
+            let first = try #require(host.screenY(anchor.id))
+            #expect(abs(first - anchor.offset) < 0.01, "the first frame has the row \(first - anchor.offset) pt off (inset \(bottom))")
+            await host.settle()
+            let settled = try #require(host.screenY(anchor.id))
+            #expect(abs(settled - anchor.offset) < 0.01, "settled \(settled - anchor.offset) pt off (inset \(bottom))")
+            host.close()
+        }
+    }
+
+    @Test("the keyboard rising or falling while the chat opens never moves the restored row")
+    func keyboardDuringTheOpening() async throws {
+        let position = try await leaveInTheMiddle()
+        let anchor = try #require(position.anchors.first)
+        let steps: [(from: CGFloat, to: [CGFloat])] = [
+            (134, [134 + 120, 134 + 300]),  // rises in steps while the rows are measured
+            (134 + 300, [134 + 180, 134]),  // falls in steps
+        ]
+        for step in steps {
+            let host = try Host(items: Self.rows(0..<200), restore: position, bottomInset: step.from, stable: ChatViewModel.isStablePositionID)
+            var worst: CGFloat = 0
+            for bottom in step.to {
+                host.input.insets.bottom = bottom
+                host.push()
+                try? await Task.sleep(for: .milliseconds(25))
+                host.window?.layoutIfNeeded()
+                worst = max(worst, abs((host.screenY(anchor.id) ?? .infinity) - anchor.offset))
+            }
+            await host.settle()
+            worst = max(worst, abs((host.screenY(anchor.id) ?? .infinity) - anchor.offset))
+            #expect(worst < 0.01, "the row moved \(worst) pt while the keyboard moved (from \(step.from))")
+            #expect(!host.state.isFollowing)
+            host.close()
+        }
     }
 
     @Test("a type size that changed since the place was saved still lands on the same row at the same place")
@@ -323,7 +373,8 @@ struct TranscriptPositionTests {
         let host = try Host(items: remaining, restore: position, stable: ChatViewModel.isStablePositionID)
         await host.settle()
         let height = try #require(host.controller.layout.frame(of: nearest.id)).height
-        let expected = max(CGFloat(nearest.offset), -(height - TranscriptRestore.minimumVisible))
+        let expected = TranscriptRestore.place(saved: CGFloat(nearest.offset), savedHeight: nearest.height.map { CGFloat($0) }, height: height)
+        // A row far above the screen is only estimated here, so the rule for a row that got shorter may apply to it.
         #expect(abs(try #require(host.screenY(nearest.id)) - expected) < 1, "the nearest earlier row is at y=\(host.screenY(nearest.id) ?? 0), expected \(expected) (saved \(nearest.offset), height \(height))")
         #expect(!host.state.isFollowing)
         host.close()
