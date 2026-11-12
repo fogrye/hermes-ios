@@ -16,7 +16,7 @@ extension ChatViewModel {
     /// link. The artifacts of the chat come from the cached derivation (off the main actor the first time), so the page is
     /// complete in its first frame. `opening`: the attachment that was tapped; its thumbnail carries a spinner until the viewer
     /// is up (the derivation of a long chat takes a moment).
-    func openFile(_ reference: ArtifactReference, source itemID: String?, opening: String? = nil) {
+    func openFile(_ reference: ArtifactReference, source itemID: String?, opening: String? = nil, isPreview: Bool = false) {
         guard controls.fileViewer == nil else { return }
         if let opening { images.opening.begin(opening) }
         Task { [weak self] in
@@ -29,7 +29,7 @@ extension ChatViewModel {
                 controls.notice = "Can't open \(FilePaths.name(of: reference.raw))."
                 return
             }
-            controls.fileViewer = FileViewerRequest(link: link, local: nil)
+            controls.fileViewer = FileViewerRequest(link: link, local: nil, isPreview: isPreview)
         }
     }
 

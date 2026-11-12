@@ -161,7 +161,10 @@ struct ChatView: View {
                 }
             },
             openAttachment: { [weak model] attachment, source in model?.openFile(attachment: attachment, source: source) },
-            openMedia: { [weak model] path, source in model?.openFile(ArtifactReference(kind: .media, raw: path), source: source) }
+            openMedia: { [weak model] path, source in model?.openFile(ArtifactReference(kind: .media, raw: path), source: source) },
+            openPreview: { [weak model] path, source in
+                model?.openFile(ArtifactReference(kind: .media, raw: path), source: source, isPreview: true)
+            }
         )
     }
 

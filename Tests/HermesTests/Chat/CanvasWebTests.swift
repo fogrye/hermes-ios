@@ -86,6 +86,52 @@ struct CanvasWebTests {
         #expect(weakMarker == nil, "the closures outlive the view")
     }
 
+    // MARK: Theme
+
+    /// What a `::preview` page computes from the theme: its tokens, font, background and colour scheme.
+    private func computedTheme(_ controller: CanvasWebController) async throws -> String {
+        let script = """
+        (function () {
+          var root = getComputedStyle(document.documentElement);
+          var body = getComputedStyle(document.body);
+          var names = ['--foreground', '--muted-foreground', '--accent', '--border', '--card'];
+          var tokens = names.map(function (n) { return n + '=' + root.getPropertyValue(n).trim(); });
+          return tokens.join(';') + ';font=' + body.fontFamily + ';bg=' + body.backgroundColor + ';scheme=' + root.colorScheme;
+        })()
+        """
+        let result = try await controller.web.evaluateJavaScript(script)
+        return result as? String ?? ""
+    }
+
+    @Test("a ::preview page gets the same tokens, font and colour scheme in the card as in the full-screen viewer")
+    func cardAndViewerShareTheTheme() async throws {
+        let page = "<!doctype html><html><head><style>body{font-family:inherit;color:var(--foreground)}</style></head><body>x</body></html>"
+        #expect(
+            CanvasPageView.html(source: page, kind: .html, themed: true) == HTMLSandbox.widgetDocument(source: page, kind: .html)
+        )
+        #expect(CanvasPageView.html(source: page, kind: .html, themed: false) == HTMLSandbox.document(source: page, kind: .html))
+
+        let cardController = CanvasWebController()
+        let viewerController = CanvasWebController()
+        let card = try host(
+            CanvasPageView(source: page, kind: .html, controller: cardController, interactive: false, themed: true)
+        )
+        let viewer = try host(
+            CanvasPageView(source: page, kind: .html, controller: viewerController, interactive: true, underneath: .bottom, themed: true)
+        )
+        await settle(1200)
+        let cardTheme = try await computedTheme(cardController)
+        let viewerTheme = try await computedTheme(viewerController)
+        #expect(cardTheme.contains("--accent=#007aff") || cardTheme.contains("--accent=#0a84ff"), "\(cardTheme)")
+        #expect(cardTheme.contains("bg=rgba(0, 0, 0, 0)"), "transparent page: \(cardTheme)")
+        #expect(cardTheme.contains("scheme=light dark"), "\(cardTheme)")
+        #expect(cardTheme == viewerTheme, "card \(cardTheme) / viewer \(viewerTheme)")
+        close(card)
+        close(viewer)
+        cardController.tearDown()
+        viewerController.tearDown()
+    }
+
     // MARK: Links
 
     private final class Opened {

@@ -87,7 +87,7 @@ struct CanvasCard: View {
             pageArea
                 .frame(height: boxHeight)
                 .frame(maxWidth: .infinity)
-                .background(hasNoPage ? Color.clear : Color.white)
+                .background(hasNoPage ? Color.clear : pageBackground)
                 .clipped()
                 .overlay(alignment: .top) { Rectangle().fill(Color.primary.opacity(0.1)).frame(height: 0.5) }
         }
@@ -108,6 +108,16 @@ struct CanvasCard: View {
         .fullScreenCover(item: $presented) { document in
             CanvasViewer(document: document, initialIndex: document.index(ofSource: source))
         }
+        #endif
+    }
+
+    /// What the page sits on: white for a page of a reply (it is shown in light), the system background for a hosted widget
+    /// page, which follows the appearance like the viewer that opens it.
+    private var pageBackground: Color {
+        #if canImport(UIKit)
+        hosted != nil ? Color(uiColor: .systemBackground) : Color.white
+        #else
+        Color.white
         #endif
     }
 

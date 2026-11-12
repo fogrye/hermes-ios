@@ -25,14 +25,18 @@ public enum HTMLSandbox {
     /// The complete page for `source`: SVG is placed on a white page, a fragment of HTML gets a document around it,
     /// a whole document is left as written (with a viewport added when it has none).
     public static func document(source: String, kind: Kind) -> String {
+        document(source: source, kind: kind, viewport: viewport)
+    }
+
+    private static func document(source: String, kind: Kind, viewport: String) -> String {
         switch kind {
         case .svg:
-            return skeleton(head: svgStyle, body: source)
+            return skeleton(head: svgStyle, body: source, viewport: viewport)
         case .html:
             let lower = source.lowercased()
             let headRange = lower.range(of: "<head[\\s>]", options: .regularExpression)
             let isDocument = lower.contains("<html") || lower.contains("<!doctype") || headRange != nil
-            guard isDocument else { return skeleton(head: fragmentStyle, body: source) }
+            guard isDocument else { return skeleton(head: fragmentStyle, body: source, viewport: viewport) }
             guard !lower.contains("name=\"viewport\""), !lower.contains("name='viewport'"), let head = headRange,
                   let close = lower[head.lowerBound...].firstIndex(of: ">") else { return source }
             // The same offsets index `source` (lowercasing keeps ASCII markup in place) unless non-ASCII case mapping
@@ -47,12 +51,13 @@ public enum HTMLSandbox {
 
     /// `document(source:kind:)` for a page that a reply draws in place (`::preview`), with the theme Hermes Desktop hands such
     /// a widget (`themePrelude` in `inline-preview-directive.tsx`): the tokens `--foreground`, `--muted-foreground`,
-    /// `--accent`, `--border` and `--card`, the system font, no margin and a transparent background. They come first in the
-    /// head, so the page's own styles override every one of them, and a standalone page keeps its own design. The page is
-    /// shown on white, so the light values.
+    /// `--accent`, `--border` and `--card`, the app's colour scheme, the system font, no margin and a transparent background.
+    /// They come first in the head, so the page's own styles override every one of them, and a standalone page keeps its
+    /// design. The card in the reply and the full-screen viewer both load this document (`widgetThemeStyle` is the one
+    /// source), on the system background: light values in light appearance, dark values in dark.
     public static func widgetDocument(source: String, kind: Kind) -> String {
-        let page = document(source: source, kind: kind)
-        guard kind == .html else { return page }
+        guard kind == .html else { return document(source: source, kind: kind) }
+        let page = document(source: source, kind: kind, viewport: widgetViewport)
         let lower = page.lowercased()
         // The same offsets index `page` unless non-ASCII case mapping changed lengths: then leave the document alone.
         guard lower.count == page.count else { return page }
@@ -64,9 +69,9 @@ public enum HTMLSandbox {
             result.insert(contentsOf: text, at: result.index(result.startIndex, offsetBy: offset))
             return result
         }
-        return insert(widgetTheme, afterTagMatching: "<head[\\s>]")
-            ?? insert("<head>\(widgetTheme)</head>", afterTagMatching: "<html[\\s>]")
-            ?? widgetTheme + page
+        return insert(widgetThemeStyle, afterTagMatching: "<head[\\s>]")
+            ?? insert("<head>\(widgetThemeStyle)</head>", afterTagMatching: "<html[\\s>]")
+            ?? widgetThemeStyle + page
     }
 
     /// The `Content-Security-Policy` the page is served with.
@@ -111,6 +116,20 @@ public enum HTMLSandbox {
 
     private static let viewport = #"<meta name="viewport" content="width=device-width, initial-scale=1">"#
 
+    /// A widget page opens fitted to the width: a page whose content is wider than the screen (a fixed 1060-wide chart) is
+    /// scaled down to fit when it has loaded, before it is first drawn, and pinch zooms in from there; a page that fits (every
+    /// responsive one) keeps scale 1. WebKit does not shrink a page that has a `width=device-width` viewport by itself.
+    /// The script only touches the tag it comes with, so a page that has its own viewport is left alone.
+    private static let widgetViewport = """
+    <meta name="viewport" content="width=device-width, initial-scale=1" data-hermes-fit>
+    <script>document.addEventListener('DOMContentLoaded', function () { \
+    var tag = document.querySelector('meta[data-hermes-fit]'); \
+    var wide = Math.max(document.documentElement.scrollWidth, document.body ? document.body.scrollWidth : 0); \
+    if (tag && wide > window.innerWidth + 1) { \
+    var scale = (window.innerWidth / wide).toFixed(3); \
+    tag.content = 'width=device-width, initial-scale=' + scale + ', minimum-scale=' + scale; } });</script>
+    """
+
     private static let svgStyle = """
     <style>
     html, body { margin: 0; padding: 0; background: #fff; }
@@ -127,16 +146,20 @@ public enum HTMLSandbox {
     </style>
     """
 
-    private static let widgetTheme = """
+    /// The theme of a widget page: the one stylesheet the card and the viewer share. Light values by default, the dark set
+    /// under `prefers-color-scheme: dark` (the web view follows the app's appearance for a widget page).
+    public static let widgetThemeStyle = """
     <style>
-    :root { color-scheme: light; --foreground: #1c1c1e; --muted-foreground: #6c6c70; --accent: #007aff; \
+    :root { color-scheme: light dark; --foreground: #1c1c1e; --muted-foreground: #6c6c70; --accent: #007aff; \
     --border: #d8d8dc; --card: #f4f4f6; }
+    @media (prefers-color-scheme: dark) { :root { --foreground: #f2f2f7; --muted-foreground: #98989f; --accent: #0a84ff; \
+    --border: #38383a; --card: #1c1c1e; } }
     html, body { margin: 0; padding: 0; background: transparent; color: var(--foreground); \
     font-family: -apple-system, system-ui, sans-serif; }
     </style>
     """
 
-    private static func skeleton(head: String, body: String) -> String {
+    private static func skeleton(head: String, body: String, viewport: String) -> String {
         """
         <!doctype html>
         <html>

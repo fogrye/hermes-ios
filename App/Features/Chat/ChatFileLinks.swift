@@ -17,6 +17,8 @@ struct ChatFileLinker: Equatable {
     let openAttachment: @MainActor (MessageAttachment, _ source: String) -> Void
     /// A file a reply delivers with a `MEDIA:` tag.
     let openMedia: @MainActor (_ path: String, _ source: String?) -> Void
+    /// A page a reply draws with `::preview`, opened in the viewer (themed there as the card is).
+    var openPreview: @MainActor (_ path: String, _ source: String?) -> Void = { _, _ in }
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool { lhs.folder == rhs.folder && lhs.linksPaths == rhs.linksPaths }
 

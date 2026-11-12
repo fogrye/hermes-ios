@@ -79,6 +79,33 @@ struct HTMLSandboxTests {
         #expect(themed.contains("<title>t</title>"))
     }
 
+    @Test("the one theme stylesheet carries both colour sets and the scheme; a widget page is the same document wherever it opens")
+    func widgetThemeSource() {
+        let style = HTMLSandbox.widgetThemeStyle
+        #expect(style.contains("color-scheme: light dark"))
+        #expect(style.contains("prefers-color-scheme: dark"))
+        for token in ["--foreground", "--muted-foreground", "--accent", "--border", "--card"] {
+            #expect(style.components(separatedBy: token + ":").count == 3, "\(token) is set once for light and once for dark")
+        }
+        let page = "<!doctype html><html><head><style>body{color:var(--foreground)}</style></head><body>x</body></html>"
+        let card = HTMLSandbox.widgetDocument(source: page, kind: .html)
+        let viewer = HTMLSandbox.widgetDocument(source: page, kind: .html)
+        #expect(card == viewer)
+        #expect(card.contains(style))
+    }
+
+    @Test("a widget page fits the width of the screen unless it has a viewport of its own")
+    func widgetFitsWidth() {
+        let fitted = HTMLSandbox.widgetDocument(source: "<html><head><title>t</title></head><body>b</body></html>", kind: .html)
+        #expect(fitted.components(separatedBy: "data-hermes-fit>").count == 2, "one viewport tag")
+        #expect(fitted.contains("minimum-scale"))
+        #expect(HTMLSandbox.widgetDocument(source: "<div>hi</div>", kind: .html).contains("data-hermes-fit>"))
+        let own = HTMLSandbox.widgetDocument(
+            source: "<html><head><meta name=\"viewport\" content=\"width=500\"></head><body>b</body></html>", kind: .html
+        )
+        #expect(!own.contains("data-hermes-fit") && own.contains("width=500"), "a page's own viewport is left alone")
+    }
+
     @Test("a widget document without a head, or a fragment, is themed too")
     func widgetThemeShapes() {
         #expect(HTMLSandbox.widgetDocument(source: "<html><body>b</body></html>", kind: .html)

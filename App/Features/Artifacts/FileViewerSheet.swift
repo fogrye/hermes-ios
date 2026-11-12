@@ -1,5 +1,6 @@
 import HermesChat
 import HermesCore
+import HermesMarkdownUI
 import SwiftUI
 
 /// A request to show one file of the chat in the viewer: the artifact page every file link of the chat opens.
@@ -9,6 +10,8 @@ struct FileViewerRequest: Identifiable {
     var link: ArtifactLink
     /// The device's copy of a file that has no host path yet (an attachment just sent).
     var local: URL?
+    /// The file is a page a reply drew with `::preview`: its HTML opens with the card's theme.
+    var isPreview = false
 
     var focus: ArtifactsModel.Focus { .init(artifact: link.artifact, isListed: link.isListed, local: local) }
 }
@@ -97,6 +100,7 @@ struct FileViewerSheet: View {
                 }
             }
         }
+        .environment(\.themesHTMLPage, request.isPreview)
         .toast($toast)
         .task { await model.refresh() }
         .presentationDetents([.large])

@@ -14,9 +14,15 @@ struct CanvasPageView: View {
     /// The edges the page runs under (the bars of the viewer): its start and end are padded clear of them by the web view,
     /// and the notice stays inside the safe area.
     var underneath: Edge.Set = []
-    /// The page is a widget a reply draws in place (`::preview`): it gets the theme Hermes Desktop hands such a page
-    /// (`HTMLSandbox.widgetDocument`).
+    /// The page is a widget a reply draws in place (`::preview`), in the card or opened full screen: it gets the theme Hermes
+    /// Desktop hands such a page (`HTMLSandbox.widgetDocument`), follows the app's appearance and sits on the system
+    /// background, so the viewer looks like the card, bigger.
     var themed = false
+
+    /// The document the web view loads: the card and the viewer both come through here.
+    static func html(source: String, kind: HTMLSandbox.Kind, themed: Bool) -> String {
+        themed ? HTMLSandbox.widgetDocument(source: source, kind: kind) : HTMLSandbox.document(source: source, kind: kind)
+    }
 
     @Environment(\.openURL) private var openURL
     @State private var blocked = 0
@@ -34,12 +40,12 @@ struct CanvasPageView: View {
         ZStack(alignment: .bottom) {
             CanvasWebView(
                 controller: controller,
-                html: themed ? HTMLSandbox.widgetDocument(source: source, kind: kind) : HTMLSandbox.document(source: source, kind: kind),
+                html: Self.html(source: source, kind: kind, themed: themed),
                 allowsNetwork: allows,
-                interactive: interactive, openLink: { open($0) },
+                interactive: interactive, themed: themed, openLink: { open($0) },
                 onBlocked: { count in withAnimation(.easeOut(duration: 0.2)) { setBlocked.wrappedValue = count } }
             )
-            .background(Color.white)
+            .background(themed ? Color(uiColor: .systemBackground) : Color.white)
             .ignoresSafeArea(edges: underneath)
             if blocked > 0, !allows {
                 Button { network.set(true, for: key) } label: {
@@ -66,12 +72,18 @@ struct CanvasPageView: View {
     }
 }
 
+/// Set by the file viewer when the file it shows is a `::preview` page of a reply: the page is themed as the card is.
+public extension EnvironmentValues {
+    @Entry var themesHTMLPage = false
+}
+
 /// A page that fills the space it is given, for places that show a page without the canvas viewer (an html file of the
 /// chat's folder in the Artifacts list): the same web view, key and notice as everywhere, no box of its own height.
 public struct CanvasPageFill: View {
     private let source: String
     private let kind: HTMLSandbox.Kind
     @State private var controller = CanvasWebController()
+    @Environment(\.themesHTMLPage) private var themed
 
     public init(source: String, kind: HTMLSandbox.Kind) {
         self.source = source
@@ -79,7 +91,7 @@ public struct CanvasPageFill: View {
     }
 
     public var body: some View {
-        CanvasPageView(source: source, kind: kind, controller: controller, interactive: true, underneath: .bottom)
+        CanvasPageView(source: source, kind: kind, controller: controller, interactive: true, underneath: .bottom, themed: themed)
             .accessibilityLabel(kind == .svg ? "SVG page" : "HTML page")
     }
 }

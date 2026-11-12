@@ -245,6 +245,8 @@ struct CanvasWebView: UIViewRepresentable {
     let html: String
     let allowsNetwork: Bool
     let interactive: Bool
+    /// A widget page follows the app's appearance; any other page is shown in light, on white.
+    var themed = false
     let openLink: (URL) -> Void
     let onBlocked: (Int) -> Void
 
@@ -259,6 +261,7 @@ struct CanvasWebView: UIViewRepresentable {
 
     func updateUIView(_ web: WKWebView, context: Context) {
         web.scrollView.isScrollEnabled = interactive
+        web.overrideUserInterfaceStyle = themed ? .unspecified : .light
         web.isUserInteractionEnabled = interactive
         controller.isInteractive = interactive
         controller.openLink = openLink

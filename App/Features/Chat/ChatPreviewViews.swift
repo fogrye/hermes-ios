@@ -127,7 +127,7 @@ private struct PreviewPageView: View {
     var body: some View {
         PreviewPageCard(page: HostedPage(
             fileName: FilePaths.name(of: raw), phase: phase, height: pageHeight, open: { [chatFiles, files] in
-                chatFiles?.openMedia(raw, files?.source)
+                chatFiles?.openPreview(raw, files?.source)
             }
         ))
         .accessibilityIdentifier("chat.preview.page")
