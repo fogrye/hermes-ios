@@ -61,10 +61,13 @@ struct MainTabView: View {
                     .agentDestinations(session: session)
                     .navigationDestination(for: RoomRoute.self) { route in
                         if let environment = session.roomsEnvironment {
+                            // The id gives a room that replaces another one at the same stack position (a share for a group
+                            // chat while another one is open) its own view model, as `chatDestinations` does for chats.
                             RoomHost(route: route, environment: environment, session: session) {
                                 if !botsPath.isEmpty { botsPath.removeLast() }
                                 Task { await session.rooms?.refresh() }
                             }
+                            .id(route.roomID)
                         }
                     }
                 }

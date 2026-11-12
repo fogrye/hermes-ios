@@ -1,6 +1,7 @@
 extension AppSession {
     /// A group chat screen model. A share that opened this group chat is handed to it here: its text is in the composer
-    /// from the first frame and its files load as attachments (see `RoomViewModel.prefill`).
+    /// from the first frame and its files load as attachments (see `RoomViewModel.prefill`). The model is also the open
+    /// screen for the room, so a share that arrives while it is on screen goes straight to it (`ShareInbox.attach`).
     func makeRoomViewModel(
         for route: RoomRoute, in environment: RoomsEnvironment, onDisbanded: @escaping @MainActor () -> Void = {}
     ) -> RoomViewModel {
@@ -9,6 +10,7 @@ extension AppSession {
             let inbox = shareInbox
             model.prefill(with: share) { inbox.finish(share.shareID) }
         }
+        shareInbox.attach(model, key: ShareOpening.key(ofRoom: route.roomID))
         return model
     }
 }

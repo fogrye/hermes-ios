@@ -2,8 +2,17 @@ import Foundation
 import HermesCore
 import HermesShare
 
+/// A chat or group chat screen's model that takes a share meant for it as soon as the share is registered (`ShareInbox.attach`).
+@MainActor
+protocol ShareReceiving: AnyObject {
+    /// `finished` runs when the files are read (or failed) so the staged copies can go.
+    func prefill(with share: ShareInbox.Prefill, finished: @escaping @MainActor () -> Void)
+}
+
 /// Takes over what the Share extension left in the App Group. A share is claimed once (a rename out of `Pending`), is
-/// opened as a chat, and its text and files go to that chat's composer the moment the chat screen's model is made.
+/// opened as a chat, and its text and files go to that chat's composer. A chat that is not on screen gets them the moment
+/// its screen's model is made (`take`); a chat that already is on screen gets them at once (`attach`): navigating to a
+/// chat that is open builds no new screen, so nothing would ever call `take` for it.
 @MainActor
 final class ShareInbox {
     /// What a chat's composer starts with.
@@ -20,10 +29,16 @@ final class ShareInbox {
         var autoSend: Bool
     }
 
+    private struct WeakScreen {
+        weak var screen: (any ShareReceiving)?
+    }
+
     private let store: ShareImportStore?
     /// The gateway the signed-in account uses: shares made for another one are not taken over.
     private let serverID: String
     private var prefills: [String: Prefill] = [:]
+    /// The models of the screens that are open, by `ShareOpening.key`. Weak: a screen that is gone takes no share.
+    private var openScreens: [String: WeakScreen] = [:]
     /// Puts back what an earlier launch claimed and never sent; claims wait for it.
     private var recovery: Task<Void, Never>?
     /// `ChatTarget.newChat` instances of shares start high so they never equal the ones `/new` counts up from.
@@ -44,14 +59,26 @@ final class ShareInbox {
         return await Task.detached(priority: .userInitiated) { store.claim(id: id, forServer: serverID) }.value
     }
 
-    /// Remembers what the screen that opens as `opening` starts with; its model takes it (`take`).
+    /// `screen` is the open screen for `key` from now on (the latest one wins): a share registered for it goes to it at once.
+    func attach(_ screen: any ShareReceiving, key: String) {
+        openScreens[key] = WeakScreen(screen: screen)
+    }
+
+    /// Hands a claimed share to the screen that opens as `opening`: the open one when there is one, else it waits for the
+    /// model of the screen about to be made (`take`).
     func register(_ share: ClaimedShare, for opening: ShareOpening) {
         let manifest = share.manifest
-        prefills[opening.key] = Prefill(
+        let prefill = Prefill(
             shareID: manifest.id, text: manifest.text,
             files: manifest.attachments.map { .init(url: share.url(of: $0), filename: $0.filename) },
             autoSend: manifest.autoSend
         )
+        if let screen = openScreens[opening.key]?.screen {
+            screen.prefill(with: prefill) { [weak self] in self?.finish(prefill.shareID) }
+            return
+        }
+        openScreens[opening.key] = nil
+        prefills[opening.key] = prefill
     }
 
     /// The share waiting for this chat, once.
