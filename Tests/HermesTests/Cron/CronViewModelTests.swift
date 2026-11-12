@@ -491,3 +491,51 @@ struct CronViewModelTests {
         #expect(h.cron.calls.contains("cronDeliveryTargets(scout)"))
     }
 }
+
+// The history after Run Now and Cancel; a separate extension keeps the suite under the type-length limit.
+extension CronViewModelTests {
+    /// The answer to the trigger changes the job, which used to start a refresh of the history of its own: it took the newer
+    /// ticket, so `runNow`'s final load was discarded and `runNow` returned while the history still showed the run as
+    /// running (intermittently: whenever that refresh landed after the caller had resumed).
+    @Test func runNowEndsWithOneFetchOfTheHistoryAndTheFinalRun() async {
+        let h = makeHarness([job("a")])
+        await h.model.loadIfNeeded()
+        h.cron.update { $0.runs["a"] = [run("r1", running: true)] }
+        await h.model.loadRuns(for: h.model.jobs[0])
+        #expect(h.model.runHistory(for: "a").runs.first?.status == .running)
+
+        let gate = AsyncGate()
+        h.cron.update { $0.triggerGate = gate }
+        let task = Task { await h.model.runNow(h.model.jobs[0]) }
+        #expect(await eventually { h.model.triggering.contains("a") })
+        let fetches = h.cron.calls(prefix: "cronRuns").count
+        h.cron.update { $0.runs["a"] = [run("r1")] }
+        gate.open()
+        await task.value
+        #expect(h.cron.calls(prefix: "cronRuns").count == fetches + 1, "the job's answer starts no second fetch")
+        #expect(h.model.runHistory(for: "a").runs.first?.status == .completed, "the history is final when runNow returns")
+    }
+
+    @Test func cancelEndsWithOneFetchOfTheHistoryAndTheFinalRun() async {
+        var running = job("a")
+        running.liveExecution = CronExecution(id: "e", status: "running")
+        let h = makeHarness([running])
+        await h.model.loadIfNeeded()
+        h.cron.update { $0.runs["a"] = [run("r1", running: true)] }
+        await h.model.loadRuns(for: h.model.jobs[0])
+        #expect(h.model.runHistory(for: "a").runs.first?.status == .running)
+
+        let fetches = h.cron.calls(prefix: "cronRuns").count
+        let task = Task { await h.model.cancel(h.model.jobs[0]) }
+        #expect(await eventually { h.sleeper.pendingCount == 1 })
+        h.cron.update { state in
+            state.jobs[0].liveExecution = nil
+            state.jobs[0].lastStatusText = "cancelled"
+            state.runs["a"] = [run("r1")]
+        }
+        h.sleeper.releaseAll()
+        await task.value
+        #expect(h.cron.calls(prefix: "cronRuns").count == fetches + 1, "the job's answer starts no second fetch")
+        #expect(h.model.runHistory(for: "a").runs.first?.status == .completed, "the history is final when cancel returns")
+    }
+}

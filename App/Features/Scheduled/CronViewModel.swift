@@ -350,10 +350,15 @@ final class CronViewModel {
         }
     }
 
-    /// A job whose last run, ledger entry or running state changed may have new runs: its loaded history refreshes.
+    /// A job whose last run, ledger entry or running state changed may have new runs: its loaded history refreshes. A job
+    /// whose Run Now or Cancel is open loads its history itself when that ends (and Run Now polls it meanwhile): a refresh of
+    /// ours started in between would take the newer ticket and discard that final load, so the action could return while
+    /// the history still showed the run as it was.
     private func refreshStaleHistories() {
         for (id, history) in runHistories where history.loaded {
-            guard let job = job(id: id), Self.signature(job) != history.signature, historyTasks[id] == nil else { continue }
+            guard let job = job(id: id), Self.signature(job) != history.signature, historyTasks[id] == nil,
+                !triggering.contains(id), !cancelling.contains(id)
+            else { continue }
             historyTasks[id] = Task { [weak self] in
                 await self?.loadRuns(for: id, profile: job.profile)
                 self?.historyTasks[id] = nil
