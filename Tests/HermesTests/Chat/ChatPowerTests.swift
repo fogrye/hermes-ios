@@ -234,14 +234,14 @@ struct ChatPowerFlowTests {
         #expect(Preferences(defaults: defaults).busySend == .deliverNow)
     }
 
-    @Test("Send mid-turn delivers now by default: it steers, and the row says steered")
+    @Test("Send mid-turn delivers now by default: it steers, and the row says steering until the turn takes it")
     func steerSend() async {
         let h = await harness(running: true)
         defer { h.stop() }
         #expect(h.model.isRunning)
         h.model.composer.draft = "mention bananas"
         h.model.send()
-        #expect(await eventually { h.model.transcript.lastUser?.delivery == .steered })
+        #expect(await eventually { h.model.transcript.lastUser?.delivery == .steering })
         #expect(h.gateway.calls.contains("steer(rt-s1,mention bananas)"))
         #expect(h.model.controls.queue.isEmpty)
     }
@@ -323,7 +323,7 @@ struct ChatPowerFlowTests {
         h.model.queueDraft()
         let urgent = h.model.controls.queue[0].id
         h.model.sendQueuedNow(urgent)
-        #expect(await eventually { h.model.transcript.lastUser?.text == "urgent" && h.model.transcript.lastUser?.delivery == .steered })
+        #expect(await eventually { h.model.transcript.lastUser?.text == "urgent" && h.model.transcript.lastUser?.delivery == .steering })
         #expect(h.gateway.calls.contains("steer(rt-s1,urgent)"))
         #expect(h.model.controls.queue.map(\.text) == ["calm"])
 

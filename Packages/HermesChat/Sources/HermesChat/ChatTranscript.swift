@@ -81,19 +81,14 @@ public struct ChatTranscript: Sendable, Equatable {
     /// merge with the local messages is left to do.
     public mutating func replaceHistory(_ history: ProjectedHistory) {
         let projected = history.items
-        var historyUsers: [(text: String, timestamp: Date?)] = projected.compactMap { item in
-            if case let .user(message) = item { return (message.text, message.timestamp) }
-            return nil
-        }
+        var historyUsers = Self.storedUsers(in: projected)
         let skew: TimeInterval = 300
         let local = items.filter { item in
-            guard case let .user(message) = item, message.delivery != .sent else { return false }
+            // A row of the stored history (`row-N`, a steer row too) is not a local message: the new history has the final word.
+            guard case let .user(message) = item, !message.id.hasPrefix("row-"), message.delivery != .sent else { return false }
             guard !message.text.isEmpty, let sentAt = message.timestamp else { return true }
-            let match = historyUsers.firstIndex {
-                $0.text == message.text && ($0.timestamp ?? .distantFuture) >= sentAt.addingTimeInterval(-skew)
-            }
-            guard let match else { return true }
-            historyUsers.remove(at: match)
+            guard let match = Self.storedMatch(of: message, sentAt: sentAt, among: historyUsers, skew: skew) else { return true }
+            if match.consumes { historyUsers.remove(at: match.index) }
             return false
         }
         items = projected + local
@@ -139,9 +134,9 @@ public struct ChatTranscript: Sendable, Equatable {
     /// rule of `replaceHistory`). Only the turn that is running is placed here; anything else missing asks for a reload.
     public mutating func adoptStoredUserMessages(from history: ProjectedHistory, knownRowIDs: Set<Int> = []) -> StoredUserSync {
         let present = Set(items.map(\.id))
-        var local: [(text: String, timestamp: Date?)] = items.compactMap { item in
+        var local: [LocalUser] = items.compactMap { item in
             guard case let .user(message) = item, !message.id.hasPrefix("row-") else { return nil }
-            return (message.text, message.timestamp)
+            return LocalUser(text: message.text, timestamp: message.timestamp, isSteer: message.delivery.isSteer)
         }
         let skew: TimeInterval = 300
         var missing: [UserMessage] = []
@@ -149,11 +144,14 @@ public struct ChatTranscript: Sendable, Equatable {
             guard case let .user(message) = item, !present.contains(message.id) else { continue }
             if let row = Self.rowNumber(of: message.id), knownRowIDs.contains(row) { continue }
             let stored = message.timestamp ?? .distantFuture
-            let matches = { (entry: (text: String, timestamp: Date?)) in
-                entry.text == message.text && stored >= (entry.timestamp ?? .distantPast).addingTimeInterval(-skew)
+            let isSteerRow = message.delivery == .steered
+            let matches = { (entry: LocalUser) in
+                stored >= (entry.timestamp ?? .distantPast).addingTimeInterval(-skew)
+                    && (entry.text == message.text || (isSteerRow && entry.isSteer && SteerMarker.carries(message.text, entry.text)))
             }
             if let match = local.firstIndex(where: matches) {
-                local.remove(at: match)
+                // A steer row carries every steer taken at its boundary: it stays to match the next one.
+                if !isSteerRow || local[match].text == message.text { local.remove(at: match) }
                 continue
             }
             missing.append(message)
@@ -172,6 +170,93 @@ public struct ChatTranscript: Sendable, Equatable {
 
     private static func rowNumber(of itemID: String) -> Int? {
         itemID.hasPrefix("row-") ? Int(itemID.dropFirst(4)) : nil
+    }
+
+    /// A local user message as the matching against stored rows sees it.
+    private struct LocalUser {
+        var text: String
+        var timestamp: Date?
+        var isSteer: Bool
+    }
+
+    /// The user rows of a stored history, for matching local messages against: text, time, and whether it is a steer row (which
+    /// carries every steer taken at its boundary, joined by newlines).
+    private static func storedUsers(in items: [TranscriptItem]) -> [(text: String, timestamp: Date?, isSteer: Bool)] {
+        items.compactMap { item in
+            guard case let .user(message) = item else { return nil }
+            return (message.text, message.timestamp, message.delivery == .steered)
+        }
+    }
+
+    /// The stored row a local message became: the same text, not older than the message minus a clock-skew allowance. A steer
+    /// also matches the steer row that carries its text among others (that row stays for the next steer: `consumes` is false).
+    private static func storedMatch(
+        of message: UserMessage, sentAt: Date, among stored: [(text: String, timestamp: Date?, isSteer: Bool)], skew: TimeInterval
+    ) -> (index: Int, consumes: Bool)? {
+        let earliest = sentAt.addingTimeInterval(-skew)
+        for (index, row) in stored.enumerated() where (row.timestamp ?? .distantFuture) >= earliest {
+            if row.text == message.text { return (index, true) }
+            if message.delivery.isSteer, row.isSteer, SteerMarker.carries(row.text, message.text) { return (index, false) }
+        }
+        return nil
+    }
+
+    // MARK: - Steers
+
+    /// A steer that the stored rows show as taken in, and the stored row that holds it.
+    public struct SteerSettlement: Equatable, Sendable {
+        public var localID: String
+        public var storedID: String
+    }
+
+    /// The gateway sends no event when a running turn takes a steer in; it stores the text as a steer row at that moment.
+    /// So a `.steering` message becomes `.steered` once the stored rows hold a steer row that carries its text and that the
+    /// transcript does not show yet. Returns what was settled (the caller keeps the rows' views and row ids).
+    @discardableResult
+    public mutating func settleSteers(from history: ProjectedHistory) -> [SteerSettlement] {
+        let present = Set(items.map(\.id))
+        let stored = history.items.compactMap { item -> UserMessage? in
+            guard case let .user(message) = item, message.delivery == .steered, !present.contains(message.id) else { return nil }
+            return message
+        }
+        guard !stored.isEmpty else { return [] }
+        let skew: TimeInterval = 300
+        var settled: [SteerSettlement] = []
+        for index in items.indices {
+            guard case var .user(message) = items[index], message.delivery == .steering, !message.id.hasPrefix("row-") else { continue }
+            let earliest = (message.timestamp ?? .distantPast).addingTimeInterval(-skew)
+            let carrier = stored.first {
+                ($0.timestamp ?? .distantFuture) >= earliest && SteerMarker.carries($0.text, message.text)
+            }
+            guard let row = carrier else { continue }
+            message.delivery = .steered
+            items[index] = .user(message)
+            settled.append(SteerSettlement(localID: message.id, storedID: row.id))
+        }
+        return settled
+    }
+
+    /// The turn ended and a steer is still `.steering`: it was not taken in. A stopped turn drops it (the gateway clears the
+    /// pending steer on interrupt): `.failed`, with a Retry. Otherwise the gateway runs it as the next turn (a steer left over at
+    /// the end of a turn is queued as the next prompt): `.queued` until that turn starts, `.sent` when it already has.
+    /// Returns the ids of the messages it settled.
+    @discardableResult
+    public mutating func finalizeSteers(interrupted: Bool) -> [String] {
+        var finalized: [String] = []
+        for index in items.indices {
+            guard case var .user(message) = items[index], message.delivery == .steering else { continue }
+            message.delivery = interrupted
+                ? .failed("The turn was stopped before it took this message.")
+                : (isRunning ? .sent : .queued)
+            items[index] = .user(message)
+            finalized.append(message.id)
+        }
+        return finalized
+    }
+
+    /// Whether a steer waits for the turn to take it.
+    public var hasSteeringMessage: Bool {
+        items.contains { if case let .user(message) = $0 { message.delivery == .steering } else { false } }
     }
 
     // MARK: - Turn state

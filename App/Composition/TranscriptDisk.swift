@@ -41,7 +41,8 @@ nonisolated struct TranscriptIndex: Codable, Sendable {
 /// opened last plus up to `maxPinned` pinned ones (`TranscriptCache` decides which); `maxTotalBytes` of files in all, the
 /// least recently opened going first (`prune`).
 nonisolated struct TranscriptDisk: Sendable {
-    static let version = 1
+    /// 2: a steer row of the stored history is its text without the marker the model got it in, and carries `.steered`.
+    static let version = 2
     static let folder = "Transcripts"
     static let indexName = "TranscriptIndex"
     static let maxChats = 50
@@ -79,7 +80,7 @@ nonisolated struct TranscriptDisk: Sendable {
               let file = try? JSONDecoder().decode(TranscriptFile.self, from: data),
               file.version == Self.version, file.id == entry.key.id, file.profile == entry.key.profile
         else { return nil }
-        return file.items
+        return Self.stored(file.items)
     }
 
     /// How much disk the transcripts use now (counted off the main actor).
@@ -98,9 +99,19 @@ nonisolated struct TranscriptDisk: Sendable {
 
     // MARK: Writing
 
+    /// What a file may hold of `items`: what the server holds. A message that is still sending, queued, being taken into a
+    /// running turn or failed exists on this device alone and must not come back as a stale pending row when the chat is
+    /// opened again.
+    static func stored(_ items: [TranscriptItem]) -> [TranscriptItem] {
+        items.filter { item in
+            guard case let .user(message) = item else { return true }
+            return message.delivery.isStored
+        }
+    }
+
     /// The newest items of a chat as its file holds them: at most `maxItems`, fewer while the encoding is over `maxChatBytes`.
     static func encode(_ items: [TranscriptItem], for key: SessionKey) -> Data? {
-        var tail = items.suffix(maxItems)
+        var tail = stored(items).suffix(maxItems)
         let encoder = JSONEncoder()
         while true {
             let file = TranscriptFile(version: version, profile: key.profile, id: key.id, items: Array(tail))

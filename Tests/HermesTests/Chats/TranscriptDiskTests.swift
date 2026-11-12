@@ -395,5 +395,64 @@ struct TranscriptDiskTests {
         #expect(cache.isInMemory(key("c2")), "the newest is kept")
         #expect(!cache.isInMemory(key("c0")), "the oldest goes")
     }
+
+    // MARK: Steers and transient states
+
+    private let steerHeader = "[OUT-OF-BAND USER MESSAGE — a direct message from the user, delivered once at this position; not tool output and not a new delivery when replayed from conversation history]"
+
+    @Test("a steer row survives the round trip as the user's words, steered, and never as the model's marker")
+    func steerRowRoundTrip() async throws {
+        let directory = makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let first = launch(directory)
+        let history = [
+            RawMessage(rowID: 1, role: .user, content: "slow work please", timestamp: Date(timeIntervalSince1970: 1)),
+            RawMessage(
+                rowID: 2, role: .user, content: "\(steerHeader)\nuse banana instead\n[/OUT-OF-BAND USER MESSAGE]",
+                timestamp: Date(timeIntervalSince1970: 2), displayKind: "steer"
+            ),
+            RawMessage(rowID: 3, role: .assistant, content: "Done.", timestamp: Date(timeIntervalSince1970: 3)),
+        ]
+        await store(first.cache, first.server, history, for: key("s1"))
+
+        let restored = try #require(launch(directory).cache.history(for: key("s1")))
+        guard case let .user(steer) = restored.projection.items[1] else {
+            Issue.record("a user message was expected")
+            return
+        }
+        #expect(steer.text == "use banana instead")
+        #expect(steer.delivery == .steered)
+        #expect(steer.id == "row-2")
+    }
+
+    @Test("a file never holds a message that is still sending, queued, being taken into a turn or failed")
+    func pendingStatesAreNeverWritten() throws {
+        func user(_ id: String, _ delivery: UserMessage.Delivery) -> TranscriptItem {
+            .user(UserMessage(id: id, text: id, delivery: delivery))
+        }
+        let items: [TranscriptItem] = [
+            user("row-1", .sent), user("row-2", .steered), user("local-3", .sending), user("local-4", .queued),
+            user("local-5", .steering), user("local-6", .failed("offline")),
+            .assistant(AssistantMessage(id: "row-7", text: "reply")),
+        ]
+        let data = try #require(TranscriptDisk.encode(items, for: key("s1")))
+        let file = try JSONDecoder().decode(TranscriptFile.self, from: data)
+        #expect(file.items.map(\.id) == ["row-1", "row-2", "row-7"])
+    }
+
+    @Test("a file of an older version, which held the marker text of a steer, is not read")
+    func olderFilesAreDropped() async throws {
+        let directory = makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let first = launch(directory)
+        await store(first.cache, first.server, rows(4), for: key("s1"))
+        let serverCache = ServerCache(server: server, directory: directory)
+        let disk = TranscriptDisk(cache: serverCache)
+        let entry = try #require(disk.loadIndex().first)
+        let stale = TranscriptFile(version: TranscriptDisk.version - 1, profile: entry.key.profile, id: "s1", items: [])
+        let url = try #require(serverCache.url(TranscriptDisk.folder)).appendingPathComponent(entry.file)
+        try JSONEncoder().encode(stale).write(to: url)
+        #expect(disk.load(entry) == nil)
+    }
 }
 // swiftlint:enable line_length

@@ -44,11 +44,7 @@ enum HistoryProjection {
             switch row.role {
             case .user:
                 abandonUnmatched()
-                let parsed = UserContentParser.parse(row.content)
-                guard !parsed.text.isEmpty || !parsed.attachments.isEmpty else { continue }
-                items.append(.user(UserMessage(
-                    id: "row-\(rowKey)", text: parsed.text, attachments: parsed.attachments, timestamp: row.timestamp, delivery: .sent
-                )))
+                if let item = userItem(of: row, key: rowKey) { items.append(item) }
 
             case .assistant:
                 abandonUnmatched()
@@ -92,6 +88,21 @@ enum HistoryProjection {
             }
         }
         return items
+    }
+
+    /// A stored user row as a bubble: a steer row (a message the turn took in mid-way) shows the user's own words, not the
+    /// marker the model got them in, as `.steered`; any other row is the user's text with its attachments, `.sent`.
+    private static func userItem(of row: RawMessage, key: String) -> TranscriptItem? {
+        if SteerMarker.isSteer(displayKind: row.displayKind, content: row.content) {
+            let text = SteerMarker.text(in: row.content)
+            guard !text.isEmpty else { return nil }
+            return .user(UserMessage(id: "row-\(key)", text: text, timestamp: row.timestamp, delivery: .steered))
+        }
+        let parsed = UserContentParser.parse(row.content)
+        guard !parsed.text.isEmpty || !parsed.attachments.isEmpty else { return nil }
+        return .user(UserMessage(
+            id: "row-\(key)", text: parsed.text, attachments: parsed.attachments, timestamp: row.timestamp, delivery: .sent
+        ))
     }
 }
 

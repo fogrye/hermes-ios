@@ -145,8 +145,8 @@ class ChatPowerUITests: LiveUITestCase {
         app.buttons["composer.queue.sendNow"].tap()
 
         XCTAssertTrue(
-            app.element("chat.delivery.steered").waitForExistence(timeout: 30),
-            "the message joins the running turn and its row says steered"
+            app.element("chat.delivery.steering").waitForExistence(timeout: 30),
+            "the message waits in the running turn and its row says steering (the parked turn cannot take it in)"
         )
         XCTAssertTrue(app.element("composer.queue").waitForNonExistence(timeout: 10))
         shot("steered-now")

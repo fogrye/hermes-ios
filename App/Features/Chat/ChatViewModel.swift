@@ -127,6 +127,8 @@ final class ChatViewModel {
     @ObservationIgnored var attachBuffer = AttachBuffer()
     /// What other clients added to this chat, read from the stored rows (see `ChatViewModel+OtherClients`).
     @ObservationIgnored var otherClients = OtherClientSync()
+    /// Steers waiting for the running turn to take them, read from the stored rows (see `ChatViewModel+Steering`).
+    @ObservationIgnored var steerSettle = SteerSettle()
     @ObservationIgnored var hasLoadedHistory = false
     /// `eventCount` when the stored transcript was last loaded; later events make the cached copy stale.
     @ObservationIgnored var eventsAtLoad = 0
@@ -338,6 +340,8 @@ final class ChatViewModel {
         _ = await (eventLoop, requestLoop, stateLoop)
         otherClients.probe?.cancel()
         otherClients.task?.cancel()
+        steerSettle.task?.cancel()
+        steerSettle.soon?.cancel()
         flush()
         restoreQueueToDraft()
         saveDraft()
@@ -439,6 +443,8 @@ final class ChatViewModel {
             transcript.replaceHistory(projection)
             let sentMeanwhile = reinstateMessagesSentDuringAttach()
             transcript.setRunning(live.running || sentMeanwhile, at: now())
+            // A steer the stored rows do not hold, in a turn that is over, was dropped (a stop clears it): it can be sent again.
+            if !transcript.isRunning { transcript.finalizeSteers(interrupted: true) }
             phase = .ready
             let firstLoad = !hasLoadedHistory
             hasLoadedHistory = true

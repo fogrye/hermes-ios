@@ -103,7 +103,8 @@ extension ChatViewModel {
             if text.isEmpty, !stagedImages.isEmpty { text = Self.imageOnlyPrompt }
             let eventsBefore = eventCount
             let receipt = try await submit(message, text: text, runtimeID: live.runtimeID)
-            outgoing[message.localID] = nil
+            // A steer waits for the turn to take it; Retry stays possible if the turn never does (`finalizeSteers`).
+            if receipt.status != .steered { outgoing[message.localID] = nil }
             if let rowID = receipt.userRowID { controls.books.userRowIDs[message.localID] = rowID }
             if case .rewind = message.route { rewindSucceeded(localID: message.localID) }
             record(receipt, for: message)
@@ -119,6 +120,8 @@ extension ChatViewModel {
                 updateTranscript { $0.setRunning(true, at: now()) }
             }
             transcriptDidChange()
+            // The turn may have taken it in before this answer came back: its events went by while the row was still sending.
+            if receipt.status == .steered { readSteers() }
         } catch {
             if let runtimeID {
                 for path in stagedImages { try? await gateway.detachImage(runtimeID: runtimeID, path: path) }
@@ -150,7 +153,7 @@ extension ChatViewModel {
         }
     }
 
-    /// The row shows how the server took it: queued, steered into the turn, or plainly sent.
+    /// The row shows how the server took it: queued, waiting for the running turn to take it in (steering), or plainly sent.
     private func record(_ receipt: SubmitReceipt, for message: OutgoingMessage) {
         let now = now()
         switch receipt.status {
@@ -159,7 +162,7 @@ extension ChatViewModel {
         case .queued:
             updateTranscript { $0.updateDelivery(of: message.localID, to: .queued) }
         case .steered:
-            updateTranscript { $0.acceptMidTurnMessage(id: message.localID, as: .steered, at: now) }
+            updateTranscript { $0.acceptMidTurnMessage(id: message.localID, as: .steering, at: now) }
         }
     }
 

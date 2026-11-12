@@ -51,9 +51,26 @@ public struct UserMessage: Identifiable, Hashable, Sendable, Codable {
         case sending
         case sent
         case queued
-        /// Accepted into the running turn: injected after its next tool call.
+        /// Accepted by the gateway for the running turn (`session.steer` answered `queued`), which has not taken it yet: the
+        /// text waits for the turn's next tool boundary. Local and transient: it ends as `.steered` (the stored steer row
+        /// shows), `.queued` (the turn ended first and the server runs it as the next turn) or `.failed` (the turn was stopped).
+        case steering
+        /// Taken into the running turn: the gateway injected it after a tool call and stored it as a steer row (`display_kind`
+        /// `steer`), which is also how history shows it.
         case steered
         case failed(String)
+
+        /// Whether a stored row can be in this state: only what the server holds is cached or shown after a reload. A message
+        /// still on its way, held, being taken into a turn or failed exists on this device alone.
+        public var isStored: Bool {
+            switch self {
+            case .sent, .steered: true
+            case .sending, .queued, .steering, .failed: false
+            }
+        }
+
+        /// Sent into a running turn as a steer, whether the turn has taken it yet or not.
+        public var isSteer: Bool { self == .steering || self == .steered }
     }
 
     public var id: String

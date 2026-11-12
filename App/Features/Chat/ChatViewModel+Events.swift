@@ -14,7 +14,9 @@ extension ChatViewModel {
             resolveApprovals(queueIDs: requestIDs, sessionID: event.sessionID)
             return
         case .sessionsChanged:
-            // Session-less (`session_id` is empty): it never reaches `accept`. Other clients may have written to this chat.
+            // Session-less (`session_id` is empty): it never reaches `accept`. Other clients may have written to this chat, and a
+            // steer the turn took in is stored now.
+            steersMayBeStored()
             sessionsChanged()
             return
         default:
@@ -74,7 +76,9 @@ extension ChatViewModel {
         let batch = pendingEvents
         pendingEvents.removeAll(keepingCapacity: true)
         let date = now()
-        var turnEnded = false
+        var turnEnd: SteerSettle.TurnEnd?
+        var toolFinished = false
+        var modelResumed = false
         var turnStarted = false
         for event in batch {
             if let usage = event.usage { controls.apply(usage: usage) }
@@ -90,18 +94,23 @@ extension ChatViewModel {
                 controls.goal = control.goal
             case .messageStart:
                 turnStarted = true
-            case .messageComplete:
-                turnEnded = true
+            case let .messageComplete(completion):
+                turnEnd = completion.status == .interrupted ? .interrupted : .completed
+            case .toolComplete:
+                toolFinished = true
+            case .toolGenerating, .messageInterim:
+                modelResumed = true
             default:
                 break
             }
             updateTranscript { $0.apply(event, at: date) }
         }
         transcriptDidChange()
+        noteSteerSignals(toolFinished: toolFinished, modelResumed: modelResumed, turnEnd: turnEnd)
         // A turn this device did not send brings a user message the events do not carry.
         if turnStarted { noteTurnStarted() }
         // The turn changed the context window: ask the server for the new split.
-        if turnEnded {
+        if turnEnd != nil {
             Task { await refreshMeter() }
             publishLastMessage()
             turnEndedForOtherClients()

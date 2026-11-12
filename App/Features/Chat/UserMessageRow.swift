@@ -56,7 +56,7 @@ struct UserMessageRow: View, Equatable {
                 }
                 footer
             }
-            .opacity(message.delivery == .sending ? 0.7 : 1)
+            .opacity(message.delivery == .sending || message.delivery == .steering ? 0.7 : 1)
             .animation(.smooth(duration: 0.2), value: message.delivery)
             .animation(.smooth(duration: 0.25), value: isExpanded)
         }
@@ -73,6 +73,13 @@ struct UserMessageRow: View, Equatable {
                 .foregroundStyle(.secondary)
                 .transition(.opacity)
                 .accessibilityIdentifier("chat.delivery.queued")
+        case .steering:
+            // Accepted, not taken in yet: the same line the applied state takes, so the row keeps its size when it is.
+            Label("Steering…", systemImage: "arrow.turn.down.right")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .transition(.opacity)
+                .accessibilityIdentifier("chat.delivery.steering")
         case .steered:
             Label("Steered", systemImage: "arrow.turn.down.right")
                 .font(.caption2)

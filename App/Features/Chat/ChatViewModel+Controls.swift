@@ -455,18 +455,20 @@ extension UserMessage {
     var isUnsent: Bool {
         switch delivery {
         case .sending, .failed: true
-        case .sent, .queued, .steered: false
+        case .sent, .queued, .steering, .steered: false
         }
     }
 }
 
 extension ChatTranscript {
     /// A message of ours is still on its way (`show` refreshes the transcript before its delivery is counted, so a drain
-    /// triggered by that refresh would otherwise send the next message first) or the server took it while it was still
-    /// finishing a turn and holds it for the next one.
+    /// triggered by that refresh would otherwise send the next message first), the server took it while it was still
+    /// finishing a turn and holds it for the next one, or a steer waits for the turn to take it (a turn that ends first runs
+    /// it as its next turn).
     var hasUnsettledOutgoingMessage: Bool {
         items.contains {
-            if case let .user(message) = $0 { message.delivery == .sending || message.delivery == .queued } else { false }
+            guard case let .user(message) = $0 else { return false }
+            return message.delivery == .sending || message.delivery == .queued || message.delivery == .steering
         }
     }
 }
