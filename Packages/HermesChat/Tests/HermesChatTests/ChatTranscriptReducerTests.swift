@@ -238,6 +238,37 @@ struct ChatTranscriptReducerTests {
         #expect(transcript.statusText == "45%")
     }
 
+    @Test("every status line says what it is, so a client can drop the spinner and the tool names")
+    func statusKinds() {
+        var transcript = run([.messageStart(turnID: "t"), .thinkingStatus(text: "(◔_◔) mulling...")])
+        #expect(transcript.statusKind == .spinner)
+        transcript = run([.thinkingStatus(text: "⏳ still waiting on the model — 30s")], from: transcript, seq: 10)
+        #expect(transcript.statusKind == .wait)
+        transcript = run([.toolGenerating(name: "terminal")], from: transcript, seq: 20)
+        #expect(transcript.statusKind == .tool)
+        transcript = run([.statusUpdate(kind: "lifecycle", text: "Compacting context…")], from: transcript, seq: 30)
+        #expect(transcript.statusKind == .server)
+        transcript = run([tool("a"), .toolProgress(toolID: "a", message: "45%", percent: 45)], from: transcript, seq: 40)
+        #expect(transcript.statusKind == .tool)
+        transcript = run([.thinkingStatus(text: "")], from: transcript, seq: 50)
+        #expect(transcript.statusText == nil)
+        #expect(transcript.statusKind == .server)
+    }
+
+    @Test("a thinking frame is a wait only when it names one (Desktop's providerWaitText)")
+    func thinkingFrameClassification() {
+        let waits = [
+            "⏳ waiting on anthropic", "⚠ rate limited — retrying", "↻ provider overloaded", "⚙ processing prompt — 31%",
+            "⏳ loading qwen into memory — 43%", "⚠ no response for 60s",
+        ]
+        for text in waits {
+            #expect(StatusKind.ofThinkingFrame(text) == .wait, "\(text)")
+        }
+        for text in ["(°ロ°) brainstorming...", "( •_•)>⌐■-■ pondering...", "⏳", "waiting on nothing", ""] {
+            #expect(StatusKind.ofThinkingFrame(text) == .spinner, "\(text)")
+        }
+    }
+
     // MARK: tools
 
     @Test("tool.start appends a running tool; repeated start updates it")

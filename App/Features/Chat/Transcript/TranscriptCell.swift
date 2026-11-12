@@ -75,8 +75,8 @@ struct TranscriptCellContent: View {
                 .contentShape(.rect)
                 .onTapGesture { toggleTurn("turn-\(messageID)") }
                 .fadesIn(active: fadesIn && fades)
-        case let .status(text, startedAt):
-            StatusLine(text: text, startedAt: startedAt)
+        case let .status(text, startedAt, indicator):
+            StatusLine(text: text, startedAt: startedAt, indicator: indicator)
                 .fadesIn(active: fades)
         }
     }

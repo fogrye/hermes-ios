@@ -14,8 +14,8 @@ nonisolated struct TranscriptCellItem: Identifiable, Equatable {
         /// A Markdown block of reply `messageID` (`nil` for a reply with no text yet); `fadesIn`: the reply's first block
         /// of a reply that arrived after the chat was loaded.
         case block(messageID: String, block: MarkdownBlock?, isStreaming: Bool, isLast: Bool, fadesIn: Bool)
-        /// The shimmering "Thinking" line under the newest row.
-        case status(text: String, startedAt: Date?)
+        /// The shimmering "Thinking" line under the newest row, with the working indicator the user picked before it.
+        case status(text: String, startedAt: Date?, indicator: WorkingIndicatorStyle)
     }
 
     let id: String
@@ -29,6 +29,7 @@ nonisolated struct TranscriptCellItem: Identifiable, Equatable {
 nonisolated struct TranscriptStatus: Equatable {
     var text: String
     var startedAt: Date?
+    var indicator: WorkingIndicatorStyle = .off
 }
 
 extension TranscriptCellItem {
@@ -72,7 +73,7 @@ extension TranscriptCellItem {
         if let status {
             items.append(Self(
                 id: statusID, gap: items.isEmpty ? 0 : TranscriptEntry.rowGap,
-                content: .status(text: status.text, startedAt: status.startedAt)
+                content: .status(text: status.text, startedAt: status.startedAt, indicator: status.indicator)
             ))
         }
         return items

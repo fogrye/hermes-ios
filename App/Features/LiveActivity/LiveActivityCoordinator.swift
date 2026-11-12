@@ -178,13 +178,17 @@ final class LiveActivityCoordinator {
         }
     }
 
+    /// Follows the two Settings switches that change what the activities show: whether there are any, and whether they name
+    /// tools (flipping that one rewrites the step of every running activity at once).
     private func observePreference() {
         withObservationTracking {
             _ = preferences.liveActivitiesEnabled
+            _ = preferences.showToolActivity
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self, !self.tasks.isEmpty else { return }
                 if self.preferences.liveActivitiesEnabled { self.startDueActivities() } else { await self.endEverything(dismissAt: nil) }
+                for runtime in self.activityByRuntime.keys { self.publish(runtime, force: true) }
                 self.observePreference()
             }
         }
@@ -667,8 +671,9 @@ extension LiveActivityCoordinator {
             break
         case let .tool(title, symbol):
             state.phase = .tool
-            state.step = title
-            state.symbol = symbol
+            // "Show Tool Calls" off: the Lock Screen does not name the tool either.
+            state.step = preferences.showToolActivity ? title : "Working"
+            state.symbol = preferences.showToolActivity ? symbol : "gearshape"
         case .writing:
             state.phase = .writing
             state.step = "Writing the reply"

@@ -223,7 +223,7 @@ final class ChatViewModel {
         .init(showReasoning: preferences.showReasoning, showTools: preferences.showToolActivity)
     }
 
-    /// The rows to render: the window's tail under the "show reasoning" / "show tool activity" preferences
+    /// The rows to render: the window's tail under the "Show Reasoning" / "Show Tool Calls" preferences
     /// (failed tools always show).
     var rows: [ChatRow] { presentation.rows(display) }
 
@@ -253,10 +253,17 @@ final class ChatViewModel {
         return message.delivery == .sending
     }
 
+    /// The words of the status line: see `StatusLabel`.
     var statusLabel: String {
-        let text = transcript.statusText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return text.isEmpty ? "Thinking" : text
+        var toolRunning = false
+        if case let .tool(tool)? = transcript.items.last, tool.status == .running { toolRunning = true }
+        return StatusLabel.text(
+            transcript.statusText, kind: transcript.statusKind, showsToolActivity: preferences.showToolActivity, toolRunning: toolRunning
+        )
     }
+
+    /// The working indicator the user picked (Settings → Chat).
+    var workingIndicator: WorkingIndicatorStyle { preferences.workingIndicator }
 
     /// The model's friendly name for the header ("claude-opus-4-6" → "Opus 4.6", "Sonnet 4.6 · OpenRouter" while another
     /// provider offers the same name); follows picks made on this screen.

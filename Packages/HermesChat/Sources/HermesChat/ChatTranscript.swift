@@ -16,6 +16,8 @@ public struct ChatTranscript: Sendable, Equatable {
     public private(set) var isRunning = false
     /// Thinking/status line ("ruminating…", "Running terminal…"); `nil` when none. Never transcript content.
     public private(set) var statusText: String?
+    /// What `statusText` is (a client shows its own indicator for `.spinner` and leaves `.tool` out when it hides tool activity).
+    public private(set) var statusKind: StatusKind = .server
     public private(set) var turnStartedAt: Date?
     public private(set) var pendingRequests: [ServerRequest] = []
 
@@ -125,6 +127,16 @@ public struct ChatTranscript: Sendable, Equatable {
         settled = true
     }
 
+    private mutating func setStatus(_ text: String?, _ kind: StatusKind) {
+        guard let text, !text.isEmpty else {
+            statusText = nil
+            statusKind = .server
+            return
+        }
+        statusText = text
+        statusKind = kind
+    }
+
     // MARK: - Server requests
 
     public mutating func receive(_ request: ServerRequest) {
@@ -156,11 +168,11 @@ public struct ChatTranscript: Sendable, Equatable {
 
         case let .thinkingStatus(text):
             guard isRunning else { return }
-            statusText = text.isEmpty ? nil : text
+            setStatus(text, StatusKind.ofThinkingFrame(text))
 
         case let .statusUpdate(_, text):
             guard isRunning else { return }
-            statusText = (text?.isEmpty ?? true) ? nil : text
+            setStatus(text, .server)
 
         case let .reasoningDelta(text):
             guard !settled else { return }
@@ -172,7 +184,7 @@ public struct ChatTranscript: Sendable, Equatable {
 
         case let .toolGenerating(name):
             guard isRunning else { return }
-            statusText = "\(ToolPresentation.presentVerb(forToolNamed: name)) \(name)…"
+            setStatus("\(ToolPresentation.presentVerb(forToolNamed: name)) \(name)…", .tool)
 
         case let .toolStart(start):
             guard !settled else { return }
@@ -180,7 +192,7 @@ public struct ChatTranscript: Sendable, Equatable {
 
         case let .toolProgress(_, message, _):
             guard isRunning, let message, !message.isEmpty else { return }
-            statusText = message
+            setStatus(message, .tool)
 
         case let .toolComplete(completion):
             guard !settled else { return }

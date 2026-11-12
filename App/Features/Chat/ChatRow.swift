@@ -185,12 +185,14 @@ nonisolated struct RowIdentity: Equatable {
 /// How the transcript is presented: the rows built from the items (with stable identities), which of them fade in,
 /// and the rendered window. Everything the view reads per batch is computed once here, in `update`, not per render.
 nonisolated struct RowPresentation {
-    /// The "show reasoning" / "show tool activity" preferences.
+    /// The "Show Reasoning" / "Show Tool Calls" preferences. One filter for every row, whether it came from the stored
+    /// history or from the live stream, and applied when the rows are read, so a change of preference shows at once.
     struct Display: Equatable {
         var showReasoning = true
         var showTools = true
 
-        /// The row as shown under these preferences (`nil` = hidden); failed tools always show.
+        /// The row as shown under these preferences (`nil` = hidden); a failed tool always shows (Desktop's rule too), and the
+        /// rows that are not tool calls (approval and question cards, notes, replies, your messages) are never filtered.
         func shown(_ row: ChatRow) -> ChatRow? {
             switch row {
             case .reasoning where !showReasoning:

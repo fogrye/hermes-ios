@@ -47,9 +47,17 @@ struct SettingsView: View {
 
             agentsSection
 
-            Section("Chat") {
-                Toggle("Show reasoning", isOn: $preferences.showReasoning)
-                Toggle("Show tool activity", isOn: $preferences.showToolActivity)
+            Section {
+                Toggle("Show Reasoning", isOn: $preferences.showReasoning)
+                    .accessibilityIdentifier("settings.showReasoning")
+                Toggle("Show Tool Calls", isOn: $preferences.showToolActivity)
+                    .accessibilityIdentifier("settings.showToolCalls")
+                NavigationLink {
+                    WorkingIndicatorSettingsView(preferences: preferences)
+                } label: {
+                    LabeledContent("Working Indicator", value: preferences.workingIndicator.title)
+                }
+                .accessibilityIdentifier("settings.workingIndicator")
                 Picker("Send While Working", selection: $preferences.busySend) {
                     ForEach(BusySendBehavior.allCases) { behavior in
                         Text(behavior.title).tag(behavior)
@@ -61,6 +69,10 @@ struct SettingsView: View {
                         Text(engine.title).tag(engine)
                     }
                 }
+            } header: {
+                Text("Chat")
+            } footer: {
+                Text(Self.chatFooter)
             }
 
             Section {
@@ -272,6 +284,13 @@ struct SettingsView: View {
         case .failed: .red
         }
     }
+
+    /// What the two switches hide, exactly (the rows, the live lines, and what stays whatever is chosen).
+    private static let chatFooter = """
+        Show Reasoning: the model's thinking text. Show Tool Calls: the rows for commands, file edits and searches, \
+        while a reply streams and in history alike, and the names of tools in the status lines (in the chat, in the Chats \
+        list and on the Lock Screen). Failed calls and approval and question cards always show.
+        """
 
     private static var appVersion: String {
         let info = Bundle.main.infoDictionary

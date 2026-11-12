@@ -41,9 +41,11 @@ private final class FakeBackgroundTasks: BackgroundTasking {
 @Suite("Live Activity coordinator")
 @MainActor
 struct LiveActivityCoordinatorTests {
-    private func make(gateway: FakeGateway, host: FakeActivityHost) -> LiveActivityCoordinator {
+    private func make(
+        gateway: FakeGateway, host: FakeActivityHost, preferences: Preferences = Preferences(defaults: TestDefaults.make())
+    ) -> LiveActivityCoordinator {
         LiveActivityCoordinator(
-            gateway: gateway, host: host, preferences: Preferences(defaults: TestDefaults.make()),
+            gateway: gateway, host: host, preferences: preferences,
             isActive: true, canStart: { true }, backgroundTasks: FakeBackgroundTasks(),
             // Only the start delay (8 s) passes at once; the heartbeat and the connect timeouts really wait.
             sleep: { duration in if duration != .seconds(8) { try await Task.sleep(for: duration) } },
@@ -91,6 +93,30 @@ struct LiveActivityCoordinatorTests {
         #expect(await eventually { !coordinator.isReconciling })
         #expect(host.activities.count == 1)
         #expect(host.ended.isEmpty)
+        await coordinator.stop()
+    }
+
+    /// "Show Tool Calls" off: the Lock Screen names no tool either, and the switch rewrites a running activity at once.
+    @Test func theStepNamesNoToolWhileToolCallsAreHidden() async throws {
+        let gateway = FakeGateway()
+        let host = FakeActivityHost()
+        let preferences = Preferences(defaults: TestDefaults.make())
+        let coordinator = make(gateway: gateway, host: host, preferences: preferences)
+        coordinator.start()
+        #expect(await eventually { gateway.hasEventSubscribers })
+        gateway.emit(GatewayEvent(sessionID: "rt", seq: nil, kind: .messageStart(turnID: "t1")))
+        #expect(await eventually { host.activities.count == 1 })
+        let start = ToolStart(toolID: "c1", name: "terminal", context: "sleep 12", args: .object(["command": .string("sleep 12")]))
+        gateway.emit(GatewayEvent(sessionID: "rt", seq: nil, kind: .toolStart(start)))
+        #expect(await eventually { host.activities.first?.state.step == "Running sleep 12" })
+
+        preferences.showToolActivity = false
+        #expect(await eventually { host.activities.first?.state.step == "Working" })
+        #expect(host.activities.first?.state.phase == .tool)
+        #expect(host.activities.first?.state.symbol == "gearshape")
+
+        preferences.showToolActivity = true
+        #expect(await eventually { host.activities.first?.state.step == "Running sleep 12" })
         await coordinator.stop()
     }
 }

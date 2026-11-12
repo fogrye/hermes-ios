@@ -50,13 +50,17 @@ struct NoticeRow: View, Equatable {
     }
 }
 
-/// Shimmering status ("ruminating…" / "Thinking") with a live turn timer, shown while a turn runs and nothing else moves.
+/// Shimmering status ("Thinking" / "Running terminal…") with the working indicator before it and a live turn timer, shown
+/// while a turn runs and nothing else moves. The indicator sits in a slot as wide as its widest frame, so the text after
+/// it never shifts as the frames change.
 struct StatusLine: View {
     let text: String
     let startedAt: Date?
+    var indicator: WorkingIndicatorStyle = .off
 
     var body: some View {
         HStack(spacing: Theme.Spacing.s) {
+            WorkingIndicatorGlyph(style: indicator)
             ShimmerText(text)
                 .fadeTruncation()
                 .lineLimit(1)

@@ -44,6 +44,7 @@ final class Preferences {
         static let dictationEngine = "preferences.dictationEngine"
         static let liveActivitiesEnabled = "preferences.liveActivitiesEnabled"
         static let busySend = "preferences.busySend"
+        static let workingIndicator = "preferences.workingIndicator"
     }
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -54,6 +55,11 @@ final class Preferences {
 
     var showToolActivity: Bool {
         didSet { defaults.set(showToolActivity, forKey: Key.showToolActivity) }
+    }
+
+    /// The glyph before "Thinking" while Hermes works.
+    var workingIndicator: WorkingIndicatorStyle {
+        didSet { defaults.set(workingIndicator.rawValue, forKey: Key.workingIndicator) }
     }
 
     /// Shows running turns as Live Activities on the Lock Screen and in the Dynamic Island.
@@ -82,6 +88,7 @@ final class Preferences {
         dictationEngine = defaults.string(forKey: Key.dictationEngine).flatMap(DictationEngine.init(rawValue:)) ?? .onDevice
         liveActivitiesEnabled = defaults.object(forKey: Key.liveActivitiesEnabled) as? Bool ?? true
         busySend = defaults.string(forKey: Key.busySend).flatMap(BusySendBehavior.init(rawValue:)) ?? .deliverNow
+        workingIndicator = defaults.string(forKey: Key.workingIndicator).flatMap(WorkingIndicatorStyle.init(rawValue:)) ?? .kaomoji
         returnKey = defaults.string(forKey: ReturnKeyMode.storageKey).flatMap(ReturnKeyMode.init(rawValue:)) ?? .default
     }
 }

@@ -128,7 +128,8 @@ final class AppSession {
         self.transcripts = transcripts
         prefetcher = HistoryPrefetcher(dashboard: dashboard, cache: transcripts)
         let toolsAwaitingInput = awaitingInput
-        runningTools = RunningTools(gateway: gateway, storedID: { toolsAwaitingInput.storedID(forRuntime: $0) })
+        let shown: () -> Bool = { [preferences] in preferences.showToolActivity }
+        runningTools = RunningTools(gateway: gateway, storedID: { toolsAwaitingInput.storedID(forRuntime: $0) }, showsToolActivity: shown)
         let identities = LiveActivityIdentityResolver(chatList: chatList, bots: bots, awaitingInput: awaitingInput)
         self.identities = identities
         let awaitingInput = awaitingInput
