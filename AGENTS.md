@@ -4,6 +4,8 @@
 
 > Hard rule: nothing put into `.environment`, `focusedSceneValue`, `onKeyPress`/key-command handlers or other long-lived closures may capture a screen's view struct or its view model strongly (SwiftUI's rich-text `TextEditor` keeps its environment alive, so such closures leak the whole screen; the composer is a UIKit `ComposerTextView` for that reason, and a rich `TextEditor` must not come back). Pass bindings, values or weak references. Regression test: `ChatLeakTests.poppedScreenFreesItsModel`.
 
+> Hard rule: the iPhone app runs in portrait and landscape (left and right, not upside down; iPad is still not supported). Nothing may assume a screen shape: no `UIScreen.main` / `scene.screen` widths, no fixed widths or heights taken from a portrait screenshot, no layout cached under a key that leaves out the width (anything measured is keyed by width, so a rotation measures again). Every UI change is checked in landscape too (Dynamic Island / notch side insets, short height with the keyboard, sheets, the reading column) and a rotation must keep the reader's place (the row at the top, or the end when it is followed). See README "Rotation".
+
 Read `README.md` first (architecture, testing gates, servers). These rules apply to every change.
 
 ## Done means verified

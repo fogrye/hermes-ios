@@ -9,7 +9,15 @@ import UIKit
 /// the environment points at (see `ChatLeakTests`). Nothing here references SwiftUI state: the owner sets `onKey` and
 /// clears it again in `dismantleUIView`.
 final class ComposerTextView: UITextView {
+    /// The tallest the field grows (lines), upright; a phone on its side has half the height and a keyboard on top of it, so
+    /// there the field stops at `compactMaxLines` and scrolls (`visibleLines`).
     static let maxLines = 6
+    static let compactMaxLines = 2
+
+    /// How many lines the field grows to before it scrolls: `maxLines`, or `compactMaxLines` in a compact-height window.
+    var visibleLines = ComposerTextView.maxLines {
+        didSet { if visibleLines != oldValue { setNeedsLayout() } }
+    }
     /// Space above and below the text (the old field's padding); the sides carry none.
     static let verticalInset: CGFloat = 8
 
@@ -89,7 +97,7 @@ final class ComposerTextView: UITextView {
     func height(fitting width: CGFloat) -> CGFloat {
         let (first, pitch) = lineMetrics()
         let content = sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
-        return min(max(content, first), first + pitch * CGFloat(Self.maxLines - 1))
+        return min(max(content, first), first + pitch * CGFloat(visibleLines - 1))
     }
 
     /// The height of a field with one line of text, and what each further line adds.

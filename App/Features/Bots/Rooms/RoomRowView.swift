@@ -10,6 +10,7 @@ struct RoomRowShape: Equatable {
 /// One group chat in the Bots tab: the members' faces, name, newest message, time and what it waits on.
 struct RoomRowView: View {
     var row: RoomsViewModel.Row
+    @Environment(\.listWidth) private var listWidth
     var resolver: RoomMemberResolver
     var now: Date
     var formatter = RelativeTimeFormatter()
@@ -81,6 +82,7 @@ struct RoomRowView: View {
     private var idealShape: RoomRowShape {
         guard let preview = row.preview else { return RoomRowShape(preview: 1) }
         // The text column is what is left beside the faces and the time / status column.
+        _ = listWidth
         let beside = isLargeText ? 0 : Self.slotWidth(faceSize: faceSize) + 2 * Theme.Spacing.m + 72
         let lines = RowText.lines(preview, font: RowText.subheadline(), width: RowText.rowWidth - beside, limit: isLargeText ? 4 : 2)
         return RoomRowShape(preview: max(lines, 1))

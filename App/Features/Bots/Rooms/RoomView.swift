@@ -51,7 +51,11 @@ struct RoomView: View {
     /// The transcript is the chat's collection view (`RoomTranscriptView`), under the composer's safe-area bar.
     private var transcript: some View {
         RoomTranscriptView(model: model)
-            .safeAreaBar(edge: .bottom, spacing: 0) { RoomComposer(model: model, focused: $composerFocused) }
+            .safeAreaBar(edge: .bottom, spacing: 0) {
+                RoomComposer(model: model, focused: $composerFocused)
+                    .frame(maxWidth: Theme.Layout.columnWidth)
+                    .frame(maxWidth: .infinity)
+            }
     }
 }
 

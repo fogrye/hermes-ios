@@ -278,7 +278,12 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
     /// rows first and only then jumps to the end, doubling the work of opening a long chat, and the first frame would show
     /// the top.
     private func collectionWillLayout() {
-        guard !didInitialPin, collectionView.bounds.height > 0 else { return }
+        if didInitialPin {
+            holdPlaceIfWidthChanged()
+            return
+        }
+        guard collectionView.bounds.height > 0 else { return }
+        boundsWidth = collectionView.bounds.width
         didInitialPin = true
         layout.adoptPendingIDs()
         let viewport = collectionView.bounds.height - insets.top - insets.bottom
@@ -304,6 +309,35 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
         }
         collectionView.contentOffset.y = end
         startSettlingOpening()
+    }
+
+    /// The width the view was last laid out at.
+    private var boundsWidth: CGFloat = 0
+    private var widthHoldToken = 0
+    /// How long the row at the top of the screen is held at its place after a rotation: the rows around it are measured again
+    /// at the new width (provisional heights until then) and the bars change height, all in the layout passes of the turn.
+    static let rotationHold = Duration.milliseconds(900)
+
+    /// The view got a different width (a rotation, a split): every measurement is stale (the layout drops them) and the reader
+    /// keeps their place. The row at the top of the screen is held where it is, under the top of what the reader sees, until
+    /// the rows have been measured again (`keepRestoredPlace` runs in every layout pass; the reader's own scroll ends it).
+    /// A followed end needs nothing here: the re-pin puts the view at the end of the new content.
+    private func holdPlaceIfWidthChanged() {
+        let width = collectionView.bounds.width
+        guard boundsWidth > 0, abs(width - boundsWidth) > 0.5 else { return }
+        boundsWidth = width
+        guard !state.isFollowing, !collectionView.isDragging, !collectionView.isDecelerating else { return }
+        let visibleTop = collectionView.contentOffset.y + collectionView.adjustedContentInset.top
+        guard let index = layout.firstIndex(reaching: visibleTop), ids.indices.contains(index),
+              let frame = layout.frame(of: ids[index])
+        else { return }
+        restoreHold = (ids[index], frame.minY - visibleTop, nil)
+        widthHoldToken += 1
+        Task { @MainActor [weak self, token = widthHoldToken] in
+            try? await Task.sleep(for: Self.rotationHold)
+            guard let self, token == widthHoldToken else { return }
+            endRestoreHold()
+        }
     }
 
     // MARK: Updates

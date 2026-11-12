@@ -11,7 +11,7 @@ import UIKit
 @MainActor
 @Suite("Transcript collection", .serialized)
 struct TranscriptControllerTests {
-    private static let insets = UIEdgeInsets(top: 116, left: 0, bottom: 134, right: 0)
+    static let insets = UIEdgeInsets(top: 116, left: 0, bottom: 134, right: 0)
 
     /// What the controller's paging throttle reads: the tests move it instead of waiting.
     @MainActor
@@ -20,7 +20,7 @@ struct TranscriptControllerTests {
     }
 
     @MainActor
-    private final class Host {
+    final class Host {
         let state = TranscriptScrollState()
         let controller: TranscriptViewController
         var window: UIWindow?
@@ -143,7 +143,7 @@ struct TranscriptControllerTests {
         }
     }
 
-    private static func block(_ index: Int, text: String? = nil, id: String? = nil) -> TranscriptCellItem {
+    static func block(_ index: Int, text: String? = nil, id: String? = nil) -> TranscriptCellItem {
         let text = text ?? "Paragraph \(index). The migration finished without errors, the tests pass and the follow-up work is listed in the pull request description."
         return TranscriptCellItem(
             id: id ?? "m#\(index)", gap: 10,
@@ -153,7 +153,7 @@ struct TranscriptControllerTests {
         )
     }
 
-    private static func blocks(_ range: Range<Int>) -> [TranscriptCellItem] { range.map { block($0) } }
+    static func blocks(_ range: Range<Int>) -> [TranscriptCellItem] { range.map { block($0) } }
 
     @Test("a long chat opens at its end on the first layout, with no jump button")
     func opensAtTheEnd() async throws {

@@ -32,6 +32,22 @@ struct RowShapeTests {
         #expect(later.subtitle == 0)
     }
 
+    @Test func aRotationDecidesTheLinesAgainAtTheNewWidthAndPinsThem() {
+        var width: CGFloat = 393
+        let book = RowShapes<String, SessionRowShape>(width: { width })
+        #expect(draw(book, "a", ideal: SessionRowShape(title: 1, subtitle: 2)).subtitle == 2)
+        // The same width again: the pinned shape holds against new data.
+        #expect(draw(book, "a", ideal: SessionRowShape(title: 1, subtitle: 1)).subtitle == 2)
+        // The phone turns: the text needs one line at 852 pt, and the row follows it ...
+        width = 852
+        #expect(draw(book, "a", ideal: SessionRowShape(title: 1, subtitle: 1)).subtitle == 1)
+        // ... and keeps that, while it is on screen at the new width.
+        #expect(draw(book, "a", ideal: SessionRowShape(title: 1, subtitle: 2)).subtitle == 1)
+        #expect(book.isPinned("a", size: size))
+        width = 393
+        #expect(draw(book, "a", ideal: SessionRowShape(title: 1, subtitle: 2)).subtitle == 2)
+    }
+
     @Test func aRowDecidedFromPlaceholderDataIsWorkedOutAgainWhenTheRealDataLandsAndThenKept() {
         let book = RowShapes<String, SessionRowShape>()
         #expect(draw(book, "a", ideal: SessionRowShape(title: 1, subtitle: 1), settled: false).subtitle == 1)

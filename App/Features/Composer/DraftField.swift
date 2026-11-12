@@ -36,12 +36,19 @@ private struct DraftTextView: UIViewRepresentable {
     let catalogRevision: Int
     @Binding var isFocused: Bool
     let onKey: (ComposerKey, EventModifiers) -> Bool
+    /// A phone on its side (compact height) leaves the transcript little room above the keyboard: the field grows less.
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    private var visibleLines: Int {
+        verticalSizeClass == .compact ? ComposerTextView.compactMaxLines : ComposerTextView.maxLines
+    }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> ComposerTextView {
         let view = ComposerTextView()
         view.delegate = context.coordinator
+        view.visibleLines = visibleLines
         context.coordinator.model = model
         // The first frame already has the draft, its highlights and its height.
         view.text = text
@@ -57,6 +64,7 @@ private struct DraftTextView: UIViewRepresentable {
         coordinator.model = model
         coordinator.setFocused = { [binding = $isFocused] in binding.wrappedValue = $0 }
         view.onKey = onKey
+        view.visibleLines = visibleLines
         view.placeholder = placeholder
 
         if view.text != text {

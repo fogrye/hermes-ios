@@ -52,6 +52,7 @@ struct CronRowShape: Equatable {
 /// second only when it does not fit).
 struct CronRow: View {
     var job: CronJob
+    @Environment(\.listWidth) private var listWidth
     var now: Date
     var running: Bool
     var agent: AgentBadge?
@@ -110,6 +111,7 @@ struct CronRow: View {
     /// The lines "schedule · next run" needs at the width beside the avatar.
     private var idealShape: CronRowShape {
         let text = nextLine.map { "\(job.scheduleText) · \($0.text)" } ?? job.scheduleText
+        _ = listWidth
         let beside = isLargeText ? 0 : RowAvatar.size(base: RowAvatar.defaultSize, scale: avatarScale) + Theme.Spacing.m
         let lines = RowText.lines(text, font: RowText.subheadline(), width: RowText.rowWidth - beside, limit: isLargeText ? 4 : 2)
         return CronRowShape(detail: max(lines, 1))

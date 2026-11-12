@@ -160,6 +160,7 @@ struct BotsView: View {
         .refreshable { await model.pullToRefresh() }
         .animation(.snappy, value: blocks.flatMap { [$0.id] + $0.bots.map(\.name) })
         .animation(.snappy, value: model.sections.collapsed)
+        .tracksListWidth()
         .accessibilityIdentifier("bots.list")
     }
 

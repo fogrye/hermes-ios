@@ -76,6 +76,8 @@ targets:
           UIApplicationSupportsMultipleScenes: false
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
         NSMicrophoneUsageDescription: Hermes records voice notes that are transcribed into your message.
         NSCameraUsageDescription: Hermes uses the camera to attach photos to a message.
         NSSpeechRecognitionUsageDescription: Hermes transcribes your voice notes on this device.

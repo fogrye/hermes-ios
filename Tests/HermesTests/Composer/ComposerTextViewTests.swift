@@ -45,7 +45,8 @@ private final class Mounted {
     init<Content: View>(_ content: Content) throws {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(x: 0, y: 0, width: 402, height: 400)
+        // Taller than wide: a window wider than tall has a compact height (a phone on its side), where the field grows less.
+        window.frame = CGRect(x: 0, y: 0, width: 402, height: 700)
         window.rootViewController = UIHostingController(rootView: content)
         window.makeKeyAndVisible()
         window.layoutIfNeeded()
@@ -242,6 +243,27 @@ struct ComposerTextViewTests {
         #expect(await eventually { field.text.isEmpty })
         mounted.window?.layoutIfNeeded()
         #expect(field.height(fitting: 300) == one, "an empty field is one line tall")
+    }
+
+    @Test("a window of compact height (a phone on its side) caps the field at two lines")
+    func compactCap() async throws {
+        let model = await model()
+        let mounted = try Mounted(FieldHost(model: model, probe: FieldProbe()))
+        let field = try #require(mounted.field)
+        let draft = (1...20).map(String.init).joined(separator: "\n")
+        model.draft = draft
+        #expect(await eventually { field.text == draft })
+        mounted.window?.layoutIfNeeded()
+        let tall = field.height(fitting: 300)
+        field.visibleLines = ComposerTextView.compactMaxLines
+        let short = field.height(fitting: 300)
+        #expect(short < tall, "two lines are shorter than six")
+        model.draft = "1\n2"
+        #expect(await eventually { field.text == "1\n2" })
+        mounted.window?.layoutIfNeeded()
+        #expect(field.height(fitting: 300) == short, "two lines fit exactly")
+        field.visibleLines = ComposerTextView.maxLines
+        #expect(field.height(fitting: 300) == short, "the height of two lines of text is the same under either cap")
     }
 
     // MARK: Focus

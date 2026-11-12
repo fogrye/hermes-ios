@@ -53,7 +53,8 @@ struct TranscriptCellContent: View {
         content
             .padding(.top, item.gap)
             .padding(.horizontal, Theme.Spacing.l)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: Theme.Layout.columnWidth, alignment: .leading)
+            .frame(maxWidth: .infinity)
             // While a disclosure animates, the cell is taller (opening) or shorter (closing) than its content for a few
             // frames: the content keeps its own height and its top edge, instead of being centred in the cell.
             .fixedSize(horizontal: false, vertical: true)

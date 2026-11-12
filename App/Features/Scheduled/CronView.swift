@@ -117,6 +117,7 @@ struct CronView: View {
         .listStyle(.plain)
         .refreshable { await model.refresh() }
         .animation(.snappy, value: sections.flatMap { section in section.jobs.map { "\(section.phase):\($0.id)" } })
+        .tracksListWidth()
         .accessibilityIdentifier("cron.list")
     }
 

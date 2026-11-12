@@ -23,11 +23,25 @@ final class RowShapes<ID: Hashable, Shape: Equatable> {
     private var drawn: [Key: Shape] = [:]
     /// The rows on screen.
     private var visible: Set<Key> = []
+    /// The width the shapes were worked out for: a rotation re-decides them (a line count is a property of the width), once,
+    /// when the rows are drawn at the new width, and the rows on screen are pinned to the new ones.
+    private var width: CGFloat = 0
+    private let currentWidth: () -> CGFloat
+
+    /// `width` tells the width the rows are laid out at (the screen's, by default); tests turn the phone with it.
+    init(width: @escaping () -> CGFloat = { RowText.screenWidth }) {
+        currentWidth = width
+    }
 
     /// The shape of row `id`: the one it is pinned to, or else `ideal()` for the data known now. `settled` says the data
     /// `ideal` was worked out from is all there is to wait for; a shape that is not settled is never kept. A new text size
     /// is a new row (everything changes size then).
     func shape(for id: ID, size: DynamicTypeSize, settled: Bool = true, ideal: () -> Shape) -> Shape {
+        let rowWidth = currentWidth()
+        if abs(rowWidth - width) > 0.5 {
+            if width > 0 { pinned = [:]; drawn = [:] }
+            width = rowWidth
+        }
         let key = Key(id: id, size: size)
         if let shape = pinned[key] { return shape }
         let shape = ideal()
@@ -79,10 +93,12 @@ enum RowText {
         UIFont.systemFont(ofSize: UIFont.preferredFont(forTextStyle: .body).pointSize, weight: weight)
     }
 
-    /// The width of the screen the app runs on (iPhone, portrait): lists span it.
+    /// The width a list row spans on the screen the app runs on now (the window less its safe area: portrait or landscape).
     static var screenWidth: CGFloat {
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-        return scene?.screen.bounds.width ?? 393
+        guard let scene else { return 393 }
+        let safe = scene.keyWindow?.safeAreaInsets ?? .zero
+        return scene.screen.bounds.width - safe.left - safe.right
     }
 
     /// The default leading and trailing inset of a plain list row.
@@ -90,4 +106,34 @@ enum RowText {
 
     /// The width of a list row's content.
     static var rowWidth: CGFloat { screenWidth - 2 * listInset }
+}
+
+// MARK: - Rotation
+
+private struct ListWidthKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 0
+}
+
+extension EnvironmentValues {
+    /// The width of the list the rows sit in (0 until its first layout). Rows that decide their line counts from the width
+    /// read it, so a rotation draws them again (`RowShapes` then decides at the new width).
+    var listWidth: CGFloat {
+        get { self[ListWidthKey.self] }
+        set { self[ListWidthKey.self] = newValue }
+    }
+}
+
+private struct TracksListWidth: ViewModifier {
+    @State private var width: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.listWidth, width)
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.width }, action: { width = $0 })
+    }
+}
+
+extension View {
+    /// Publishes the list's width to its rows (`\.listWidth`).
+    func tracksListWidth() -> some View { modifier(TracksListWidth()) }
 }

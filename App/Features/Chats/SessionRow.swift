@@ -63,6 +63,8 @@ struct SessionRowShape: Equatable {
 /// edge. A row has only the lines it has something for: no preview, no second line.
 struct SessionRow: View, Equatable {
     var session: SessionSummary
+    /// Read so that a rotation draws the row again and it decides its lines at the new width.
+    @Environment(\.listWidth) private var listWidth
     var now: Date
     /// The agent that owns the chat; `nil` draws Hermes.
     var agent: AgentBadge?
@@ -169,6 +171,7 @@ struct SessionRow: View, Equatable {
 
     /// The row's line counts: the ones it is pinned to while on screen, else those of what it holds now.
     private func shape(_ preview: RowPreview?, live: RunningTools.Status?) -> SessionRowShape {
+        _ = listWidth
         guard let shapes else { return idealShape(preview, live: live) }
         // Until the chat's last message is known (its transcript is still being fetched) the row is laid out from the
         // server's short preview; that shape is not kept, or a row drawn too early would stay too short.

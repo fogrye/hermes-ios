@@ -235,6 +235,7 @@ struct ChatListView: View {
             .snappy,
             value: layout.map(layoutKey) ?? sections.flatMap { section in section.sessions.map { "\(section.key):\($0.key.storageKey)" } }
         )
+        .tracksListWidth()
         .accessibilityIdentifier("chats.list")
     }
 

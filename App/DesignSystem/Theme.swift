@@ -12,6 +12,12 @@ enum Theme {
         nonisolated static let xxl: CGFloat = 32
     }
 
+    enum Layout {
+        /// The widest a reading column of the chat grows (the rows' own side padding included). Wider screens (an iPhone in
+        /// landscape) centre the column instead of stretching a paragraph across the whole width, as Messages and Desktop do.
+        nonisolated static let columnWidth: CGFloat = 720
+    }
+
     enum Radius {
         nonisolated static let small: CGFloat = 8
         nonisolated static let medium: CGFloat = 12

@@ -18,6 +18,7 @@ struct BotRowShape: Equatable {
 /// trailing edge. A row has only the lines it has something for.
 struct BotRow: View {
     var bot: BotProfile
+    @Environment(\.listWidth) private var listWidth
     var avatar: UIImage?
     var now: Date
     /// The bot's chat waits for the user's approval / clarify answer.
@@ -130,6 +131,7 @@ struct BotRow: View {
     private var idealShape: BotRowShape {
         let limit = isLargeText ? 4 : 1
         func count(_ text: String?, _ font: UIFont) -> Int {
+            _ = listWidth
             guard let text else { return 0 }
             return limit == 1 ? 1 : RowText.lines(text, font: font, width: RowText.rowWidth, limit: limit)
         }

@@ -29,6 +29,9 @@ struct SuggestionList: View {
     let onPick: (ComposerSuggestion) -> Void
 
     private static let maxHeight: CGFloat = 264
+    /// A phone on its side: the list shares the height above the keyboard with the transcript and the field.
+    private static let compactMaxHeight: CGFloat = 112
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     private var groups: [(title: String, items: [ComposerSuggestion])] {
         var result: [(String, [ComposerSuggestion])] = []
@@ -70,7 +73,7 @@ struct SuggestionList: View {
                 if let id { proxy.scrollTo(id) }
             }
         }
-        .frame(maxHeight: Self.maxHeight)
+        .frame(maxHeight: verticalSizeClass == .compact ? Self.compactMaxHeight : Self.maxHeight)
         .fixedSize(horizontal: false, vertical: true)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .accessibilityElement(children: .contain)
@@ -151,6 +154,8 @@ struct QueueStrip: View {
     let actions: ComposerActions
 
     private static let visibleRows = 3
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    private var rowLimit: Int { verticalSizeClass == .compact ? 1 : Self.visibleRows }
 
     var body: some View {
         let queue = controls.queue
@@ -170,13 +175,13 @@ struct QueueStrip: View {
                         .accessibilityIdentifier("composer.queue.resume")
                 }
             }
-            ForEach(queue.prefix(Self.visibleRows)) { message in
+            ForEach(queue.prefix(rowLimit)) { message in
                 QueueRow(
                     message: message, canSendNow: !isTurnRunning || message.attachments.isEmpty, actions: actions
                 )
             }
-            if queue.count > Self.visibleRows {
-                Text("+\(queue.count - Self.visibleRows) more")
+            if queue.count > rowLimit {
+                Text("+\(queue.count - rowLimit) more")
                     .font(.caption)
                     .foregroundStyle(.tertiary)
             }
