@@ -70,6 +70,8 @@ struct PreviewDirectiveView: View {
     let isStreaming: Bool
     let dashboard: any DashboardServicing
     let profile: String?
+    /// The chat's picture loader (a picture file is drawn as the picture).
+    var images: MediaImageLoader?
 
     @Environment(\.chatFiles) private var chatFiles
     @Environment(\.markdownFiles) private var files
@@ -83,15 +85,19 @@ struct PreviewDirectiveView: View {
         case let .web(url)?:
             PreviewLinkCard(url: url)
         case let .file(raw, isFolder)?:
-            let name = FilePaths.name(of: raw)
-            FileAttachmentChip(attachment: MessageAttachment(kind: .file, path: raw, name: name.isEmpty ? raw : name)) {
-                if isFolder, let path = ArtifactDerivation.resolvedPath(raw, cwd: chatFiles?.folder) {
-                    chatFiles?.open(MarkdownFileTarget(path: path, isFolder: true), files?.source)
-                } else {
-                    chatFiles?.openMedia(raw, files?.source)
+            if !isFolder, let images, let absolute = DeliveredPicture.hostPath(raw, folder: chatFiles?.folder) {
+                DeliveredPicture(path: absolute, images: images) { chatFiles?.openMedia(raw, files?.source) }
+            } else {
+                let name = FilePaths.name(of: raw)
+                FileAttachmentChip(attachment: MessageAttachment(kind: .file, path: raw, name: name.isEmpty ? raw : name)) {
+                    if isFolder, let path = ArtifactDerivation.resolvedPath(raw, cwd: chatFiles?.folder) {
+                        chatFiles?.open(MarkdownFileTarget(path: path, isFolder: true), files?.source)
+                    } else {
+                        chatFiles?.openMedia(raw, files?.source)
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
         case nil:
             EmptyView()
         }

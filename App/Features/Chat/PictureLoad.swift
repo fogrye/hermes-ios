@@ -17,13 +17,16 @@ enum PictureLoadError: Error, Equatable {
 final class PictureLoad {
     enum Phase: Equatable {
         case loading
-        case loaded(UIImage)
+        case loaded(Picture)
         /// The reason, in words for the person.
         case failed(String)
 
-        var image: UIImage? {
-            if case let .loaded(image) = self { image } else { nil }
+        var picture: Picture? {
+            if case let .loaded(picture) = self { picture } else { nil }
         }
+
+        /// The still of the picture (an animation's first frame).
+        var image: UIImage? { picture?.image }
 
         var isFailed: Bool {
             if case .failed = self { true } else { false }
@@ -31,10 +34,10 @@ final class PictureLoad {
     }
 
     private(set) var phase: Phase
-    @ObservationIgnored private let fetch: @MainActor () async throws -> UIImage
+    @ObservationIgnored private let fetch: @MainActor () async throws -> Picture
 
     /// `cached`: a picture already decoded (drawn in the very first frame, nothing is fetched).
-    init(cached: UIImage? = nil, fetch: @escaping @MainActor () async throws -> UIImage) {
+    init(cached: Picture? = nil, fetch: @escaping @MainActor () async throws -> Picture) {
         phase = cached.map(Phase.loaded) ?? .loading
         self.fetch = fetch
     }

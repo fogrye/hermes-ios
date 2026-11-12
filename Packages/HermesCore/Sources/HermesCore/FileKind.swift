@@ -92,7 +92,7 @@ public enum FileKind: Hashable, Sendable {
             sum mod gemspec podspec xcconfig pbxproj entitlements storyboard xib strings
             """
         )
-        add(.image, "png jpg jpeg gif webp heic heif bmp tiff tif svg ico avif raw dng")
+        add(.image, "png jpg jpeg gif webp heic heif heics apng bmp tiff tif svg ico avif raw dng")
         add(.pdf, "pdf")
         add(.document, "doc docx xls xlsx ppt pptx pages numbers key rtf rtfd odt ods odp epub")
         add(.audio, "mp3 m4a wav flac aac ogg opus aiff aif caf amr")

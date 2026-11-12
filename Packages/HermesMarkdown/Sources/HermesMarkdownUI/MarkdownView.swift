@@ -153,6 +153,9 @@ struct MarkdownBlockView: View, Equatable {
         case .paragraph(let text):
             if MediaTags.mightContainTags(text), let parts = MediaTags.parts(in: text) {
                 MediaParagraphView(parts: parts, style: style)
+            } else if MarkdownImages.mightContainImages(text), let parts = MarkdownImages.parts(in: text) {
+                // An image of a file of the host is its picture, like a delivered file.
+                MediaParagraphView(parts: parts, style: style)
             } else {
                 InlineText(source: text, style: style, font: style.bodyFont, textStyle: style.bodyTextStyle).equatable()
             }

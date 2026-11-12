@@ -20,8 +20,12 @@ enum ImagePipeline {
     static let thumbnailQuality = 0.7
     /// A source with alpha stays PNG when the re-encoded PNG is at most this large.
     static let maxPNGBytes = 1_000_000
+    /// An animated GIF, WebP or APNG up to this size (and `maxLongEdge` on its long side) is sent as it is: re-encoding keeps one
+    /// frame. A bigger one is a still frame, as every picture was before.
+    static let maxAnimatedBytes = 5_000_000
 
     /// Applies EXIF orientation, limits the long edge to `maxLongEdge`, and encodes JPEG (PNG when alpha is present and small).
+    /// A small animated picture is the exception: it is sent unchanged (`maxAnimatedBytes`).
     static func process(_ data: Data) throws -> ProcessedImage {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil), CGImageSourceGetCount(source) > 0 else {
             throw AttachmentError.unreadable
@@ -36,6 +40,19 @@ enum ImagePipeline {
         guard let image = scaledImage(source, maxPixelSize: min(max(width, height), maxLongEdge)),
               let thumbnail = scaledImage(source, maxPixelSize: thumbnailLongEdge) else {
             throw AttachmentError.unreadable
+        }
+        if let animation = AnimationReader.info(of: data), animation.format != .heics,
+           data.count <= maxAnimatedBytes, max(width, height) <= maxLongEdge {
+            let (mimeType, fileExtension) = switch animation.format {
+            case .gif: ("image/gif", "gif")
+            case .webp: ("image/webp", "webp")
+            default: ("image/png", "png")
+            }
+            return ProcessedImage(
+                data: data, mimeType: mimeType, fileExtension: fileExtension,
+                thumbnail: encode(flattenedOnWhite(thumbnail), as: .jpeg, quality: thumbnailQuality),
+                pixelSize: CGSize(width: width, height: height)
+            )
         }
         return try encodeForUpload(image, thumbnail: thumbnail, hasAlpha: hasAlpha)
     }

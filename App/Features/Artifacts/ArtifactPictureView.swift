@@ -38,8 +38,9 @@ struct ArtifactPictureView: View {
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("artifacts.detail.picture.loading")
-            case let .loaded(image):
-                ZoomableImage(image: image)
+            case let .loaded(picture):
+                PictureStage(picture: picture)
+                    .id(ObjectIdentifier(picture))
                     .transition(.opacity)
             case let .failed(message):
                 ContentUnavailableView {
@@ -63,7 +64,7 @@ struct ArtifactPictureView: View {
         .accessibilityIdentifier("artifacts.detail.picture")
     }
 
-    private static func fetch(_ source: Source) async throws -> UIImage {
+    private static func fetch(_ source: Source) async throws -> Picture {
         let data: Data
         switch source {
         case let .host(entry, store):
@@ -71,8 +72,8 @@ struct ArtifactPictureView: View {
         case let .file(url):
             data = try await Task.detached(priority: .userInitiated) { try Data(contentsOf: url) }.value
         }
-        guard let image = await MediaImageLoader.decode(data, maxPixel: maxPixel) else { throw PictureLoadError.undecodable }
-        return image
+        guard let picture = await MediaImageLoader.decode(data, maxPixel: maxPixel) else { throw PictureLoadError.undecodable }
+        return picture
     }
 
     /// A picture the page shows itself (anything else is drawn by Quick Look or shown as a card).
@@ -81,20 +82,122 @@ struct ArtifactPictureView: View {
     }
 }
 
-/// The picture at the size of the page, aspect-fit, with pinch and double-tap zoom.
+/// A loaded picture on the page: the picture itself (a still, or its animation), and what the person can ask of an animation
+/// that is held still: Play for one that Reduce Motion stopped or that was too big to play by itself.
+private struct PictureStage: View {
+    let picture: Picture
+
+    /// The animation decoded after Play was pressed on a picture that was too big to play unasked.
+    @State private var upgraded: Picture?
+    /// Play was pressed: the animation runs even with Reduce Motion on.
+    @State private var playRequested = false
+    @State private var isPreparing = false
+    @State private var cannotPlay = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var shown: Picture { upgraded ?? picture }
+    /// The animation is running (or about to).
+    private var isMoving: Bool { shown.animation != nil && (!reduceMotion || playRequested) }
+
+    var body: some View {
+        ZStack {
+            ZoomableImage(picture: shown, forcesPlayback: playRequested)
+                .id(ObjectIdentifier(shown))
+            if !isMoving, let badge = shown.badge {
+                AnimationBadge(text: badge)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                    .padding(Theme.Spacing.m)
+            }
+            if !isMoving, shown.isAnimated {
+                playControl
+            }
+        }
+    }
+
+    @ViewBuilder private var playControl: some View {
+        if cannotPlay {
+            Label("Too large to play", systemImage: "exclamationmark.triangle")
+                .font(.footnote.weight(.medium))
+                .padding(.horizontal, Theme.Spacing.m)
+                .padding(.vertical, Theme.Spacing.s)
+                .background(.regularMaterial, in: Capsule())
+                .accessibilityIdentifier("artifacts.detail.picture.toolarge")
+        } else {
+            Button(action: play) {
+                ZStack {
+                    if isPreparing {
+                        ProgressView()
+                    } else {
+                        Image(systemName: "play.fill").font(.title)
+                    }
+                }
+                .frame(width: 64, height: 64)
+                .background(.regularMaterial, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .disabled(isPreparing)
+            .accessibilityLabel("Play animation")
+            .accessibilityIdentifier("artifacts.detail.picture.play")
+        }
+    }
+
+    private func play() {
+        guard let source = shown.deferredAnimation else {
+            playRequested = true
+            return
+        }
+        isPreparing = true
+        Task {
+            let decoded = await MediaImageLoader.decode(source.data, maxPixel: ArtifactPictureView.maxPixel, limits: .requested)
+            isPreparing = false
+            if let decoded, decoded.animation != nil {
+                upgraded = decoded
+                playRequested = true
+            } else {
+                cannotPlay = true
+            }
+        }
+    }
+}
+
+/// The picture at the size of the page, aspect-fit, with pinch and double-tap zoom. An animation is a layer that plays by itself.
 private struct ZoomableImage: UIViewRepresentable {
-    let image: UIImage
+    let picture: Picture
+    let forcesPlayback: Bool
 
-    func makeUIView(context: Context) -> ZoomScrollView { ZoomScrollView(image: image) }
+    func makeUIView(context: Context) -> ZoomScrollView { ZoomScrollView(picture: picture, forcesPlayback: forcesPlayback) }
 
-    func updateUIView(_ view: ZoomScrollView, context: Context) {}
+    func updateUIView(_ view: ZoomScrollView, context: Context) {
+        view.forcesPlayback = forcesPlayback
+    }
+
+    static func dismantleUIView(_ view: ZoomScrollView, coordinator: ()) {
+        view.tearDown()
+    }
 }
 
 private final class ZoomScrollView: UIScrollView, UIScrollViewDelegate {
-    private let imageView: UIImageView
+    private let content: UIView
+    private let animation: AnimatedImageView?
 
-    init(image: UIImage) {
-        imageView = UIImageView(image: image)
+    var forcesPlayback: Bool {
+        get { animation?.forcesPlayback ?? false }
+        set { animation?.forcesPlayback = newValue }
+    }
+
+    init(picture: Picture, forcesPlayback: Bool) {
+        if picture.animation != nil {
+            let view = AnimatedImageView(fit: .fit, frameCacheBytes: AnimatedPictureView.pageCacheBytes)
+            view.forcesPlayback = forcesPlayback
+            view.show(picture)
+            content = view
+            animation = view
+        } else {
+            let view = UIImageView(image: picture.image)
+            view.contentMode = .scaleAspectFit
+            content = view
+            animation = nil
+        }
         super.init(frame: .zero)
         delegate = self
         minimumZoomScale = 1
@@ -103,32 +206,34 @@ private final class ZoomScrollView: UIScrollView, UIScrollViewDelegate {
         showsHorizontalScrollIndicator = false
         showsVerticalScrollIndicator = false
         contentInsetAdjustmentBehavior = .never
-        imageView.contentMode = .scaleAspectFit
-        addSubview(imageView)
+        addSubview(content)
         let doubleTap = UITapGestureRecognizer(target: self, action: #selector(doubleTapped(_:)))
         doubleTap.numberOfTapsRequired = 2
         addGestureRecognizer(doubleTap)
         isAccessibilityElement = true
         accessibilityTraits = .image
+        accessibilityLabel = picture.isAnimated ? "Animated picture" : "Picture"
     }
 
     required init?(coder: NSCoder) { nil }
 
+    func tearDown() { animation?.tearDown() }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         guard zoomScale == minimumZoomScale else { return }
-        imageView.frame = CGRect(origin: .zero, size: bounds.size)
+        content.frame = CGRect(origin: .zero, size: bounds.size)
         contentSize = bounds.size
     }
 
-    func viewForZooming(in scrollView: UIScrollView) -> UIView? { imageView }
+    func viewForZooming(in scrollView: UIScrollView) -> UIView? { content }
 
     @objc private func doubleTapped(_ gesture: UITapGestureRecognizer) {
         guard zoomScale == minimumZoomScale else {
             setZoomScale(minimumZoomScale, animated: true)
             return
         }
-        let point = gesture.location(in: imageView)
+        let point = gesture.location(in: content)
         let scale: CGFloat = 3
         let size = CGSize(width: bounds.width / scale, height: bounds.height / scale)
         zoom(to: CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2, width: size.width, height: size.height), animated: true)

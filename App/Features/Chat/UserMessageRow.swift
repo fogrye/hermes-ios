@@ -122,17 +122,15 @@ struct AttachmentThumbnail: View {
 
     var body: some View {
         let box = images.box(for: attachment, maxSide: maxSide)
-        let phase = load?.phase ?? images.cachedImage(for: attachment, maxPixel: pixels).map(PictureLoad.Phase.loaded) ?? .loading
+        let phase = load?.phase ?? images.cachedPicture(for: attachment, maxPixel: pixels).map(PictureLoad.Phase.loaded) ?? .loading
         Button {
             if phase.isFailed { attempt += 1 } else { onOpen() }
         } label: {
             ZStack {
                 Rectangle().fill(.quaternary)
                 switch phase {
-                case let .loaded(image):
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFill()
+                case let .loaded(picture):
+                    PictureView(picture: picture, box: box)
                         .transition(.opacity)
                 case .loading:
                     ProgressView()
@@ -153,7 +151,7 @@ struct AttachmentThumbnail: View {
             .animation(.smooth(duration: 0.2), value: phase.image == nil)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(phase.isFailed ? "Couldn't load \(attachment.name). Retry" : "Image attachment \(attachment.name)")
+        .accessibilityLabel(label(for: phase))
         .accessibilityAddTraits(.isButton)
         .task(id: attempt) {
             let model = load ?? makeLoad()
@@ -164,10 +162,15 @@ struct AttachmentThumbnail: View {
 
     private var pixels: CGFloat { (maxSide * displayScale).rounded(.up) }
 
+    private func label(for phase: PictureLoad.Phase) -> String {
+        if phase.isFailed { return "Couldn't load \(attachment.name). Retry" }
+        return "\(phase.picture?.isAnimated == true ? "Animated image" : "Image") attachment \(attachment.name)"
+    }
+
     private func makeLoad() -> PictureLoad {
         let (images, attachment, pixels) = (images, attachment, pixels)
-        return PictureLoad(cached: images.cachedImage(for: attachment, maxPixel: pixels)) {
-            try await images.loadImage(for: attachment, maxPixel: pixels)
+        return PictureLoad(cached: images.cachedPicture(for: attachment, maxPixel: pixels)) {
+            try await images.loadPicture(for: attachment, maxPixel: pixels)
         }
     }
 

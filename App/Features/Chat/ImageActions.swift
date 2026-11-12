@@ -1,4 +1,5 @@
 import HermesChat
+import HermesMedia
 import ImageIO
 import Photos
 import SwiftUI
@@ -13,10 +14,18 @@ enum ImageActions {
         copy(data: await images.originalData(for: attachment))
     }
 
-    /// Puts the picture in `data` on the pasteboard.
+    /// Puts the picture in `data` on the pasteboard. An animated one goes as its own bytes (a paste keeps it moving), with the
+    /// still as a PNG for what only reads pictures.
     static func copy(data: Data?) -> ToastMessage {
         guard let data, let image = UIImage(data: data) else { return .error("Couldn't load the image.") }
-        UIPasteboard.general.image = image
+        if AnimationReader.info(of: data) != nil, let source = CGImageSourceCreateWithData(data as CFData, nil),
+           let type = CGImageSourceGetType(source) as String? {
+            var item: [String: Any] = [type: data]
+            if let still = image.pngData() { item[UTType.png.identifier] = still }
+            UIPasteboard.general.setItems([item])
+        } else {
+            UIPasteboard.general.image = image
+        }
         return .info("Image copied")
     }
 

@@ -124,11 +124,11 @@ struct PictureLoadTests {
 
     @Test("loading, then loaded; a cached picture is loaded from the first frame")
     func loads() async {
-        let load = PictureLoad { [image] in image }
+        let load = PictureLoad { [image] in Picture(image: image) }
         #expect(load.phase == .loading)
         await load.run()
         #expect(load.phase.image === image)
-        #expect(PictureLoad(cached: image) { throw CancellationError() }.phase.image === image)
+        #expect(PictureLoad(cached: Picture(image: image)) { throw CancellationError() }.phase.image === image)
     }
 
     @Test("a failure says why, and running again after it loads the picture")
@@ -137,7 +137,7 @@ struct PictureLoadTests {
         let load = PictureLoad { [image] in
             attempts.count += 1
             if attempts.count == 1 { throw DashboardError.notFound }
-            return image
+            return Picture(image: image)
         }
         await load.run()
         #expect(load.phase == .failed("The picture is no longer on the host."))

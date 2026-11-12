@@ -1,4 +1,5 @@
 import HermesCore
+import HermesMedia
 import SwiftUI
 
 /// Horizontal strip of pending attachments above the text field, each removable.
@@ -40,7 +41,10 @@ private struct AttachmentChip: View {
         Group {
             switch attachment.kind {
             case .image:
-                DataImage(id: attachment.id, data: attachment.thumbnail ?? attachment.data)
+                DataImage(
+                    id: attachment.id, data: attachment.thumbnail ?? attachment.data,
+                    animatedData: ["image/gif", "image/webp", "image/png"].contains(attachment.mimeType) ? attachment.data : nil
+                )
                     .frame(width: 56, height: 56)
                     .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.medium, style: .continuous))
             case .file:
@@ -75,22 +79,29 @@ private struct AttachmentChip: View {
     }
 }
 
-/// An image decoded once from `data` (small JPEG thumbnails), not on every body pass.
+/// An image decoded once from `data` (small JPEG thumbnails), not on every body pass. A chip for an animated picture is that
+/// thumbnail (its first frame) until the animation is ready, then the animation, in the same box.
 struct DataImage: View {
     let id: AnyHashable
     let data: Data?
+    /// The whole file of a picture that may be animated (`nil` for a photo: nothing is decoded twice for it).
+    let animatedData: Data?
 
     @State private var image: UIImage?
+    @State private var animation: Picture?
 
-    init(id: some Hashable, data: Data?) {
+    init(id: some Hashable, data: Data?, animatedData: Data? = nil) {
         self.id = AnyHashable(id)
         self.data = data
+        self.animatedData = animatedData
     }
 
     var body: some View {
         ZStack {
             Rectangle().fill(.quaternary)
-            if let image {
+            if let animation {
+                PictureView(picture: animation)
+            } else if let image {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
                 Image(systemName: "photo").foregroundStyle(.secondary)
@@ -99,10 +110,18 @@ struct DataImage: View {
         .task(id: id) {
             guard let data else { return }
             image = await Self.decode(data)
+            if let animatedData { animation = await Self.animation(in: animatedData) }
         }
     }
 
     nonisolated private static func decode(_ data: Data) async -> UIImage? {
         await UIImage(data: data)?.byPreparingForDisplay()
+    }
+
+    /// The animated picture `data` holds, at the size of a chip (three times 56 points); `nil` for a still one.
+    @concurrent private static func animation(in data: Data) async -> Picture? {
+        guard AnimationReader.info(of: data) != nil else { return nil }
+        let picture = await MediaImageLoader.decode(data, maxPixel: 168)
+        return picture?.animation == nil ? nil : picture
     }
 }

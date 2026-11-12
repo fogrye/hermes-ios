@@ -1,5 +1,6 @@
 import HermesChat
 import HermesCore
+import HermesMedia
 import ImageIO
 import UIKit
 
@@ -15,11 +16,11 @@ final class MediaImageLoader {
     let profile: String?
     /// What a reply's `MEDIA:` tags and `::preview` directives are drawn with; one instance, so the environment value never
     /// changes identity.
-    private(set) lazy var mediaProvider = ChatMediaProvider(dashboard: dashboard, profile: profile)
+    private(set) lazy var mediaProvider = ChatMediaProvider(dashboard: dashboard, profile: profile, images: self)
     /// The picture whose viewer is being prepared after a tap: its thumbnail shows a spinner meanwhile.
     let opening = FileOpeningState()
-    private let cache = NSCache<NSString, UIImage>()
-    private var inflight: [String: Task<UIImage, any Error>] = [:]
+    private let cache = NSCache<NSString, Picture>()
+    private var inflight: [String: Task<Picture, any Error>] = [:]
     /// Aspect of every attachment seen so far (the decoded size, which keeps the original's proportions).
     private var sizes: [String: CGSize] = [:]
     /// The box each thumbnail was first laid out in (see `box(for:maxSide:)`).
@@ -38,31 +39,41 @@ final class MediaImageLoader {
 
     /// `image(for:maxPixel:)` with the reason it failed: the dashboard's error, or `PictureLoadError.undecodable`.
     func loadImage(for attachment: MessageAttachment, maxPixel: CGFloat) async throws -> UIImage {
+        try await loadPicture(for: attachment, maxPixel: maxPixel).image
+    }
+
+    /// The picture: its still, and the animation when it has one. The same reasons as `loadImage` when it cannot be had.
+    func loadPicture(for attachment: MessageAttachment, maxPixel: CGFloat) async throws -> Picture {
         let key = Self.key(for: attachment, maxPixel: maxPixel)
         if let cached = cache.object(forKey: key as NSString) { return cached }
         if let task = inflight[key] { return try await task.value }
         let dashboard = dashboard
-        let task = Task { () throws -> UIImage in
+        let task = Task { () throws -> Picture in
             let data: Data
             if let preview = attachment.localPreview {
                 data = preview
             } else {
                 data = try await dashboard.media(path: attachment.path)
             }
-            guard let image = await Self.decode(data, maxPixel: maxPixel) else { throw PictureLoadError.undecodable }
-            return image
+            guard let picture = await Self.decode(data, maxPixel: maxPixel) else { throw PictureLoadError.undecodable }
+            return picture
         }
         inflight[key] = task
         defer { inflight[key] = nil }
-        let image = try await task.value
-        cache.setObject(image, forKey: key as NSString, cost: Self.cost(of: image))
-        sizes[attachment.path] = image.size
-        return image
+        let picture = try await task.value
+        cache.setObject(picture, forKey: key as NSString, cost: picture.cost)
+        sizes[attachment.path] = picture.image.size
+        return picture
     }
 
-    /// The cached image, if any (lets rows render without a placeholder flash when scrolled back).
-    func cachedImage(for attachment: MessageAttachment, maxPixel: CGFloat) -> UIImage? {
+    /// The cached picture, if any (lets rows render without a placeholder flash when scrolled back).
+    func cachedPicture(for attachment: MessageAttachment, maxPixel: CGFloat) -> Picture? {
         cache.object(forKey: Self.key(for: attachment, maxPixel: maxPixel) as NSString)
+    }
+
+    /// The still of the cached picture.
+    func cachedImage(for attachment: MessageAttachment, maxPixel: CGFloat) -> UIImage? {
+        cachedPicture(for: attachment, maxPixel: maxPixel)?.image
     }
 
     /// The picture's own bytes (not downsampled): what Copy, Save to Photos and Share hand on.
@@ -112,12 +123,28 @@ final class MediaImageLoader {
         Int(image.size.width * image.scale * image.size.height * image.scale) * 4
     }
 
-    @concurrent static func decode(_ data: Data, maxPixel: CGFloat) async -> UIImage? {
+    /// The longest edge an animation's frames are decoded at: an animation is shown at about the screen's size, a still may
+    /// go up to the 4096 the artifact page asks for.
+    nonisolated static let animationMaxPixel: CGFloat = 1600
+
+    /// The picture in `data` at `maxPixel` on its long edge (never scaled up): a still, or an animation as its first frame
+    /// plus what it takes to play it (`limits`: past them an animation is a still with a way to ask for it).
+    @concurrent static func decode(_ data: Data, maxPixel: CGFloat, limits: AnimationLimits = .automatic) async -> Picture? {
+        let plan = AnimationReader.plan(for: data, limits: limits)
+        if let info = plan.info {
+            let pixel = Int(min(maxPixel, animationMaxPixel))
+            if let first = AnimationFrames(data: data, maxPixel: pixel)?.frame(at: 0) {
+                let source = AnimatedSource(data: data, info: info, maxPixel: pixel)
+                let still = UIImage(cgImage: first)
+                if case let .still(_, reason) = plan { return Picture(image: still, motion: .deferred(source, reason)) }
+                return Picture(image: still, motion: .animated(source))
+            }
+        }
         guard let image = UIImage(data: data) else { return nil }
         let longEdge = max(image.size.width, image.size.height) * image.scale
-        guard longEdge > maxPixel else { return await image.byPreparingForDisplay() ?? image }
+        guard longEdge > maxPixel else { return Picture(image: await image.byPreparingForDisplay() ?? image) }
         let ratio = maxPixel / longEdge
         let target = CGSize(width: image.size.width * image.scale * ratio, height: image.size.height * image.scale * ratio)
-        return await image.byPreparingThumbnail(ofSize: target) ?? image
+        return Picture(image: await image.byPreparingThumbnail(ofSize: target) ?? image)
     }
 }
