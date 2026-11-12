@@ -235,6 +235,11 @@ nonisolated struct RowPresentation {
     /// The turn rows of finished turns, reused until a turn changes (see `TurnActionsCache`).
     private let turnCache = TurnActionsCache()
 
+    /// The entry (`TranscriptEntry.blockID`) of the first block of the newest turn's reply, under the id its row was first shown
+    /// with (a re-keyed bubble keeps its row): what a send, or a turn another client started, lands at the top of the screen.
+    /// `nil` until the reply has text.
+    private(set) var replyStartEntryID: String?
+
     /// The rows to render: the window's tail of `allRows` under the display preferences.
     func rows(_ display: Display) -> [ChatRow] {
         display == self.display ? windowRows : Self.window(of: allRows, anchorID: windowAnchorID, display: display).rows
@@ -265,9 +270,11 @@ nonisolated struct RowPresentation {
         display: Display,
         pinsWindow: Bool,
         isRunning: Bool = true,
-        cwd: String? = nil
+        cwd: String? = nil,
+        replyStartItemID: String? = nil
     ) {
         updateIdentity(items)
+        replyStartEntryID = replyStartItemID.map { TranscriptEntry.blockID(of: aliases[$0] ?? $0, at: 0) }
         gated = ApprovalPairing.gatedTools(
             items: items, requests: requests, claimed: Set(answered.compactMap(\.toolID)), pinned: gated
         )

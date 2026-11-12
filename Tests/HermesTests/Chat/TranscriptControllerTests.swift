@@ -344,6 +344,39 @@ struct TranscriptControllerTests {
         host.close()
     }
 
+    @Test("a turn another client started (no send here) follows the end and stops at its reply's top, with the arrow")
+    func foreignTurnStopsAtTheReply() async throws {
+        let base = Self.blocks(0..<150)
+        let host = try Host(items: base)
+        await host.settle()
+        host.input.turnCount = 1
+        host.input.replyStartID = "r1#0"
+        for count in 1...30 { host.update(host.turn(base: base, thinking: 4, replyBlocks: count)); await host.settle() }
+        #expect(!host.state.isFollowing, "the reply reached the top")
+        #expect(try #require(host.replyTop()) >= 0 && host.replyTop()! < 20, "the reply did not land at the top")
+        #expect(host.state.hasContentBelow, "the arrow shows")
+        let offset = host.collection.contentOffset.y
+        for count in 31...36 { host.update(host.turn(base: base, thinking: 4, replyBlocks: count)); await host.settle() }
+        #expect(abs(host.collection.contentOffset.y - offset) < 0.5, "the reply streaming below moved the view")
+        host.close()
+    }
+
+    @Test("a turn another client started neither pulls a reader who scrolled away nor gives them a stop")
+    func foreignTurnLeavesAReaderAlone() async throws {
+        let base = Self.blocks(0..<150)
+        let host = try Host(items: base)
+        await host.settle()
+        host.drag(by: -1500)
+        await host.settle()
+        let offset = host.collection.contentOffset.y
+        host.input.turnCount = 1
+        host.input.replyStartID = "r1#0"
+        for count in 1...10 { host.update(host.turn(base: base, thinking: 4, replyBlocks: count)); await host.settle() }
+        #expect(!host.state.isFollowing)
+        #expect(abs(host.collection.contentOffset.y - offset) < 0.5, "a foreign turn moved a reader")
+        host.close()
+    }
+
     @Test("a keyboard that rises or leaves keeps the end while following and never moves a landed reply")
     func keyboardInsets() async throws {
         let base = Self.blocks(0..<150)

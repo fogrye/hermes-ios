@@ -83,6 +83,9 @@ final class ChatViewModel {
     /// How many finished side answers (`/btw`, `/background`) the transcript holds: the view badges the jump button when one
     /// arrives below the visible part.
     private(set) var sideCardCount = 0
+    /// How many turns began in this chat, whoever sent the message (`ChatTranscript.turnCount`): the transcript arms its stop at
+    /// the reply's top for each. Mirrored in `transcriptDidChange` so the view does not read the whole transcript.
+    private(set) var turnCount = 0
     /// One-shot error text for a toast (set by failed actions).
     var errorMessage: String?
     /// A row the artifacts sheet asked to bring into view (the transcript scrolls to it and clears it).
@@ -516,7 +519,7 @@ final class ChatViewModel {
         presentation.update(
             items: transcript.items, answered: answered, sideTasks: finishedSide,
             requests: transcript.pendingRequests, display: display, pinsWindow: hasLoadedHistory, isRunning: transcript.isRunning,
-            cwd: workspaceFolder
+            cwd: workspaceFolder, replyStartItemID: transcript.replyStartID
         )
         if finishedSide.count != sideCardCount { sideCardCount = finishedSide.count }
         composer.isTurnRunning = transcript.isRunning
@@ -524,6 +527,7 @@ final class ChatViewModel {
             composer.hasConversation = transcript.items.contains { if case .user = $0 { true } else { false } }
         }
         hasSentUserMessage = lastSentUserMessage != nil
+        if transcript.turnCount != turnCount { turnCount = transcript.turnCount }
         let newestRequest = transcript.pendingRequests.last.map { "request-\($0.id)" }
         if newestRequest != newestRequestRowID { newestRequestRowID = newestRequest }
         drainQueueIfIdle()

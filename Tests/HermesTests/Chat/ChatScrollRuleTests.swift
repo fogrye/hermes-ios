@@ -30,14 +30,25 @@ struct ChatScrollRuleTests {
         #expect(!follow(true, [.sent, .anchorLanded, .anchorLanded]), "landing twice changes nothing")
     }
 
-    @Test("a send stops at the first reply block after the newest user message; thinking and tools are followed, not landed")
-    func sendLandsTheReplyStart() {
-        #expect([ChatRow]().newestReplyStartEntryID == nil)
-        #expect([answer("a0")].newestReplyStartEntryID == nil, "no user message")
-        #expect([user("u0"), answer("a0"), user("u1")].newestReplyStartEntryID == nil, "the new turn has no reply yet")
-        #expect([user("u0"), answer("a0"), user("u1"), answer("a1"), answer("a2")].newestReplyStartEntryID == "a1#0")
-        let reasoning = ChatRow.reasoning(ReasoningBlock(id: "r1", text: "thinking"))
-        #expect([user("u1"), reasoning, answer("a1")].newestReplyStartEntryID == "a1#0", "reasoning is not the reply")
+    @Test("the reply start is the transcript's, under the id its row was first shown with; a turn arms the stop only at the end")
+    func replyStartEntryFollowsTheRow() {
+        var presentation = RowPresentation()
+        func update(_ items: [TranscriptItem], replyStart: String?) {
+            presentation.update(
+                items: items, answered: [], requests: [], display: .init(), pinsWindow: false, replyStartItemID: replyStart
+            )
+        }
+        let asked = TranscriptItem.user(UserMessage(id: "u1", text: "u1"))
+        update([asked], replyStart: nil)
+        #expect(presentation.replyStartEntryID == nil, "no reply yet")
+        let streaming = AssistantMessage(id: "live-1-assistant-1", text: "a", isStreaming: true)
+        update([asked, .assistant(streaming)], replyStart: "live-1-assistant-1")
+        #expect(presentation.replyStartEntryID == "live-1-assistant-1#0")
+        // The bubble is re-keyed to its stored id when the turn completes: the row keeps the id it was shown with.
+        update([asked, .assistant(AssistantMessage(id: "row-7", text: "a"))], replyStart: "row-7")
+        #expect(presentation.replyStartEntryID == "live-1-assistant-1#0")
+        #expect(ChatFollowRule.turnArmsReplyStop(isFollowing: true))
+        #expect(!ChatFollowRule.turnArmsReplyStop(isFollowing: false), "a reader who is away is not pulled to the end")
     }
 
     @Test("the finger moving the content away from the end stops following; back at the end it follows again")

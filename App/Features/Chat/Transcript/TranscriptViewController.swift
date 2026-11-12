@@ -24,8 +24,11 @@ struct TranscriptInput {
     /// transcript jumps to the end and follows it, as `sendKind` says (see `ChatFollowRule.SendKind`).
     var sendCount: Int
     var sendKind: ChatFollowRule.SendKind
-    /// The first block of the reply to the newest user message (`nil` while it has no text): a send follows the end until
-    /// that block's top reaches the top of the viewport.
+    /// Bumped when a turn begins in the chat, whoever sent its message (another client, or a turn already running when the chat
+    /// opened): a transcript that follows its end arms the stop at the reply's top for it, as for a send. A group chat has no turns.
+    var turnCount = 0
+    /// The first block of the newest turn's reply (`nil` while it has no text): an armed stop follows the end until that block's
+    /// top reaches the top of the viewport.
     var replyStartID: String?
     var newestRequestRowID: String?
     var sideCardCount: Int
@@ -120,6 +123,7 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
     // Counters of the last input (a change is an event).
     private var hasSeenInput = false
     private var lastSendCount: Int?
+    private var lastTurnCount: Int?
     private var lastRequestRowID: String?
     private var lastSideCardCount: Int?
     private var lastJumpToken: UUID?
@@ -427,12 +431,17 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
     private func handleEvents(_ input: TranscriptInput) {
         defer {
             lastSendCount = input.sendCount
+            lastTurnCount = input.turnCount
             lastRequestRowID = input.newestRequestRowID
             lastSideCardCount = input.sideCardCount
             hasSeenInput = true
         }
         if hasSeenInput {
             if lastSendCount != input.sendCount { landSentMessage(input.sendKind) }
+            // A turn began that this screen did not send (another client's, or one already running when the chat opened): while
+            // the end is followed the stop is armed for its reply too. A stop a send armed stays, and a reader who is away from
+            // the end is neither pulled nor given one.
+            if lastTurnCount != input.turnCount, ChatFollowRule.turnArmsReplyStop(isFollowing: state.isFollowing) { replyStopArmed = true }
             if lastRequestRowID != input.newestRequestRowID { revealRequest(input.newestRequestRowID) }
             if let lastCount = lastSideCardCount, input.sideCardCount > lastCount { noteSideCard() }
         }
@@ -480,20 +489,6 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
             state.isFollowing = next
             if next { state.hasNewCard = false }
         }
-    }
-
-    /// A message arrives. Unless it is a queued one that went out by itself while the reader reads, the transcript jumps to
-    /// the end and follows it (the new message, thinking, tool rows and the reply fill in right above the composer), and the
-    /// stop rule is armed for the turn: following ends when the top of the reply has risen to the top of the viewport; from
-    /// there the reply streams below it and the view stays put. Nothing is reserved below the reply: a chat shorter than
-    /// the screen just fills up.
-    private func landSentMessage(_ kind: ChatFollowRule.SendKind) {
-        followsFromOpen = false
-        let following = state.isFollowing
-        replyStopArmed = ChatFollowRule.sendArmsReplyStop(kind, isFollowing: following)
-        guard ChatFollowRule.sendFollows(kind, isFollowing: following) else { return }
-        userMoved = false
-        apply(.sent)
     }
 
     /// A side answer (`/btw`, `/background`) arrived. While the transcript follows its end the card is in view; otherwise it
@@ -964,5 +959,19 @@ extension TranscriptViewController {
         guard let target = ChatFollowRule.endTarget(offset: e.offset, distance: e.distance, landingOffset: landingOffset)
         else { return }
         scroll(toOffset: target, animated: animated)
+    }
+
+    /// A message arrives. Unless it is a queued one that went out by itself while the reader reads, the transcript jumps to
+    /// the end and follows it (the new message, thinking, tool rows and the reply fill in right above the composer), and the
+    /// stop rule is armed for the turn: following ends when the top of the reply has risen to the top of the viewport; from
+    /// there the reply streams below it and the view stays put. Nothing is reserved below the reply: a chat shorter than
+    /// the screen just fills up.
+    private func landSentMessage(_ kind: ChatFollowRule.SendKind) {
+        followsFromOpen = false
+        let following = state.isFollowing
+        replyStopArmed = ChatFollowRule.sendArmsReplyStop(kind, isFollowing: following)
+        guard ChatFollowRule.sendFollows(kind, isFollowing: following) else { return }
+        userMoved = false
+        apply(.sent)
     }
 }

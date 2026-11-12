@@ -20,6 +20,14 @@ public struct ChatTranscript: Sendable, Equatable {
     public private(set) var statusKind: StatusKind = .server
     public private(set) var turnStartedAt: Date?
     public private(set) var pendingRequests: [ServerRequest] = []
+    /// The first assistant bubble the newest turn produced, wherever the message that started it came from (this device's own
+    /// send, a steered message, or another client's: the gateway fans a turn out to every client attached to the session, and
+    /// no event carries the message that started it). `nil` until the turn's reply has text, and after a history replaced the
+    /// items. A client lands this bubble at the top of the screen while the reply streams; it follows a re-keying of the bubble.
+    public private(set) var replyStartID: String?
+    /// How many turns began here (`message.start`, or the first content of a turn the transcript did not see start): a client
+    /// that shows the end of the transcript arms its stop at the reply's top for each, whoever sent the message.
+    public var turnCount: Int { turnCounter }
 
     private var lastSeq: Int?
     private var turn: Turn?
@@ -29,6 +37,8 @@ public struct ChatTranscript: Sendable, Equatable {
     private var settled = false
     private var lastCompletedTurnID: String?
     private var lastCompletedRowID: Int?
+    /// A message or a turn began and no assistant bubble came after it yet: the next one is the reply start.
+    private var awaitsReplyStart = false
 
     /// Bookkeeping for the assistant turn currently being streamed.
     private struct Turn: Equatable {
@@ -89,6 +99,8 @@ public struct ChatTranscript: Sendable, Equatable {
         items = projected + local
         lastSeq = nil
         turn = nil
+        replyStartID = nil
+        awaitsReplyStart = false
     }
 
     // MARK: - Local user messages
@@ -96,6 +108,7 @@ public struct ChatTranscript: Sendable, Equatable {
     public mutating func appendLocalUserMessage(id: String, text: String, attachments: [MessageAttachment], at: Date) {
         guard !items.contains(where: { $0.id == id }) else { return }
         items.append(.user(UserMessage(id: id, text: text, attachments: attachments, timestamp: at, delivery: .sending)))
+        beginsReply()
     }
 
     public mutating func updateDelivery(of id: String, to delivery: UserMessage.Delivery) {
@@ -316,6 +329,20 @@ public struct ChatTranscript: Sendable, Equatable {
     private mutating func startTurn(turnID: String? = nil) {
         turnCounter += 1
         turn = Turn(number: turnCounter, turnID: turnID, startIndex: items.count)
+        beginsReply()
+    }
+
+    /// A message or a turn begins here: the first assistant bubble that comes after it is the reply start.
+    private mutating func beginsReply() {
+        replyStartID = nil
+        awaitsReplyStart = true
+    }
+
+    /// An assistant bubble was created: the first one since the newest message or turn began is the reply start.
+    private mutating func noteReplyStart(_ id: String) {
+        guard awaitsReplyStart else { return }
+        awaitsReplyStart = false
+        replyStartID = id
     }
 
     /// Events can arrive without `message.start` (resumed mid-turn); begin a turn lazily.
@@ -512,7 +539,9 @@ extension ChatTranscript {
         }
         let leading = fresh.drop { $0.isWhitespace || $0.isNewline }
         guard !leading.isEmpty else { return }
-        items.append(.assistant(AssistantMessage(id: nextID("assistant"), text: String(leading), isStreaming: true, timestamp: now)))
+        let id = nextID("assistant")
+        noteReplyStart(id)
+        items.append(.assistant(AssistantMessage(id: id, text: String(leading), isStreaming: true, timestamp: now)))
     }
 
     private mutating func appendInterim(_ text: String, at now: Date) {
@@ -541,6 +570,7 @@ extension ChatTranscript {
         }
         let id = nextID("assistant")
         turn?.interimIDs.insert(id)
+        noteReplyStart(id)
         items.append(.assistant(AssistantMessage(id: id, text: trimmed, isStreaming: false, timestamp: now)))
     }
 
@@ -564,6 +594,7 @@ extension ChatTranscript {
             let afterUser = (items.lastIndex { if case .user = $0 { true } else { false } }).map { $0 + 1 } ?? 0
             turnCounter += 1
             turn = Turn(number: turnCounter, turnID: nil, startIndex: afterUser)
+            beginsReply()
         }
         sealReasoning(at: now)
         let interim = turn?.interimIDs ?? []
@@ -604,7 +635,9 @@ extension ChatTranscript {
                     items[index] = .assistant(message)
                     finalIndex = index
                 } else {
-                    items.append(.assistant(AssistantMessage(id: nextID("assistant"), text: text, isStreaming: false, timestamp: now)))
+                    let id = nextID("assistant")
+                    noteReplyStart(id)
+                    items.append(.assistant(AssistantMessage(id: id, text: text, isStreaming: false, timestamp: now)))
                     finalIndex = items.count - 1
                 }
             } else {
@@ -641,6 +674,7 @@ extension ChatTranscript {
         guard let index, let rowID, index < items.count, case var .assistant(message) = items[index] else { return }
         let newID = "row-\(rowID)"
         guard !items.contains(where: { $0.id == newID }) else { return }
+        if replyStartID == message.id { replyStartID = newID }
         message.id = newID
         items[index] = .assistant(message)
         if index > 0, case var .reasoning(block) = items[index - 1], block.id.hasPrefix("live-") {
@@ -666,6 +700,7 @@ extension ChatTranscript {
         sealStreaming(at: now)
         items.append(.user(message))
         turn?.serverSealed = true
+        beginsReply()
     }
 
     /// Messages the server held for the next turn went into the turn that just started.
@@ -686,6 +721,8 @@ extension ChatTranscript {
         items.removeSubrange(index...)
         pendingRequests = []
         turn = nil
+        replyStartID = nil
+        awaitsReplyStart = false
         lastSeq = nil
         return dropped
     }

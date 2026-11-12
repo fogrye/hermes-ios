@@ -198,18 +198,11 @@ enum ChatFollowRule {
     nonisolated static func showsJumpButton(hasContentBelow: Bool, isFollowing: Bool) -> Bool {
         hasContentBelow && !isFollowing
     }
-}
 
-/// The reply a send stops at.
-extension Array where Element == ChatRow {
-    /// The entry (`TranscriptEntry.blockID`) of the first block of the first reply that follows the newest user message:
-    /// the turn's reply start, which is what a send lands at the top. Thinking, reasoning, tool rows, approval cards and
-    /// status lines before it are followed, never landed; `nil` until the reply has text.
-    nonisolated var newestReplyStartEntryID: String? {
-        guard let user = lastIndex(where: { if case .user = $0 { true } else { false } }) else { return nil }
-        for row in self[(user + 1)...] {
-            if case let .assistant(message) = row { return TranscriptEntry.blockID(of: message.id, at: 0) }
-        }
-        return nil
+    /// Whether the stop rule is armed for a turn that began (`message.start`) whoever sent its message: another client's turn,
+    /// or one already running when the chat opened. As for a queued message that goes out by itself, only a transcript that
+    /// follows its end is armed: the reply lands at the top and stops it; a reader who is away is never pulled to the end.
+    nonisolated static func turnArmsReplyStop(isFollowing: Bool) -> Bool {
+        isFollowing
     }
 }
