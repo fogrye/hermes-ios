@@ -75,6 +75,8 @@ final class FakeDashboard: DashboardServicing, ProxySessionRenewing {
         var staleListGate: AsyncGate?
         /// Cookies handed over by a proxy re-sign-in (`ProxySessionRenewing`), in order.
         var proxyRenewals: [[ProxyCookie]] = []
+        /// `close()` was called (the session ended).
+        var isClosed = false
     }
 
     let state = Mutex(State())
@@ -82,6 +84,11 @@ final class FakeDashboard: DashboardServicing, ProxySessionRenewing {
     let files = FakeFiles()
 
     var calls: [String] { state.withLock { $0.calls } }
+
+    /// Like the live client: closed for good, every later call throws `CancellationError` and is not recorded.
+    func close() {
+        state.withLock { $0.isClosed = true }
+    }
 
     func update(_ body: (inout State) -> Void) {
         state.withLock { body(&$0) }
@@ -98,6 +105,7 @@ final class FakeDashboard: DashboardServicing, ProxySessionRenewing {
 
     private func record<T>(_ call: String, _ result: (State) -> Result<T, any Error>) throws -> T {
         try state.withLock { state in
+            guard !state.isClosed else { throw CancellationError() }
             state.calls.append(call)
             return try result(state).get()
         }
@@ -105,6 +113,7 @@ final class FakeDashboard: DashboardServicing, ProxySessionRenewing {
 
     private func recordMutation(_ call: String) throws {
         try state.withLock { state in
+            guard !state.isClosed else { throw CancellationError() }
             state.calls.append(call)
             if let error = state.mutationError { throw error }
         }
@@ -139,7 +148,8 @@ final class FakeDashboard: DashboardServicing, ProxySessionRenewing {
     )
 
     func modelOptions(profile: String?) async throws -> ModelOptions {
-        let (gate, outcome) = state.withLock { state -> (AsyncGate?, Result<ModelOptions, any Error>) in
+        let (gate, outcome) = try state.withLock { state -> (AsyncGate?, Result<ModelOptions, any Error>) in
+            guard !state.isClosed else { throw CancellationError() }
             state.calls.append("modelOptions")
             state.modelOptionsProfiles.append(profile)
             return (state.modelOptionsGate, state.modelOptionsResult)
@@ -162,7 +172,8 @@ final class FakeDashboard: DashboardServicing, ProxySessionRenewing {
     }
 
     func messages(sessionID: String, profile: String?) async throws -> [RawMessage] {
-        let (gate, outcome) = state.withLock { state -> (AsyncGate?, Result<[RawMessage], any Error>) in
+        let (gate, outcome) = try state.withLock { state -> (AsyncGate?, Result<[RawMessage], any Error>) in
+            guard !state.isClosed else { throw CancellationError() }
             state.calls.append("messages(\(sessionID))")
             return (state.messagesGate, state.messagesResult)
         }

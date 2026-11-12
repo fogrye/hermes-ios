@@ -289,8 +289,8 @@ final class AppSession {
     }
 
     /// Stops the gateway and everything the session owns. What the user took out of a list and could still undo is sent
-    /// first (the gateway and the account are still there); then every session-scoped object is stopped, so nothing
-    /// reaches the old server afterwards, and the server's cached lists leave the disk.
+    /// first (the gateway and the account are still there); then every session-scoped object is stopped and the dashboard
+    /// client is closed, so nothing reaches the old server afterwards, and the server's cached lists leave the disk.
     func end() async {
         // The warm-up's requests stop first (it is cancelled and waited for: nothing it still had to ask goes out later).
         warmUpTask?.cancel()
@@ -301,6 +301,9 @@ final class AppSession {
         connectionTask?.cancel()
         connectionTask = nil
         for object in scoped { await object.stop() }
+        // Whatever still slipped through (a task that was started but only runs now, a screen's own request) finds the
+        // client closed: no request reaches the old server from here on.
+        dashboard.close()
         transcripts.removeAll()
         await startTask?.value
         startTask = nil

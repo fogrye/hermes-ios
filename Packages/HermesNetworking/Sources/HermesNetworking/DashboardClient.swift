@@ -18,6 +18,8 @@ public actor DashboardClient: DashboardServicing, CronServicing, MemoryServicing
 
     let store: (any AccountStoring)?
     let transport: any HTTPTransport
+    /// Shut by `close()`; the transport and the request entry points check it.
+    nonisolated let gate: RequestGate
     let now: @Sendable () -> Date
     private let onSessionExpired: @Sendable () -> Void
     let onProxySessionChange: @Sendable (_ lapsed: Bool) -> Void
@@ -45,10 +47,16 @@ public actor DashboardClient: DashboardServicing, CronServicing, MemoryServicing
     ) {
         self.account = account
         self.store = store
-        self.transport = transport
+        let gate = RequestGate()
+        self.gate = gate
+        self.transport = GatedTransport(base: transport, gate: gate)
         self.now = now
         self.onProxySessionChange = onProxySessionChange
         self.onSessionExpired = onSessionExpired
+    }
+
+    nonisolated public func close() {
+        gate.close()
     }
 
     // MARK: Read endpoints
@@ -285,6 +293,7 @@ public actor DashboardClient: DashboardServicing, CronServicing, MemoryServicing
 
     /// `gatewayConnectionURL()` as a request for the WebSocket upgrade, carrying the account's proxy cookies.
     public func gatewayConnectionRequest() async throws -> URLRequest {
+        try gate.checkOpen()
         var request = URLRequest(url: try await gatewayConnectionURL())
         request.attachProxyCookies(account.proxyCookies, now: now())
         return request

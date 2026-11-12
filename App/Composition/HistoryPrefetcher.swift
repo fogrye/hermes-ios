@@ -2,8 +2,9 @@ import HermesChat
 import HermesCore
 
 /// Fills the `TranscriptCache` in the background: after the chat list loads, the pinned chats and the newest few are
-/// fetched so that opening them is instant. Low priority, at most `maxConcurrent` requests at a time, cancelled as a whole
-/// on sign-out.
+/// fetched so that opening them is instant. Low priority, at most `maxConcurrent` requests at a time. Stopped for good
+/// when the session ends (`stop()`): what is queued is dropped, what is loading is cancelled and its answer discarded,
+/// and nothing is queued afterwards. A request already handed to the dashboard is refused there once it is closed.
 @MainActor
 final class HistoryPrefetcher {
     /// Pinned chats prefetched at most (pins are back-filled by the server and can be many).
@@ -18,6 +19,7 @@ final class HistoryPrefetcher {
     private var inflight: Set<SessionKey> = []
     private var workers: [Int: Task<Void, Never>] = [:]
     private var nextWorkerID = 0
+    private var isStopped = false
 
     init(dashboard: any DashboardServicing, cache: TranscriptCache, maxConcurrent: Int = 2) {
         self.dashboard = dashboard
@@ -33,14 +35,16 @@ final class HistoryPrefetcher {
         Array(sessions.filter(\.pinned).prefix(pinnedLimit)) + Array(sessions.filter { !$0.pinned }.prefix(recentLimit))
     }
 
-    /// Queues every session that is neither cached nor already queued or loading.
+    /// Queues every session that is neither cached nor already queued or loading. Nothing after `stop()`.
     func prefetch(_ sessions: [SessionSummary]) {
+        guard !isStopped else { return }
         for session in sessions where !cache.contains(session.key) { enqueue(session.key) }
         pump()
     }
 
-    /// Drops everything queued and abandons what is loading (their answers are discarded).
-    func cancelAll() {
+    /// The session ended: drops everything queued, abandons what is loading and refuses all later work.
+    func stop() {
+        isStopped = true
         queue.removeAll()
         for worker in workers.values { worker.cancel() }
         workers.removeAll()
@@ -62,14 +66,14 @@ final class HistoryPrefetcher {
 
     /// One worker: takes jobs until the queue is empty.
     private func drain(workerID: Int) async {
-        while !Task.isCancelled, !queue.isEmpty {
+        while !Task.isCancelled, !isStopped, !queue.isEmpty {
             let key = queue.removeFirst()
             inflight.insert(key)
             let rows = try? await dashboard.messages(sessionID: key.id, profile: ProfileScope.normalized(key.profile))
             var projection: ProjectedHistory?
             if let rows { projection = await HistoryProjector.project(rows) }
             // Cancelled (sign-out): the answer belongs to a session that is gone.
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, !isStopped else { return }
             inflight.remove(key)
             if let rows, let projection { cache.store(rows, projection: projection, for: key) }
         }

@@ -20,9 +20,7 @@ extension LiveActivityCoordinator: SessionScoped {}
 extension ShareContextPublisher: SessionScoped {}
 extension FilesStore: SessionScoped {}
 
-extension HistoryPrefetcher: SessionScoped {
-    func stop() { cancelAll() }
-}
+extension HistoryPrefetcher: SessionScoped {}
 
 /// Short tasks a session starts for itself (a refresh after returning to the foreground, the clean-up after an agent was
 /// deleted). Kept, so that ending the session cancels the ones still running.

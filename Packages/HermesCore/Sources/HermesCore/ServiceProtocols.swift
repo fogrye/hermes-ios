@@ -116,6 +116,11 @@ public protocol DashboardServicing: Sendable {
     func fileData(path: String) async throws -> Data
     /// Server-side speech-to-text. Throws `DashboardError.transcriptionUnavailable` when the host has no STT provider.
     func transcribe(audio: Data, mimeType: String, profile: String?) async throws -> String
+
+    /// Closes the client for good (the session ended): every call afterwards, on any service this client implements,
+    /// throws `CancellationError` without reaching the server, including calls from tasks that were started earlier but
+    /// only run now. Takes effect at once and is not undone.
+    func close()
 }
 
 /// An account whose proxy cookies can be replaced without signing the account out.

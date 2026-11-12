@@ -109,6 +109,7 @@ extension DashboardClient {
     func authenticated<Body: Sendable>(
         _ request: () -> URLRequest, scope: Scope, deliver: (URLRequest) async throws -> (Body, HTTPURLResponse)
     ) async throws -> (Body, HTTPURLResponse) {
+        try gate.checkOpen()
         if didExpire { throw AuthError.sessionExpired }
 
         if case let .bearer(tokens) = account.credential, tokens.needsRefresh(now: now()) {

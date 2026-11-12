@@ -39,10 +39,18 @@ struct SessionEndTests {
     @Test func signingOutStopsUploadsAndSendsWhatWasStillUndoable() async throws {
         let h = AppModelTests.Harness(storedAccount: FakeAuth.account)
         let sessions = [SessionSummary(id: "s1", title: "One"), SessionSummary(id: "s2", title: "Two")]
-        h.dashboard.update { $0.sessionsResult = .success(SessionPage(sessions: sessions, total: 2)) }
+        let prefetchGate = AsyncGate()
+        h.dashboard.update {
+            $0.sessionsResult = .success(SessionPage(sessions: sessions, total: 2))
+            $0.messagesGate = prefetchGate
+        }
         await h.model.launch()
         let session = try #require(h.session)
         await session.chatList.loadIfNeeded()
+
+        // The prefetch of both chats is on the wire (held at the gate) when the session ends.
+        #expect(await eventually { prefetchGate.waiterCount == 2 })
+        #expect(session.prefetcher.activeCount == 2)
 
         // An upload is in flight with another one queued behind it, and a deleted chat is inside its undo window.
         let gate = AsyncGate()
@@ -55,21 +63,29 @@ struct SessionEndTests {
         #expect(!h.dashboard.calls.contains("delete(s1)"), "still inside its undo window")
 
         await h.model.signOut()
+        #expect(session.prefetcher.activeCount == 0, "the prefetch that was in flight is abandoned")
 
         #expect(h.dashboard.calls.filter { $0 == "delete(s1)" }.count == 1, "what could still be undone was sent first")
         #expect(!session.chatList.undoWindow.hasPendingWork)
         let uploads = h.dashboard.files.calls(prefix: "upload")
         #expect(uploads == ["upload /in/1.txt overwrite=false"], "the file in flight had started; the queued one never does")
 
-        // Nothing reaches the old server afterwards, whatever is let go or asked for.
+        // Nothing reaches the old server afterwards, whatever is let go or asked for: the transcripts the prefetch had
+        // in flight come back now (and are dropped), the upload is released, a new one is queued, and a task that only
+        // gets to the dashboard after the end finds it closed.
         let requests = h.dashboard.calls.count
         gate.open()
+        prefetchGate.open()
         files.uploads.enqueue([try staged("3.txt")], into: "/in", existingNames: [])
         await files.uploads.waitUntilIdle()
+        await #expect(throws: CancellationError.self) { _ = try await h.dashboard.messages(sessionID: "s1", profile: nil) }
+        session.prefetcher.prefetch(sessions)
         try await Task.sleep(for: .milliseconds(100))
         #expect(h.dashboard.files.calls(prefix: "upload") == uploads)
         #expect(h.dashboard.files.state.withLock { $0.uploaded.isEmpty }, "the cancelled upload did not finish")
         #expect(files.uploads.jobs.isEmpty)
+        #expect(session.prefetcher.activeCount == 0)
+        #expect(sessions.allSatisfy { !session.transcripts.contains($0.key) }, "an answer that arrives after the end is dropped")
         #expect(h.dashboard.calls.dropFirst(requests).isEmpty, "no request after the session ended")
     }
 
