@@ -490,6 +490,30 @@ struct TranscriptCollapseTests {
         #expect(abs(host.distance) < 1)
         host.close()
     }
+
+    @Test("a send while following never moves the content down: the message, the status line and the lost action row land in one update")
+    func aSendOnlyMovesUp() async throws {
+        let base = Self.filler(9)
+        let actions = Self.row(.turn(TurnActions(id: "r1", itemID: "r1#0", isLast: true)))
+        let finished = base + [Self.reply(streaming: false), actions]
+        let host = try Host(items: finished)
+        await host.settle()
+        try #require(host.state.isFollowing)
+        host.record(watching: ["u1", TranscriptCellItem.statusID])
+        host.input.sendCount = 1
+        host.update(base + [Self.reply(streaming: false), Self.user, Self.status()])
+        await host.waitTicks(3)
+        // The server's turn announces itself: the same row, nothing moves.
+        host.update(base + [Self.reply(streaming: false), Self.user, Self.status()])
+        await host.settle()
+        host.stop()
+        let offsets = host.samples.map(\.offset)
+        for (before, after) in zip(offsets, offsets.dropFirst()) {
+            #expect(after >= before - 0.01, "the content moved down: \(before) → \(after)")
+        }
+        #expect(abs(host.distance) < 1, "the end is followed")
+        host.close()
+    }
 }
 
 /// The rule behind the hold and the rows it looks at.

@@ -233,12 +233,13 @@ final class ChatViewModel {
     /// Older rows are held back (see `TranscriptWindow`); scrolling up pages them in.
     var hasEarlierRows: Bool { presentation.hasEarlier(display) }
 
-    /// The status line (shimmering "Thinking" + timer) shows while a turn runs and nothing else shows progress. A rewound
-    /// message (regenerate, edit) shows it from the same update as the message itself: the old reply goes, the new turn's
-    /// status takes its place, and the end of the chat does not move when the server's first event arrives a moment later.
+    /// The status line (shimmering "Thinking" + timer) shows while a turn runs and nothing else shows progress. A message
+    /// that goes out (send, regenerate, edit, a queued message leaving the queue) shows it from the same update as the
+    /// message itself: the end of the chat then only ever moves up when the server's first event arrives a moment later,
+    /// and that event's status takes this row over in place (same row id, same height).
     var showsStatusLine: Bool {
         guard transcript.pendingRequests.isEmpty else { return false }
-        guard transcript.isRunning else { return awaitsRewoundTurn }
+        guard transcript.isRunning else { return awaitsStartedTurn }
         switch transcript.items.last {
         case let .reasoning(block)? where block.isStreaming && preferences.showReasoning: return false
         case let .tool(tool)? where tool.status == .running && preferences.showToolActivity: return false
@@ -247,10 +248,19 @@ final class ChatViewModel {
         }
     }
 
-    /// A rewind is in flight and its message is the newest row: the turn it starts has not been announced yet.
-    var awaitsRewoundTurn: Bool {
-        guard controls.isRewinding, case let .user(message)? = transcript.items.last else { return false }
+    /// A message is on its way and is the newest row: the turn it starts has not been announced yet. A failed or queued
+    /// delivery leaves `.sending`, which takes the line away together with the failure handling.
+    var awaitsStartedTurn: Bool {
+        guard case let .user(message)? = transcript.items.last else { return false }
         return message.delivery == .sending
+    }
+
+    /// When the status line's timer starts: the turn's start, or the message's own time while the turn is not announced
+    /// yet (the timer then does not appear a moment later).
+    var statusStartedAt: Date? {
+        if let started = transcript.turnStartedAt { return started }
+        guard awaitsStartedTurn, case let .user(message)? = transcript.items.last else { return nil }
+        return message.timestamp
     }
 
     /// The words of the status line: see `StatusLabel`.

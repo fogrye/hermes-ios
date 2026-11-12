@@ -135,6 +135,56 @@ struct ChatAttachTests {
         #expect(harness.model.composer.draft == "will fail")
     }
 
+    @Test("a send shows the status line in the same update as the message; the server's turn takes it over in place")
+    func sendShowsStatusAtOnce() async {
+        let (harness, resume) = gatedResume()
+        harness.begin()
+        defer { harness.stop() }
+        #expect(await eventually { resume.waiterCount == 1 })
+        #expect(!harness.model.showsStatusLine, "an idle chat shows none")
+
+        harness.model.composer.draft = "hello"
+        harness.model.send()
+        #expect(harness.model.transcript.userTexts == ["hello"])
+        #expect(harness.model.showsStatusLine, "the message and the line arrive together")
+        #expect(harness.model.statusLabel == StatusLabel.thinking)
+        #expect(harness.model.statusStartedAt != nil, "the timer is there from the first frame")
+        func statusIDs() -> [String] {
+            TranscriptCellItem.items(
+                entries: harness.model.entries, presentation: harness.model.presentation, answeringIDs: harness.model.answeringRequestIDs,
+                retryID: nil, canRewind: false,
+                status: harness.model.showsStatusLine
+                    ? TranscriptStatus(text: harness.model.statusLabel, startedAt: harness.model.statusStartedAt, indicator: .off) : nil
+            ).map(\.id).filter { $0 == TranscriptCellItem.statusID }
+        }
+        #expect(statusIDs() == [TranscriptCellItem.statusID])
+
+        resume.open()
+        #expect(await eventually { harness.model.lastUserDelivery == .sent })
+        #expect(harness.model.showsStatusLine, "it stays through the acknowledgement")
+        harness.emit(.messageStart(turnID: "t"), runtimeID: "rt-s1")
+        #expect(await eventually { harness.model.isRunning })
+        #expect(harness.model.showsStatusLine)
+        #expect(statusIDs() == [TranscriptCellItem.statusID], "same row identity before and after the server's turn")
+    }
+
+    @Test("a failed send takes the optimistic status line away with the failure handling")
+    func failedSendRemovesStatus() async {
+        let (harness, resume) = gatedResume()
+        harness.gateway.update { $0.submitResult = .failure(GatewayError.notConnected) }
+        harness.begin()
+        defer { harness.stop() }
+        #expect(await eventually { resume.waiterCount == 1 })
+
+        harness.model.composer.draft = "will fail"
+        harness.model.send()
+        #expect(harness.model.showsStatusLine)
+        resume.open()
+        #expect(await eventually { harness.model.lastUserDelivery == .failed("Not connected to Hermes.") })
+        #expect(!harness.model.showsStatusLine)
+        #expect(harness.model.statusStartedAt == nil)
+    }
+
     @Test("approval and clarify requests that arrive before or during the attach are kept")
     func requestsDuringAttachSurvive() async {
         let open = ServerRequest.approval(Fixture.approval(id: "srq-open", session: "rt-s1"))
