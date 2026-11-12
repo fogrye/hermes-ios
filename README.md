@@ -245,7 +245,7 @@ scripts/test.sh app          # view-model tests (HermesTests) on the simulator
 scripts/test.sh              # lint + packages + app
 ```
 
-`SIMULATOR` picks the simulator (default `iPhone 18 Pro`); use an iOS 26 runtime simulator, e.g. `SIMULATOR="iPhone 17 Pro"`, to check the deployment floor. Plain ⌘U in Xcode runs `HermesTests` only; the `HermesUITests` scheme runs the live UI flows.
+`SIMULATOR` picks the simulator (default `iPhone 18 Pro`); use an iOS 26 runtime simulator, e.g. `SIMULATOR="iPhone 17 Pro"`, to check the deployment floor. Two `xcodebuild` runs must never share a simulator: the one that booted it shuts it down when it ends and the other's test host dies with "Test crashed with signal term" (see `AGENTS.md`), so give a concurrent run its own clone (`xcrun simctl clone`, then `SIMULATOR=<its name>`). Plain ⌘U in Xcode runs `HermesTests` only; the `HermesUITests` scheme runs the live UI flows.
 
 Unit tests use Swift Testing with fakes, injected clocks and sleepers instead of real waits, and wait on conditions (`eventually`, a settled layout, `FakeGateway.handledEventCount` for a burst of events), not on fixed sleeps or a counted number of main-actor drains; app and package tests get their own `UserDefaults` suite (`ScratchDefaults`, which deletes its preferences file when the test lets go of it) and never read or leave anything in the real preferences. Package tests decode real frames and payloads captured from a live dashboard (`Packages/*/Tests/*/Fixtures`). The XCUITest flows run against a live dashboard and wait on real UI; every flow launches with all app state reset, signs in to its dashboard and refuses to continue unless Settings lists that dashboard.
 
