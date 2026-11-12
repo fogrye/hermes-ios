@@ -32,6 +32,8 @@ struct RoomsEnvironment {
     var sleep: Sleep = Sleeper.real
     var cache = RoomLogCache()
     var now: @Sendable () -> Date = Date.init
+    /// Where the reader left each group chat (see `TranscriptPositionStore`); the session's own store.
+    var positions = TranscriptPositionStore()
 
     var resolver: RoomMemberResolver { RoomMemberResolver(bots: bots) }
 
@@ -41,7 +43,7 @@ struct RoomsEnvironment {
 
     func makeRoomViewModel(for route: RoomRoute, onDisbanded: @escaping @MainActor () -> Void = {}) -> RoomViewModel {
         RoomViewModel(
-            room: route.room, service: service, resolver: resolver, sleep: sleep, now: now, cache: cache,
+            room: route.room, service: service, resolver: resolver, sleep: sleep, now: now, cache: cache, positions: positions,
             onDisbanded: onDisbanded
         )
     }

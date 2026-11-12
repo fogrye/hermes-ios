@@ -37,7 +37,7 @@ final class HistoryPrefetcher {
 
     /// Queues every session that is neither cached nor already queued or loading. Nothing after `stop()`.
     func prefetch(_ sessions: [SessionSummary]) {
-        guard !isStopped else { return }
+        guard !isStopped, !cache.isPrefetchSuspended else { return }
         for session in sessions where !cache.contains(session.key) { enqueue(session.key) }
         pump()
     }

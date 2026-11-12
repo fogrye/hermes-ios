@@ -11,4 +11,9 @@ public struct ProjectedHistory: Sendable, Equatable {
     public init(rows: [RawMessage]) {
         items = HistoryProjection.project(rows)
     }
+
+    /// Items that were projected earlier and kept (the transcript cache on disk): nothing is parsed again.
+    public init(items: [TranscriptItem]) {
+        self.items = items
+    }
 }

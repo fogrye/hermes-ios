@@ -39,6 +39,10 @@ struct RoomTranscriptView: View {
         )
         let sendCount = model.sendCount
         let replyStartID = model.replyStartID
+        let restore = model.openPosition
+        let unreadBelow = model.unreadBelow
+        let savePosition: (TranscriptPosition) -> Void = { [weak model] in model?.savePosition($0) }
+        let consumeRestore: () -> Void = { [weak model] in model?.openPosition = nil }
         return GeometryReader { proxy in
             // The collection runs under the bars and the keyboard; what they cover reaches it as insets.
             let safe = proxy.safeAreaInsets
@@ -46,9 +50,11 @@ struct RoomTranscriptView: View {
                 input: TranscriptInput(
                     items: items, hasEarlier: false, sendCount: sendCount, sendKind: .message, replyStartID: replyStartID,
                     newestRequestRowID: nil, sideCardCount: 0,
-                    insets: UIEdgeInsets(top: safe.top, left: 0, bottom: safe.bottom, right: 0), environment: environment
+                    insets: UIEdgeInsets(top: safe.top, left: 0, bottom: safe.bottom, right: 0), environment: environment,
+                    restore: restore, unreadBelow: unreadBelow
                 ),
-                state: scroll, actions: nil, identifier: "room.transcript", toggleTurn: { _ in }, showEarlier: {}, consumeJump: {}
+                state: scroll, actions: nil, identifier: "room.transcript", toggleTurn: { _ in }, showEarlier: {}, consumeJump: {},
+                savePosition: savePosition, consumeRestore: consumeRestore, isStableID: RoomViewModel.isStablePositionID
             )
             .ignoresSafeArea()
         }

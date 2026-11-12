@@ -1,3 +1,5 @@
+// swiftlint:disable file_length type_body_length - the controller owns the whole scroll model (follow, anchor, restore); the
+// disclosure, geometry and position parts already live in extensions
 import HermesChat
 import SwiftUI
 import UIKit
@@ -36,6 +38,12 @@ struct TranscriptInput {
     /// The safe area the transcript scrolls under: the navigation bar and what hangs under it, the composer and the keyboard.
     var insets: UIEdgeInsets
     var environment: TranscriptEnvironment
+    /// Where the reader left this transcript, to open on instead of the end: taken by the first layout only (`consumeRestore`
+    /// tells the screen it is used), so what the reader did meanwhile is never undone.
+    var restore: TranscriptPosition?
+    /// New content arrived below a restored position while the reader was away: the jump button carries a dot until the end
+    /// is reached (a change to `true` is the event).
+    var unreadBelow = false
 }
 
 /// The transcript: a bottom-anchored `UICollectionView` (not inverted: inversion breaks the system's scroll edge effects,
@@ -93,6 +101,19 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
 
     // Scroll model.
     private var didInitialPin = false
+    /// Where the reader left the chat, until the first layout takes it (`TranscriptInput.restore`).
+    private var pendingRestore: TranscriptPosition?
+    /// The row the view opened on and where its top is held, until the reader takes the view over (`keepRestoredPlace`).
+    private var restoreHold: (id: String, offset: CGFloat)?
+    private var lastUnreadBelow = false
+    /// Where the reader is, told whenever it is worth keeping (a scroll came to rest, the screen is left, the app goes to the
+    /// background); the chat screen keeps it (`TranscriptPositionStore`). The closure holds the model weakly.
+    var savePosition: (TranscriptPosition) -> Void = { _ in }
+    /// The first layout took (or could not use) the position it was given.
+    var consumeRestore: () -> Void = {}
+    /// Whether an entry is the same row after a reload (`row-12`, not the status line or a request card): only those can be a
+    /// reading position, since the others are not there the next time.
+    var isStableID: (String) -> Bool = { _ in true }
     /// The follow state is still the one of opening the chat (ends by itself once the layout has settled).
     private var followsFromOpen = true
     /// The stop rule of a send is armed: following the end stops once the reply (`replyStartID`) has reached the top of the
@@ -150,6 +171,9 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
         layout = TranscriptLayout(topPadding: Theme.Spacing.s, bottomPadding: Self.endMargin, pixel: pixel)
         super.init(nibName: nil, bundle: nil)
         state.jumpToBottom = { [weak self] in self?.jumpToBottom() }
+        for name in [UIApplication.willResignActiveNotification, UIApplication.didEnterBackgroundNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(appLeft), name: name, object: nil)
+        }
     }
 
     @available(*, unavailable)
@@ -242,6 +266,7 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
     /// (provisional, `TranscriptMetrics.resetMeasurements`), the visible ones are measured again, and the row at the top
     /// of the screen goes back to the screen y it was at. While the end is followed the end stays put instead.
     private func contentSizeCategoryChanged() {
+        endRestoreHold()
         let anchor = state.isFollowing ? nil : captureAnchor()
         layout.resetMeasurements()
         reconfigure(ids: ids)
@@ -258,7 +283,26 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
         layout.adoptPendingIDs()
         let viewport = collectionView.bounds.height - insets.top - insets.bottom
         let content = layout.contentHeight(forViewport: max(0, viewport))
-        collectionView.contentOffset.y = content + insets.bottom - collectionView.bounds.height
+        let end = content + insets.bottom - collectionView.bounds.height
+        let restored = restoredPlace(viewport: viewport, end: end)
+        if pendingRestore != nil {
+            pendingRestore = nil
+            Task { @MainActor [consumeRestore] in consumeRestore() }
+        }
+        if let restored {
+            // The reader left in the middle: the view opens on that row, in the first frame, and nothing follows the end.
+            collectionView.contentOffset.y = restored.offset
+            restoreHold = restored.hold
+            Task { @MainActor [weak self, grace = openGrace] in
+                try? await Task.sleep(for: grace)
+                self?.endRestoreHold()
+            }
+            followsFromOpen = false
+            state.isFollowing = false
+            state.hasContentBelow = true
+            return
+        }
+        collectionView.contentOffset.y = end
         startSettlingOpening()
     }
 
@@ -282,6 +326,8 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
         let sends = hasSeenInput && lastSendCount != input.sendCount
         applyItems(input.items, reconfiguringAll: environmentChanged, mayHold: !sends)
         replyStartID = input.replyStartID
+        if !didInitialPin, pendingRestore == nil { pendingRestore = input.restore }
+        noteUnreadBelow(input.unreadBelow)
         handleEvents(input)
         refreshIfLaidOut()
     }
@@ -476,6 +522,7 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
     /// The jump button: scroll to the latest content and follow it until the user scrolls away. The stop rule of the turn
     /// stays as it was: a reply that has not reached the top yet still stops the following there.
     func jumpToBottom() {
+        endRestoreHold()
         followsFromOpen = false
         apply(.jumpTapped)
         scrollToEnd(animated: true)
@@ -517,6 +564,7 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
     /// "Show in Chat" (the artifacts sheet): the transcript stops following and scrolls to the entry, as the reader's own
     /// scrolling would; the jump button brings the end back.
     private func reveal(_ jump: TranscriptJump) {
+        endRestoreHold()
         followsFromOpen = false
         replyStopArmed = false
         userMoved = true
@@ -530,6 +578,7 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
 
     private func collectionDidLayout() {
         guard didInitialPin else { return }
+        keepRestoredPlace()
         refresh()
     }
 
@@ -614,6 +663,7 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
     // MARK: UIScrollViewDelegate
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        endRestoreHold()
         isAnimatingScroll = false
         hasScrolled = true
         // A touch alone changes nothing: whether the user's scroll stops following (or brings it back) is decided by where
@@ -646,6 +696,7 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
     }
 
     func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
+        endRestoreHold()
         hasScrolled = true
         userMoved = true
         apply(.userScrolled)
@@ -656,6 +707,12 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
         loadEarlierIfNeeded()
         // A programmatic scroll that ended short of a still-growing end is finished off once the view is at rest.
         repinIfFollowing()
+        reportPosition()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        reportPosition()
     }
 
     func collectionView(_ collectionView: UICollectionView, shouldHighlightItemAt indexPath: IndexPath) -> Bool { false }
@@ -663,6 +720,73 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
     func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
         guard ids.indices.contains(indexPath.item) else { return }
         displayed.insert(ids[indexPath.item])
+    }
+}
+
+/// The reading position: where the reader is, in rows that survive a relaunch (`TranscriptPosition`), and the place the view
+/// opens on when the reader left in the middle.
+extension TranscriptViewController {
+    /// Where the reader is now: at the end (following it, or resting within the margin of it), or the row at the top of the
+    /// screen with the stable rows before it. `nil` while there is nothing to tell (not laid out yet, or no stable row among
+    /// those before the top of the screen).
+    func currentPosition() -> TranscriptPosition? {
+        guard didInitialPin, !ids.isEmpty else { return nil }
+        let lastID = ids.last(where: isStableID)
+        if state.isFollowing || ChatFollowRule.isAtEnd(distance: extent.distance) { return .end(lastID: lastID) }
+        let visibleTop = collectionView.contentOffset.y + collectionView.adjustedContentInset.top
+        guard let first = layout.firstIndex(reaching: visibleTop) else { return nil }
+        let anchors = TranscriptRestore.anchors(
+            ids: ids, first: first, visibleTop: visibleTop, isStable: isStableID, frame: { layout.frame(of: $0) }
+        )
+        return anchors.isEmpty ? nil : TranscriptPosition(anchors: anchors, lastID: lastID)
+    }
+
+    /// Tells the screen where the reader is.
+    func reportPosition() {
+        if let position = currentPosition() { savePosition(position) }
+    }
+
+    @objc private func appLeft() {
+        reportPosition()
+    }
+
+    /// Where the view opens when the reader left in the middle: the content offset that puts the saved row back at its place on
+    /// screen, and that row with the place to hold it at (`keepRestoredPlace`). `nil` when the transcript opens at its end
+    /// (nothing saved, the rows are gone, a transcript that fits the screen, or a place within the margin of the end).
+    private func restoredPlace(viewport: CGFloat, end: CGFloat) -> (offset: CGFloat, hold: (id: String, offset: CGFloat))? {
+        guard let position = pendingRestore, !position.isAtEnd, !ids.isEmpty, layout.metrics.total > viewport,
+              let target = TranscriptRestore.target(for: position, topInset: insets.top, frame: { layout.frame(of: $0) })
+        else { return nil }
+        let offset = min(max(target.contentOffset, -insets.top), end)
+        guard end - offset > ChatFollowRule.belowThreshold else { return nil }
+        return (offset, (target.id, target.saved + target.contentOffset - offset))
+    }
+
+    /// The row the view opened on is measured when it is first laid out, and a row that starts above the screen moves the offset
+    /// by its change so that what is below it stays put (`TranscriptLayout.offsetAdjustment`): right for rows that scroll into
+    /// view, but the restored row is put by its top, where the reader saw it. Until the reader moves the transcript (or the
+    /// opening settles) its top goes back to where it was (kept `minimumVisible` into the screen when the row turned out
+    /// shorter than was estimated), in the layout pass that measured it, before anything is drawn.
+    private func keepRestoredPlace() {
+        guard let hold = restoreHold, !collectionView.isDragging, !collectionView.isDecelerating,
+              let frame = layout.frame(of: hold.id)
+        else { return }
+        let wanted = max(hold.offset, TranscriptRestore.lowestOffset(forHeight: frame.height))
+        let y = frame.minY - (collectionView.contentOffset.y + collectionView.adjustedContentInset.top)
+        if abs(y - wanted) > ChatFollowRule.settled { collectionView.contentOffset.y += y - wanted }
+    }
+
+    /// The reader (or a send, the jump button, a change of type size) takes the view over: the opening place is not held.
+    private func endRestoreHold() {
+        restoreHold = nil
+    }
+
+    /// Content that arrived below a restored position while the reader was away: the jump button carries the dot until the end
+    /// is reached (`refreshBelow` takes it away then).
+    private func noteUnreadBelow(_ unread: Bool) {
+        defer { lastUnreadBelow = unread }
+        guard unread, !lastUnreadBelow, didInitialPin, !state.isFollowing, !state.hasNewCard else { return }
+        withAnimation(.snappy(duration: 0.2)) { state.hasNewCard = true }
     }
 }
 
@@ -967,6 +1091,7 @@ extension TranscriptViewController {
     /// there the reply streams below it and the view stays put. Nothing is reserved below the reply: a chat shorter than
     /// the screen just fills up.
     private func landSentMessage(_ kind: ChatFollowRule.SendKind) {
+        endRestoreHold()
         followsFromOpen = false
         let following = state.isFollowing
         replyStopArmed = ChatFollowRule.sendArmsReplyStop(kind, isFollowing: following)
@@ -975,3 +1100,4 @@ extension TranscriptViewController {
         apply(.sent)
     }
 }
+// swiftlint:enable file_length type_body_length

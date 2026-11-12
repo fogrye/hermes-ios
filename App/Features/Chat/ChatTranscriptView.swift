@@ -94,6 +94,10 @@ struct ChatTranscriptView: View {
         let toggleTurn = toggleTurn
         let showEarlier: () -> Void = { [weak model] in model?.showEarlier() }
         let consumeJump: () -> Void = { [weak model] in model?.jumpRequest = nil }
+        let restore = model.openPosition
+        let unreadBelow = model.unreadBelow
+        let savePosition: (TranscriptPosition) -> Void = { [weak model] in model?.savePosition($0) }
+        let consumeRestore: () -> Void = { [weak model] in model?.openPosition = nil }
         return GeometryReader { proxy in
             // The collection runs under the bars and the keyboard; what they cover reaches it as insets.
             let safe = proxy.safeAreaInsets
@@ -102,9 +106,11 @@ struct ChatTranscriptView: View {
                     items: items, hasEarlier: hasEarlier, sendCount: sendCount, sendKind: sendKind, turnCount: turnCount,
                     replyStartID: replyStartID,
                     newestRequestRowID: newestRequestRowID, sideCardCount: sideCardCount, jump: jump,
-                    insets: UIEdgeInsets(top: safe.top, left: 0, bottom: safe.bottom, right: 0), environment: environment
+                    insets: UIEdgeInsets(top: safe.top, left: 0, bottom: safe.bottom, right: 0), environment: environment,
+                    restore: restore, unreadBelow: unreadBelow
                 ),
-                state: scroll, actions: actions, toggleTurn: toggleTurn, showEarlier: showEarlier, consumeJump: consumeJump
+                state: scroll, actions: actions, toggleTurn: toggleTurn, showEarlier: showEarlier, consumeJump: consumeJump,
+                savePosition: savePosition, consumeRestore: consumeRestore, isStableID: ChatViewModel.isStablePositionID
             )
             .ignoresSafeArea()
         }
@@ -158,6 +164,11 @@ struct TranscriptCollection: UIViewControllerRepresentable {
     let toggleTurn: (String) -> Void
     let showEarlier: () -> Void
     let consumeJump: () -> Void
+    /// Where the reader is, when it is worth keeping (see `TranscriptViewController.savePosition`), whether an entry can be a
+    /// reading position, and the first layout having taken the position it opened on. The closures hold the model weakly.
+    var savePosition: (TranscriptPosition) -> Void = { _ in }
+    var consumeRestore: () -> Void = {}
+    var isStableID: (String) -> Bool = { _ in true }
 
     @Environment(\.displayScale) private var displayScale
 
@@ -170,6 +181,9 @@ struct TranscriptCollection: UIViewControllerRepresentable {
 
     func updateUIViewController(_ controller: TranscriptViewController, context: Context) {
         controller.showEarlier = showEarlier
+        controller.savePosition = savePosition
+        controller.consumeRestore = consumeRestore
+        controller.isStableID = isStableID
         controller.consumeJump = consumeJump
         controller.update(input, actions: actions, toggleTurn: toggleTurn)
     }

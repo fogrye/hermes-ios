@@ -232,6 +232,7 @@ struct MainTabView: View {
         guard let id = link.storedSessionID else { return }
         Task {
             let target = await session.chatTarget(storedID: id, profile: link.profile)
+            session.openAtEnd(target)
             // Another link or a tap may have moved the stack while the lists loaded.
             chatsPath = NavigationPath()
             chatsPath.append(target)
@@ -248,14 +249,17 @@ struct MainTabView: View {
             session.shareInbox.register(share, for: opening)
             switch opening {
             case let .chat(target):
+                session.openAtEnd(target)
                 selection = .chats
                 chatsPath = NavigationPath()
                 chatsPath.append(target)
             case let .botChat(target):
+                session.openAtEnd(target)
                 selection = .bots
                 botsPath = NavigationPath()
                 botsPath.append(target)
             case let .room(room):
+                session.openAtEnd(room: room)
                 selection = .bots
                 botsPath = NavigationPath()
                 botsPath.append(RoomRoute(room: room))

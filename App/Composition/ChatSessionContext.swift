@@ -25,4 +25,6 @@ struct ChatSessionContext {
     /// Deletes a chat through the chat list: the row goes, "Chat deleted · Undo" is offered there and the server is asked
     /// when the undo window ends.
     var deleteSession: @MainActor (SessionKey) -> Void = { _ in }
+    /// Where the reader left each chat that was left in the middle (kept on disk with the transcripts): the chat opens there.
+    var positions = TranscriptPositionStore()
 }

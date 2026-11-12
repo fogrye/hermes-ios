@@ -124,6 +124,8 @@ struct SettingsView: View {
                 Text("Choose which models appear in pickers on this iPhone.")
             }
 
+            if model.hasStorage { storageSection }
+
             Section("About") {
                 LabeledContent("Version", value: Self.appVersion)
             }
@@ -150,6 +152,7 @@ struct SettingsView: View {
             await bots.revalidate()
             await model.catalog.load(profile: nil)
         }
+        .task { await model.refreshStorage() }
         .refreshable {
             await model.load()
             await bots.refresh()
@@ -220,6 +223,34 @@ struct SettingsView: View {
                 .foregroundStyle(.secondary)
                 .accessibilityIdentifier("settings.editModels")
         }
+    }
+
+    // MARK: Storage
+
+    /// The chats this iPhone keeps to show at once: how much they take, and clearing them. The row is there from the first
+    /// frame; the figure is a placeholder of the same size until it is read.
+    private var storageSection: some View {
+        Section {
+            LabeledContent("Saved Chats") {
+                if let bytes = model.storedBytes {
+                    Text(Self.sizeText(bytes))
+                } else {
+                    Text("0.0 MB").redacted(reason: .placeholder)
+                }
+            }
+            .accessibilityIdentifier("settings.storage")
+            Button("Clear Saved Chats", role: .destructive) { Task { await model.clearStorage() } }
+                .disabled(model.storedBytes == 0)
+                .accessibilityIdentifier("settings.storage.clear")
+        } header: {
+            Text("Storage")
+        } footer: {
+            Text("Recent chats are kept on this iPhone so they open at once, offline too.")
+        }
+    }
+
+    nonisolated static func sizeText(_ bytes: Int) -> String {
+        ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
     }
 
     // MARK: Rows

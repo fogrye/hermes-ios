@@ -23,7 +23,8 @@ extension ChatSessionContext {
         sessionCreated: @escaping () -> Void = {},
         roster: [BotProfile] = [],
         knownSession: @escaping @MainActor (SessionKey) -> SessionSummary? = { _ in nil },
-        deleteSession: @escaping @MainActor (SessionKey) -> Void = { _ in }
+        deleteSession: @escaping @MainActor (SessionKey) -> Void = { _ in },
+        positions: TranscriptPositionStore = TranscriptPositionStore()
     ) -> ChatSessionContext {
         let defaults = TestDefaults.make(prefix: "hermes.tests")
         let server = "http://127.0.0.1:1"
@@ -38,7 +39,8 @@ extension ChatSessionContext {
             sessionCreated: sessionCreated,
             roster: { roster },
             knownSession: knownSession,
-            deleteSession: deleteSession
+            deleteSession: deleteSession,
+            positions: positions
         )
     }
 }
@@ -84,6 +86,7 @@ final class ChatHarness {
         configure: (FakeDashboard, FakeGateway) -> Void = { _, _ in },
         roster: [BotProfile] = [],
         knownSession: @escaping @MainActor (SessionKey) -> SessionSummary? = { _ in nil },
+        positions: TranscriptPositionStore = TranscriptPositionStore(),
         sleep: @escaping Sleep = { _ in }
     ) {
         preferences = Preferences(defaults: TestDefaults.make(prefix: "hermes.tests"))
@@ -99,7 +102,8 @@ final class ChatHarness {
         context = .testing(
             dashboard: dashboard, gateway: gateway, drafts: drafts, transcripts: transcripts,
             modelSnapshots: modelSnapshots, sessionCreated: { counter.count += 1 }, roster: roster, knownSession: knownSession,
-            deleteSession: { [deletedChats] key in deletedChats.keys.append(key) }
+            deleteSession: { [deletedChats] key in deletedChats.keys.append(key) },
+            positions: positions
         )
         model = ChatViewModel(
             target: target, dashboard: dashboard, gateway: gateway, preferences: preferences, context: context,

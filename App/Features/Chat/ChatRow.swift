@@ -310,6 +310,32 @@ nonisolated struct RowPresentation {
     /// or no row holds it.
     mutating func reveal(itemID: String, _ display: Display) {
         guard let target = allRows.firstIndex(where: { Self.holds($0, itemID: itemID) }) else { return }
+        reveal(toRow: target, display)
+    }
+
+    /// `reveal(itemID:)` for an entry of the transcript (`TranscriptEntry.id`: a row's id, or a reply's `row-12#2`): the window
+    /// goes back to the page that holds the row it belongs to. Used to bring a saved reading position into the rendered window.
+    mutating func reveal(entryID: String, _ display: Display) {
+        let owner = Self.rowID(ofEntry: entryID)
+        guard let target = allRows.firstIndex(where: { $0.id == owner }) else { return }
+        reveal(toRow: target, display)
+    }
+
+    /// The first of `entryIDs` (a reading position, nearest first) whose row exists and shows under `display`: the place the
+    /// transcript can open on.
+    func firstRevealableEntry(of entryIDs: [String], _ display: Display) -> String? {
+        entryIDs.first { id in
+            let owner = Self.rowID(ofEntry: id)
+            return allRows.contains { $0.id == owner && display.shown($0) != nil }
+        }
+    }
+
+    /// The id of the row an entry belongs to (the block suffix of a reply's entry dropped).
+    static func rowID(ofEntry id: String) -> String {
+        id.lastIndex(of: "#").map { String(id[..<$0]) } ?? id
+    }
+
+    private mutating func reveal(toRow target: Int, _ display: Display) {
         var start = TranscriptWindow.start(in: allRows, anchorID: windowAnchorID)
         guard target < start else { return }
         while start > target, start > 0 { start = TranscriptWindow.revealedStart(in: allRows, from: start) }

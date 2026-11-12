@@ -29,6 +29,9 @@ final class SettingsViewModel {
     @ObservationIgnored private let staleAfter: TimeInterval
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private var lastLoadedAt: Date?
+    @ObservationIgnored private let storage: CacheStorage?
+    /// What the stored chats take on disk; `nil` until it is read (the row shows a placeholder of the same size).
+    private(set) var storedBytes: Int?
 
     init(
         account: Account,
@@ -36,6 +39,7 @@ final class SettingsViewModel {
         preferences: Preferences,
         catalog: ModelCatalog,
         filter: ModelFilterStore,
+        storage: CacheStorage? = nil,
         now: @escaping () -> Date = Date.init,
         staleAfter: TimeInterval = 30,
         signOut: @escaping () async -> Void
@@ -45,9 +49,28 @@ final class SettingsViewModel {
         self.preferences = preferences
         self.catalog = catalog
         self.filter = filter
+        self.storage = storage
         self.now = now
         self.staleAfter = staleAfter
         signOutAction = signOut
+    }
+
+    // MARK: Storage
+
+    /// Whether this device keeps a copy of chats to show (the row exists only then).
+    var hasStorage: Bool { storage != nil }
+
+    /// Reads how much the stored chats take (off the main actor).
+    func refreshStorage() async {
+        guard let storage else { return }
+        storedBytes = await storage.size()
+    }
+
+    /// The reader clears the stored chats; the figure is read once the files are gone.
+    func clearStorage() async {
+        guard let storage else { return }
+        await storage.clear()
+        await refreshStorage()
     }
 
     // MARK: Display values
@@ -129,4 +152,11 @@ final class SettingsViewModel {
         await signOutAction()
         isSigningOut = false
     }
+}
+
+/// What Settings can do about the chats this device keeps to show at once (their transcripts and the places the reader left
+/// them at): how much they take on disk, and clearing them.
+struct CacheStorage {
+    var size: @MainActor () async -> Int
+    var clear: @MainActor () async -> Void
 }

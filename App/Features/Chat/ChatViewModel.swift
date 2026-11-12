@@ -90,6 +90,11 @@ final class ChatViewModel {
     var errorMessage: String?
     /// A row the artifacts sheet asked to bring into view (the transcript scrolls to it and clears it).
     var jumpRequest: TranscriptJump?
+    /// Where the reader left this chat, for the transcript's first layout to open on instead of the end: set while the screen
+    /// opens (`adoptOpeningPosition`), taken by the transcript once it is used.
+    var openPosition: TranscriptPosition?
+    /// New content arrived below the place the chat was reopened at, while the reader was away: the jump button carries a dot.
+    private(set) var unreadBelow = false
 
     // MARK: Dependencies and internal state (shared with the extensions)
 
@@ -123,10 +128,13 @@ final class ChatViewModel {
     @ObservationIgnored var hasLoadedHistory = false
     /// `eventCount` when the stored transcript was last loaded; later events make the cached copy stale.
     @ObservationIgnored var eventsAtLoad = 0
+    /// The position the chat opened at, until the first server copy has been compared with it (`noteNewContentBelow`).
+    @ObservationIgnored var restoredPosition: TranscriptPosition?
     @ObservationIgnored let untitled: String
     /// The artifacts derived at the last opening of the sheet and what the host said of their files (see `ArtifactsIndex`).
     @ObservationIgnored let artifactsIndex = ArtifactsIndex()
 
+    // swiftlint:disable:next function_body_length - the first frame is composed here, from the cache and the saved place
     init(
         target: ChatTarget,
         dashboard: any DashboardServicing,
@@ -194,6 +202,7 @@ final class ChatViewModel {
             hasLoadedHistory = true
             phase = .ready
             transcriptDidChange()
+            adoptOpeningPosition()
         } else {
             // Only a chat with stored history has anything to load; an empty chat is ready at once.
             phase = stored == nil ? .ready : .loading
@@ -429,8 +438,11 @@ final class ChatViewModel {
             let sentMeanwhile = reinstateMessagesSentDuringAttach()
             transcript.setRunning(live.running || sentMeanwhile, at: now())
             phase = .ready
+            let firstLoad = !hasLoadedHistory
             hasLoadedHistory = true
             transcriptDidChange()
+            if firstLoad { adoptOpeningPosition() }
+            noteNewContentBelow()
             // The transcript is complete: rows that appear from here on fade in.
             presentation.animatesNewRows = true
         } catch is CancellationError {
@@ -541,6 +553,46 @@ final class ChatViewModel {
     /// Moves the rendered window straight to the page that holds the transcript item `itemID` (see `RowPresentation.reveal`).
     func revealRow(holding itemID: String) {
         presentation.reveal(itemID: itemID, display)
+    }
+
+    // MARK: Reading position
+
+    /// Whether an entry is the same row after a reload (`row-12`, `row-12#2`, a tool group named by its first call): only those
+    /// can be a reading position. The status line, request cards, a message still on its way and rows made by a live stream
+    /// under a temporary id are not there the next time.
+    nonisolated static func isStablePositionID(_ id: String) -> Bool {
+        id.hasPrefix("row-") || id.hasPrefix("tools-tool-")
+    }
+
+    /// Remembers where the reader is (the transcript tells when a scroll comes to rest, on leaving and on backgrounding). A
+    /// chat without a stored session has nothing to come back to.
+    func savePosition(_ position: TranscriptPosition) {
+        guard let key = cacheKey else { return }
+        context.positions.save(position, for: TranscriptPositionStore.key(key))
+    }
+
+    /// The chat opens where the reader left it in the middle (Messages and Telegram do the same): the transcript's first layout
+    /// puts the saved row back at its place on screen, nothing follows the end and the jump button offers it. The rendered
+    /// window is moved back to hold that row first (older rows are otherwise only paged in on scrolling), so the rows
+    /// the reader left are there in the first frame. Nothing is restored for a chat left at its end, and a share, a deep link
+    /// or a Live Activity forgot the position before the chat was made (`AppSession.chatTarget`).
+    func adoptOpeningPosition() {
+        guard let key = cacheKey, let position = context.positions.position(for: TranscriptPositionStore.key(key)),
+              !position.isAtEnd
+        else { return }
+        restoredPosition = position
+        openPosition = position
+        if let id = presentation.firstRevealableEntry(of: position.anchors.map(\.id), display) { presentation.reveal(entryID: id, display) }
+    }
+
+    /// The server's copy of a chat that was opened from the cache has landed: whatever is newer than the last row the reader
+    /// saw sits below the restored place, and the jump button says so. Looked at once.
+    func noteNewContentBelow() {
+        guard let position = restoredPosition else { return }
+        restoredPosition = nil
+        guard let seenLast = position.lastID else { return }
+        let newest = presentation.entries(display).last { Self.isStablePositionID($0.id) }?.id
+        unreadBelow = newest != seenLast
     }
 }
 

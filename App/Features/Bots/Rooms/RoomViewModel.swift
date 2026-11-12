@@ -106,6 +106,10 @@ final class RoomViewModel {
     /// Bumped by every message the user sends (the composer, a share): the transcript jumps to the end and follows it until
     /// the first reply reaches the top (`ChatFollowRule`). A message sent again after a failure does not bump it.
     private(set) var sendCount = 0
+    /// Where the reader left this group chat, for the transcript's first layout to open on instead of the end (taken by the
+    /// transcript once it is used), and whether new content arrived below it while the reader was away.
+    var openPosition: TranscriptPosition?
+    var unreadBelow = false
 
     let resolver: RoomMemberResolver
 
@@ -122,6 +126,10 @@ final class RoomViewModel {
     @ObservationIgnored private var refreshing = false
     /// A refresh was asked for while one was running: it runs once more when that one ends.
     @ObservationIgnored private var refreshAgain = false
+    /// Where the reader left rooms (see `RoomViewModel+Position`).
+    @ObservationIgnored let positions: TranscriptPositionStore?
+    @ObservationIgnored var restoredPosition: TranscriptPosition?
+    @ObservationIgnored var didAdoptPosition = false
 
     /// The first read takes only the newest events, so a long room opens at once.
     nonisolated static let initialWindow = 300
@@ -136,6 +144,7 @@ final class RoomViewModel {
         sleep: @escaping Sleep = Sleeper.real,
         now: @escaping @Sendable () -> Date = Date.init,
         cache: RoomLogCache? = nil,
+        positions: TranscriptPositionStore? = nil,
         onDisbanded: @escaping @MainActor () -> Void = {}
     ) {
         self.room = room
@@ -145,11 +154,13 @@ final class RoomViewModel {
         self.now = now
         self.onDisbanded = onDisbanded
         self.cache = cache
+        self.positions = positions
         if let entry = cache?.entry(for: room.roomID) {
             events = entry.events
             cursor = entry.cursor
             loadState = .loaded
             rebuild()
+            adoptOpeningPosition()
         }
     }
 
@@ -279,6 +290,8 @@ final class RoomViewModel {
             failureStreak = 0
             loadState = .loaded
             rebuild()
+            adoptOpeningPosition()
+            noteNewContentBelow()
         } catch is CancellationError {
             return
         } catch {

@@ -7,7 +7,7 @@ nonisolated enum HistoryProjector {
     /// The projection of `rows`. A copy equal to the cached one (the usual answer of a refresh) reuses its projection.
     @concurrent
     static func project(_ rows: [RawMessage], reusing stored: StoredTranscript? = nil) async -> ProjectedHistory {
-        if let stored, stored.rows == rows { return stored.projection }
+        if let stored, !stored.restored, stored.rows == rows { return stored.projection }
         return ProjectedHistory(rows: rows)
     }
 }

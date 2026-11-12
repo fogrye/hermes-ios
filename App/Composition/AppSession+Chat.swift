@@ -20,7 +20,8 @@ extension AppSession {
             sessionCreated: { [weak chatList] in chatList?.requestRefresh() },
             roster: { [weak bots] in bots?.bots ?? [] },
             knownSession: { [weak chatList] in chatList?.knownSession($0) },
-            deleteSession: { [weak chatList] in chatList?.delete(closing: $0) }
+            deleteSession: { [weak chatList] in chatList?.delete(closing: $0) },
+            positions: positions
         )
         let model = ChatViewModel(
             target: target,
@@ -41,6 +42,18 @@ extension AppSession {
         }
         shareInbox.attach(model, key: ShareOpening.key(of: target))
         return model
+    }
+
+    /// A chat opened from outside (a Live Activity, the Share extension) opens at its end: whatever the reader had left of its
+    /// reading position is forgotten before the screen is made.
+    func openAtEnd(_ target: ChatTarget) {
+        guard let stored = target.storedID else { return }
+        positions.forget(TranscriptPositionStore.key(SessionKey(id: stored, profile: target.profile)))
+    }
+
+    /// `openAtEnd` for a group chat.
+    func openAtEnd(room: HostedRoom) {
+        positions.forget(TranscriptPositionStore.key(room: room.roomID))
     }
 
     /// The project chip a chat shows in its first frame: from the cached project tree and the newest row of the chat (a new

@@ -5,7 +5,7 @@ import HermesCore
 // Do not change these declarations without coordinating with every consumer.
 
 /// One renderable transcript entry. Items are flat and ordered; the UI groups consecutive `.tool` items.
-public enum TranscriptItem: Identifiable, Hashable, Sendable {
+public enum TranscriptItem: Identifiable, Hashable, Sendable, Codable {
     case user(UserMessage)
     case reasoning(ReasoningBlock)
     case tool(ToolActivity)
@@ -23,8 +23,8 @@ public enum TranscriptItem: Identifiable, Hashable, Sendable {
     }
 }
 
-public struct MessageAttachment: Identifiable, Hashable, Sendable {
-    public enum Kind: Hashable, Sendable {
+public struct MessageAttachment: Identifiable, Hashable, Sendable, Codable {
+    public enum Kind: Hashable, Sendable, Codable {
         case image
         case file
     }
@@ -46,8 +46,8 @@ public struct MessageAttachment: Identifiable, Hashable, Sendable {
     }
 }
 
-public struct UserMessage: Identifiable, Hashable, Sendable {
-    public enum Delivery: Hashable, Sendable {
+public struct UserMessage: Identifiable, Hashable, Sendable, Codable {
+    public enum Delivery: Hashable, Sendable, Codable {
         case sending
         case sent
         case queued
@@ -72,7 +72,7 @@ public struct UserMessage: Identifiable, Hashable, Sendable {
     }
 }
 
-public struct AssistantMessage: Identifiable, Hashable, Sendable {
+public struct AssistantMessage: Identifiable, Hashable, Sendable, Codable {
     public var id: String
     /// Markdown.
     public var text: String
@@ -87,7 +87,7 @@ public struct AssistantMessage: Identifiable, Hashable, Sendable {
     }
 }
 
-public struct ReasoningBlock: Identifiable, Hashable, Sendable {
+public struct ReasoningBlock: Identifiable, Hashable, Sendable, Codable {
     public var id: String
     /// Markdown.
     public var text: String
@@ -107,7 +107,7 @@ public struct ReasoningBlock: Identifiable, Hashable, Sendable {
 
 /// How the approval that gated a tool call was answered ("Allowed once"): shown on the tool's row, so the outcome
 /// stays with the call instead of floating as a separate line. Set by the presentation, never by the reducer.
-public struct ToolAnswer: Hashable, Sendable {
+public struct ToolAnswer: Hashable, Sendable, Codable {
     public var symbol: String
     public var text: String
 
@@ -117,8 +117,8 @@ public struct ToolAnswer: Hashable, Sendable {
     }
 }
 
-public struct ToolActivity: Identifiable, Hashable, Sendable {
-    public enum Status: Hashable, Sendable {
+public struct ToolActivity: Identifiable, Hashable, Sendable, Codable {
+    public enum Status: Hashable, Sendable, Codable {
         case running
         case succeeded
         case failed
@@ -164,8 +164,8 @@ public struct ToolActivity: Identifiable, Hashable, Sendable {
     }
 }
 
-public struct TranscriptNotice: Identifiable, Hashable, Sendable {
-    public enum Kind: Hashable, Sendable {
+public struct TranscriptNotice: Identifiable, Hashable, Sendable, Codable {
+    public enum Kind: Hashable, Sendable, Codable {
         case error
         case interrupted
         case info

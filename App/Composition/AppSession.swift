@@ -41,6 +41,8 @@ final class AppSession {
     /// Stored transcripts of recently seen chats (instant re-open) and the background fill of it.
     let transcripts: TranscriptCache
     let prefetcher: HistoryPrefetcher
+    /// Where the reader left each chat and group chat in the middle: they open there (kept on disk with the transcripts).
+    let positions: TranscriptPositionStore
     /// What the running turns this socket sees are doing (the live line of a chat row).
     let runningTools: RunningTools
     /// The connection as the navigation bars show it (after a short grace delay) and as Settings states it.
@@ -74,7 +76,7 @@ final class AppSession {
     @ObservationIgnored private(set) var startTask: Task<Void, Never>?
 
     /// `defaults` holds this device's per-server state (pins, model choices and list preferences).
-    init(
+    init( // swiftlint:disable:this function_body_length - the composition root builds every object the session owns
         account: Account,
         dashboard: any DashboardServicing,
         gateway: any GatewayServicing,
@@ -122,12 +124,23 @@ final class AppSession {
         let modelFilter = ModelFilterStore(server: server, defaults: defaults)
         self.modelFilter = modelFilter
         modelSnapshots = ModelSnapshotStore(server: server, defaults: defaults)
+        let transcripts = TranscriptCache(
+            persistence: cache.map { ListSnapshotPersistence(name: "Previews", cache: $0) }, disk: cache.map(TranscriptDisk.init(cache:))
+        )
+        self.transcripts = transcripts
+        let positions = TranscriptPositionStore(persistence: cache.map { ListSnapshotPersistence(name: "Positions", cache: $0) })
+        self.positions = positions
         settings = SettingsViewModel(
             account: account, dashboard: dashboard, preferences: preferences, catalog: models, filter: modelFilter,
+            storage: CacheStorage(
+                size: { await transcripts.storedBytes() },
+                clear: {
+                    positions.removeAll()
+                    await transcripts.clear()
+                }
+            ),
             signOut: signOut
         )
-        let transcripts = TranscriptCache(persistence: cache.map { ListSnapshotPersistence(name: "Previews", cache: $0) })
-        self.transcripts = transcripts
         prefetcher = HistoryPrefetcher(dashboard: dashboard, cache: transcripts)
         let toolsAwaitingInput = awaitingInput
         let shown: () -> Bool = { [preferences] in preferences.showToolActivity }
@@ -143,7 +156,7 @@ final class AppSession {
         liveActivity.prepareIdentity = { await identities.prepare(storedID: $0) }
         let botsModel = bots
         let roomGateway = roomService ?? (gateway as? any RoomServicing)
-        let environment = roomGateway.map { RoomsEnvironment(service: $0, bots: botsModel, sleep: sleep) }
+        let environment = roomGateway.map { RoomsEnvironment(service: $0, bots: botsModel, sleep: sleep, positions: positions) }
         roomsEnvironment = environment
         let roomsModel = environment?.makeRoomsViewModel()
         rooms = roomsModel
@@ -183,6 +196,7 @@ final class AppSession {
         guard startTask == nil else { return }
         sharePublisher?.publishNow()
         shareInbox.purgeStale()
+        transcripts.preload()
         let states = gateway.connectionStates()
         connectionTask = Task { [weak self] in
             for await state in states {
@@ -307,6 +321,7 @@ final class AppSession {
         // client closed: no request reaches the old server from here on.
         dashboard.close()
         transcripts.removeAll()
+        positions.removeAll()
         await startTask?.value
         startTask = nil
         await gateway.stop()
@@ -348,6 +363,7 @@ final class AppSession {
         agentScreens.forget(name)
         bots.forget(name)
         transcripts.remove(profile: name)
+        positions.forget(profile: name)
         models.forget(profile: name)
         sessionTasks.run { [bots, chatList] in
             await bots.refresh()
