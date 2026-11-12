@@ -24,6 +24,8 @@ final class ShareInbox {
     /// The gateway the signed-in account uses: shares made for another one are not taken over.
     private let serverID: String
     private var prefills: [String: Prefill] = [:]
+    /// Puts back what an earlier launch claimed and never sent; claims wait for it.
+    private var recovery: Task<Void, Never>?
     /// `ChatTarget.newChat` instances of shares start high so they never equal the ones `/new` counts up from.
     private var nextInstance = 1_000_000
 
@@ -38,6 +40,7 @@ final class ShareInbox {
     func claim(id: String?) async -> ClaimedShare? {
         guard let store else { return nil }
         let serverID = serverID
+        await recovery?.value
         return await Task.detached(priority: .userInitiated) { store.claim(id: id, forServer: serverID) }.value
     }
 
@@ -75,7 +78,10 @@ final class ShareInbox {
     /// Shares nobody opened for days and claims the app was killed in the middle of.
     func purgeStale() {
         guard let store else { return }
-        Task.detached(priority: .utility) { store.purge() }
+        recovery = Task.detached(priority: .utility) {
+            store.restoreClaimed()
+            store.purge()
+        }
     }
 }
 

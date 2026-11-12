@@ -91,6 +91,24 @@ public struct ShareImportStore: Sendable {
         try? FileManager.default.removeItem(at: directory)
     }
 
+    /// Puts claims nobody finished back in `Pending`: the app was killed (or froze and was closed) after taking a share
+    /// over but before its text and files were sent, so the next launch offers them again. Call once per launch, before
+    /// anything claims. A claim whose share is already pending again is dropped.
+    public func restoreClaimed() {
+        let fileManager = FileManager.default
+        let names = (try? fileManager.contentsOfDirectory(atPath: container.claimed.path)) ?? []
+        for name in names where Self.isValid(id: name) {
+            guard let source = try? directory(id: name, in: container.claimed), manifest(in: source) != nil,
+                  let target = try? directory(id: name, in: container.pending) else { continue }
+            try? fileManager.createDirectory(at: container.pending, withIntermediateDirectories: true)
+            if fileManager.fileExists(atPath: target.path) {
+                try? fileManager.removeItem(at: source)
+            } else {
+                try? fileManager.moveItem(at: source, to: target)
+            }
+        }
+    }
+
     /// Removes shares nobody opened and claims nobody finished (the app was killed while loading).
     public func purge(olderThan lifetime: TimeInterval = ShareLimits.pendingLifetime, now: Date = Date()) {
         let fileManager = FileManager.default

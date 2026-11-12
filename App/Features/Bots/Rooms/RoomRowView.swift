@@ -49,7 +49,7 @@ struct RoomRowView: View {
         .onDisappear { shapes?.disappeared(row.id, size: dynamicTypeSize) }
     }
 
-    /// Up to three overlapping faces, then "+n".
+    /// Up to three overlapping faces, then "+n", in a slot of one width so every row's text starts at the same x.
     private var faces: some View {
         let shown = Array(row.room.members.prefix(3))
         return HStack(spacing: -faceSize * 0.35) {
@@ -65,8 +65,11 @@ struct RoomRowView: View {
                     .padding(.leading, faceSize * 0.45)
             }
         }
-        .frame(minWidth: faceSize * 2)
+        .frame(width: Self.slotWidth(faceSize: faceSize), alignment: .leading)
     }
+
+    /// Three faces and the "+n" fit; the Bots list starts its dividers after it.
+    static func slotWidth(faceSize: CGFloat) -> CGFloat { faceSize * 3 }
 
     /// The row's line counts: the ones it is pinned to while on screen, else those of what it holds now.
     private var shape: RoomRowShape {
@@ -78,7 +81,7 @@ struct RoomRowView: View {
     private var idealShape: RoomRowShape {
         guard let preview = row.preview else { return RoomRowShape(preview: 1) }
         // The text column is what is left beside the faces and the time / status column.
-        let beside = isLargeText ? 0 : faceSize * 2 + 2 * Theme.Spacing.m + 72
+        let beside = isLargeText ? 0 : Self.slotWidth(faceSize: faceSize) + 2 * Theme.Spacing.m + 72
         let lines = RowText.lines(preview, font: RowText.subheadline(), width: RowText.rowWidth - beside, limit: isLargeText ? 4 : 2)
         return RoomRowShape(preview: max(lines, 1))
     }

@@ -87,6 +87,8 @@ struct DestinationLabel: View {
     let choice: DestinationChoice
     let container: ShareContainer?
     var showsNewChatTitle = true
+    /// Title + subtitle is the tallest content; single-line "New chat with …" rows keep the same height.
+    @ScaledMetric(relativeTo: .body) private var rowHeight: CGFloat = 48
 
     var body: some View {
         HStack(spacing: 12) {
@@ -103,6 +105,7 @@ struct DestinationLabel: View {
                 }
             }
         }
+        .frame(minHeight: rowHeight, alignment: .leading)
     }
 
     private var rowTitle: String {

@@ -60,6 +60,27 @@ struct ShareStoreTests {
         #expect(!FileManager.default.fileExists(atPath: claimed.directory.path))
     }
 
+    @Test func aClaimNobodyFinishedIsOfferedAgainOnTheNextLaunch() throws {
+        let test = TestContainer()
+        defer { test.remove() }
+        let store = ShareImportStore(container: test.container)
+        let item = manifest(destination: .init(profile: "ops", sessionID: "s1"))
+        try stage(store, item)
+        let claimed = try #require(store.claim(id: item.id))
+        #expect(store.pending().isEmpty)
+
+        // The app was killed before the share was sent: nothing finished it.
+        store.restoreClaimed()
+        #expect(store.pending() == [item])
+        #expect(!FileManager.default.fileExists(atPath: claimed.directory.path))
+        let again = try #require(store.claim(id: nil, forServer: "anyone"))
+        #expect(FileManager.default.fileExists(atPath: again.url(of: item.attachments[0]).path))
+
+        store.finish(id: item.id)
+        store.restoreClaimed()
+        #expect(store.pending().isEmpty, "a finished share is not brought back")
+    }
+
     @Test func pendingSharesAreOldestFirst() throws {
         let test = TestContainer()
         defer { test.remove() }

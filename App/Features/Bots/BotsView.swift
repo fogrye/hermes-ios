@@ -27,8 +27,10 @@ struct BotsView: View {
     /// The faces of a group chat row (`RoomRowView`) at the current text size.
     @ScaledMetric(relativeTo: .body) private var roomFaceSize: CGFloat = 26
 
-    /// Where a group chat row's text starts, for its divider: after the narrowest faces column.
-    private var roomTextInset: CGFloat { dynamicTypeSize.isAccessibilitySize ? 0 : roomFaceSize * 2 + Theme.Spacing.m }
+    /// Where a group chat row's text starts, for its divider: after the faces slot.
+    private var roomTextInset: CGFloat {
+        dynamicTypeSize.isAccessibilitySize ? 0 : RoomRowView.slotWidth(faceSize: roomFaceSize) + Theme.Spacing.m
+    }
 
     /// The one name dialog: a new section (filing an agent into it when it came from that agent's menu) or a rename.
     private enum SectionDialog: Identifiable {
