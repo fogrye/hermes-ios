@@ -267,6 +267,7 @@ struct ShareHandOffTests {
         #expect(await eventually { rig.rooms.read(\.sent).count == 1 }, "the message is committed, not just the call started")
         #expect(rig.rooms.read(\.sent).first?.text == "Shared")
         #expect(model.draft.isEmpty)
+        #expect(model.sendCount == 1, "a share that is sent makes the transcript follow it like a typed message")
     }
 
     @Test("a photo sent into an empty group chat shows at once as the user's message with its chip, then settles into the log")

@@ -11,12 +11,6 @@ struct RoomView: View {
     @State private var showsDetails = false
     @FocusState private var composerFocused: Bool
 
-    /// The system draws the top effect per OS (soft on iOS 26, frosted on iOS 27). iOS 27 draws no bottom effect for the
-    /// safe-area-bar composer under `.automatic`, so it keeps the soft fade there.
-    private static var bottomEdgeStyle: ScrollEdgeEffectStyle {
-        if #available(iOS 27, *) { .soft } else { .automatic }
-    }
-
     var body: some View {
         Group {
             if model.isGone {
@@ -54,120 +48,11 @@ struct RoomView: View {
 
     // MARK: Transcript
 
+    /// The transcript is the chat's collection view (`RoomTranscriptView`), under the composer's safe-area bar.
     private var transcript: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: Theme.Spacing.l) {
-                if model.loadState == .loading && model.rows.isEmpty {
-                    ProgressView().frame(maxWidth: .infinity).padding(.top, Theme.Spacing.xxl)
-                } else if case let .failed(message) = model.loadState, model.rows.isEmpty {
-                    ContentUnavailableView {
-                        Label("Couldn't open the group chat", systemImage: "wifi.exclamationmark")
-                    } description: {
-                        Text(message)
-                    }
-                } else if model.rows.isEmpty {
-                    welcome
-                }
-                ForEach(model.rows) { row in
-                    rowView(row)
-                }
-                tail
-            }
-            .padding(.horizontal, Theme.Spacing.l)
-            .padding(.vertical, Theme.Spacing.m)
-        }
-        .defaultScrollAnchor(.bottom)
-        .scrollDismissesKeyboard(.interactively)
-        .accessibilityIdentifier("room.transcript")
-        .scrollEdgeEffectStyle(.automatic, for: .top)
-        .scrollEdgeEffectStyle(Self.bottomEdgeStyle, for: .bottom)
-        .safeAreaBar(edge: .bottom, spacing: 0) { RoomComposer(model: model, focused: $composerFocused) }
+        RoomTranscriptView(model: model)
+            .safeAreaBar(edge: .bottom, spacing: 0) { RoomComposer(model: model, focused: $composerFocused) }
     }
-
-    /// An empty room opens on its members.
-    private var welcome: some View {
-        VStack(spacing: Theme.Spacing.m) {
-            HStack(spacing: -Theme.Spacing.s) {
-                ForEach(model.members) { member in
-                    MemberAvatar(member: member, resolver: model.resolver, size: 44)
-                        .overlay(Circle().stroke(Color(.systemBackground), lineWidth: 2))
-                }
-            }
-            Text("Say something to the group").font(.headline)
-            Text("Mention a bot with @ to ask only that bot. Without a mention, everyone may answer.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.top, Theme.Spacing.xxl)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("room.welcome")
-    }
-
-    @ViewBuilder
-    private func rowView(_ row: RoomRow) -> some View {
-        switch row {
-        case let .user(message):
-            RoomUserBubble(
-                text: message.text, files: message.attachments.map(RoomBubbleFile.init),
-                onReplyInThread: message.threadID.map { id in { model.replyInThread(id, excerpt: message.text) } }
-            )
-        case let .pending(message):
-            RoomUserBubble(
-                text: message.text, files: message.files.map(RoomBubbleFile.init), phase: message.phase,
-                onRetry: { Task { await model.resend(message.id) } },
-                onDiscard: { model.discard(message.id) }
-            )
-        case let .member(message):
-            let member = model.member(id: message.memberID)
-            RoomMemberBubble(
-                member: member, memberID: message.memberID, title: member.map(model.title(for:)) ?? message.memberID,
-                resolver: model.resolver, text: message.text, date: message.date,
-                onReplyTo: member.map { member in { model.replyTo(member) } },
-                onReplyInThread: message.threadID.map { id in { model.replyInThread(id, excerpt: message.text) } }
-            )
-        case let .notice(notice):
-            RoomNoticeRow(text: model.text(for: notice), isProblem: model.isProblem(notice))
-        }
-    }
-
-    /// What the room waits on, after the last message.
-    @ViewBuilder
-    private var tail: some View {
-        ForEach(model.approvals) { action in
-            RoomApprovalCard(
-                title: model.member(id: action.memberID).map(model.title(for:)) ?? "A member",
-                action: action, isAnswering: model.answering.contains(action.id)
-            ) { choice in
-                Task { await model.answer(action, choice: choice) }
-            }
-        }
-        ForEach(model.retries) { action in
-            RoomRetryCard(
-                title: model.member(id: action.memberID).map(model.title(for:)) ?? "A member",
-                isAnswering: model.answering.contains(action.id)
-            ) {
-                Task { await model.retry(action) }
-            }
-        }
-        if let pause = model.pause {
-            RoomPausedCard(
-                text: model.text(for: RoomNotice(
-                    eventID: pause.discussionEventID, seq: 0, kind: .paused(reasonCode: pause.reasonCode), date: nil
-                )),
-                isContinuing: model.isContinuing
-            ) {
-                Task { await model.continueDiscussion() }
-            }
-        }
-        ForEach(model.workingMembers) { status in
-            RoomTypingRow(
-                status: status, title: model.title(for: status.member), activity: model.activity(of: status), resolver: model.resolver
-            )
-        }
-    }
-
 }
 
 /// The composer apart from the transcript: typing invalidates only this view, never the list.

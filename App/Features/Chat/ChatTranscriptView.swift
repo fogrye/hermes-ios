@@ -147,11 +147,12 @@ struct ChatTranscriptView: View {
     }
 }
 
-/// The transcript's collection view in SwiftUI.
+/// The transcript's collection view in SwiftUI (the chat's and the group chat's: a group chat has no `ChatRowActions`).
 struct TranscriptCollection: UIViewControllerRepresentable {
     let input: TranscriptInput
     let state: TranscriptScrollState
-    let actions: ChatRowActions
+    let actions: ChatRowActions?
+    var identifier = "chat.transcript"
     let toggleTurn: (String) -> Void
     let showEarlier: () -> Void
     let consumeJump: () -> Void
@@ -159,7 +160,10 @@ struct TranscriptCollection: UIViewControllerRepresentable {
     @Environment(\.displayScale) private var displayScale
 
     func makeUIViewController(context: Context) -> TranscriptViewController {
-        TranscriptViewController(state: state, actions: actions, pixel: 1 / max(1, displayScale))
+        let controller = TranscriptViewController(state: state, actions: actions, pixel: 1 / max(1, displayScale))
+        controller.loadViewIfNeeded()
+        controller.collectionView.accessibilityIdentifier = identifier
+        return controller
     }
 
     func updateUIViewController(_ controller: TranscriptViewController, context: Context) {

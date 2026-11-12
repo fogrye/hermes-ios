@@ -38,10 +38,11 @@ extension View {
 }
 
 /// The view of one transcript cell (what the old lazy stack drew for one entry): a chat row, one Markdown block of a reply,
-/// or the status line. It sees only its item and the row actions, never the view model.
+/// the status line or a row of a group chat. It sees only its item and the row actions, never the view model. A group chat
+/// has no `ChatRowActions` (its rows carry their own, `RoomCellContext`).
 struct TranscriptCellContent: View {
     let item: TranscriptCellItem
-    let actions: ChatRowActions
+    let actions: ChatRowActions?
     /// A tap on any block of a reply shows or hides the actions under it.
     let toggleTurn: (String) -> Void
     /// The item may fade in. False for an item that was on screen before (a cell reused for it as the reader scrolls back):
@@ -63,11 +64,13 @@ struct TranscriptCellContent: View {
     private var content: some View {
         switch item.content {
         case let .row(row, expansion, isAnswering, offersRetry, animatesIn, canRewind):
-            ChatRowView(
-                row: row, expansion: expansion, isAnswering: isAnswering, offersRetry: offersRetry,
-                animatesIn: animatesIn && fades, canRewind: canRewind, actions: actions
-            )
-            .equatable()
+            if let actions {
+                ChatRowView(
+                    row: row, expansion: expansion, isAnswering: isAnswering, offersRetry: offersRetry,
+                    animatesIn: animatesIn && fades, canRewind: canRewind, actions: actions
+                )
+                .equatable()
+            }
         case let .block(messageID, block, isStreaming, isLast, fadesIn):
             // The reply fades in with its first block; the blocks that follow while it streams just grow it.
             AssistantBlockRow(block: block, messageID: messageID, isStreaming: isStreaming, isLast: isLast)
@@ -78,6 +81,8 @@ struct TranscriptCellContent: View {
         case let .status(text, startedAt, indicator):
             StatusLine(text: text, startedAt: startedAt, indicator: indicator)
                 .fadesIn(active: fades)
+        case let .room(cell, context):
+            RoomCellView(cell: cell, context: context)
         }
     }
 }

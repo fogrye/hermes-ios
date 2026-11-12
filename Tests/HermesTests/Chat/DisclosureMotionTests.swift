@@ -102,7 +102,7 @@ struct DisclosureMotionTests {
         }
 
         /// A tap on the disclosure `id` (the controller's wrapped toggle marks the update as animated).
-        func tap(_ id: String) { controller.actions.toggle(id) }
+        func tap(_ id: String) { controller.actions?.toggle(id) }
 
         var collection: UICollectionView { controller.collectionView }
 

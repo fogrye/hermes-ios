@@ -47,6 +47,8 @@ final class FakeRoomService: RoomServicing {
         var onceErrors: [String: any Error] = [:]
         var sendGate: AsyncGate?
         var listGate: AsyncGate?
+        /// Held by the next `groups.log` call (after `groups.state` has answered), until the test opens it.
+        var logGate: AsyncGate?
         var nextSeq: [String: Int] = [:]
     }
 
@@ -131,6 +133,11 @@ final class FakeRoomService: RoomServicing {
 
     func roomLog(id: String, since: Int, limit: Int?) async throws -> RoomLogPage {
         try record("log", failing: "log")
+        let gate = state.withLock { state -> AsyncGate? in
+            defer { state.logGate = nil }
+            return state.logGate
+        }
+        await gate?.wait()
         return try state.withLock { state in
             _ = try room(id, in: state)
             state.logRequests.append((id, since))

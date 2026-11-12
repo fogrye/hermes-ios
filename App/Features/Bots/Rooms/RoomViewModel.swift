@@ -4,7 +4,7 @@ import Observation
 
 /// A message the user sent that the log does not hold yet. Its `id` is the idempotency key of `groups.send`: a resend of
 /// the same message (after a failure or an uncertain answer) posts once.
-struct PendingRoomMessage: Identifiable, Equatable {
+nonisolated struct PendingRoomMessage: Identifiable, Equatable {
     enum Phase: Equatable {
         case sending
         /// The call ended without an answer (timeout, lost connection): the message may or may not be posted.
@@ -32,7 +32,7 @@ struct PendingRoomMessage: Identifiable, Equatable {
 }
 
 /// One row of the room screen.
-enum RoomRow: Identifiable, Equatable {
+nonisolated enum RoomRow: Identifiable, Equatable {
     case user(RoomUserMessage)
     case pending(PendingRoomMessage)
     case member(RoomMemberMessage)
@@ -49,7 +49,7 @@ enum RoomRow: Identifiable, Equatable {
 }
 
 /// A member's state for the header and the typing rows.
-struct RoomMemberStatus: Identifiable, Equatable {
+nonisolated struct RoomMemberStatus: Identifiable, Equatable {
     enum Kind: Equatable {
         case idle
         case queued
@@ -103,6 +103,9 @@ final class RoomViewModel {
     var attachmentError: String?
     private(set) var replyTarget: RoomReplyTarget?
     var toast: ToastMessage?
+    /// Bumped by every message the user sends (the composer, a share): the transcript jumps to the end and follows it until
+    /// the first reply reaches the top (`ChatFollowRule`). A message sent again after a failure does not bump it.
+    private(set) var sendCount = 0
 
     let resolver: RoomMemberResolver
 
@@ -264,13 +267,15 @@ final class RoomViewModel {
     private func readOnce() async {
         do {
             let state = try await service.roomState(id: room.roomID)
-            room = state.room
-            driver = state.driver
-            if let context = state.context { self.context = context }
             let latest = state.room.latestSeq
             if cursor == nil || latest == nil || (latest ?? 0) > (cursor ?? 0) {
                 try await readLog(latest: latest)
             }
+            // What the members do and what they wrote lands together: a member's typing row leaving one screen update
+            // before its message arrives would move the end of the transcript up and down again.
+            room = state.room
+            driver = state.driver
+            if let context = state.context { self.context = context }
             failureStreak = 0
             loadState = .loaded
             rebuild()
@@ -369,6 +374,7 @@ final class RoomViewModel {
         attachmentError = nil
         replyTarget = nil
         rebuild()
+        sendCount += 1
         return id
     }
 

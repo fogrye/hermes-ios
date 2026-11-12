@@ -72,8 +72,9 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
     private var items: [String: TranscriptCellItem] = [:]
     private var ids: [String] = []
     private var environment: TranscriptEnvironment?
-    /// The row actions as given (the toggle among them marks the next update as a disclosure to animate).
-    private(set) var actions: ChatRowActions
+    /// The row actions as given (the toggle among them marks the next update as a disclosure to animate). A group chat's
+    /// transcript has none: its rows carry their own (`RoomCellContext`).
+    private(set) var actions: ChatRowActions?
     private var toggleTurn: (String) -> Void = { _ in }
     private var hasEarlier = false
     private var insets = UIEdgeInsets.zero
@@ -129,7 +130,7 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
     /// sleeping through them.
     init(
         state: TranscriptScrollState,
-        actions: ChatRowActions,
+        actions: ChatRowActions?,
         pixel: CGFloat,
         openGrace: Duration = ChatFollowRule.openGrace,
         openLimit: Duration = ChatFollowRule.openLimit,
@@ -261,10 +262,10 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
 
     /// Applies what the chat screen has now. Rows that did not change are not touched.
     func update(
-        _ input: TranscriptInput, actions: ChatRowActions, toggleTurn: @escaping (String) -> Void
+        _ input: TranscriptInput, actions: ChatRowActions?, toggleTurn: @escaping (String) -> Void
     ) {
         loadViewIfNeeded()
-        self.actions = withAnimatedToggle(actions)
+        self.actions = actions.map(withAnimatedToggle)
         self.toggleTurn = { [weak self] id in
             self?.animateNextUpdate = true
             toggleTurn(id)

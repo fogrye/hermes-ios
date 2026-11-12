@@ -16,6 +16,9 @@ nonisolated struct TranscriptCellItem: Identifiable, Equatable {
         case block(messageID: String, block: MarkdownBlock?, isStreaming: Bool, isLast: Bool, fadesIn: Bool)
         /// The shimmering "Thinking" line under the newest row, with the working indicator the user picked before it.
         case status(text: String, startedAt: Date?, indicator: WorkingIndicatorStyle)
+        /// A row of a group chat (`RoomCell`); the transcript of a room is this controller too, so a send follows the end the
+        /// same way. `RoomCellContext` (names, faces, actions) is the same for the life of the screen and never compared.
+        case room(RoomCell, RoomCellContext)
     }
 
     let id: String
@@ -29,10 +32,10 @@ nonisolated struct TranscriptCellItem: Identifiable, Equatable {
 extension TranscriptCellItem {
     /// Whether the cell can get shorter when it shows `new` instead of `self`: a streaming reasoning block that ends (the
     /// live preview goes, only the "Thought for 4s" line stays), a tool group that folds, a row that changes by anything
-    /// else. Never a block of a reply, the status line or reasoning that is still streaming: their text only grows.
+    /// else. Never a block of a reply, the status line, a group chat row or reasoning that is still streaming: their text only grows.
     func mayShorten(to new: Self) -> Bool {
         switch (content, new.content) {
-        case (.block, _), (_, .block), (.status, _), (_, .status):
+        case (.block, _), (_, .block), (.status, _), (_, .status), (.room, _), (_, .room):
             false
         case let (.row(.reasoning(before), _, _, _, _, _), .row(.reasoning(after), _, _, _, _, _)):
             !(before.isStreaming && after.isStreaming)
