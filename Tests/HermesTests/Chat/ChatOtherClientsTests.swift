@@ -28,15 +28,19 @@ struct ChatOtherClientsTests {
         harness.emit(.messageStart(turnID: "t"), runtimeID: "rt-s1")
         harness.emit(.messageDelta(text: "Looking.", segment: 0, turnID: "t"), runtimeID: "rt-s1")
 
-        #expect(await eventually { harness.model.transcript.userTexts == ["List two fruits", "look at this"] })
-        #expect(harness.model.transcript.lastUser?.attachments.map(\.path) == ["/home/images/upload_a.png"])
-        #expect(harness.model.transcript.items.map { item -> String in
-            switch item {
-            case .user: "user"
-            case .assistant: "assistant"
-            default: "other"
+        // The message comes from the stored rows and the reply from the events: they arrive in either order, so wait for both.
+        let shape = {
+            harness.model.transcript.items.map { item -> String in
+                switch item {
+                case .user: "user"
+                case .assistant: "assistant"
+                default: "other"
+                }
             }
-        } == ["user", "assistant", "user", "assistant"])
+        }
+        #expect(await eventually { shape() == ["user", "assistant", "user", "assistant"] })
+        #expect(harness.model.transcript.userTexts == ["List two fruits", "look at this"])
+        #expect(harness.model.transcript.lastUser?.attachments.map(\.path) == ["/home/images/upload_a.png"])
         #expect(harness.dashboard.calls.contains("recentMessages(s1)"))
         #expect(harness.model.sendCount == 0, "nothing jumps: it is not a send")
     }
@@ -45,11 +49,19 @@ struct ChatOtherClientsTests {
     func ownTurnIsNotLookedUp() async {
         let harness = await started()
         defer { harness.stop() }
+        // Hold the delivery: a turn that starts while the message is still being delivered is this device's own.
+        let gate = AsyncGate()
+        harness.gateway.update { $0.submitGate = gate }
         harness.model.composer.draft = "mine"
         harness.model.send()
+        #expect(await harness.waitForCall("submit("))
+        let handled = harness.gateway.handledEventCount
         harness.emit(.messageStart(turnID: "t"), runtimeID: "rt-s1")
+        #expect(await eventually { harness.gateway.handledEventCount == handled + 1 })
         #expect(await eventually { harness.model.isRunning })
+        await drainMainActor()
         #expect(!harness.dashboard.calls.contains { $0.hasPrefix("recentMessages") })
+        gate.open()
     }
 
     @Test("sessions.changed while nothing runs finds a message another client sent and reloads the history")
@@ -83,6 +95,24 @@ struct ChatOtherClientsTests {
         harness.model.appBecameActive()
         #expect(await eventually { harness.dashboard.calls.contains("recentMessages(s1)") })
         #expect(harness.model.transcript.userTexts == ["List two fruits"])
+    }
+
+    @Test("a read of the stored rows that a rewind overtakes does not put back the turn the rewind dropped")
+    func aRewindOvertakesTheRead() async {
+        let harness = await started()
+        defer { harness.stop() }
+        let gate = AsyncGate()
+        harness.dashboard.update { $0.recentMessagesGate = gate }
+        harness.emit(.messageStart(turnID: "t"), runtimeID: "rt-s1")
+        #expect(await eventually { harness.dashboard.calls.contains("recentMessages(s1)") }, "the read is under way, held")
+        harness.emit(.messageComplete(MessageCompletion(text: "", status: .error, errorMessage: "Rate limited")), runtimeID: "rt-s1")
+        #expect(await eventually { if case .notice? = harness.model.rows.last { true } else { false } })
+
+        harness.model.retryLastTurn()
+        #expect(await harness.waitForCall("rewind("))
+        gate.open()
+        #expect(await eventually { harness.model.otherClients.task == nil })
+        #expect(harness.model.transcript.userTexts == ["List two fruits"], "the dropped turn is not another client's")
     }
 }
 

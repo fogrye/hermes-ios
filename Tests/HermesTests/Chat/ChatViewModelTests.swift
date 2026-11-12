@@ -341,7 +341,7 @@ struct ChatViewModelTests {
         harness.model.retryLastTurn()
         #expect(await harness.waitForCall("rewind("))
         #expect(harness.sendCalls.last == "rewind(rt-s1,1,false,List two fruits)", "truncates from the user row 1, text unchanged")
-        #expect(harness.gateway.chat.state.withLock { $0.truncations } == [Truncation(rowID: 1, confirmedDeep: false)])
+        #expect(await eventually { harness.gateway.chat.state.withLock { $0.truncations } == [Truncation(rowID: 1, confirmedDeep: false)] })
         #expect(harness.model.transcript.userTexts == ["List two fruits"], "the turn is replaced, not duplicated")
         #expect(!harness.model.rows.contains { if case .notice = $0 { true } else { false } }, "the error goes with the dropped turn")
     }

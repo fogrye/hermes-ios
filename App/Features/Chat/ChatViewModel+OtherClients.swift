@@ -101,11 +101,15 @@ extension ChatViewModel {
 
     private func adoptStoredTail() async {
         guard let stored = storedSessionID else { return }
+        let sends = sendCount
         // A read that fails is silent: it is a look to see whether anything changed, and the next signal looks again.
         guard let rows = try? await dashboard.recentMessages(sessionID: stored, profile: target.profile, limit: Self.storedTailLimit),
               !Task.isCancelled else { return }
         let projection = await HistoryProjector.project(rows)
-        guard !Task.isCancelled else { return }
+        // A message this device sent while the rows came in (a rewind drops turns the stored rows still hold, until the server
+        // has the rewind) makes them older than what the chat shows: a turn runs, and the turn the rewind dropped would be
+        // taken for one another client sent and put back. The next signal looks again.
+        guard !Task.isCancelled, sendCount == sends, controls.books.pendingDeliveries == 0 else { return }
         let known = Set(controls.books.userRowIDs.values)
         var result = ChatTranscript.StoredUserSync.upToDate
         updateTranscript { result = $0.adoptStoredUserMessages(from: projection, knownRowIDs: known) }
