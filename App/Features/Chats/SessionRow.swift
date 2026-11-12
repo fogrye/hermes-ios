@@ -208,7 +208,7 @@ struct SessionRow: View, Equatable {
     }
 
     private var title: some View {
-        Text(session.displayTitle)
+        Text(ChatPreview.friendly(session.displayTitle))
             .font(.body.weight(session.unread ? .bold : .semibold))
             .foregroundStyle(session.title == nil ? .secondary : .primary)
             .fadeTruncation()

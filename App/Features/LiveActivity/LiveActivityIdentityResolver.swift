@@ -95,7 +95,7 @@ final class LiveActivityIdentityResolver {
 
     nonisolated static func chatTitle(isBotChat: Bool, agentName: String, announced: String?, listed: String?) -> String {
         if isBotChat { return agentName }
-        return [announced, listed].lazy.compactMap { $0 }.first { !$0.isEmpty } ?? "New chat"
+        return [announced, listed].lazy.compactMap { $0 }.map(ChatPreview.friendly).first { !$0.isEmpty } ?? "New chat"
     }
 
     /// File name (inside `LiveActivityShared.avatarDirectory`) of the agent's round avatar, rendered on first use.

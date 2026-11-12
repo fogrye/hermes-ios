@@ -25,13 +25,54 @@ nonisolated extension ChatPreview {
                 let text = plainText(fromMarkdown: message.text)
                 if !text.isEmpty { return ChatPreview(text: text, fromUser: true) }
                 if let attachment = message.attachments.first {
-                    return ChatPreview(text: attachment.kind == .image ? "Photo" : attachment.name, fromUser: true)
+                    return ChatPreview(text: label(for: attachment.kind, name: attachment.name), fromUser: true)
                 }
             case .reasoning, .tool, .notice:
                 continue
             }
         }
         return nil
+    }
+
+    /// What a row says for a message that is only a picture or a file: a glyph and "Photo" / the file's name.
+    static func label(for kind: MessageAttachment.Kind, name: String) -> String {
+        kind == .image ? "📷 Photo" : "📄 \(name)"
+    }
+
+    /// The first `@image:` / `@file:` reference of a stored user message as the server flattens it into one line (its
+    /// preview), or of a multi-line text. `@image:` is ours alone, so it counts anywhere after whitespace; `@file:` only
+    /// at the start or after a blank gap or newline (the way attachments follow the text), so `see @file:readme` in prose
+    /// stays text.
+    private static let reference = try? NSRegularExpression(
+        pattern: #"(?:^|\n|\s{2,}|(?<=\s)(?=@image:))@(image|file):(?:`([^`\r\n]+)`|"([^"\r\n]+)"|'([^'\r\n]+)'|(\S+))"#
+    )
+
+    /// The note Hermes puts before a picture's message for the model (`[The user attached an image: a.png]`, then
+    /// `[Examine it with the vision_analyze tool …]`); chat titles the server derives from a first message start with it.
+    private static let imageNotes = ["[The user attached an image", "[Examine it with"]
+
+    /// `stored` (a user message, its server preview or a title derived from it) as a row should quote it: the text without
+    /// its attachment references, and when nothing else is left, "📷 Photo" or "📄 name". Text without references is
+    /// returned as it is.
+    static func friendly(_ stored: String) -> String {
+        if stored.hasPrefix(imageNotes[0]) {
+            var rest = stored[...]
+            while imageNotes.contains(where: rest.hasPrefix) {
+                guard let close = rest.firstIndex(of: "]") else { rest = ""; break }
+                rest = rest[rest.index(after: close)...].drop { $0.isWhitespace }
+            }
+            return rest.isEmpty ? label(for: .image, name: "") : friendly(String(rest))
+        }
+        guard stored.contains("@image:") || stored.contains("@file:"), let reference else { return stored }
+        let whole = NSRange(stored.startIndex..., in: stored)
+        guard let match = reference.firstMatch(in: stored, range: whole) else { return stored }
+        let rest = reference.stringByReplacingMatches(in: stored, range: whole, withTemplate: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if !rest.isEmpty { return rest }
+        let kind: MessageAttachment.Kind = Range(match.range(at: 1), in: stored).map { stored[$0] } == "image" ? .image : .file
+        let path = (2...5).lazy.compactMap { Range(match.range(at: $0), in: stored).map { String(stored[$0]) } }.first ?? ""
+        let name = path.split(separator: "/").last.map(String.init) ?? path
+        return label(for: kind, name: name.isEmpty ? "File" : name)
     }
 
     /// Markdown reduced to the one line a row quotes: fences, heading / list / quote markers and table pipes dropped,
@@ -87,7 +128,7 @@ nonisolated extension RowPreview {
         if let last, let text = distinct(last.text, from: title, keepsContinuation: last.fromUser) {
             return RowPreview(text: text, fromUser: last.fromUser)
         }
-        let server = ChatPreview.collapseWhitespace(serverPreview ?? "")
+        let server = ChatPreview.collapseWhitespace(ChatPreview.friendly(serverPreview ?? ""))
         if let text = distinct(server, from: title, keepsContinuation: true) {
             return RowPreview(text: text, fromUser: false)
         }

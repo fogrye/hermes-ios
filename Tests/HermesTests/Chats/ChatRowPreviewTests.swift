@@ -96,7 +96,54 @@ struct ChatRowPreviewTests {
 
     @Test func aPhotoAloneReadsAsPhoto() {
         let photo = MessageAttachment(kind: .image, path: "/tmp/a.png", name: "a.png")
-        #expect(ChatPreview.lastMessage(in: [user("", attachments: [photo])]) == ChatPreview(text: "Photo", fromUser: true))
+        #expect(ChatPreview.lastMessage(in: [user("", attachments: [photo])]) == ChatPreview(text: "📷 Photo", fromUser: true))
+    }
+
+    @Test func aFileAloneReadsAsItsName() {
+        let file = MessageAttachment(kind: .file, path: "/h/attachments/report.pdf", name: "report.pdf")
+        #expect(ChatPreview.lastMessage(in: [user("", attachments: [file])]) == ChatPreview(text: "📄 report.pdf", fromUser: true))
+    }
+
+    // MARK: Attachment markers in a stored message (the server flattens its preview into one line)
+
+    @Test func anImageMarkerAloneReadsAsPhotoEverywhere() {
+        #expect(ChatPreview.friendly("@image:/tmp/hermes/upload_1.png") == "📷 Photo")
+        #expect(resolve(nil, server: "@image:/tmp/hermes/upload_1.png") == RowPreview(text: "📷 Photo", fromUser: false))
+        #expect(resolve("New chat", server: "@image:/root/.hermes/images/a.png  @image:/root/.hermes/images/b.png")?.text == "📷 Photo")
+    }
+
+    @Test func aFileMarkerAloneReadsAsItsName() {
+        #expect(ChatPreview.friendly("@file:/root/.hermes/attachments/report.pdf") == "📄 report.pdf")
+        #expect(ChatPreview.friendly("@file:\"/tmp/my notes.txt\"") == "📄 my notes.txt")
+    }
+
+    @Test func textBeforeAMarkerStaysAndTheMarkerGoes() {
+        #expect(ChatPreview.friendly("what is this?  @image:/tmp/pic.png") == "what is this?")
+        #expect(ChatPreview.friendly("Look at this\n@image:/root/.hermes/images/a.png") == "Look at this")
+        #expect(ChatPreview.friendly("Look at this @image:/root/.hermes/images/a.png") == "Look at this")
+        #expect(ChatPreview.friendly("@file:/a/n.txt\n\nCompare these\n@image:/a/b.png") == "Compare these")
+        #expect(resolve(nil, server: "what is this?  @image:/tmp/pic.png")?.text == "what is this?")
+    }
+
+    @Test func aFileMentionInProseIsText() {
+        #expect(ChatPreview.friendly("see @file:readme in prose") == "see @file:readme in prose")
+        #expect(ChatPreview.friendly("plain text") == "plain text")
+    }
+
+    @Test func theNoteForTheModelDoesNotReachARow() {
+        #expect(ChatPreview.friendly("[The user attached an image: upload_1.png]") == "📷 Photo")
+        #expect(ChatPreview.friendly("[The user attached an image: upload_1.p") == "📷 Photo")
+        let note = "[The user attached an image: a.png]\n[Examine it with the vision_analyze tool using image_url: /h/a.png]"
+        #expect(ChatPreview.friendly(note + "\n\nwhat is this?") == "what is this?")
+        #expect(ChatPreview.friendly("[draft] notes") == "[draft] notes")
+    }
+
+    @Test func liveActivityAndShareTitlesAreFriendlyToo() {
+        func title(announced: String? = nil, listed: String? = nil) -> String {
+            LiveActivityIdentityResolver.chatTitle(isBotChat: false, agentName: "Scout", announced: announced, listed: listed)
+        }
+        #expect(title(listed: "@image:/tmp/a.png") == "📷 Photo")
+        #expect(title(announced: "[The user attached an image: a.png]") == "📷 Photo")
     }
 
     @Test func aChatWithoutMessagesHasNoLastMessage() {

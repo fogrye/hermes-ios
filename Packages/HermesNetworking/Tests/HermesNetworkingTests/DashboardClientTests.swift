@@ -574,6 +574,44 @@ struct DashboardClientMediaTests {
         await #expect(throws: DashboardError.notFound) { try await makeClient(transport: transport).media(path: "/nope.png") }
     }
 
+    @Test func anotherAgentsImageIsReadThroughTheFileSystemRoute() async throws {
+        let bytes = Data([0x89, 0x50, 0x4E, 0x47, 0x01])
+        let transport = FakeHTTPTransport { request in
+            request.path == "/api/media"
+                ? .json(403, #"{"detail":"Path outside media roots"}"#)
+                : .json(#"{"dataUrl":"data:image/png;base64,\#(bytes.base64EncodedString())"}"#)
+        }
+        let path = "/home/u/.hermes/profiles/scout/images/upload_1.png"
+        let data = try await makeClient(transport: transport).media(path: path)
+        #expect(data == bytes)
+        #expect(transport.requests.map(\.path) == ["/api/media", "/api/fs/read-data-url"])
+        #expect(transport.requests[1].query["path"] == path)
+        #expect(transport.requests[1].query["profile"] == "scout")
+    }
+
+    @Test func aRefusedPathOutsideAnAgentFolderIsReadWithoutProfile() async throws {
+        let bytes = Data([1, 2, 3])
+        let transport = FakeHTTPTransport { request in
+            request.path == "/api/media" ? .json(415, #"{"detail":"Unsupported media type"}"#)
+                : .json(#"{"dataUrl":"data:image/webp;base64,\#(bytes.base64EncodedString())"}"#)
+        }
+        #expect(try await makeClient(transport: transport).media(path: "/srv/shots/a.webp") == bytes)
+        #expect(transport.requests[1].query["profile"] == nil)
+    }
+
+    @Test func whenTheFallbackFailsToo403IsTheError() async {
+        let transport = FakeHTTPTransport { _ in .json(403, #"{"detail":"Path outside media roots"}"#) }
+        await #expect(throws: DashboardError.http(status: 403, detail: "Path outside media roots")) {
+            try await makeClient(transport: transport).media(path: "/x/profiles/a/images/p.png")
+        }
+    }
+
+    @Test func theAgentOfAnImagePathComesFromItsFolder() {
+        #expect(DashboardClient.profile(ofImagePath: "/h/.hermes/profiles/scout/images/a.png") == "scout")
+        #expect(DashboardClient.profile(ofImagePath: "/h/.hermes/images/a.png") == nil)
+        #expect(DashboardClient.profile(ofImagePath: "/h/profiles/scout/cache/a.png") == nil)
+    }
+
     @Test func transcribePostsADataURL() async throws {
         let audio = Data("fake-m4a".utf8)
         let transport = FakeHTTPTransport { _ in .json(#"{"ok":true,"transcript":"hello there","provider":"whisper"}"#) }

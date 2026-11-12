@@ -52,7 +52,8 @@ enum ShareContextBuilder {
             .prefix(maxChats)
             .map { session -> ShareContext.Chat in
                 let owner = byProfile[ProfileScope.normalized(session.profile) ?? ""]
-                let title = [session.title, session.preview].lazy.compactMap { $0 }.first { !$0.isEmpty } ?? "New chat"
+                let title = [session.title, session.preview].lazy.compactMap { $0 }.map(ChatPreview.friendly)
+                    .first { !$0.isEmpty } ?? "New chat"
                 return ShareContext.Chat(
                     sessionID: session.id, profile: ProfileScope.normalized(session.profile), title: title,
                     agentTitle: owner?.title, avatarFile: owner.flatMap(avatarFile), lastActive: session.lastActive

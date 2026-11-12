@@ -145,15 +145,9 @@ final class AppSession {
         roomsEnvironment = environment
         let roomsModel = environment?.makeRoomsViewModel()
         rooms = roomsModel
-        let serverDigest = ServerCache.digest(server: server)
-        shareInbox = ShareInbox(store: shareContainer.map(ShareImportStore.init(container:)), serverID: serverDigest)
-        let sharedChatList = chatList
-        sharePublisher = shareContainer.map {
-            ShareContextPublisher(
-                container: $0, serverName: account.server.baseURL.host(percentEncoded: false), serverID: serverDigest,
-                chatList: sharedChatList, bots: botsModel, rooms: roomsModel
-            )
-        }
+        (shareInbox, sharePublisher) = Self.makeShare(
+            container: shareContainer, account: account, chatList: chatList, bots: botsModel, rooms: roomsModel
+        )
         // Stopped in this order when the session ends: the models that call into the Live Activity before it, which
         // goes last because its stop waits for the activities to end.
         var scoped: [any SessionScoped] = []
@@ -163,6 +157,22 @@ final class AppSession {
         if let files { scoped.append(files) }
         scoped += [agentScreens, sessionTasks, liveActivity]
         self.scoped = scoped
+    }
+
+    /// The share sheet's two halves: the inbox that takes over what the extension handed over and the publisher of the
+    /// snapshot it reads (`nil` where the App Group is not available).
+    private static func makeShare(
+        container: ShareContainer?, account: Account, chatList: ChatListViewModel, bots: BotsViewModel, rooms: RoomsViewModel?
+    ) -> (ShareInbox, ShareContextPublisher?) {
+        let serverDigest = ServerCache.digest(server: account.server.description)
+        let inbox = ShareInbox(store: container.map(ShareImportStore.init(container:)), serverID: serverDigest)
+        let publisher = container.map {
+            ShareContextPublisher(
+                container: $0, serverName: account.server.baseURL.host(percentEncoded: false), serverID: serverDigest,
+                chatList: chatList, bots: bots, rooms: rooms
+            )
+        }
+        return (inbox, publisher)
     }
 
     /// Opens the gateway and starts the long-lived subscriptions, then warms everything the tabs show (chat list,

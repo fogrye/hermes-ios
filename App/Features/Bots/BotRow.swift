@@ -113,7 +113,7 @@ struct BotRow: View {
     }
 
     private var preview: String? {
-        bot.canonicalSession?.preview.map(ChatPreview.plainText(fromMarkdown:)).flatMap(nonEmpty)
+        bot.canonicalSession?.preview.map { ChatPreview.plainText(fromMarkdown: ChatPreview.friendly($0)) }.flatMap(nonEmpty)
     }
 
     private var model: String? { bot.model.flatMap(nonEmpty) }

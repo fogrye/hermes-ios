@@ -55,7 +55,7 @@ struct ChatView: View {
             .fileViewerSheet(Bindable(model.controls).fileViewer, chat: model)
             .navigationBarTitleDisplayMode(.inline)
             .hidesTabBar()
-            .navigationTitle(model.title)
+            .navigationTitle(ChatPreview.friendly(model.title))
             .toolbar { toolbar }
             .toast($toast)
             .workspacePicker($picker, model: model)
@@ -275,7 +275,7 @@ private struct ChatToolbarTitle: View {
             BotChatHeader(model: model, bot: bot)
         } else {
             VStack(spacing: 0) {
-                Text(model.title)
+                Text(ChatPreview.friendly(model.title))
                     .font(.headline)
                     .fadeTruncation()
                     .lineLimit(1)
