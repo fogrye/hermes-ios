@@ -238,7 +238,7 @@ struct WorkingIndicatorTests {
     func styles() {
         #expect(WorkingIndicatorStyle.allCases.map(\.rawValue) == ["kaomoji", "emoji", "unicode", "ascii", "off"])
         #expect(WorkingIndicatorStyle.kaomoji.frames.count == 15)
-        #expect(WorkingIndicatorStyle.emoji.frames == ["☤", "🌀", "🤔", "✨", "🍵", "🔮"])
+        #expect(WorkingIndicatorStyle.emoji.frames == ["⚕️", "🌀", "🤔", "✨", "🍵", "🔮"])
         #expect(WorkingIndicatorStyle.ascii.frames == ["|", "/", "-", "\\"])
         #expect(WorkingIndicatorStyle.unicode.frames.count == 10)
         #expect(WorkingIndicatorStyle.off.frames.isEmpty)

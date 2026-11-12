@@ -32,7 +32,7 @@ nonisolated enum WorkingIndicatorStyle: String, CaseIterable, Identifiable, Send
     var detail: String {
         switch self {
         case .kaomoji: "Faces such as (◔_◔) and (⌐■_■), changing every few seconds."
-        case .emoji: "☤ 🌀 🤔 ✨ 🍵 🔮, one after another."
+        case .emoji: "⚕️ 🌀 🤔 ✨ 🍵 🔮, one after another."
         case .unicode: "The braille spinner ⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏."
         case .ascii: "A plain | / - \\ spinner."
         case .off: "Just the word and the timer."
@@ -45,7 +45,9 @@ nonisolated enum WorkingIndicatorStyle: String, CaseIterable, Identifiable, Send
         case .kaomoji:
             ["(｡•́︿•̀｡)", "(◔_◔)", "(¬‿¬)", "( •_•)>⌐■-■", "(⌐■_■)", "(´･_･`)", "◉_◉", "(°ロ°)", "( ˘⌣˘)♡", "ヽ(>∀<☆)☆",
              "٩(๑❛ᴗ❛๑)۶", "(⊙_⊙)", "(¬_¬)", "( ͡° ͜ʖ ͡°)", "ಠ_ಠ"]
-        case .emoji: ["☤", "🌀", "🤔", "✨", "🍵", "🔮"]
+        // The TUI's first frame is ☤ (U+2624), which has no emoji form and draws as a small text glyph beside the colour
+        // emoji; ⚕️ (U+2695 + VS16, the staff of Asclepius) is the nearest emoji, so every frame renders alike.
+        case .emoji: ["⚕️", "🌀", "🤔", "✨", "🍵", "🔮"]
         case .unicode: ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
         case .ascii: ["|", "/", "-", "\\"]
         case .off: []
