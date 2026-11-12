@@ -48,6 +48,10 @@ final class FakeDashboard: DashboardServicing, ProxySessionRenewing {
         var messagesResult: Result<[RawMessage], any Error> = .success([])
         /// While set, `messages` suspends (after recording the call) until the gate opens.
         var messagesGate: AsyncGate?
+        /// What `recentMessages` answers (the tail another client's message shows in); the full transcript when unset.
+        var recentMessagesResult: Result<[RawMessage], any Error>?
+        /// While set, `recentMessages` suspends (after recording the call) until the gate opens.
+        var recentMessagesGate: AsyncGate?
         var mutationError: (any Error)?
         var transcribeResult: Result<String, any Error> = .success("")
         var mediaResult: Result<Data, any Error> = .success(Data())
@@ -176,6 +180,16 @@ final class FakeDashboard: DashboardServicing, ProxySessionRenewing {
             guard !state.isClosed else { throw CancellationError() }
             state.calls.append("messages(\(sessionID))")
             return (state.messagesGate, state.messagesResult)
+        }
+        await gate?.wait()
+        return try outcome.get()
+    }
+
+    func recentMessages(sessionID: String, profile: String?, limit: Int) async throws -> [RawMessage] {
+        let (gate, outcome) = try state.withLock { state -> (AsyncGate?, Result<[RawMessage], any Error>) in
+            guard !state.isClosed else { throw CancellationError() }
+            state.calls.append("recentMessages(\(sessionID))")
+            return (state.recentMessagesGate, state.recentMessagesResult ?? state.messagesResult)
         }
         await gate?.wait()
         return try outcome.get()

@@ -98,7 +98,9 @@ final class AppSession {
         self.media = media
         self.memory = memory
         let server = account.server.description
-        files = (dashboard as? any FilesServicing).map { FilesStore(service: $0, server: server, defaults: defaults) }
+        files = (dashboard as? any FilesServicing).map { service in
+            FilesStore(service: service, server: server, defaults: defaults) { [dashboard] path in try await dashboard.media(path: path) }
+        }
         chatList = ChatListViewModel(
             dashboard: dashboard, gateway: gateway, pins: LocalPinStore(server: server, defaults: defaults), sleep: sleep,
             snapshot: cache.map { ListSnapshotPersistence(name: "Chats", cache: $0) }

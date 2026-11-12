@@ -16,10 +16,14 @@ final class MediaImageLoader {
     /// What a reply's `MEDIA:` tags and `::preview` directives are drawn with; one instance, so the environment value never
     /// changes identity.
     private(set) lazy var mediaProvider = ChatMediaProvider(dashboard: dashboard, profile: profile)
+    /// The picture whose viewer is being prepared after a tap: its thumbnail shows a spinner meanwhile.
+    let opening = FileOpeningState()
     private let cache = NSCache<NSString, UIImage>()
-    private var inflight: [String: Task<UIImage?, Never>] = [:]
+    private var inflight: [String: Task<UIImage, any Error>] = [:]
     /// Aspect of every attachment seen so far (the decoded size, which keeps the original's proportions).
     private var sizes: [String: CGSize] = [:]
+    /// The box each thumbnail was first laid out in (see `box(for:maxSide:)`).
+    private var boxes: [String: CGSize] = [:]
 
     init(dashboard: any DashboardServicing, profile: String? = nil) {
         self.dashboard = dashboard
@@ -29,28 +33,30 @@ final class MediaImageLoader {
 
     /// A downsampled image fit for `maxPixel` on its long edge; `nil` when the bytes cannot be loaded or decoded.
     func image(for attachment: MessageAttachment, maxPixel: CGFloat) async -> UIImage? {
+        try? await loadImage(for: attachment, maxPixel: maxPixel)
+    }
+
+    /// `image(for:maxPixel:)` with the reason it failed: the dashboard's error, or `PictureLoadError.undecodable`.
+    func loadImage(for attachment: MessageAttachment, maxPixel: CGFloat) async throws -> UIImage {
         let key = Self.key(for: attachment, maxPixel: maxPixel)
         if let cached = cache.object(forKey: key as NSString) { return cached }
-        if let task = inflight[key] { return await task.value }
+        if let task = inflight[key] { return try await task.value }
         let dashboard = dashboard
-        let task = Task { () -> UIImage? in
+        let task = Task { () throws -> UIImage in
             let data: Data
             if let preview = attachment.localPreview {
                 data = preview
-            } else if let loaded = try? await dashboard.media(path: attachment.path) {
-                data = loaded
             } else {
-                return nil
+                data = try await dashboard.media(path: attachment.path)
             }
-            return await Self.decode(data, maxPixel: maxPixel)
+            guard let image = await Self.decode(data, maxPixel: maxPixel) else { throw PictureLoadError.undecodable }
+            return image
         }
         inflight[key] = task
-        let image = await task.value
-        inflight[key] = nil
-        if let image {
-            cache.setObject(image, forKey: key as NSString, cost: Self.cost(of: image))
-            sizes[attachment.path] = image.size
-        }
+        defer { inflight[key] = nil }
+        let image = try await task.value
+        cache.setObject(image, forKey: key as NSString, cost: Self.cost(of: image))
+        sizes[attachment.path] = image.size
         return image
     }
 
@@ -75,6 +81,18 @@ final class MediaImageLoader {
         return size
     }
 
+    /// The box of an attachment's thumbnail: the picture's proportions when they were known the first time the row was laid
+    /// out (the bytes of a picture sent from this device, an earlier decode), else a square of `maxSide`; the same box from
+    /// then on, so a row never moves when its picture arrives or when its cell is made again. The picture fills it.
+    func box(for attachment: MessageAttachment, maxSide: CGFloat) -> CGSize {
+        let key = "\(attachment.path)|\(Int(maxSide))"
+        if let box = boxes[key] { return box }
+        let box = knownSize(of: attachment).map { AttachmentThumbnail.boxSize(aspect: $0, maxSide: maxSide) }
+            ?? CGSize(width: maxSide, height: maxSide)
+        boxes[key] = box
+        return box
+    }
+
     nonisolated static func pixelSize(ofImageData data: Data) -> CGSize? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
@@ -94,7 +112,7 @@ final class MediaImageLoader {
         Int(image.size.width * image.scale * image.size.height * image.scale) * 4
     }
 
-    @concurrent private static func decode(_ data: Data, maxPixel: CGFloat) async -> UIImage? {
+    @concurrent static func decode(_ data: Data, maxPixel: CGFloat) async -> UIImage? {
         guard let image = UIImage(data: data) else { return nil }
         let longEdge = max(image.size.width, image.size.height) * image.scale
         guard longEdge > maxPixel else { return await image.byPreparingForDisplay() ?? image }

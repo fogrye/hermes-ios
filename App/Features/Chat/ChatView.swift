@@ -38,7 +38,9 @@ struct ChatView: View {
                 ComposerView(model: model.composer, controls: model.controls, actions: composerActions, workspace: composerWorkspace)
             }
             .onChange(of: scenePhase) { _, phase in
-                if phase == .active { Task { await model.resyncRequests() } }
+                guard phase == .active else { return }
+                model.appBecameActive()
+                Task { await model.resyncRequests() }
             }
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(spacing: 0) {

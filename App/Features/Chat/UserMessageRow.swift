@@ -30,13 +30,10 @@ struct UserMessageRow: View, Equatable {
                     let side: CGFloat = imageAttachments.count == 1 ? 220 : 130
                     FlowLayout(spacing: Theme.Spacing.xs + 2, alignment: .trailing) {
                         ForEach(imageAttachments) { attachment in
-                            Button { onOpenAttachment(attachment) } label: {
-                                AttachmentThumbnail(attachment: attachment, images: images, maxSide: side)
+                            AttachmentThumbnail(attachment: attachment, images: images, maxSide: side) {
+                                onOpenAttachment(attachment)
                             }
-                            .buttonStyle(.plain)
                             .imageMenu(attachment: attachment, images: images, maxSide: side)
-                            .accessibilityLabel("Image attachment \(attachment.name)")
-                            .accessibilityAddTraits(.isButton)
                         }
                     }
                 }
@@ -100,49 +97,72 @@ struct UserMessageRow: View, Equatable {
 }
 
 /// An attachment image inside a box of fixed size: the local preview first, otherwise loaded from the host through
-/// the dashboard. The box is reserved before anything loads (the picture's proportions when they are known from the
-/// local bytes or an earlier decode, else a `maxSide` square), so the row never changes height when the image arrives;
-/// a cached image is drawn in the very first frame.
+/// the dashboard. The box is laid out once (`MediaImageLoader.box(for:maxSide:)`: the picture's proportions when they are
+/// known from the local bytes or an earlier decode, else a `maxSide` square the picture fills) and never changes, so the row
+/// does not move when the picture arrives; a cached image is drawn in the very first frame. Until then the box holds a
+/// spinner, and when the picture cannot be had it says so and a tap tries again (a tap on a picture that is there opens it).
+/// While the viewer a tap asked for is being prepared the picture carries a spinner too.
 struct AttachmentThumbnail: View {
     let attachment: MessageAttachment
     let images: MediaImageLoader
     let maxSide: CGFloat
+    let onOpen: () -> Void
 
     @Environment(\.displayScale) private var displayScale
-    @State private var loaded: UIImage?
-    @State private var failed = false
+    /// Made by the first run of the task (the decode size needs the display scale); until then a cached image is drawn.
+    @State private var load: PictureLoad?
+    @State private var attempt = 0
 
     var body: some View {
-        let image = loaded ?? images.cachedImage(for: attachment, maxPixel: pixels)
-        let box = images.knownSize(of: attachment).map { Self.boxSize(aspect: $0, maxSide: maxSide) }
-            ?? CGSize(width: maxSide, height: maxSide)
-        ZStack {
-            Rectangle().fill(.quaternary)
-            if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
-                    .transition(.opacity)
-            } else if failed {
-                Image(systemName: "photo").font(.title2).foregroundStyle(.secondary)
-            } else {
-                ProgressView()
+        let box = images.box(for: attachment, maxSide: maxSide)
+        let phase = load?.phase ?? images.cachedImage(for: attachment, maxPixel: pixels).map(PictureLoad.Phase.loaded) ?? .loading
+        Button {
+            if phase.isFailed { attempt += 1 } else { onOpen() }
+        } label: {
+            ZStack {
+                Rectangle().fill(.quaternary)
+                switch phase {
+                case let .loaded(image):
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                        .transition(.opacity)
+                case .loading:
+                    ProgressView()
+                case .failed:
+                    VStack(spacing: Theme.Spacing.xs) {
+                        Image(systemName: "arrow.clockwise").font(.title3)
+                        Text("Retry").font(.caption.weight(.semibold))
+                    }
+                    .foregroundStyle(.secondary)
+                }
+                OpeningSpinner(path: attachment.path, opening: images.opening)
             }
+            .frame(width: box.width, height: box.height)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.medium, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: Theme.Radius.medium, style: .continuous).strokeBorder(.quaternary, lineWidth: 0.5)
+            }
+            .animation(.smooth(duration: 0.2), value: phase.image == nil)
         }
-        .frame(width: box.width, height: box.height)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.medium, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: Theme.Radius.medium, style: .continuous).strokeBorder(.quaternary, lineWidth: 0.5)
-        }
-        .animation(.smooth(duration: 0.2), value: image == nil)
-        .task(id: attachment.path) {
-            guard images.cachedImage(for: attachment, maxPixel: pixels) == nil else { return }
-            loaded = await images.image(for: attachment, maxPixel: pixels)
-            failed = loaded == nil
+        .buttonStyle(.plain)
+        .accessibilityLabel(phase.isFailed ? "Couldn't load \(attachment.name). Retry" : "Image attachment \(attachment.name)")
+        .accessibilityAddTraits(.isButton)
+        .task(id: attempt) {
+            let model = load ?? makeLoad()
+            load = model
+            await model.run()
         }
     }
 
     private var pixels: CGFloat { (maxSide * displayScale).rounded(.up) }
+
+    private func makeLoad() -> PictureLoad {
+        let (images, attachment, pixels) = (images, attachment, pixels)
+        return PictureLoad(cached: images.cachedImage(for: attachment, maxPixel: pixels)) {
+            try await images.loadImage(for: attachment, maxPixel: pixels)
+        }
+    }
 
     /// The box of a picture with the proportions of `aspect`: it fits into `maxSide` × `maxSide` on its long edge.
     /// Degenerate input gives a square.
@@ -150,6 +170,23 @@ struct AttachmentThumbnail: View {
         guard aspect.width > 0, aspect.height > 0 else { return CGSize(width: maxSide, height: maxSide) }
         let factor = maxSide / max(aspect.width, aspect.height)
         return CGSize(width: max(1, aspect.width * factor), height: max(1, aspect.height * factor))
+    }
+}
+
+/// The spinner over the picture whose viewer is being prepared. Its own view, so that only it reads the observed state.
+private struct OpeningSpinner: View {
+    let path: String
+    let opening: FileOpeningState
+
+    var body: some View {
+        if opening.path == path {
+            ZStack {
+                Color.black.opacity(0.28)
+                ProgressView().tint(.white)
+            }
+            .transition(.opacity)
+            .accessibilityLabel("Opening")
+        }
     }
 }
 

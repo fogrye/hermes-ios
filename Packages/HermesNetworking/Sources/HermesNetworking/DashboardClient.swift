@@ -151,6 +151,16 @@ public actor DashboardClient: DashboardServicing, CronServicing, MemoryServicing
         throw DashboardError.decoding("transcript too large: more than \(Self.maxMessagePages * Self.messagePageSize) messages")
     }
 
+    public func recentMessages(sessionID: String, profile: String?, limit: Int) async throws -> [RawMessage] {
+        struct Envelope: Decodable { var messages: [RawMessage] }
+        let envelope: Envelope = try await getJSON("/api/sessions/\(sessionID)/messages", query: [
+            profileItem(profile),
+            URLQueryItem(name: "limit", value: String(max(1, min(limit, Self.messagePageSize)))),
+            URLQueryItem(name: "order", value: "latest"),
+        ])
+        return envelope.messages
+    }
+
     // MARK: Fenced mutations
 
     public func setPinned(_ pinned: Bool, sessionID: String, profile: String?) async throws {

@@ -37,10 +37,20 @@ final class FilesStore {
     @ObservationIgnored private var order: [String] = []
     @ObservationIgnored private var downloadTasks: [String: Task<URL, any Error>] = [:]
     @ObservationIgnored private let cacheLimit: Int
+    @ObservationIgnored private let pictures: (@Sendable (String) async throws -> Data)?
 
-    init(service: any FilesServicing, server: String, defaults: UserDefaults, cacheLimit: Int = 64) {
+    /// `pictures`: the bytes of a picture on the host by the routes the chat's thumbnails use (`GET /api/media`, then
+    /// `GET /api/fs/read-data-url`, which also reads the pictures of other agents and paths outside the media roots).
+    init(
+        service: any FilesServicing,
+        server: String,
+        defaults: UserDefaults,
+        cacheLimit: Int = 64,
+        pictures: (@Sendable (String) async throws -> Data)? = nil
+    ) {
         self.service = service
         self.cacheLimit = cacheLimit
+        self.pictures = pictures
         preferences = FilesPreferences(defaults: defaults)
         policyStore = PerServerDefaults(prefix: "files.policy.", server: server, defaults: defaults)
         startStore = PerServerDefaults(prefix: "files.start.", server: server, defaults: defaults)
@@ -203,6 +213,24 @@ final class FilesStore {
 
     func cancelDownload(_ path: String) {
         downloadTasks[path]?.cancel()
+    }
+
+    /// The bytes of a picture on the host. The routes the chat's thumbnails use come first (the same answer, whoever wrote the
+    /// picture: this device, another client, another agent); a picture they do not serve is downloaded as a file, and that
+    /// failure is the one the caller sees.
+    func pictureData(_ entry: FileEntry) async throws -> Data {
+        if let pictures {
+            do {
+                return try await pictures(entry.path)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                // Falls through to the download.
+            }
+        }
+        let file = try await download(entry)
+        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        return try await Task.detached(priority: .userInitiated) { try Data(contentsOf: file) }.value
     }
 
     // MARK: Session end

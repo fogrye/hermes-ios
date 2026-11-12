@@ -129,8 +129,9 @@ struct ArtifactDetailView: View {
                 artifact: artifact, entry: entry, store: store, profile: profile, operations: operations, state: state,
                 tableHint: tableDelimiter(of: artifact), showsSource: tableShowsSource
             )
-            // A new listing or a new tool call re-reads the file.
-            .id(entry.modified)
+            // A new listing or a new tool call re-reads the file (a picture reloads itself when the host's time moves on:
+            // a listing that only fills in the time must not start it over).
+            .id(ArtifactPictureView.isPicture(entry) ? nil : entry.modified)
         } else if artifact.latestText != nil {
             textContent(artifact)
         } else {
@@ -337,7 +338,11 @@ private struct ArtifactFileBody: View {
                 ArtifactTextFile(entry: entry, store: store, profile: profile, artifact: artifact, operations: operations, state: state)
             }
         case .quickLook:
-            ArtifactDownloadedQuickLook(entry: entry, store: store)
+            if ArtifactPictureView.isPicture(entry) {
+                ArtifactPictureView(source: .host(entry, store), modified: entry.modified)
+            } else {
+                ArtifactDownloadedQuickLook(entry: entry, store: store)
+            }
         case .downloadOnly, .none:
             ArtifactFileCard(artifact: artifact, entry: entry, operations: operations, state: state)
         }
@@ -632,9 +637,13 @@ private struct ArtifactLocalFile: View {
                 .task(id: wantsTable) { await load() }
                 .accessibilityIdentifier("artifacts.detail.file")
         case .quickLook:
-            InlineQuickLook(url: url)
-                .ignoresSafeArea(edges: .bottom)
-                .accessibilityIdentifier("artifacts.detail.quicklook")
+            if ArtifactPictureView.isPicture(entry) {
+                ArtifactPictureView(source: .file(url))
+            } else {
+                InlineQuickLook(url: url)
+                    .ignoresSafeArea(edges: .bottom)
+                    .accessibilityIdentifier("artifacts.detail.quicklook")
+            }
         case .downloadOnly, .none:
             ArtifactFileCard(artifact: artifact, entry: entry, operations: operations, state: nil)
         }

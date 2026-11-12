@@ -104,6 +104,63 @@ public struct ChatTranscript: Sendable, Equatable {
         items[index] = .user(message)
     }
 
+    // MARK: - Messages another client sent
+
+    /// What `adoptStoredUserMessages` found.
+    public enum StoredUserSync: Equatable, Sendable {
+        /// The transcript holds every user message the stored rows hold.
+        case upToDate
+        /// The newest user message was missing (another client sent it) and now stands in front of the running turn's output.
+        case adopted
+        /// More is missing, or no turn runs to place it by: only the whole stored history says where things go.
+        case needsReload
+    }
+
+    /// The gateway fans a session's events out to every client attached to it, but the user message that starts a turn is
+    /// no event (`message.start` carries a turn id only): a turn another client sent streams into this transcript without
+    /// the message that asked for it. This puts that message (its text and its attachments) where the turn's output starts,
+    /// from the stored rows read after `message.start` (the gateway writes the row at submit, before the turn runs).
+    ///
+    /// A stored user message counts as known by its row id (`row-N` item, or a row id the caller knows from a submit receipt),
+    /// else by a local message with the same text that is not older than the stored one minus a clock-skew allowance (the
+    /// rule of `replaceHistory`). Only the turn that is running is placed here; anything else missing asks for a reload.
+    public mutating func adoptStoredUserMessages(from history: ProjectedHistory, knownRowIDs: Set<Int> = []) -> StoredUserSync {
+        let present = Set(items.map(\.id))
+        var local: [(text: String, timestamp: Date?)] = items.compactMap { item in
+            guard case let .user(message) = item, !message.id.hasPrefix("row-") else { return nil }
+            return (message.text, message.timestamp)
+        }
+        let skew: TimeInterval = 300
+        var missing: [UserMessage] = []
+        for item in history.items {
+            guard case let .user(message) = item, !present.contains(message.id) else { continue }
+            if let row = Self.rowNumber(of: message.id), knownRowIDs.contains(row) { continue }
+            let stored = message.timestamp ?? .distantFuture
+            let matches = { (entry: (text: String, timestamp: Date?)) in
+                entry.text == message.text && stored >= (entry.timestamp ?? .distantPast).addingTimeInterval(-skew)
+            }
+            if let match = local.firstIndex(where: matches) {
+                local.remove(at: match)
+                continue
+            }
+            missing.append(message)
+        }
+        guard let message = missing.first else { return .upToDate }
+        let newest = history.items.last { if case .user = $0 { true } else { false } }
+        guard isRunning, missing.count == 1, newest?.id == message.id else { return .needsReload }
+        let index = min(turn?.startIndex ?? items.count, items.count)
+        items.insert(.user(message), at: index)
+        if var current = turn {
+            current.startIndex = index + 1
+            turn = current
+        }
+        return .adopted
+    }
+
+    private static func rowNumber(of itemID: String) -> Int? {
+        itemID.hasPrefix("row-") ? Int(itemID.dropFirst(4)) : nil
+    }
+
     // MARK: - Turn state
 
     /// `setRunning(false)` is idempotent: it settles streaming output and fails tools that never got a result

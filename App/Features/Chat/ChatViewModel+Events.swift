@@ -13,6 +13,10 @@ extension ChatViewModel {
             // Named queue ids are unique; "everything" only applies to this session's approvals.
             resolveApprovals(queueIDs: requestIDs, sessionID: event.sessionID)
             return
+        case .sessionsChanged:
+            // Session-less (`session_id` is empty): it never reaches `accept`. Other clients may have written to this chat.
+            sessionsChanged()
+            return
         default:
             break
         }
@@ -71,6 +75,7 @@ extension ChatViewModel {
         pendingEvents.removeAll(keepingCapacity: true)
         let date = now()
         var turnEnded = false
+        var turnStarted = false
         for event in batch {
             if let usage = event.usage { controls.apply(usage: usage) }
             switch event.kind {
@@ -83,6 +88,8 @@ extension ChatViewModel {
                 receiveSideCompletion(completion, at: date)
             case let .sessionControl(control):
                 controls.goal = control.goal
+            case .messageStart:
+                turnStarted = true
             case .messageComplete:
                 turnEnded = true
             default:
@@ -91,10 +98,13 @@ extension ChatViewModel {
             updateTranscript { $0.apply(event, at: date) }
         }
         transcriptDidChange()
+        // A turn this device did not send brings a user message the events do not carry.
+        if turnStarted { noteTurnStarted() }
         // The turn changed the context window: ask the server for the new split.
         if turnEnded {
             Task { await refreshMeter() }
             publishLastMessage()
+            turnEndedForOtherClients()
         }
     }
 

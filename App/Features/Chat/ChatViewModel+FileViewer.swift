@@ -14,11 +14,14 @@ extension ChatViewModel {
 
     /// Opens the file viewer on what `reference` names. `itemID`: the transcript item (reply, tool call, message) that holds the
     /// link. The artifacts of the chat come from the cached derivation (off the main actor the first time), so the page is
-    /// complete in its first frame.
-    func openFile(_ reference: ArtifactReference, source itemID: String?) {
+    /// complete in its first frame. `opening`: the attachment that was tapped; its thumbnail carries a spinner until the viewer
+    /// is up (the derivation of a long chat takes a moment).
+    func openFile(_ reference: ArtifactReference, source itemID: String?, opening: String? = nil) {
         guard controls.fileViewer == nil else { return }
+        if let opening { images.opening.begin(opening) }
         Task { [weak self] in
             guard let self else { return }
+            defer { if let opening { images.opening.end(opening) } }
             let input = artifactsInput()
             let set = await artifactsIndex.current(for: input)
             guard controls.fileViewer == nil else { return }
@@ -33,7 +36,9 @@ extension ChatViewModel {
     /// Opens a message's attachment. One just sent has no host path yet: it opens from the copy this device kept.
     func openFile(attachment: MessageAttachment, source itemID: String) {
         guard attachment.path.hasPrefix("local:") else {
-            openFile(ArtifactReference(kind: .attachment, raw: attachment.path, name: attachment.name), source: itemID)
+            openFile(
+                ArtifactReference(kind: .attachment, raw: attachment.path, name: attachment.name), source: itemID, opening: attachment.path
+            )
             return
         }
         guard controls.fileViewer == nil else { return }
@@ -41,8 +46,10 @@ extension ChatViewModel {
             controls.notice = "\(attachment.name) isn't on the host yet."
             return
         }
+        images.opening.begin(attachment.path)
         Task { [weak self] in
             guard let self else { return }
+            defer { images.opening.end(attachment.path) }
             let name = attachment.name.isEmpty ? "file" : FilePaths.name(of: attachment.name)
             let file = await Task.detached(priority: .userInitiated) { () -> URL? in
                 let url = FileStaging.makeDirectory().appendingPathComponent(name)

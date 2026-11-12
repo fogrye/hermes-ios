@@ -12,7 +12,7 @@ extension DashboardClient {
         do {
             return try await dataURLBytes(endpoint: "/api/media", path: path)
         } catch let error as DashboardError {
-            guard case let .http(status, _) = error, status == 403 || status == 415 else { throw error }
+            guard case let .http(status, _) = error, [403, 413, 415].contains(status) else { throw error }
             guard let data = try? await dataURLBytes(
                 endpoint: "/api/fs/read-data-url", path: path, extra: [profileItem(Self.profile(ofImagePath: path))]
             ) else { throw error }

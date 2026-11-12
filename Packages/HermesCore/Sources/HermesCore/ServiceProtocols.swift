@@ -90,6 +90,9 @@ public protocol DashboardServicing: Sendable {
     func searchSessions(query: String, profile: String?, limit: Int) async throws -> [SessionSummary]
     /// Full stored transcript, oldest first.
     func messages(sessionID: String, profile: String?) async throws -> [RawMessage]
+    /// The newest `limit` stored rows, oldest first (`order=latest`): a cheap look at the end of a long transcript, to see
+    /// what another client added to a chat that is open here.
+    func recentMessages(sessionID: String, profile: String?, limit: Int) async throws -> [RawMessage]
 
     // Fenced mutations (mutation-snapshot → PATCH/DELETE with request_id + expected_revision/generation).
     func setPinned(_ pinned: Bool, sessionID: String, profile: String?) async throws

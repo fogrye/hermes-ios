@@ -115,6 +115,8 @@ final class ChatViewModel {
     @ObservationIgnored var needsAttach = true
     /// Events and requests that wait for a resume/create/history load in flight (see `AttachBuffer`).
     @ObservationIgnored var attachBuffer = AttachBuffer()
+    /// What other clients added to this chat, read from the stored rows (see `ChatViewModel+OtherClients`).
+    @ObservationIgnored var otherClients = OtherClientSync()
     @ObservationIgnored var hasLoadedHistory = false
     /// `eventCount` when the stored transcript was last loaded; later events make the cached copy stale.
     @ObservationIgnored var eventsAtLoad = 0
@@ -320,6 +322,8 @@ final class ChatViewModel {
         async let requestLoop: Void = consume(requests)
         async let stateLoop: Void = consume(states)
         _ = await (eventLoop, requestLoop, stateLoop)
+        otherClients.probe?.cancel()
+        otherClients.task?.cancel()
         flush()
         restoreQueueToDraft()
         saveDraft()
@@ -442,7 +446,7 @@ final class ChatViewModel {
     /// write) and `replaceHistory` drops sent messages as "already in the history": put the missing ones back.
     /// A message is in the history when its server row id (`row-N`) is there; without a row id the text decides.
     /// Returns whether any message was submitted meanwhile (its turn is then running even if the resume said idle).
-    private func reinstateMessagesSentDuringAttach() -> Bool {
+    func reinstateMessagesSentDuringAttach() -> Bool {
         let sent = attachBuffer.sent
         attachBuffer.sent = []
         let ids = Set(transcript.items.map(\.id))
