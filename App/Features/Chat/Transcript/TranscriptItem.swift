@@ -26,6 +26,22 @@ nonisolated struct TranscriptCellItem: Identifiable, Equatable {
     nonisolated static let statusID = "transcript.status"
 }
 
+extension TranscriptCellItem {
+    /// Whether the cell can get shorter when it shows `new` instead of `self`: a streaming reasoning block that ends (the
+    /// live preview goes, only the "Thought for 4s" line stays), a tool group that folds, a row that changes by anything
+    /// else. Never a block of a reply, the status line or reasoning that is still streaming: their text only grows.
+    func mayShorten(to new: Self) -> Bool {
+        switch (content, new.content) {
+        case (.block, _), (_, .block), (.status, _), (_, .status):
+            false
+        case let (.row(.reasoning(before), _, _, _, _, _), .row(.reasoning(after), _, _, _, _, _)):
+            !(before.isStreaming && after.isStreaming)
+        default:
+            true
+        }
+    }
+}
+
 nonisolated struct TranscriptStatus: Equatable {
     var text: String
     var startedAt: Date?

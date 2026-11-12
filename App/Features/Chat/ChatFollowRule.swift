@@ -165,6 +165,23 @@ enum ChatFollowRule {
         return endTarget(offset: offset, distance: distance, landingOffset: landingOffset)
     }
 
+    // MARK: Collapsing rows while following
+
+    /// How long an update that pulls the followed end up is held back (`holdsCollapse`): long enough for what follows a
+    /// collapse within a few frames (the tool row that joins, the status line a moment after it) to land in the same step,
+    /// short enough that the collapse itself still reads as immediate.
+    nonisolated static let collapseGrace = Duration.milliseconds(150)
+
+    /// Whether an update waits for what arrives right after it. While the end is followed (at rest) it stays put, so a row
+    /// that gets shorter (the streaming reasoning collapsing into "Thought for 4s", a tool group folding) pulls everything above
+    /// the end down, and the status line or the next row joining a few frames later pushes it up again. `netChange` is how
+    /// much the update changes the height of the content from the top of the screen down (negative: shorter). An update that
+    /// does not shorten the content is never held, and the one that follows it replaces it, so what a quick succession
+    /// leaves is one step in one direction.
+    nonisolated static func holdsCollapse(isFollowing: Bool, phase: ScrollPhase, netChange: CGFloat) -> Bool {
+        isFollowing && phase == .idle && netChange < -settled
+    }
+
     // MARK: The jump button
 
     /// Whether real content (not the spacer) extends below the viewport by more than rounding and the margin.

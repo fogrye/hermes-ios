@@ -58,6 +58,7 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
     private static let openTick = Duration.milliseconds(150)
     private let openGrace: Duration
     private let openLimit: Duration
+    private let collapseGrace: Duration
     /// The time the paging throttle reads (tests move it instead of waiting).
     private let clock: () -> ContinuousClock.Instant
     private static let animatedToggle = 0.25
@@ -111,6 +112,9 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
     private var isApplying = false
     /// Counts disclosure animations: only the last one to finish puts the layout's reach back.
     private var disclosureToken = 0
+    /// An update that would pull the followed end up, kept back for `collapseGrace` (`hold`), and the task that applies it.
+    private var heldItems: [TranscriptCellItem]?
+    private var holdTask: Task<Void, Never>?
 
     // Counters of the last input (a change is an event).
     private var hasSeenInput = false
@@ -120,7 +124,8 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
     private var lastJumpToken: UUID?
 
     /// `openGrace` and `openLimit`: how long opening a chat keeps the end pinned at least and at most (see
-    /// `ChatFollowRule.openSettled`); `clock`: what the paging throttle reads. The tests shorten and move them instead of
+    /// `ChatFollowRule.openSettled`); `collapseGrace`: how long a collapse is held while the end is followed (see
+    /// `ChatFollowRule.holdsCollapse`); `clock`: what the paging throttle reads. The tests shorten and move them instead of
     /// sleeping through them.
     init(
         state: TranscriptScrollState,
@@ -128,12 +133,14 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
         pixel: CGFloat,
         openGrace: Duration = ChatFollowRule.openGrace,
         openLimit: Duration = ChatFollowRule.openLimit,
+        collapseGrace: Duration = ChatFollowRule.collapseGrace,
         clock: @escaping () -> ContinuousClock.Instant = { .now }
     ) {
         self.state = state
         self.actions = actions
         self.openGrace = openGrace
         self.openLimit = openLimit
+        self.collapseGrace = collapseGrace
         self.clock = clock
         layout = TranscriptLayout(topPadding: Theme.Spacing.s, bottomPadding: Self.endMargin, pixel: pixel)
         super.init(nibName: nil, bundle: nil)
@@ -189,8 +196,8 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
         fill(cell, id: id, fades: cell.fadesIn)
     }
 
-    private func fill(_ cell: TranscriptCollectionCell, id: String, fades: Bool = true) {
-        guard let item = items[id], let environment else {
+    private func fill(_ cell: TranscriptCollectionCell, id: String, fades: Bool = true, item override: TranscriptCellItem? = nil) {
+        guard let item = override ?? items[id], let environment else {
             cell.contentConfiguration = nil
             return
         }
@@ -210,14 +217,14 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
     /// invisibly in the collection (it inherits the same traits) and goes through the same fitting a live cell does. A
     /// reconfigured live cell only knows its new size in a layout pass of its own, after any animation block: asking it
     /// there gives the old height.
-    private func measuredHeight(of id: String) -> CGFloat? {
+    private func measuredHeight(of id: String, item: TranscriptCellItem? = nil) -> CGFloat? {
         let width = layout.itemWidth
-        guard width > 0, items[id] != nil, environment != nil else { return nil }
+        guard width > 0, (item ?? items[id]) != nil, environment != nil else { return nil }
         let probe = TranscriptCollectionCell(frame: CGRect(x: 0, y: collectionView.contentOffset.y, width: width, height: 10))
         probe.alpha = 0
         probe.isUserInteractionEnabled = false
         probe.isAccessibilityElement = false
-        fill(probe, id: id)
+        fill(probe, id: id, item: item)
         collectionView.addSubview(probe)
         defer { probe.removeFromSuperview() }
         probe.layoutIfNeeded()
@@ -266,7 +273,9 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
         let environmentChanged = environment != input.environment
         environment = input.environment
         setInsets(input.insets)
-        applyItems(input.items, reconfiguringAll: environmentChanged)
+        // A message that is sent (a rewind among them) moves the end by its own rules, with no grace.
+        let sends = hasSeenInput && lastSendCount != input.sendCount
+        applyItems(input.items, reconfiguringAll: environmentChanged, mayHold: !sends)
         replyStartID = input.replyStartID
         handleEvents(input)
         refreshIfLaidOut()
@@ -303,7 +312,7 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
         layout.invalidateLayout()
     }
 
-    private func applyItems(_ new: [TranscriptCellItem], reconfiguringAll: Bool) {
+    private func applyItems(_ new: [TranscriptCellItem], reconfiguringAll: Bool, mayHold: Bool = true) {
         var new = new
         var seen = Set<String>(minimumCapacity: new.count)
         if new.contains(where: { !seen.insert($0.id).inserted }) {
@@ -322,8 +331,10 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
         let animated = didInitialPin && ((animateNextUpdate && (structural || !changed.isEmpty)) || removal)
         animateNextUpdate = false
         let oldIDs = ids
+        guard structural || !changed.isEmpty || reconfiguringAll else { cancelHold(); return }
+        let eligible = mayHold && !animated && !reconfiguringAll
+        if holds(new, old: oldIDs, map: map, changed: changed, eligible: eligible) { return }
         items = map
-        guard structural || !changed.isEmpty || reconfiguringAll else { return }
 
         // The layout must be consistent with the data source before the data source changes.
         collectionView.layoutIfNeeded()
@@ -806,6 +817,87 @@ extension TranscriptViewController {
                 layout.invalidateLayout()
             }
         )
+    }
+
+    // MARK: Holding a collapse while following
+
+    /// Whether applying this update would pull the followed end up: a row on screen or below it gets shorter (the streaming
+    /// reasoning that collapses into its "Thought for 4s" row, a tool group that folds) or the status line goes, by more than
+    /// what joins (`ChatFollowRule.holdsCollapse`). Measured on probe cells with the new items before anything changes. Never
+    /// when the update brings the reply's text (it only grows), takes any other row away (a rewound turn, an answered card:
+    /// those have their own motion) or changes streamed reasoning text (nothing to measure).
+    private func shortensFollowedEnd(old: [String], new: [String], map: [String: TranscriptCellItem], changed: [String]) -> Bool {
+        guard didInitialPin, !followsFromOpen, !isApplying, state.isFollowing, phase == .idle else { return false }
+        let kept = Set(new)
+        let removed = old.filter { !kept.contains($0) }
+        guard removed.allSatisfy({ $0 == TranscriptCellItem.statusID }) else { return false }
+        let existing = Set(old)
+        let joining = new.filter { !existing.contains($0) }
+        let bringsText = joining.contains { id in
+            if case .block = map[id]?.content { true } else { false }
+        }
+        let shortening = changed.filter { id in
+            guard let before = items[id], let after = map[id] else { return false }
+            return before.mayShorten(to: after)
+        }
+        guard !bringsText, !removed.isEmpty || !shortening.isEmpty else { return false }
+        collectionView.layoutIfNeeded()
+        let visibleTop = collectionView.contentOffset.y + collectionView.adjustedContentInset.top
+        var net: CGFloat = 0
+        for id in removed {
+            if let frame = layout.frame(of: id), frame.maxY > visibleTop { net -= frame.height }
+        }
+        for id in shortening {
+            guard let frame = layout.frame(of: id), frame.maxY > visibleTop, let height = measuredHeight(of: id, item: map[id])
+            else { continue }
+            net += height - frame.height
+        }
+        for id in joining {
+            net += measuredHeight(of: id, item: map[id]) ?? 0
+        }
+        return ChatFollowRule.holdsCollapse(isFollowing: true, phase: phase, netChange: net)
+    }
+
+    /// Holds `new` back when it would pull the followed end up (`eligible`: a plain update, not a flush or a disclosure);
+    /// otherwise it replaces whatever was held, or drops it when it is what is on screen already.
+    private func holds(
+        _ new: [TranscriptCellItem], old: [String], map: [String: TranscriptCellItem], changed: [String], eligible: Bool
+    ) -> Bool {
+        guard eligible, shortensFollowedEnd(old: old, new: new.map(\.id), map: map, changed: changed) else {
+            cancelHold()
+            return false
+        }
+        hold(new)
+        return true
+    }
+
+    /// Keeps `new` back for `collapseGrace`: what follows a collapse within a few frames (the tool row that joins, the status
+    /// line a moment later) then lands in the same update, so the followed end does not move down and up again. A newer
+    /// update replaces the held one (`applyItems` decides again against what is on screen).
+    private func hold(_ new: [TranscriptCellItem]) {
+        heldItems = new
+        guard holdTask == nil else { return }
+        holdTask = Task { @MainActor [weak self, grace = collapseGrace] in
+            try? await Task.sleep(for: grace)
+            guard !Task.isCancelled else { return }
+            self?.flushHold()
+        }
+    }
+
+    /// Applies the held update now: the hold's task does it after the grace; the tests call it instead of waiting.
+    func flushHold() {
+        holdTask?.cancel()
+        holdTask = nil
+        guard let held = heldItems else { return }
+        heldItems = nil
+        applyItems(held, reconfiguringAll: false, mayHold: false)
+        refreshIfLaidOut()
+    }
+
+    private func cancelHold() {
+        holdTask?.cancel()
+        holdTask = nil
+        heldItems = nil
     }
 
 }
