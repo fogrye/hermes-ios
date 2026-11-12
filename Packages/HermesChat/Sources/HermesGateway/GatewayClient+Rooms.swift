@@ -43,15 +43,31 @@ extension GatewayClient: RoomServicing {
         return RoomLogPage(json: result)
     }
 
-    public func sendToRoom(id: String, eventID: String, threadID: String, text: String) async throws -> RoomSendReceipt {
+    public func sendToRoom(
+        id: String, eventID: String, threadID: String, text: String, attachments: [RoomAttachment]
+    ) async throws -> RoomSendReceipt {
+        var payload: [String: JSONValue] = ["text": .string(text), "thread_id": .string(threadID)]
+        if !attachments.isEmpty { payload["attachments"] = .array(attachments.map(\.wireJSON)) }
         let result = try await call("groups.send", .object([
-            "room_id": .string(id), "event_id": .string(eventID),
-            "payload": .object(["text": .string(text), "thread_id": .string(threadID)]),
+            "room_id": .string(id), "event_id": .string(eventID), "payload": .object(payload),
         ]))
         guard let event = result["event"].flatMap(RoomEvent.init(json:)) else { throw GatewayError.decoding("groups.send: missing event") }
         return RoomSendReceipt(
             event: event, accepted: result["accepted"]?.boolValue ?? true, driverStarted: result["driver_started"]?.boolValue ?? true
         )
+    }
+
+    public func uploadRoomAttachment(
+        id: String, uploadID: String, name: String, mime: String, kind: RoomAttachment.Kind, data: Data
+    ) async throws -> RoomAttachment {
+        let result = try await call("groups.attachment.upload", .object([
+            "room_id": .string(id), "upload_id": .string(uploadID), "kind": .string(kind.rawValue),
+            "name": .string(name), "mime": .string(mime), "data_base64": .string(data.base64EncodedString()),
+        ]))
+        guard let attachment = RoomAttachment(json: result) else {
+            throw GatewayError.decoding("groups.attachment.upload: missing attachment")
+        }
+        return attachment
     }
 
     @discardableResult

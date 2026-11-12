@@ -2,22 +2,58 @@ import Foundation
 
 /// Where a share goes.
 public struct ShareDestination: Codable, Equatable, Sendable {
+    /// What the destination is, from the fields below.
+    public enum Kind: Equatable, Sendable {
+        /// A new chat with `profile`.
+        case newChat
+        /// An existing chat of an agent.
+        case chat(sessionID: String)
+        /// The agent's Bot Chat (the Bots tab's one conversation per agent).
+        case botChat
+        /// A group chat (room) of the Bots tab.
+        case room(id: String)
+    }
+
     /// The agent that owns the chat; `nil` is the default agent.
     public var profile: String?
     /// The stored session to add to; `nil` starts a new chat with `profile`.
     public var sessionID: String?
+    /// The share goes to `profile`'s Bot Chat (`sessionID` is not used).
+    public var botChat: Bool
+    /// The group chat the share goes to (`profile` and `sessionID` are not used).
+    public var roomID: String?
 
     /// The gateway the destination was picked from (`ShareContext.serverID`). The app takes a share over only while it
     /// is signed in to that gateway; `nil` (a share made before this was kept) is accepted anywhere.
     public var serverID: String?
 
-    public init(profile: String? = nil, sessionID: String? = nil, serverID: String? = nil) {
+    public init(
+        profile: String? = nil, sessionID: String? = nil, botChat: Bool = false, roomID: String? = nil, serverID: String? = nil
+    ) {
         self.profile = profile
         self.sessionID = sessionID
+        self.botChat = botChat
+        self.roomID = roomID
         self.serverID = serverID
     }
 
-    public var isNewChat: Bool { sessionID == nil }
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        profile = try container.decodeIfPresent(String.self, forKey: .profile)
+        sessionID = try container.decodeIfPresent(String.self, forKey: .sessionID)
+        botChat = try container.decodeIfPresent(Bool.self, forKey: .botChat) ?? false
+        roomID = try container.decodeIfPresent(String.self, forKey: .roomID)
+        serverID = try container.decodeIfPresent(String.self, forKey: .serverID)
+    }
+
+    public var kind: Kind {
+        if let roomID { return .room(id: roomID) }
+        if botChat { return .botChat }
+        if let sessionID { return .chat(sessionID: sessionID) }
+        return .newChat
+    }
+
+    public var isNewChat: Bool { kind == .newChat }
 }
 
 /// One staged file of a share.

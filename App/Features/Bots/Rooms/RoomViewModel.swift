@@ -15,10 +15,20 @@ struct PendingRoomMessage: Identifiable, Equatable {
     let id: String
     let threadID: String
     let text: String
+    /// The files, kept until the log holds the message (a discarded message gives them back to the composer).
+    let files: [PendingAttachment]
+    /// What the gateway stored of `files`: set by the first upload, so a resend does not upload them again.
+    var stored: [RoomAttachment]?
     var phase: Phase
 
     /// The id of the log row this message becomes.
     var loggedEventID: String { RoomEvent.loggedUserEventID(forClientID: id) }
+
+    /// What the row shows: the text and the names of the files (their bytes are not compared).
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.id == rhs.id && lhs.threadID == rhs.threadID && lhs.text == rhs.text && lhs.phase == rhs.phase
+            && lhs.files.map(\.id) == rhs.files.map(\.id) && lhs.stored == rhs.stored
+    }
 }
 
 /// One row of the room screen.
@@ -85,6 +95,12 @@ final class RoomViewModel {
     /// Pending actions (by id) whose answer is on its way, so a second tap does nothing.
     private(set) var answering: Set<String> = []
     var draft = ""
+    /// The files that go with the next message (a share brings them; no more than `RoomAttachment.maxPerMessage`).
+    var attachments: [PendingAttachment] = []
+    /// Files still being read (`attach(inOrder:)`): Send waits for them.
+    var loadingAttachmentCount = 0
+    /// Why a file was not taken, shown above the field.
+    var attachmentError: String?
     private(set) var replyTarget: RoomReplyTarget?
     var toast: ToastMessage?
 
@@ -153,7 +169,10 @@ final class RoomViewModel {
     /// Stop can do something.
     var canStop: Bool { !isGone && !isStopping && (driver?.isActive ?? false) && !(driver?.isStopping ?? false) }
 
-    var canSend: Bool { !isGone && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    var canSend: Bool {
+        guard !isGone, loadingAttachmentCount == 0 else { return false }
+        return !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty
+    }
 
     /// Each member's state, in roster order.
     var memberStatuses: [RoomMemberStatus] {
@@ -332,16 +351,25 @@ final class RoomViewModel {
 
     // MARK: Actions
 
-    /// Sends the draft: it shows at once as the user's message (unconfirmed) and settles when the log holds it.
+    /// Sends the draft and its files: it shows at once as the user's message (unconfirmed) and settles when the log holds it.
     func send() async {
+        guard let id = queueDraft() else { return }
+        await deliver(id)
+    }
+
+    /// The first half of `send`: the draft and the files leave the composer and wait as an unconfirmed message. `nil`
+    /// when there is nothing to send.
+    func queueDraft() -> String? {
+        guard canSend else { return nil }
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard canSend else { return }
         let id = UUID().uuidString.lowercased()
-        pending.append(PendingRoomMessage(id: id, threadID: replyTarget?.threadID ?? id, text: text, phase: .sending))
+        pending.append(PendingRoomMessage(id: id, threadID: replyTarget?.threadID ?? id, text: text, files: attachments, phase: .sending))
         draft = ""
+        attachments = []
+        attachmentError = nil
         replyTarget = nil
         rebuild()
-        await deliver(id)
+        return id
     }
 
     /// Sends an unconfirmed message again with the same id: if the first try was posted after all, nothing doubles.
@@ -356,24 +384,47 @@ final class RoomViewModel {
         guard let message = pending.first(where: { $0.id == id }) else { return }
         pending.removeAll { $0.id == id }
         if draft.isEmpty { draft = message.text }
+        let held = Set(attachments.map(\.id))
+        attachments.insert(contentsOf: message.files.filter { !held.contains($0.id) }, at: 0)
         rebuild()
     }
 
-    private func deliver(_ id: String) async {
+    /// Uploads the message's files (once), then posts it.
+    func deliver(_ id: String) async {
         guard let message = pending.first(where: { $0.id == id }) else { return }
+        var reachedSend = false
         do {
-            _ = try await service.sendToRoom(id: room.roomID, eventID: message.id, threadID: message.threadID, text: message.text)
+            let stored = try await storedFiles(of: message)
+            reachedSend = true
+            _ = try await service.sendToRoom(
+                id: room.roomID, eventID: message.id, threadID: message.threadID, text: message.text, attachments: stored
+            )
             await refreshNow()
         } catch is CancellationError {
-            setPhase(.uncertain, of: id)
+            setPhase(reachedSend ? .uncertain : .failed("Sending was interrupted."), of: id)
         } catch {
             if RoomFailure.isGone(error) {
                 markGone()
                 toast = .error("This group chat no longer exists.")
                 return
             }
-            setPhase(Self.isUncertain(error) ? .uncertain : .failed(ErrorText.describe(error, subject: "group chat")), of: id)
+            let uncertain = reachedSend && Self.isUncertain(error)
+            setPhase(uncertain ? .uncertain : .failed(ErrorText.describe(error, subject: "group chat")), of: id)
         }
+    }
+
+    /// What the gateway holds of the message's files: uploaded one after the other the first time, remembered after.
+    private func storedFiles(of message: PendingRoomMessage) async throws -> [RoomAttachment] {
+        if let stored = message.stored { return stored }
+        var stored: [RoomAttachment] = []
+        for file in message.files {
+            stored.append(try await service.uploadRoomAttachment(
+                id: room.roomID, uploadID: file.id.uuidString.lowercased(), name: Self.uploadName(file.filename),
+                mime: file.mimeType, kind: RoomAttachment.kind(forMIME: file.mimeType), data: file.data
+            ))
+        }
+        if let index = pending.firstIndex(where: { $0.id == message.id }) { pending[index].stored = stored }
+        return stored
     }
 
     private static func isUncertain(_ error: any Error) -> Bool {

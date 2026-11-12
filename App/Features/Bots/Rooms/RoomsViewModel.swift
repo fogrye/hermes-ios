@@ -24,9 +24,13 @@ final class RoomsViewModel {
         var lastActivity: Date? { previewDate ?? room.updatedAt ?? room.createdAt }
     }
 
-    private(set) var rooms: [Row] = []
+    private(set) var rooms: [Row] = [] {
+        didSet { if rooms != oldValue { onListChanged?() } }
+    }
     private(set) var capabilities: RoomCapabilities?
-    private(set) var loadState: LoadState = .idle
+    private(set) var loadState: LoadState = .idle {
+        didSet { if loadState == .loaded, oldValue != .loaded { onListChanged?() } }
+    }
     var toast: ToastMessage?
 
     /// Rooms are hosted here and usable; the Bots tab shows the section only then.
@@ -43,6 +47,8 @@ final class RoomsViewModel {
     /// at once from `RoomLogCache`.
     nonisolated static let previewWindow = RoomViewModel.initialWindow
 
+    /// The list changed or finished loading: the share sheet's snapshot follows it (`ShareContextPublisher`).
+    @ObservationIgnored var onListChanged: (@MainActor () -> Void)?
     @ObservationIgnored private let service: any RoomServicing
     @ObservationIgnored private let resolver: RoomMemberResolver
     @ObservationIgnored private let sleep: Sleep

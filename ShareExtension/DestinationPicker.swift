@@ -1,19 +1,31 @@
 import HermesShare
 import SwiftUI
 
-/// Pick the agent for a new chat, or one of the recent chats; the field filters both.
+/// Pick the agent for a new chat, an agent's Bot Chat, a group chat or one of the recent chats; the field filters all of
+/// them.
 struct DestinationPicker: View {
     let model: ShareModel
     let done: () -> Void
     @State private var query = ""
 
+    private var needle: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+
     private var agents: [ShareContext.Agent] {
-        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return needle.isEmpty ? model.context.agents : model.context.agents.filter { $0.title.localizedStandardContains(needle) }
+        needle.isEmpty ? model.context.agents : model.context.agents.filter { $0.title.localizedStandardContains(needle) }
+    }
+
+    private var botChats: [ShareContext.Agent] {
+        needle.isEmpty ? model.context.botChats : model.context.botChats.filter { $0.title.localizedStandardContains(needle) }
+    }
+
+    private var groupChats: [ShareContext.GroupChat] {
+        guard !needle.isEmpty else { return model.context.groupChats }
+        return model.context.groupChats.filter { room in
+            room.name.localizedStandardContains(needle) || room.members.contains { $0.title.localizedStandardContains(needle) }
+        }
     }
 
     private var chats: [ShareContext.Chat] {
-        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !needle.isEmpty else { return model.context.chats }
         return model.context.chats.filter {
             $0.title.localizedStandardContains(needle) || ($0.agentTitle?.localizedStandardContains(needle) ?? false)
@@ -27,6 +39,16 @@ struct DestinationPicker: View {
                     ForEach(agents) { agent in row(.newChat(agent)) }
                 }
             }
+            if !botChats.isEmpty {
+                Section("Bot Chats") {
+                    ForEach(botChats) { agent in row(.botChat(agent)) }
+                }
+            }
+            if !groupChats.isEmpty {
+                Section("Group Chats") {
+                    ForEach(groupChats) { room in row(.room(room)) }
+                }
+            }
             if !chats.isEmpty {
                 Section("Recent chats") {
                     ForEach(chats) { chat in row(.chat(chat)) }
@@ -34,11 +56,11 @@ struct DestinationPicker: View {
             }
         }
         .overlay {
-            if agents.isEmpty, chats.isEmpty { ContentUnavailableView.search(text: query) }
+            if agents.isEmpty, botChats.isEmpty, groupChats.isEmpty, chats.isEmpty { ContentUnavailableView.search(text: query) }
         }
         .navigationTitle("Send to")
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $query, prompt: "Search chats and agents")
+        .searchable(text: $query, prompt: "Search chats, bots and groups")
     }
 
     private func row(_ choice: DestinationChoice) -> some View {
@@ -56,6 +78,7 @@ struct DestinationPicker: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier(choice.rowIdentifier)
     }
 }
 
@@ -67,7 +90,11 @@ struct DestinationLabel: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            AgentAvatar(file: choice.avatarFile, name: choice.initialSource, container: container)
+            if case let .room(room) = choice {
+                GroupAvatar(members: room.members, container: container)
+            } else {
+                AgentAvatar(file: choice.avatarFile, name: choice.initialSource, container: container)
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(showsNewChatTitle ? choice.title : rowTitle)
                     .lineLimit(1)
@@ -86,16 +113,17 @@ struct DestinationLabel: View {
     private var rowSubtitle: String? {
         switch choice {
         case .newChat: showsNewChatTitle ? nil : "New chat"
-        case let .chat(chat): chat.agentTitle
+        default: choice.subtitle
         }
     }
 }
 
-/// The agent's round picture from the App Group (the app renders them), or its initial.
+/// An agent's round picture from the App Group (the app renders them), or its initial.
 struct AgentAvatar: View {
     let file: String?
     let name: String
     let container: ShareContainer?
+    var size: CGFloat = 34
 
     var body: some View {
         Group {
@@ -104,14 +132,49 @@ struct AgentAvatar: View {
                 Image(uiImage: image).resizable().scaledToFit()
             } else {
                 Text(String(name.first(where: \.isLetter) ?? "H").uppercased())
-                    .font(.system(size: 16, weight: .semibold, design: .rounded))
+                    .font(.system(size: size * 0.47, weight: .semibold, design: .rounded))
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Color.accentColor.gradient, in: .circle)
             }
         }
-        .frame(width: 34, height: 34)
+        .frame(width: size, height: size)
         .accessibilityHidden(true)
+    }
+}
+
+/// A group chat's picture: the faces of up to three of its bots, overlapping, in the same 34-point square every other
+/// destination has, so the rows keep one column. Which face goes where is fixed by the member count in the snapshot.
+struct GroupAvatar: View {
+    let members: [ShareContext.GroupChat.Member]
+    let container: ShareContainer?
+
+    private static let side: CGFloat = 34
+
+    var body: some View {
+        let faces = Array(members.prefix(3))
+        let layout = Self.layout(count: faces.count)
+        ZStack(alignment: .topLeading) {
+            ForEach(Array(faces.enumerated()), id: \.offset) { index, member in
+                AgentAvatar(file: member.avatarFile, name: member.title, container: container, size: layout.size)
+                    .overlay { if index > 0 { Circle().stroke(Color(.secondarySystemGroupedBackground), lineWidth: 1.5) } }
+                    .offset(layout.offsets[index])
+            }
+        }
+        .frame(width: Self.side, height: Self.side, alignment: .topLeading)
+        .accessibilityHidden(true)
+    }
+
+    /// Face size and the top-left corner of each face inside the square.
+    static func layout(count: Int) -> (size: CGFloat, offsets: [CGSize]) {
+        switch count {
+        case 0, 1:
+            return (side, [.zero])
+        case 2:
+            return (22, [.zero, CGSize(width: 12, height: 12)])
+        default:
+            return (20, [CGSize(width: 7, height: 0), CGSize(width: 0, height: 14), CGSize(width: 14, height: 14)])
+        }
     }
 }
 

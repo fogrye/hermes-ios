@@ -9,16 +9,19 @@ public struct RoomUserMessage: Hashable, Sendable, Identifiable {
     public var eventID: String
     public var seq: Int
     public var threadID: String?
+    /// Empty for a message that holds only files.
     public var text: String
+    public var attachments: [RoomAttachment]
     public var date: Date?
 
     public var id: String { eventID }
 
-    public init(eventID: String, seq: Int, threadID: String?, text: String, date: Date?) {
+    public init(eventID: String, seq: Int, threadID: String?, text: String, attachments: [RoomAttachment] = [], date: Date?) {
         self.eventID = eventID
         self.seq = seq
         self.threadID = threadID
         self.text = text
+        self.attachments = attachments
         self.date = date
     }
 }
@@ -154,11 +157,15 @@ public struct RoomTranscript: Hashable, Sendable {
         for event in events {
             switch event.kind {
             case .messageUser:
-                guard let text = event.text else { continue }
+                let attachments = event.attachments
+                guard let text = event.text ?? (attachments.isEmpty ? nil : "") else { continue }
                 items.append(.user(RoomUserMessage(
-                    eventID: event.eventID, seq: event.seq, threadID: event.threadID, text: text, date: event.createdAt
+                    eventID: event.eventID, seq: event.seq, threadID: event.threadID, text: text, attachments: attachments,
+                    date: event.createdAt
                 )))
-                lastMessage = RoomMessagePreview(memberID: nil, text: text, date: event.createdAt)
+                lastMessage = RoomMessagePreview(
+                    memberID: nil, text: text.isEmpty ? attachments.map(\.name).joined(separator: ", ") : text, date: event.createdAt
+                )
             case .messageMember:
                 guard let text = event.text else { continue }
                 let memberID = event.memberID ?? event.actor.id

@@ -5,13 +5,23 @@ import Synchronization
 
 /// Scriptable `RoomServicing`: it keeps rooms, their logs and drivers in memory and behaves like the gateway where the
 /// app relies on it (a send is idempotent per event id and lands in the log as `user:` + SHA-256; `groups.log` serves
-/// what follows a seq). Every call is recorded in `calls`.
+/// what follows a seq; an upload is idempotent per upload id). Every call is recorded in `calls`.
 final class FakeRoomService: RoomServicing {
     struct SentMessage: Equatable {
         var roomID: String
         var eventID: String
         var threadID: String
         var text: String
+        var attachments: [RoomAttachment] = []
+    }
+
+    struct Upload: Equatable {
+        var roomID: String
+        var uploadID: String
+        var name: String
+        var mime: String
+        var kind: RoomAttachment.Kind
+        var data: Data
     }
 
     struct State {
@@ -24,6 +34,7 @@ final class FakeRoomService: RoomServicing {
         var drivers: [String: RoomDriverStatus] = [:]
         var contexts: [String: RoomContext] = [:]
         var sent: [SentMessage] = []
+        var uploads: [Upload] = []
         var logRequests: [(roomID: String, since: Int)] = []
         var answers: [(action: RoomPendingAction, choice: RoomApprovalChoice)] = []
         var retried: [RoomPendingAction] = []
@@ -129,7 +140,7 @@ final class FakeRoomService: RoomServicing {
         }
     }
 
-    func sendToRoom(id: String, eventID: String, threadID: String, text: String) async throws -> RoomSendReceipt {
+    func sendToRoom(id: String, eventID: String, threadID: String, text: String, attachments: [RoomAttachment]) async throws -> RoomSendReceipt {
         try record("send")
         let gate = state.withLock { state -> AsyncGate? in
             defer { state.sendGate = nil }
@@ -139,18 +150,33 @@ final class FakeRoomService: RoomServicing {
         if let failure = state.withLock({ state in state.onceErrors.removeValue(forKey: "send") ?? state.errors["send"] }) { throw failure }
         return try state.withLock { state in
             _ = try room(id, in: state)
-            state.sent.append(SentMessage(roomID: id, eventID: eventID, threadID: threadID, text: text))
+            state.sent.append(SentMessage(roomID: id, eventID: eventID, threadID: threadID, text: text, attachments: attachments))
             let loggedID = RoomEvent.loggedUserEventID(forClientID: eventID)
             if let existing = state.events[id]?.first(where: { $0.eventID == loggedID }) {
                 return RoomSendReceipt(event: existing)
             }
             let seq = (state.events[id]?.last?.seq ?? 0) + 1
+            var payload: [String: JSONValue] = ["text": .string(text), "thread_id": .string(threadID)]
+            if !attachments.isEmpty { payload["attachments"] = .array(attachments.map(\.wireJSON)) }
             let event = RoomEvent(
                 roomID: id, seq: seq, eventID: loggedID, kind: .messageUser, actor: RoomActor(kind: .user, id: "desktop"),
-                payload: .object(["text": .string(text), "thread_id": .string(threadID)]), createdAt: Date(timeIntervalSince1970: Double(seq))
+                payload: .object(payload), createdAt: Date(timeIntervalSince1970: Double(seq))
             )
             state.events[id, default: []].append(event)
             return RoomSendReceipt(event: event)
+        }
+    }
+
+    func uploadRoomAttachment(
+        id: String, uploadID: String, name: String, mime: String, kind: RoomAttachment.Kind, data: Data
+    ) async throws -> RoomAttachment {
+        try record("upload", failing: "upload")
+        return try state.withLock { state in
+            _ = try room(id, in: state)
+            if !state.uploads.contains(where: { $0.uploadID == uploadID }) {
+                state.uploads.append(Upload(roomID: id, uploadID: uploadID, name: name, mime: mime, kind: kind, data: data))
+            }
+            return RoomAttachment(attachmentID: "att_\(uploadID)", kind: kind, name: name, mime: mime, size: data.count)
         }
     }
 

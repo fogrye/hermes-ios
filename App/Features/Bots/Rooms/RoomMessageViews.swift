@@ -14,9 +14,30 @@ func mentionHighlighted(_ text: String) -> AttributedString {
     return attributed
 }
 
-/// The user's message: a right-aligned bubble, with a footer while it is not confirmed.
+/// A file of one of the user's messages, as its bubble lists it (the name, and whether it is a picture).
+struct RoomBubbleFile: Identifiable, Equatable {
+    var id: String
+    var name: String
+    var isImage: Bool
+
+    init(_ attachment: RoomAttachment) {
+        id = attachment.attachmentID
+        name = attachment.name
+        isImage = attachment.kind == .image
+    }
+
+    init(_ attachment: PendingAttachment) {
+        id = attachment.id.uuidString
+        name = attachment.filename
+        isImage = attachment.kind == .image
+    }
+}
+
+/// The user's message: a right-aligned bubble (with the names of its files above it), with a footer while it is not
+/// confirmed.
 struct RoomUserBubble: View {
     var text: String
+    var files: [RoomBubbleFile] = []
     var phase: PendingRoomMessage.Phase?
     var onRetry: () -> Void = {}
     var onDiscard: () -> Void = {}
@@ -24,17 +45,30 @@ struct RoomUserBubble: View {
 
     var body: some View {
         VStack(alignment: .trailing, spacing: Theme.Spacing.xs) {
-            Text(mentionHighlighted(text))
-                .padding(.horizontal, Theme.Spacing.m + 2)
-                .padding(.vertical, Theme.Spacing.s + 2)
-                .background(Theme.userBubble, in: RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))
-                .opacity(phase == nil ? 1 : 0.65)
-                .contextMenu {
-                    Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = text }
-                    if let onReplyInThread {
-                        Button("Reply in Thread", systemImage: "arrowshape.turn.up.left", action: onReplyInThread)
+            ForEach(files) { file in
+                Label(file.name, systemImage: file.isImage ? "photo" : "doc.fill")
+                    .font(.subheadline)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .padding(.horizontal, Theme.Spacing.m)
+                    .padding(.vertical, Theme.Spacing.s)
+                    .background(.quaternary, in: RoundedRectangle(cornerRadius: Theme.Radius.medium, style: .continuous))
+                    .opacity(phase == nil ? 1 : 0.65)
+                    .accessibilityIdentifier("room.message.file")
+            }
+            if !text.isEmpty {
+                Text(mentionHighlighted(text))
+                    .padding(.horizontal, Theme.Spacing.m + 2)
+                    .padding(.vertical, Theme.Spacing.s + 2)
+                    .background(Theme.userBubble, in: RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))
+                    .opacity(phase == nil ? 1 : 0.65)
+                    .contextMenu {
+                        Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = text }
+                        if let onReplyInThread {
+                            Button("Reply in Thread", systemImage: "arrowshape.turn.up.left", action: onReplyInThread)
+                        }
                     }
-                }
+            }
             footer
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
@@ -45,12 +79,15 @@ struct RoomUserBubble: View {
     }
 
     private var accessibilityLabel: String {
+        var label = "You: \(text)"
+        if !files.isEmpty { label += (text.isEmpty ? "" : ". ") + "Files: " + files.map(\.name).joined(separator: ", ") }
         switch phase {
-        case nil: "You: \(text)"
-        case .sending: "You: \(text). Sending."
-        case .uncertain: "You: \(text). Not confirmed."
-        case let .failed(reason): "You: \(text). Not sent. \(reason)"
+        case nil: break
+        case .sending: label += ". Sending."
+        case .uncertain: label += ". Not confirmed."
+        case let .failed(reason): label += ". Not sent. \(reason)"
         }
+        return label
     }
 
     @ViewBuilder

@@ -86,6 +86,7 @@ final class AppSession {
         defaults: UserDefaults,
         cache: ServerCache? = nil,
         shareContainer: ShareContainer? = nil,
+        roomService: (any RoomServicing)? = nil,
         sleep: @escaping Sleep = Sleeper.real,
         signOut: @escaping () async -> Void
     ) {
@@ -138,16 +139,18 @@ final class AppSession {
         )
         liveActivity.prepareIdentity = { await identities.prepare(storedID: $0) }
         let botsModel = bots
-        let environment = (gateway as? any RoomServicing).map { RoomsEnvironment(service: $0, bots: botsModel, sleep: sleep) }
+        let roomGateway = roomService ?? (gateway as? any RoomServicing)
+        let environment = roomGateway.map { RoomsEnvironment(service: $0, bots: botsModel, sleep: sleep) }
         roomsEnvironment = environment
-        rooms = environment?.makeRoomsViewModel()
+        let roomsModel = environment?.makeRoomsViewModel()
+        rooms = roomsModel
         let serverDigest = ServerCache.digest(server: server)
         shareInbox = ShareInbox(store: shareContainer.map(ShareImportStore.init(container:)), serverID: serverDigest)
         let sharedChatList = chatList
-        let serverName = account.server.baseURL.host(percentEncoded: false)
         sharePublisher = shareContainer.map {
             ShareContextPublisher(
-                container: $0, serverName: serverName, serverID: serverDigest, chatList: sharedChatList, bots: botsModel
+                container: $0, serverName: account.server.baseURL.host(percentEncoded: false), serverID: serverDigest,
+                chatList: sharedChatList, bots: botsModel, rooms: roomsModel
             )
         }
         // Stopped in this order when the session ends: the models that call into the Live Activity before it, which

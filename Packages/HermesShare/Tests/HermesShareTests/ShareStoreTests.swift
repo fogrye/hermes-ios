@@ -217,3 +217,87 @@ struct ShareDraftTests {
         #expect(ShareDraft.displayHost(of: URL(string: "https://docs.example.com/x")!) == "docs.example.com")
     }
 }
+
+@Suite("Share destinations")
+struct ShareDestinationTests {
+    @Test func theKindFollowsTheFieldsThatAreSet() {
+        #expect(ShareDestination(profile: "ops").kind == .newChat)
+        #expect(ShareDestination(profile: "ops", sessionID: "s1").kind == .chat(sessionID: "s1"))
+        #expect(ShareDestination(profile: "ops", botChat: true).kind == .botChat)
+        #expect(ShareDestination(roomID: "room-1").kind == .room(id: "room-1"))
+        #expect(ShareDestination(profile: "ops", sessionID: "s1", roomID: "room-1").kind == .room(id: "room-1"))
+        #expect(ShareDestination(profile: "ops").isNewChat && !ShareDestination(botChat: true).isNewChat)
+    }
+
+    @Test func aBotChatAndAGroupChatSurviveTheManifest() throws {
+        let test = TestContainer()
+        defer { test.remove() }
+        let store = ShareImportStore(container: test.container)
+        for destination in [
+            ShareDestination(profile: "ops", botChat: true, serverID: "gw"),
+            ShareDestination(roomID: "room-1", serverID: "gw"),
+        ] {
+            let item = ShareImport(id: UUID().uuidString, destination: destination, text: "Look", attachments: [], autoSend: true)
+            _ = try store.beginStaging(id: item.id)
+            try store.commit(item)
+            let claimed = try #require(store.claim(id: item.id, forServer: "gw"))
+            #expect(claimed.manifest.destination == destination)
+            #expect(claimed.manifest.destination.kind == destination.kind)
+        }
+    }
+
+    @Test func aManifestWrittenBeforeBotChatsHasNeitherField() throws {
+        let json = Data(#"{"profile":"ops","sessionID":"s1","serverID":"gw"}"#.utf8)
+        let destination = try JSONDecoder().decode(ShareDestination.self, from: json)
+        #expect(destination == ShareDestination(profile: "ops", sessionID: "s1", serverID: "gw"))
+        #expect(destination.kind == .chat(sessionID: "s1"))
+    }
+}
+
+@Suite("Share snapshot: bot chats and group chats")
+struct ShareContextBotChatTests {
+    @Test func botChatsAndGroupChatsRoundTrip() throws {
+        let test = TestContainer()
+        defer { test.remove() }
+        let store = ShareContextStore(container: test.container)
+        let context = ShareContext(
+            signedIn: true, serverID: "gw",
+            agents: [.init(profile: nil, title: "Hermes")],
+            botChats: [.init(profile: "ops", title: "Ops", avatarFile: "avatar.ops.1.png"), .init(profile: nil, title: "Hermes")],
+            groupChats: [
+                .init(
+                    roomID: "room-1", name: "Launch",
+                    members: [.init(title: "Ops", avatarFile: "avatar.ops.1.png"), .init(title: "Scout")],
+                    lastActive: Date(timeIntervalSince1970: 7)
+                ),
+            ],
+            updatedAt: Date(timeIntervalSince1970: 10)
+        )
+        try store.write(context)
+        #expect(store.read() == context)
+        #expect(context.avatarFiles == ["avatar.ops.1.png"])
+    }
+
+    @Test func aSnapshotWrittenBeforeTheyWereOfferedStillReads() throws {
+        let test = TestContainer()
+        defer { test.remove() }
+        let old = #"{"version":1,"signedIn":true,"serverName":"gw","agents":[{"profile":"ops","title":"Ops"}],"chats":[],"updatedAt":10}"#
+        try FileManager.default.createDirectory(at: test.container.root, withIntermediateDirectories: true)
+        try Data(old.utf8).write(to: test.container.contextFile)
+        let context = try #require(ShareContextStore(container: test.container).read())
+        #expect(context.signedIn && context.agents.map(\.profile) == ["ops"])
+        #expect(context.botChats.isEmpty && context.groupChats.isEmpty)
+        #expect(context.serverID == nil)
+    }
+
+    @Test func everyAvatarTheSnapshotNamesIsKept() {
+        let context = ShareContext(
+            signedIn: true,
+            agents: [.init(profile: "a", title: "A", avatarFile: "a.png")],
+            botChats: [.init(profile: "b", title: "B", avatarFile: "b.png")],
+            groupChats: [.init(roomID: "r", name: "R", members: [.init(title: "C", avatarFile: "c.png"), .init(title: "D")])],
+            chats: [.init(sessionID: "s", profile: "e", title: "E", avatarFile: "e.png")]
+        )
+        #expect(context.avatarFiles == ["a.png", "b.png", "c.png", "e.png"])
+    }
+}

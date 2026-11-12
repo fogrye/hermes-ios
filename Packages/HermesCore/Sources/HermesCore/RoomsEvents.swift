@@ -158,6 +158,8 @@ public struct RoomEvent: Hashable, Sendable, Identifiable {
     public var passed: Bool { payload["passed"]?.boolValue ?? false }
     /// `turn.failed`: the error text; `turn.cancelled` / `turn.deferred`: the reason.
     public var detail: String? { payload.roomText("error") ?? payload.roomText("reason") }
+    /// A message's files, as the manifest `groups.send` committed them (a message without any has none).
+    public var attachments: [RoomAttachment] { (payload["attachments"]?.arrayValue ?? []).compactMap(RoomAttachment.init(json:)) }
     /// `room.activity`: `settled` (the discussion is over) or `bounded` (a cap paused it).
     public var activityStatus: String? { payload.roomText("status") }
     /// `room.routed` / `room.assignment`: who the router or lead picked.

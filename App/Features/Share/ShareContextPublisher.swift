@@ -5,18 +5,24 @@ import HermesShare
 import SwiftUI
 import UIKit
 
-/// What the share sheet may know: who is signed in, the agents and the recent chats, as a small file in the App Group
-/// (`ShareContextStore`). Nothing secret: the account stays in the Keychain, the sheet never talks to the gateway.
+/// What the share sheet may know: who is signed in, the agents, their Bot Chats, the group chats and the recent chats, as
+/// a small file in the App Group (`ShareContextStore`). Nothing secret: the account stays in the Keychain, the sheet
+/// never talks to the gateway.
 enum ShareContextBuilder {
     static let maxChats = 40
+    static let maxBotChats = 40
+    static let maxGroupChats = 40
 
-    /// The default agent first, then pinned agents and the most recently active; hidden agents are not offered. Chats are
-    /// the listed ones (no archived or hidden row, no Bot Chat), newest first.
+    /// The default agent first, then pinned agents and the most recently active; hidden agents are not offered. Bot Chats
+    /// are those agents again, the most recently active first (the order of the Bots tab's "recent"). Group chats are the
+    /// rooms the Bots tab lists, newest activity first, each with the faces of its members. Chats are the listed ones (no
+    /// archived or hidden row, no Bot Chat), newest first.
     static func build(
         serverName: String?,
         serverID: String? = nil,
         bots: [BotProfile],
         sessions: [SessionSummary],
+        rooms: [RoomsViewModel.Row] = [],
         avatarFile: (BotProfile) -> String?,
         now: Date = Date()
     ) -> ShareContext {
@@ -29,9 +35,16 @@ enum ShareContextBuilder {
             if la != ra { return la > ra }
             return lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
         }
-        let agents = ordered.map {
-            ShareContext.Agent(profile: ProfileScope.normalized($0.name), title: $0.title, avatarFile: avatarFile($0))
+        func agent(_ bot: BotProfile) -> ShareContext.Agent {
+            ShareContext.Agent(profile: ProfileScope.normalized(bot.name), title: bot.title, avatarFile: avatarFile(bot))
         }
+        let agents = ordered.map(agent)
+        let botChats = visible.sorted { lhs, rhs in
+            let (la, ra) = (lhs.activity ?? .distantPast, rhs.activity ?? .distantPast)
+            if la != ra { return la > ra }
+            return lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
+        }
+        .prefix(maxBotChats).map(agent)
         let byProfile = Dictionary(ordered.map { (ProfileScope.normalized($0.name) ?? "", $0) }, uniquingKeysWith: { first, _ in first })
         let chats = sessions
             .filter { !$0.archived && !$0.hidden }
@@ -45,7 +58,23 @@ enum ShareContextBuilder {
                     agentTitle: owner?.title, avatarFile: owner.flatMap(avatarFile), lastActive: session.lastActive
                 )
             }
-        return ShareContext(signedIn: true, serverName: serverName, serverID: serverID, agents: agents, chats: Array(chats), updatedAt: now)
+        let known = Dictionary(bots.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
+        let groupChats = rooms
+            .sorted { ($0.lastActivity ?? .distantPast) > ($1.lastActivity ?? .distantPast) }
+            .prefix(maxGroupChats)
+            .map { row -> ShareContext.GroupChat in
+                // A member whose bot the list does not hold (hidden bots are held; deleted ones are not) shows its initial.
+                let faces = row.room.members.map { member -> ShareContext.GroupChat.Member in
+                    let bot = known[member.profile]
+                    return .init(title: bot?.title ?? member.displayName ?? member.handle, avatarFile: bot.flatMap(avatarFile))
+                }
+                let name = row.room.name.isEmpty ? faces.map(\.title).joined(separator: ", ") : row.room.name
+                return ShareContext.GroupChat(roomID: row.room.roomID, name: name, members: faces, lastActive: row.lastActivity)
+            }
+        return ShareContext(
+            signedIn: true, serverName: serverName, serverID: serverID, agents: agents, botChats: Array(botChats),
+            groupChats: Array(groupChats), chats: Array(chats), updatedAt: now
+        )
     }
 }
 
@@ -59,6 +88,7 @@ final class ShareContextPublisher {
     private let serverID: String?
     private weak var chatList: ChatListViewModel?
     private weak var bots: BotsViewModel?
+    private weak var rooms: RoomsViewModel?
     private var avatarFiles: [String: String] = [:]
     /// Avatars rendered for the snapshot being built, not written yet.
     private var newAvatars: [String: Data] = [:]
@@ -67,12 +97,22 @@ final class ShareContextPublisher {
     private var scheduled: Task<Void, Never>?
     private var isStopped = false
 
-    init(container: ShareContainer, serverName: String?, serverID: String?, chatList: ChatListViewModel, bots: BotsViewModel) {
+    init(
+        container: ShareContainer,
+        serverName: String?,
+        serverID: String?,
+        chatList: ChatListViewModel,
+        bots: BotsViewModel,
+        rooms: RoomsViewModel?
+    ) {
         store = ShareContextStore(container: container)
         self.serverName = serverName
         self.serverID = serverID
         self.chatList = chatList
         self.bots = bots
+        self.rooms = rooms
+        // The group chats the sheet offers follow the Bots tab's list.
+        rooms?.onListChanged = { [weak self] in self?.schedule() }
     }
 
     /// Writes soon, once for any number of calls in the next two seconds.
@@ -91,11 +131,18 @@ final class ShareContextPublisher {
         guard !isStopped, let chatList, let bots else { return }
         // Before the lists answer there is nothing to say yet: what the last launch left is closer to the truth.
         if bots.bots.isEmpty, store.read()?.signedIn == true { return }
-        let context = ShareContextBuilder.build(
-            serverName: serverName, serverID: serverID, bots: bots.bots, sessions: chatList.sessions,
+        // Group chats come from the Bots tab's list once it has loaded; before that the last launch's stay.
+        let listedRooms: [RoomsViewModel.Row]? = rooms.flatMap {
+            $0.loadState == .loaded ? ($0.capabilitiesAvailable ? $0.rooms : []) : nil
+        }
+        var context = ShareContextBuilder.build(
+            serverName: serverName, serverID: serverID, bots: bots.bots, sessions: chatList.sessions, rooms: listedRooms ?? [],
             avatarFile: { avatarFile(for: $0, bots: bots) }
         )
-        pruneSignatures(keeping: Set(context.agents.compactMap(\.avatarFile)))
+        if listedRooms == nil, rooms != nil, let previous = store.read(), previous.signedIn, previous.serverID == serverID {
+            context.groupChats = previous.groupChats
+        }
+        pruneSignatures(keeping: context.avatarFiles)
         let avatars = newAvatars
         newAvatars = [:]
         let store = store
@@ -165,7 +212,7 @@ final class ShareContextPublisher {
         } catch {
             AppLog.share.error("writing the share snapshot failed: \(String(describing: error), privacy: .public)")
         }
-        let names = Set(context.agents.compactMap(\.avatarFile))
+        let names = context.avatarFiles
         for stale in (try? fileManager.contentsOfDirectory(atPath: directory.path)) ?? [] where !names.contains(stale) {
             try? fileManager.removeItem(at: directory.appendingPathComponent(stale))
         }

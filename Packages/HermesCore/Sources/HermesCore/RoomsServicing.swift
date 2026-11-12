@@ -18,8 +18,17 @@ public protocol RoomServicing: Sendable {
     func roomLog(id: String, since: Int, limit: Int?) async throws -> RoomLogPage
 
     /// `groups.send`: idempotent per `eventID` (a resend of the same id posts once), so an uncertain send may be repeated.
-    /// `threadID` names the topic (a new message starts one: its own event id).
-    func sendToRoom(id: String, eventID: String, threadID: String, text: String) async throws -> RoomSendReceipt
+    /// `threadID` names the topic (a new message starts one: its own event id). `attachments` are files already stored
+    /// with `uploadRoomAttachment`; a message may hold files and no text.
+    func sendToRoom(
+        id: String, eventID: String, threadID: String, text: String, attachments: [RoomAttachment]
+    ) async throws -> RoomSendReceipt
+
+    /// `groups.attachment.upload`: stores one file for the next message of the room. Idempotent per `uploadID` (the same
+    /// id answers the same stored file), so an upload may be repeated after an uncertain answer.
+    func uploadRoomAttachment(
+        id: String, uploadID: String, name: String, mime: String, kind: RoomAttachment.Kind, data: Data
+    ) async throws -> RoomAttachment
 
     /// `groups.stop`: cancels the running and queued turns; answers how many were cancelled.
     @discardableResult

@@ -110,12 +110,12 @@ struct RoomView: View {
         switch row {
         case let .user(message):
             RoomUserBubble(
-                text: message.text,
+                text: message.text, files: message.attachments.map(RoomBubbleFile.init),
                 onReplyInThread: message.threadID.map { id in { model.replyInThread(id, excerpt: message.text) } }
             )
         case let .pending(message):
             RoomUserBubble(
-                text: message.text, phase: message.phase,
+                text: message.text, files: message.files.map(RoomBubbleFile.init), phase: message.phase,
                 onRetry: { Task { await model.resend(message.id) } },
                 onDiscard: { model.discard(message.id) }
             )
@@ -205,6 +205,24 @@ private struct RoomComposer: View {
                         .foregroundStyle(.secondary)
                 }
                 .accessibilityIdentifier("room.replyChip")
+            }
+            if !model.attachments.isEmpty || model.loadingAttachmentCount > 0 {
+                AttachmentStrip(
+                    attachments: model.attachments, loadingCount: model.loadingAttachmentCount,
+                    onRemove: { model.removeAttachment(id: $0) }
+                )
+            }
+            if let problem = model.attachmentError {
+                HStack(spacing: Theme.Spacing.s) {
+                    Label(problem, systemImage: "exclamationmark.circle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                    Spacer(minLength: 0)
+                    Button("Dismiss", systemImage: "xmark.circle.fill") { model.attachmentError = nil }
+                        .labelStyle(.iconOnly)
+                        .foregroundStyle(.secondary)
+                }
+                .accessibilityIdentifier("room.attachmentError")
             }
             HStack(alignment: .bottom, spacing: Theme.Spacing.s) {
                 TextField("Message the group", text: $model.draft, axis: .vertical)

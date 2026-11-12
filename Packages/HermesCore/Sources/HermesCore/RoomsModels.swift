@@ -218,3 +218,59 @@ public struct RoomCapabilities: Hashable, Sendable {
     /// Rooms are usable: the driver runs and every method the app needs exists.
     public var isUsable: Bool { driver && Self.requiredMethods.allSatisfy(supports) }
 }
+
+/// A file of a group chat message: what `groups.attachment.upload` answers and what a message's manifest holds
+/// (`attachment_id`, `kind`, `name`, `mime`, `size`).
+public struct RoomAttachment: Hashable, Sendable, Identifiable {
+    /// The kinds the server accepts; a kind it adds later reads as a plain file.
+    public enum Kind: String, Hashable, Sendable {
+        case image, pdf, file
+    }
+
+    public var attachmentID: String
+    public var kind: Kind
+    public var name: String
+    public var mime: String
+    public var size: Int
+
+    public var id: String { attachmentID }
+
+    /// What a message takes (`hosted_room_attachments.py`): at most 8 files, 15 MB each and 25 MB together.
+    public static let maxPerMessage = 8
+    public static let maxBytes = 15_000_000
+    public static let maxTotalBytes = 25_000_000
+
+    public init(attachmentID: String, kind: Kind, name: String, mime: String, size: Int) {
+        self.attachmentID = attachmentID
+        self.kind = kind
+        self.name = name
+        self.mime = mime
+        self.size = size
+    }
+
+    public init?(json: JSONValue) {
+        guard let attachmentID = json.roomText("attachment_id"), let name = json.roomText("name") else { return nil }
+        self.init(
+            attachmentID: attachmentID,
+            kind: json.roomText("kind").flatMap(Kind.init(rawValue:)) ?? .file,
+            name: name,
+            mime: json.roomText("mime") ?? "application/octet-stream",
+            size: json["size"]?.intValue ?? 0
+        )
+    }
+
+    /// The entry `groups.send` takes in its manifest: exactly these five fields (the upload receipt's others are refused).
+    public var wireJSON: JSONValue {
+        .object([
+            "attachment_id": .string(attachmentID), "kind": .string(kind.rawValue), "name": .string(name),
+            "mime": .string(mime), "size": .number(Double(size)),
+        ])
+    }
+
+    /// How the server files a picked file: pictures by their type, PDFs by theirs, anything else as a file.
+    public static func kind(forMIME mime: String) -> Kind {
+        let type = mime.lowercased()
+        if type.hasPrefix("image/") { return .image }
+        return type == "application/pdf" ? .pdf : .file
+    }
+}

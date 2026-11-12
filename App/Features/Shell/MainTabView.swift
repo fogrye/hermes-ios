@@ -61,7 +61,7 @@ struct MainTabView: View {
                     .agentDestinations(session: session)
                     .navigationDestination(for: RoomRoute.self) { route in
                         if let environment = session.roomsEnvironment {
-                            RoomHost(route: route, environment: environment) {
+                            RoomHost(route: route, environment: environment, session: session) {
                                 if !botsPath.isEmpty { botsPath.removeLast() }
                                 Task { await session.rooms?.refresh() }
                             }
@@ -236,15 +236,27 @@ struct MainTabView: View {
     }
 
     /// What the Share extension left (`hermes://share?id=…`, or whatever waits when the app was opened by hand): the
-    /// chat it is for opens on top of the Chats tab and its composer starts with the shared text and files.
+    /// chat it is for opens (a chat on the Chats tab, a Bot Chat or a group chat on the Bots tab) and its composer starts
+    /// with the shared text and files.
     private func openShare(id: String?) {
         Task {
             guard let share = await session.shareInbox.claim(id: id) else { return }
-            let target = await session.shareTarget(for: share.manifest.destination)
-            session.shareInbox.register(share, for: target)
-            selection = .chats
-            chatsPath = NavigationPath()
-            chatsPath.append(target)
+            let opening = await session.shareOpening(for: share.manifest.destination)
+            session.shareInbox.register(share, for: opening)
+            switch opening {
+            case let .chat(target):
+                selection = .chats
+                chatsPath = NavigationPath()
+                chatsPath.append(target)
+            case let .botChat(target):
+                selection = .bots
+                botsPath = NavigationPath()
+                botsPath.append(target)
+            case let .room(room):
+                selection = .bots
+                botsPath = NavigationPath()
+                botsPath.append(RoomRoute(room: room))
+            }
         }
     }
 

@@ -169,7 +169,9 @@ struct GatewayClientRoomsTests {
     func send() async throws {
         let h = Harness()
         let socket = try await h.connect()
-        async let result = h.client.sendToRoom(id: roomID, eventID: "c2c27832", threadID: "c2c27832", text: "@scout hello there")
+        async let result = h.client.sendToRoom(
+            id: roomID, eventID: "c2c27832", threadID: "c2c27832", text: "@scout hello there", attachments: []
+        )
         let sent = try await nextFrame(socket, method: "groups.send")
         #expect(sent.params == .object([
             "room_id": .string(roomID), "event_id": .string("c2c27832"),
@@ -186,7 +188,7 @@ struct GatewayClientRoomsTests {
     func sendToGoneRoom() async throws {
         let h = Harness()
         let socket = try await h.connect()
-        async let result = h.client.sendToRoom(id: roomID, eventID: "e", threadID: "e", text: "hi")
+        async let result = h.client.sendToRoom(id: roomID, eventID: "e", threadID: "e", text: "hi", attachments: [])
         let sent = try await nextFrame(socket, method: "groups.send")
         socket.push(#"{"jsonrpc":"2.0","id":\#(sent.id),"error":{"code":4111,"message":"hosted room not found","data":{"admitted":false}}}"#)
         do {
@@ -195,6 +197,81 @@ struct GatewayClientRoomsTests {
         } catch {
             #expect(RoomFailure.isGone(error))
         }
+        await h.client.stop()
+    }
+
+    // Shapes captured from a live 0.23.0 dashboard: the upload receipt carries more than the manifest takes, and the
+    // log holds the manifest exactly as it was sent.
+    private static let uploadReceipt = """
+    {"attachment_id":"att_1fb28c653535b0a143a54f51c14953a5","kind":"pdf","name":"note.pdf","size":24,"mime":"application/pdf",\
+     "sha256":"3a52e30927458dc0cf598b62b2ea6d2c78ca986e16c19d6c0b62fda202877478","state":"uploaded","created_at":1794472829.38,"idempotent":false}
+    """
+
+    @Test("an upload sends the file as base64 under its own id and answers the stored file")
+    func upload() async throws {
+        let h = Harness()
+        let socket = try await h.connect()
+        async let result = h.client.uploadRoomAttachment(
+            id: roomID, uploadID: "u-1", name: "note.pdf", mime: "application/pdf", kind: .pdf, data: Data("pdf".utf8)
+        )
+        let sent = try await nextFrame(socket, method: "groups.attachment.upload")
+        #expect(sent.params == .object([
+            "room_id": .string(roomID), "upload_id": .string("u-1"), "kind": .string("pdf"), "name": .string("note.pdf"),
+            "mime": .string("application/pdf"), "data_base64": .string(Data("pdf".utf8).base64EncodedString()),
+        ]))
+        reply(socket, id: sent.id, result: Self.uploadReceipt)
+        let stored = try await result
+        #expect(stored == RoomAttachment(
+            attachmentID: "att_1fb28c653535b0a143a54f51c14953a5", kind: .pdf, name: "note.pdf", mime: "application/pdf", size: 24
+        ))
+        await h.client.stop()
+    }
+
+    @Test("an upload answer without an attachment id is an error")
+    func uploadWithoutAnID() async throws {
+        let h = Harness()
+        let socket = try await h.connect()
+        async let result = h.client.uploadRoomAttachment(
+            id: roomID, uploadID: "u-1", name: "a.txt", mime: "text/plain", kind: .file, data: Data()
+        )
+        let sent = try await nextFrame(socket, method: "groups.attachment.upload")
+        reply(socket, id: sent.id, result: "{}")
+        do {
+            _ = try await result
+            Issue.record("expected a failure")
+        } catch {
+            #expect(error as? GatewayError == .decoding("groups.attachment.upload: missing attachment"))
+        }
+        await h.client.stop()
+    }
+
+    @Test("a message with files sends the manifest with exactly the five fields")
+    func sendWithAttachments() async throws {
+        let h = Harness()
+        let socket = try await h.connect()
+        let file = RoomAttachment(
+            attachmentID: "att_1fb28c653535b0a143a54f51c14953a5", kind: .pdf, name: "note.pdf", mime: "application/pdf", size: 24
+        )
+        async let result = h.client.sendToRoom(id: roomID, eventID: "e1", threadID: "e1", text: "see attached", attachments: [file])
+        let sent = try await nextFrame(socket, method: "groups.send")
+        #expect(sent.params == .object([
+            "room_id": .string(roomID), "event_id": .string("e1"),
+            "payload": .object([
+                "text": .string("see attached"), "thread_id": .string("e1"),
+                "attachments": .array([.object([
+                    "attachment_id": .string(file.attachmentID), "kind": .string("pdf"), "name": .string("note.pdf"),
+                    "mime": .string("application/pdf"), "size": .number(24),
+                ])]),
+            ]),
+        ]))
+        let event = """
+        {"room_id":"\(roomID)","seq":15,"event_id":"user:3abe","kind":"message.user","actor":{"id":"desktop","kind":"user"},\
+         "payload":{"attachments":[{"attachment_id":"\(file.attachmentID)","kind":"pdf","mime":"application/pdf","name":"note.pdf","size":24}],\
+                    "text":"see attached","thread_id":"e1"},"created_at":1794472829.4}
+        """
+        reply(socket, id: sent.id, result: #"{"event":\#(event),"accepted":true,"driver_started":true}"#)
+        let receipt = try await result
+        #expect(receipt.event.attachments == [file])
         await h.client.stop()
     }
 

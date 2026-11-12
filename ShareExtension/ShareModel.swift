@@ -2,16 +2,30 @@ import Foundation
 import HermesShare
 import Observation
 
-/// Where the sheet will send the share: a new chat with an agent, or an existing chat.
+/// Where the sheet will send the share: a new chat with an agent, an existing chat, an agent's Bot Chat or a group chat.
 enum DestinationChoice: Hashable {
     case newChat(ShareContext.Agent)
     case chat(ShareContext.Chat)
+    case botChat(ShareContext.Agent)
+    case room(ShareContext.GroupChat)
 
     /// The destination as the app reads it, stamped with the gateway the choice was made from.
     func shareDestination(serverID: String?) -> ShareDestination {
         switch self {
-        case let .newChat(agent): ShareDestination(profile: agent.profile, serverID: serverID)
-        case let .chat(chat): ShareDestination(profile: chat.profile, sessionID: chat.sessionID, serverID: serverID)
+        case let .newChat(agent): agent.newChatDestination(serverID: serverID)
+        case let .chat(chat): chat.destination(serverID: serverID)
+        case let .botChat(agent): agent.botChatDestination(serverID: serverID)
+        case let .room(room): room.destination(serverID: serverID)
+        }
+    }
+
+    /// The identifier of the picker's row for this choice.
+    var rowIdentifier: String {
+        switch self {
+        case let .newChat(agent): "share.destination.new.\(agent.id)"
+        case let .chat(chat): "share.destination.chat.\(chat.id)"
+        case let .botChat(agent): "share.destination.bot.\(agent.id)"
+        case let .room(room): "share.destination.room.\(room.roomID)"
         }
     }
 
@@ -19,6 +33,8 @@ enum DestinationChoice: Hashable {
         switch self {
         case let .newChat(agent): "New chat with \(agent.title)"
         case let .chat(chat): chat.title
+        case let .botChat(agent): agent.title
+        case let .room(room): room.name
         }
     }
 
@@ -26,23 +42,33 @@ enum DestinationChoice: Hashable {
         switch self {
         case .newChat: nil
         case let .chat(chat): chat.agentTitle
+        case .botChat: "Bot Chat"
+        case let .room(room): room.subtitle
         }
     }
 
+    /// The file of the picture a single face shows; a group chat draws its members' faces instead.
     var avatarFile: String? {
         switch self {
-        case let .newChat(agent): agent.avatarFile
+        case let .newChat(agent), let .botChat(agent): agent.avatarFile
         case let .chat(chat): chat.avatarFile
+        case .room: nil
         }
     }
 
     /// What the avatar shows when it has no picture.
     var initialSource: String {
         switch self {
-        case let .newChat(agent): agent.title
+        case let .newChat(agent), let .botChat(agent): agent.title
         case let .chat(chat): chat.agentTitle ?? chat.title
+        case let .room(room): room.name
         }
     }
+}
+
+extension ShareContext.GroupChat {
+    /// "Group Chat · 3 bots": the line under the name.
+    var subtitle: String { "Group Chat · \(members.count) \(members.count == 1 ? "bot" : "bots")" }
 }
 
 /// The sheet's state: whether it can send at all, what is being shared and where it goes. It reads the share while the

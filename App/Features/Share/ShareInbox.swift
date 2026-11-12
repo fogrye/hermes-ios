@@ -41,10 +41,10 @@ final class ShareInbox {
         return await Task.detached(priority: .userInitiated) { store.claim(id: id, forServer: serverID) }.value
     }
 
-    /// Remembers what the chat that opens as `target` starts with; its model takes it (`take`).
-    func register(_ share: ClaimedShare, for target: ChatTarget) {
+    /// Remembers what the screen that opens as `opening` starts with; its model takes it (`take`).
+    func register(_ share: ClaimedShare, for opening: ShareOpening) {
         let manifest = share.manifest
-        prefills[target.id] = Prefill(
+        prefills[opening.key] = Prefill(
             shareID: manifest.id, text: manifest.text,
             files: manifest.attachments.map { .init(url: share.url(of: $0), filename: $0.filename) },
             autoSend: manifest.autoSend
@@ -53,7 +53,12 @@ final class ShareInbox {
 
     /// The share waiting for this chat, once.
     func take(for target: ChatTarget) -> Prefill? {
-        prefills.removeValue(forKey: target.id)
+        prefills.removeValue(forKey: ShareOpening.key(of: target))
+    }
+
+    /// The share waiting for this group chat, once.
+    func take(forRoom roomID: String) -> Prefill? {
+        prefills.removeValue(forKey: ShareOpening.key(ofRoom: roomID))
     }
 
     func newChatInstance() -> Int {
@@ -74,12 +79,59 @@ final class ShareInbox {
     }
 }
 
-extension AppSession {
-    /// The chat a share is for: an existing chat (resolved like a link's chat) or a new chat with the chosen agent.
-    func shareTarget(for destination: ShareDestination) async -> ChatTarget {
-        if let sessionID = destination.sessionID {
-            return await chatTarget(storedID: sessionID, profile: destination.profile)
+/// Where a share opens: a chat on the Chats tab, or a Bot Chat or a group chat on the Bots tab.
+enum ShareOpening: Equatable {
+    case chat(ChatTarget)
+    case botChat(ChatTarget)
+    case room(HostedRoom)
+
+    /// What the screen's model asks for to find its share.
+    var key: String {
+        switch self {
+        case let .chat(target), let .botChat(target): Self.key(of: target)
+        case let .room(room): Self.key(ofRoom: room.roomID)
         }
-        return .newChat(profile: ProfileScope.normalized(destination.profile), instance: shareInbox.newChatInstance())
+    }
+
+    static func key(of target: ChatTarget) -> String { target.id }
+    static func key(ofRoom roomID: String) -> String { "room:" + roomID }
+}
+
+extension AppSession {
+    /// Where a share is for: an existing chat (resolved like a link's chat), a new chat with the chosen agent, the
+    /// agent's Bot Chat or a group chat. A Bot Chat whose agent is gone, or a group chat that no longer exists, falls back
+    /// to a new chat with the default agent, so the text and the files are not lost.
+    func shareOpening(for destination: ShareDestination) async -> ShareOpening {
+        switch destination.kind {
+        case let .chat(sessionID):
+            return .chat(await chatTarget(storedID: sessionID, profile: destination.profile))
+        case .newChat:
+            return .chat(newShareChat(profile: destination.profile))
+        case .botChat:
+            let profile = ProfileScope.normalized(destination.profile)
+            func agent() -> BotProfile? { bots.bots.first { ProfileScope.normalized($0.name) == profile } }
+            if agent() == nil { await bots.loadIfNeeded() }
+            guard let bot = agent() else { return .chat(newShareChat(profile: nil)) }
+            return .botChat(.bot(bot))
+        case let .room(roomID):
+            guard let room = await hostedRoom(id: roomID) else { return .chat(newShareChat(profile: nil)) }
+            return .room(room)
+        }
+    }
+
+    private func newShareChat(profile: String?) -> ChatTarget {
+        .newChat(profile: ProfileScope.normalized(profile), instance: shareInbox.newChatInstance())
+    }
+
+    /// The room as the Bots list knows it, else as the gateway reports it. `nil` only when the gateway says it is gone;
+    /// when it cannot be asked the room opens as a stub that its screen fills in.
+    private func hostedRoom(id: String) async -> HostedRoom? {
+        if let known = rooms?.rooms.first(where: { $0.id == id }) { return known.room }
+        guard let service = roomsEnvironment?.service else { return nil }
+        do {
+            return try await service.roomState(id: id).room
+        } catch {
+            return RoomFailure.isGone(error) ? nil : HostedRoom(roomID: id, name: "Group Chat", members: [])
+        }
     }
 }
