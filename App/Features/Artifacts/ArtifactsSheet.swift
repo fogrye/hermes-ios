@@ -289,8 +289,30 @@ struct ArtifactMenu: View {
     var version: ArtifactEvent?
     /// Where "Show in Chat" goes when it is not the newest appearance (the point a link in the chat belongs to).
     var anchor: ArtifactEvent?
+    /// A CSV or TSV page: the table or its source, and whether the first column stays put.
+    var table: TableOptions?
+
+    struct TableOptions {
+        var showsSource: Binding<Bool>
+    }
+
+    @AppStorage(CSVTablePreferences.pinsFirstColumnKey) private var pinsFirstColumn = true
 
     var body: some View {
+        if let table {
+            Button(
+                table.showsSource.wrappedValue ? "Show Table" : "Show Source",
+                systemImage: table.showsSource.wrappedValue ? "tablecells" : "chevron.left.forwardslash.chevron.right"
+            ) {
+                table.showsSource.wrappedValue.toggle()
+            }
+            .accessibilityIdentifier("artifacts.detail.source")
+            if !table.showsSource.wrappedValue {
+                Toggle("Pin First Column", systemImage: "sidebar.leading", isOn: $pinsFirstColumn)
+                    .accessibilityIdentifier("artifacts.detail.pinColumn")
+            }
+            Divider()
+        }
         if operations.localFile(artifact) == nil {
             Button(artifact.path == nil && artifact.url == nil ? "Copy" : "Copy Path", systemImage: "doc.on.doc") {
                 operations.copy(artifact, version: version)

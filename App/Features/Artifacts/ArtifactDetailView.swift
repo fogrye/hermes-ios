@@ -23,6 +23,8 @@ struct ArtifactDetailView: View {
     @State private var tab: Tab
     /// Which text version is shown (`nil`: the newest).
     @State private var versionID: String?
+    /// A CSV or TSV is shown as its source instead of the table (the "…" menu).
+    @State private var tableShowsSource = false
 
     /// `anchor` / `versionID`: opened by a link in the chat, at the version of the turn the link is in. `startsOnChanges`: opened
     /// by the tool row of an edit.
@@ -62,7 +64,8 @@ struct ArtifactDetailView: View {
                     Menu {
                         ArtifactMenu(
                             artifact: artifact, state: model.state(of: artifact), operations: operations,
-                            version: selectedVersion(of: artifact), anchor: anchor
+                            version: selectedVersion(of: artifact), anchor: anchor,
+                            table: tableDelimiter(of: artifact) == nil ? nil : .init(showsSource: $tableShowsSource)
                         )
                     } label: {
                         Image(systemName: "ellipsis")
@@ -107,7 +110,10 @@ struct ArtifactDetailView: View {
         } else if let url = artifact.url.flatMap(URL.init(string:)), artifact.path == nil {
             ArtifactWebImage(url: url)
         } else if let local = operations.localFile(artifact) {
-            ArtifactLocalFile(artifact: artifact, url: local, operations: operations)
+            ArtifactLocalFile(
+                artifact: artifact, url: local, operations: operations,
+                tableHint: tableDelimiter(of: artifact), showsSource: tableShowsSource
+            )
         } else if let state, state.freshness == .missing || state.freshness == .deleted {
             if artifact.latestText != nil {
                 textContent(artifact, note: "This file is no longer on the host. This is what the chat last wrote to it.")
@@ -120,7 +126,8 @@ struct ArtifactDetailView: View {
             }
         } else if let store = operations.store, let entry = operations.hostEntry(artifact, state: state) {
             ArtifactFileBody(
-                artifact: artifact, entry: entry, store: store, profile: profile, operations: operations, state: state
+                artifact: artifact, entry: entry, store: store, profile: profile, operations: operations, state: state,
+                tableHint: tableDelimiter(of: artifact), showsSource: tableShowsSource
             )
             // A new listing or a new tool call re-reads the file.
             .id(entry.modified)
@@ -152,7 +159,12 @@ struct ArtifactDetailView: View {
             if artifact.versions.count > 1 {
                 versionBar(artifact, selected: version)
             }
-            if let pageKind, HTMLSandbox.isPreviewable(language: artifact.textLanguage, source: source) {
+            if let delimiter = tableDelimiter(of: artifact), !tableShowsSource {
+                ArtifactInlineTable(source: source, hint: delimiter, versionID: version?.id) {
+                    Task { await operations.share(artifact, version: version) }
+                }
+                .accessibilityIdentifier("artifacts.detail.text")
+            } else if let pageKind, HTMLSandbox.isPreviewable(language: artifact.textLanguage, source: source) {
                 CanvasPageFill(source: source, kind: pageKind)
                     .id(version?.id)
                     .accessibilityIdentifier("artifacts.detail.text")
@@ -170,6 +182,17 @@ struct ArtifactDetailView: View {
     private func selectedVersion(of artifact: Artifact) -> ArtifactEvent? {
         let versions = artifact.versions
         return versions.first { $0.id == versionID } ?? versions.last
+    }
+
+    /// The delimiter of an artifact that is a table (a CSV or TSV file, an attachment or a ```csv block), else `nil`.
+    private func tableDelimiter(of artifact: Artifact) -> DelimitedText.Delimiter? {
+        if let path = artifact.path {
+            let mime = operations.hostEntry(artifact, state: model.state(of: artifact))?.mimeType
+            return DelimitedText.declaredDelimiter(name: FilePaths.name(of: path), mimeType: mime)
+        }
+        guard artifact.url == nil else { return nil }
+        return DelimitedText.declaredDelimiter(language: artifact.language)
+            ?? DelimitedText.declaredDelimiter(name: artifact.title)
     }
 
     private func versionBar(_ artifact: Artifact, selected: ArtifactEvent?) -> some View {
@@ -296,11 +319,19 @@ private struct ArtifactFileBody: View {
     let profile: String?
     let operations: ArtifactOperations
     let state: ArtifactFileState?
+    /// The file is a CSV or TSV (`nil`: it is not); `showsSource` asks for its text instead of the table.
+    let tableHint: DelimitedText.Delimiter?
+    let showsSource: Bool
 
     var body: some View {
         switch entry.kind.preview {
         case .text:
-            if let kind = markup {
+            if let tableHint, !showsSource {
+                ArtifactHostTable(
+                    entry: entry, store: store, profile: profile, hint: tableHint, artifact: artifact, operations: operations,
+                    state: state
+                )
+            } else if let kind = markup {
                 ArtifactMarkupFile(entry: entry, kind: kind, store: store, profile: profile)
             } else {
                 ArtifactTextFile(entry: entry, store: store, profile: profile, artifact: artifact, operations: operations, state: state)
@@ -577,8 +608,13 @@ private struct ArtifactLocalFile: View {
     let artifact: Artifact
     let url: URL
     let operations: ArtifactOperations
+    let tableHint: DelimitedText.Delimiter?
+    let showsSource: Bool
 
     @State private var text: LocalText = .loading
+    @State private var table: DelimitedTable?
+
+    private var wantsTable: Bool { tableHint != nil && !showsSource }
 
     private enum LocalText {
         case loading
@@ -593,7 +629,7 @@ private struct ArtifactLocalFile: View {
         switch entry.kind.preview {
         case .text:
             textBody
-                .task { await load() }
+                .task(id: wantsTable) { await load() }
                 .accessibilityIdentifier("artifacts.detail.file")
         case .quickLook:
             InlineQuickLook(url: url)
@@ -605,19 +641,38 @@ private struct ArtifactLocalFile: View {
     }
 
     @ViewBuilder private var textBody: some View {
-        switch text {
-        case .loading: ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-        case let .document(document): FileDocumentView(document: document)
-        case let .page(source): CanvasPageFill(source: source, kind: HTMLSandbox.kind(forLanguage: artifact.textLanguage) ?? .html)
-        case .failed:
-            ArtifactFileCard(artifact: artifact, entry: entry, operations: operations, state: nil)
+        if wantsTable {
+            if let table {
+                CSVTableView(table: table) { Task { await operations.share(artifact, state: nil) } }
+            } else if case .failed = text {
+                ArtifactFileCard(artifact: artifact, entry: entry, operations: operations, state: nil)
+            } else {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        } else {
+            switch text {
+            case .loading: ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            case let .document(document): FileDocumentView(document: document)
+            case let .page(source): CanvasPageFill(source: source, kind: HTMLSandbox.kind(forLanguage: artifact.textLanguage) ?? .html)
+            case .failed:
+                ArtifactFileCard(artifact: artifact, entry: entry, operations: operations, state: nil)
+            }
         }
     }
 
     private func load() async {
+        let url = url
+        if wantsTable, let hint = tableHint {
+            guard table == nil else { return }
+            let parsed = await Task.detached(priority: .userInitiated) { () -> DelimitedTable? in
+                guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return nil }
+                return DelimitedText.parse(data: data, hint: hint)
+            }.value
+            if let parsed { table = parsed } else { text = .failed }
+            return
+        }
         guard case .loading = text else { return }
         let entry = entry
-        let url = url
         let isPage = HTMLSandbox.kind(forLanguage: artifact.textLanguage) != nil
         text = await Task.detached(priority: .userInitiated) { () -> LocalText in
             guard let data = try? Data(contentsOf: url), let string = String(data: data, encoding: .utf8) else { return .failed }

@@ -55,7 +55,8 @@ nonisolated struct FileDocument: Sendable {
         } else if let language = (kind == .markdown ? "markdown" : language(forFileName: name)),
                   kind == .code || kind == .markdown {
             body = .code(language: language, lines: HighlightedLines.make(text, language: language))
-        } else if kind == .code {
+        } else if kind == .code || DelimitedText.declaredDelimiter(name: name) != nil {
+            // A table's rows are not wrapped: one line per row, scrolling sideways, as source.
             body = .code(language: "text", lines: HighlightedLines.make(text, language: nil))
         } else {
             body = .plain(HighlightedLines.make(text, language: nil))
