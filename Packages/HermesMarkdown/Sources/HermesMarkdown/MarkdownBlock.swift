@@ -8,6 +8,8 @@ public indirect enum MarkdownBlock: Hashable, Sendable {
     case quote([Self])
     case list(MarkdownList)
     case table(MarkdownTable)
+    /// A Hermes Desktop transcript directive (`::preview{file="chart.html"}`) of a reply: a block of its own, never text.
+    case directive(MarkdownDirective)
     case thematicBreak
 }
 

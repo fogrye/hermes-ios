@@ -15,7 +15,9 @@ public enum MarkdownParser {
         }
         let bytes = Array(markdown.utf8)
         let lines = Bytes.splitLines(bytes)
-        return BlockParser.parse(lines: lines, depth: 0).blocks
+        let blocks = BlockParser.parse(lines: lines, depth: 0).blocks
+        // Desktop's transcript directives lift out of the prose around them (see `TranscriptDirectives`).
+        return markdown.contains("::") ? TranscriptDirectives.expand(blocks) : blocks
     }
 
     /// A text that opens with an HTML document (`<!doctype html` or `<html`), written without a fence: the document

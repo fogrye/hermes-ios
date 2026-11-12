@@ -171,6 +171,8 @@ struct MarkdownBlockView: View, Equatable {
             MarkdownListView(list: list, style: style, depth: listDepth).equatable()
         case .table(let table):
             MarkdownTableView(table: table, style: style).equatable()
+        case .directive(let directive):
+            DirectiveBlockView(directive: directive, style: style)
         case .thematicBreak:
             Divider().padding(.vertical, 4)
         }

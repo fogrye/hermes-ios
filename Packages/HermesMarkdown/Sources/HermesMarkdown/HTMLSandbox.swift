@@ -45,6 +45,30 @@ public enum HTMLSandbox {
         }
     }
 
+    /// `document(source:kind:)` for a page that a reply draws in place (`::preview`), with the theme Hermes Desktop hands such
+    /// a widget (`themePrelude` in `inline-preview-directive.tsx`): the tokens `--foreground`, `--muted-foreground`,
+    /// `--accent`, `--border` and `--card`, the system font, no margin and a transparent background. They come first in the
+    /// head, so the page's own styles override every one of them, and a standalone page keeps its own design. The page is
+    /// shown on white, so the light values.
+    public static func widgetDocument(source: String, kind: Kind) -> String {
+        let page = document(source: source, kind: kind)
+        guard kind == .html else { return page }
+        let lower = page.lowercased()
+        // The same offsets index `page` unless non-ASCII case mapping changed lengths: then leave the document alone.
+        guard lower.count == page.count else { return page }
+        func insert(_ text: String, afterTagMatching pattern: String) -> String? {
+            guard let tag = lower.range(of: pattern, options: .regularExpression),
+                  let close = lower[tag.lowerBound...].firstIndex(of: ">") else { return nil }
+            var result = page
+            let offset = lower.distance(from: lower.startIndex, to: lower.index(after: close))
+            result.insert(contentsOf: text, at: result.index(result.startIndex, offsetBy: offset))
+            return result
+        }
+        return insert(widgetTheme, afterTagMatching: "<head[\\s>]")
+            ?? insert("<head>\(widgetTheme)</head>", afterTagMatching: "<html[\\s>]")
+            ?? widgetTheme + page
+    }
+
     /// The `Content-Security-Policy` the page is served with.
     ///
     /// Without network (the default): inline script and style run, `data:` and `blob:` images, media and fonts load,
@@ -100,6 +124,15 @@ public enum HTMLSandbox {
     <style>
     html { background: #fff; color: #000; }
     body { margin: 16px; font: -apple-system-body; font-family: -apple-system, system-ui, sans-serif; }
+    </style>
+    """
+
+    private static let widgetTheme = """
+    <style>
+    :root { color-scheme: light; --foreground: #1c1c1e; --muted-foreground: #6c6c70; --accent: #007aff; \
+    --border: #d8d8dc; --card: #f4f4f6; }
+    html, body { margin: 0; padding: 0; background: transparent; color: var(--foreground); \
+    font-family: -apple-system, system-ui, sans-serif; }
     </style>
     """
 

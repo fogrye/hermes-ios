@@ -1,5 +1,7 @@
 import Foundation
 import HermesChat
+import HermesCore
+import HermesMarkdown
 
 /// The last thing said in a chat, as a chat row shows it: plain one-line text and who said it.
 nonisolated struct ChatPreview: Equatable, Sendable {
@@ -93,10 +95,25 @@ nonisolated extension ChatPreview {
             line = stripOrderedMarker(line).replacingOccurrences(of: "|", with: " ")
             if !line.isEmpty { lines.append(line) }
         }
-        let joined = lines.joined(separator: " ")
+        let joined = namingDirectives(in: lines.joined(separator: " "))
         let inline = (try? AttributedString(markdown: joined, options: .init(interpretedSyntax: .inlineOnly)))
             .map { String($0.characters) } ?? joined
         return String(collapseWhitespace(inline).prefix(characterLimit))
+    }
+
+    /// `::preview{file="/tmp/chart.html"}` of a reply as "📎 chart.html", as the notifier plugin words it; a half-written one
+    /// (the head cut off a long reply) and one without a file go. Other text is untouched.
+    private static func namingDirectives(in text: String) -> String {
+        guard text.contains("::"), let segments = TranscriptDirectives.segments(in: text, endsText: true) else { return text }
+        var parts: [String] = []
+        for segment in segments {
+            switch segment {
+            case .text(let prose): parts.append(prose)
+            case .directive(let directive):
+                if let file = directive.previewFile { parts.append("📎 " + FilePaths.name(of: file)) }
+            }
+        }
+        return parts.joined(separator: " ")
     }
 
     private static func stripOrderedMarker(_ line: String) -> String {

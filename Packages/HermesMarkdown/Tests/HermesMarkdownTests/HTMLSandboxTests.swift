@@ -65,6 +65,29 @@ struct HTMLSandboxTests {
         #expect(HTMLSandbox.document(source: whole, kind: .html) == whole)
     }
 
+    @Test("a widget gets Desktop's theme tokens first in its head, so its own styles win")
+    func widgetTheme() throws {
+        let whole = "<!DOCTYPE html><html><head><title>t</title><style>body{color:red}</style></head><body>b</body></html>"
+        let themed = HTMLSandbox.widgetDocument(source: whole, kind: .html)
+        for token in ["--foreground", "--muted-foreground", "--accent", "--border", "--card", "background: transparent"] {
+            #expect(themed.contains(token), "\(token)")
+        }
+        let theme = try #require(themed.range(of: "--foreground"))
+        let own = try #require(themed.range(of: "body{color:red}"))
+        #expect(theme.lowerBound < own.lowerBound)
+        #expect(themed.hasPrefix("<!DOCTYPE html><html><head><style>"))
+        #expect(themed.contains("<title>t</title>"))
+    }
+
+    @Test("a widget document without a head, or a fragment, is themed too")
+    func widgetThemeShapes() {
+        #expect(HTMLSandbox.widgetDocument(source: "<html><body>b</body></html>", kind: .html)
+            .hasPrefix("<html><head><style>"))
+        let fragment = HTMLSandbox.widgetDocument(source: "<div>hi</div>", kind: .html)
+        #expect(fragment.contains("--accent") && fragment.contains("<div>hi</div>") && fragment.hasPrefix("<!doctype html>"))
+        #expect(HTMLSandbox.widgetDocument(source: "<svg></svg>", kind: .svg) == HTMLSandbox.document(source: "<svg></svg>", kind: .svg))
+    }
+
     @Test("the policy blocks the network unless asked")
     func policy() {
         let closed = HTMLSandbox.contentSecurityPolicy(allowNetwork: false)

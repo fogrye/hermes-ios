@@ -175,6 +175,15 @@ struct ChatRowPreviewTests {
         let long = String(repeating: "word ", count: 500)
         #expect(ChatPreview.plainText(fromMarkdown: long).count <= ChatPreview.characterLimit)
     }
+
+    @Test func aPreviewDirectiveIsNamedNotQuoted() {
+        let reply = "Here is the chart.\n\n::preview{file=\"/tmp/reports/patch_status.html\"}\n\nTell me more. ::richui{id=\"x\"}"
+        #expect(ChatPreview.plainText(fromMarkdown: reply)
+            == "Here is the chart. 📎 patch_status.html Tell me more. ::richui{id=\"x\"}")
+        // Half-written (a long reply cut at the head) or without a file: gone, never raw.
+        #expect(ChatPreview.plainText(fromMarkdown: "Chart: ::preview{file=\"/tmp/a.ht") == "Chart:")
+        #expect(ChatPreview.plainText(fromMarkdown: "Chart: ::preview{height=\"3\"} done") == "Chart: done")
+    }
 }
 
 /// The live line of a chat row: the step of a turn this socket sees.

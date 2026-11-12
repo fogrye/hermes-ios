@@ -11,15 +11,19 @@ final class MediaImageLoader {
     nonisolated static let cacheByteLimit = 48 * 1024 * 1024
 
     let dashboard: any DashboardServicing
-    /// What a reply's `MEDIA:` tags are drawn with; one instance, so the environment value never changes identity.
-    private(set) lazy var mediaProvider = ChatMediaProvider()
+    /// The agent the chat runs under: the scope of the host files its replies show.
+    let profile: String?
+    /// What a reply's `MEDIA:` tags and `::preview` directives are drawn with; one instance, so the environment value never
+    /// changes identity.
+    private(set) lazy var mediaProvider = ChatMediaProvider(dashboard: dashboard, profile: profile)
     private let cache = NSCache<NSString, UIImage>()
     private var inflight: [String: Task<UIImage?, Never>] = [:]
     /// Aspect of every attachment seen so far (the decoded size, which keeps the original's proportions).
     private var sizes: [String: CGSize] = [:]
 
-    init(dashboard: any DashboardServicing) {
+    init(dashboard: any DashboardServicing, profile: String? = nil) {
         self.dashboard = dashboard
+        self.profile = profile
         cache.totalCostLimit = Self.cacheByteLimit
     }
 

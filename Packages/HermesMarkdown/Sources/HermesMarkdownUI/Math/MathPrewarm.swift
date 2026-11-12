@@ -37,7 +37,7 @@ enum MathPrewarm {
                 for item in list.items { collect(item.blocks, includeDisplayBlocks: includeDisplayBlocks, into: &found) }
             case .table(let table):
                 for cell in table.header + table.rows.flatMap({ $0 }) { collect(inline: cell, into: &found) }
-            case .thematicBreak:
+            case .thematicBreak, .directive:
                 break
             }
         }

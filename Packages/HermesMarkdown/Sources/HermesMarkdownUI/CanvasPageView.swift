@@ -14,6 +14,9 @@ struct CanvasPageView: View {
     /// The edges the page runs under (the bars of the viewer): its start and end are padded clear of them by the web view,
     /// and the notice stays inside the safe area.
     var underneath: Edge.Set = []
+    /// The page is a widget a reply draws in place (`::preview`): it gets the theme Hermes Desktop hands such a page
+    /// (`HTMLSandbox.widgetDocument`).
+    var themed = false
 
     @Environment(\.openURL) private var openURL
     @State private var blocked = 0
@@ -30,7 +33,9 @@ struct CanvasPageView: View {
         let setBlocked = $blocked
         ZStack(alignment: .bottom) {
             CanvasWebView(
-                controller: controller, html: HTMLSandbox.document(source: source, kind: kind), allowsNetwork: allows,
+                controller: controller,
+                html: themed ? HTMLSandbox.widgetDocument(source: source, kind: kind) : HTMLSandbox.document(source: source, kind: kind),
+                allowsNetwork: allows,
                 interactive: interactive, openLink: { open($0) },
                 onBlocked: { count in withAnimation(.easeOut(duration: 0.2)) { setBlocked.wrappedValue = count } }
             )

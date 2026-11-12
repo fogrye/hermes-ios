@@ -8,11 +8,16 @@ import SwiftUI
 ///
 /// While the reply still streams, its last block may be an open fence: `isWriting` shows the tail of the code in the same
 /// box, and the page replaces it once the reply settles.
+///
+/// A card can also show a page that lives in a file on the host (`::preview{file="…"}`, see `PreviewPageCard`): `hosted` names
+/// the file, says what is known of its text (not yet, loading, here, unavailable) and what Open does. The box is the same size
+/// in every phase and the page replaces the stand-in in place.
 struct CanvasCard: View {
     let source: String
     let kind: HTMLSandbox.Kind
     let style: MarkdownStyle
     var isWriting = false
+    var hosted: HostedPage?
 
     /// The height of the page area; the card is this and its header tall.
     static let pageHeight: CGFloat = 200
@@ -39,6 +44,20 @@ struct CanvasCard: View {
         self.isWriting = isWriting
     }
 
+    /// A card for a page in a file of the host; `page.height` is the page area's height.
+    init(hosted page: HostedPage, style: MarkdownStyle) {
+        if case let .page(text) = page.phase { source = text } else { source = "" }
+        kind = .html
+        self.style = style
+        hosted = page
+    }
+
+    /// The page area's height.
+    private var boxHeight: CGFloat { hosted?.height ?? Self.pageHeight }
+
+    /// There is no page to run in the box: its fence is open, or the text of the host's file is not here.
+    private var hasNoPage: Bool { isWriting || (hosted != nil && hosted?.page == nil) }
+
     #if canImport(UIKit)
     /// A card that shows its page in `controller`, which the caller keeps a handle to (the tests watch it go).
     init(source: String, kind: HTMLSandbox.Kind, style: MarkdownStyle, isWriting: Bool = false, controller: CanvasWebController) {
@@ -48,18 +67,27 @@ struct CanvasCard: View {
     #endif
 
     private var title: String {
+        if let hosted {
+            guard hosted.page != nil else { return hosted.fileName }
+            return facts.title(of: source, kind: kind, writing: false) ?? hosted.fileName
+        }
         if let title = facts.title(of: source, kind: kind, writing: isWriting) { return title }
         guard isWriting else { return HTMLSandbox.fallbackTitle(for: kind) }
         return kind == .svg ? "Drawing…" : "Writing page…"
+    }
+
+    private var subtitle: String {
+        guard let hosted else { return kind == .svg ? "SVG drawing" : "HTML page" }
+        return title == hosted.fileName ? "HTML page" : "HTML page · \(hosted.fileName)"
     }
 
     var body: some View {
         VStack(spacing: 0) {
             header
             pageArea
-                .frame(height: Self.pageHeight)
+                .frame(height: boxHeight)
                 .frame(maxWidth: .infinity)
-                .background(isWriting ? Color.clear : Color.white)
+                .background(hasNoPage ? Color.clear : Color.white)
                 .clipped()
                 .overlay(alignment: .top) { Rectangle().fill(Color.primary.opacity(0.1)).frame(height: 0.5) }
         }
@@ -69,7 +97,7 @@ struct CanvasCard: View {
         .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5) }
         .accessibilityElement(children: .contain)
         .task(id: source) {
-            guard !isWriting else { return }
+            guard !hasNoPage else { return }
             // While the text still streams the page reloads only after the source has stayed unchanged for a moment.
             if isStreaming, shown != nil { try? await Task.sleep(for: .milliseconds(400)) }
             guard !Task.isCancelled else { return }
@@ -97,7 +125,7 @@ struct CanvasCard: View {
                 Text(title)
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
-                Text(kind == .svg ? "SVG drawing" : "HTML page")
+                Text(subtitle)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -130,7 +158,7 @@ struct CanvasCard: View {
     /// The page's options. While the page is still being written the slot is empty (the box stays the same size): the menu
     /// is hidden then, and building it would hash the whole text on every delta.
     @ViewBuilder private var optionsMenu: some View {
-        if isWriting {
+        if hasNoPage {
             Color.clear.frame(width: 32, height: 44)
         } else {
             let key = facts.key(kind: kind, source: source)
@@ -163,9 +191,11 @@ struct CanvasCard: View {
     @ViewBuilder private var pageArea: some View {
         if isWriting {
             writing
+        } else if let hosted, hosted.page == nil {
+            hostedStandIn(hosted)
         } else {
             #if canImport(UIKit)
-            CanvasPageView(source: shown ?? source, kind: kind, controller: controller, interactive: false)
+            CanvasPageView(source: shown ?? source, kind: kind, controller: controller, interactive: false, themed: hosted != nil)
                 .overlay { Color.clear.contentShape(Rectangle()).onTapGesture(perform: open) }
                 .accessibilityLabel(kind == .svg ? "SVG preview" : "HTML preview")
                 .accessibilityAddTraits(.isButton)
@@ -199,6 +229,29 @@ struct CanvasCard: View {
         .accessibilityLabel(kind == .svg ? "SVG, still being written" : "HTML page, still being written")
     }
 
+    /// What stands in for a host file's page until its text is here, in the same box.
+    private func hostedStandIn(_ page: HostedPage) -> some View {
+        VStack(spacing: 8) {
+            switch page.phase {
+            case .waiting:
+                Image(systemName: "safari")
+                Text("Waiting for the reply to finish…")
+            case .loading, .page:
+                ProgressView()
+                Text("Loading page…")
+            case .unavailable(let message):
+                Image(systemName: "exclamationmark.triangle")
+                Text(message).lineLimit(3)
+            }
+        }
+        .font(.caption.weight(.medium))
+        .foregroundStyle(.secondary)
+        .multilineTextAlignment(.center)
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .combine)
+    }
+
     /// The last lines of `source`, each cut to a screen's worth, so a long page never lays out all its text.
     static func tail(of source: String, lines: Int = 10, width: Int = 120) -> String {
         source.suffix(lines * width).split(separator: "\n", omittingEmptySubsequences: false)
@@ -211,6 +264,10 @@ struct CanvasCard: View {
     /// long chat the first time, so the viewer appears complete (its version switcher included) rather than changing under
     /// the reader.
     private func open() {
+        if let hosted {
+            hosted.open()
+            return
+        }
         #if canImport(UIKit)
         guard !opening, presented == nil else { return }
         opening = true

@@ -148,7 +148,7 @@ final class ChatViewModel {
         self.coalescingInterval = coalescingInterval
         self.now = now
         composer = ComposerViewModel(makeRecorder: makeRecorder, makeTranscriber: makeTranscriber, haptics: haptics)
-        images = MediaImageLoader(dashboard: dashboard)
+        images = MediaImageLoader(dashboard: dashboard, profile: target.profile)
         modelControls = ModelControls(
             catalog: context.catalog, filter: context.modelFilter,
             profile: target.profile, gateway: gateway, awaitsServerState: target.storedID != nil

@@ -392,7 +392,7 @@ private struct Builder {
             case let .quote(children): scan(blocks: children, itemID: itemID, date: date)
             case let .list(list):
                 for item in list.items { scan(blocks: item.blocks, itemID: itemID, date: date) }
-            case .heading, .table, .thematicBreak: break
+            case .heading, .table, .thematicBreak, .directive: break
             }
         }
     }

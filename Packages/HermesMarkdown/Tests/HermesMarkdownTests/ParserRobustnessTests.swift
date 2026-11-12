@@ -102,6 +102,7 @@ struct ParserRobustnessTests {
             case .quote: "quote"
             case .list(let list): list.start == nil ? "ul" : "ol"
             case .table: "table"
+            case .directive: "directive"
             case .thematicBreak: "hr"
             }
         }
