@@ -314,24 +314,47 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
     /// The width the view was last laid out at.
     private var boundsWidth: CGFloat = 0
     private var widthHoldToken = 0
+    /// The row at the top of what the reader sees and where its top is under that edge, as of the last layout pass: what a
+    /// rotation holds in place. It is read in the pass *before* the width changes (`noteReaderPlace`): the bars change with
+    /// the turn (a new inset arrives from SwiftUI before, in or after the pass that has the new width), so the edge the row
+    /// is measured against cannot be taken from the pass that already has the new width.
+    private var readerPlace: (id: String, offset: CGFloat, height: CGFloat)?
     /// How long the row at the top of the screen is held at its place after a rotation: the rows around it are measured again
     /// at the new width (provisional heights until then) and the bars change height, all in the layout passes of the turn.
     static let rotationHold = Duration.milliseconds(900)
 
+    /// Remembers where the reader is at the end of a layout pass (after the pass has put a held row back), so the next pass
+    /// that has another width finds the place as it was before the turn. Nothing is kept while the end is followed.
+    private func noteReaderPlace() {
+        guard !state.isFollowing else {
+            readerPlace = nil
+            return
+        }
+        let visibleTop = collectionView.contentOffset.y + collectionView.adjustedContentInset.top
+        guard let index = layout.firstIndex(reaching: visibleTop), ids.indices.contains(index),
+              let frame = layout.frame(of: ids[index])
+        else {
+            readerPlace = nil
+            return
+        }
+        readerPlace = (ids[index], frame.minY - visibleTop, frame.height)
+    }
+
     /// The view got a different width (a rotation, a split): every measurement is stale (the layout drops them) and the reader
-    /// keeps their place. The row at the top of the screen is held where it is, under the top of what the reader sees, until
-    /// the rows have been measured again (`keepRestoredPlace` runs in every layout pass; the reader's own scroll ends it).
-    /// A followed end needs nothing here: the re-pin puts the view at the end of the new content.
+    /// keeps their place. The row that was at the top of the screen is held where it was, under the top of what the reader
+    /// sees, until the rows have been measured again (`keepRestoredPlace` runs in every layout pass; the reader's own scroll
+    /// ends it). A place already held (the opening's) stays the one held. A followed end needs nothing here: the re-pin puts
+    /// the view at the end of the new content.
     private func holdPlaceIfWidthChanged() {
         let width = collectionView.bounds.width
         guard boundsWidth > 0, abs(width - boundsWidth) > 0.5 else { return }
         boundsWidth = width
-        guard !state.isFollowing, !collectionView.isDragging, !collectionView.isDecelerating else { return }
-        let visibleTop = collectionView.contentOffset.y + collectionView.adjustedContentInset.top
-        guard let index = layout.firstIndex(reaching: visibleTop), ids.indices.contains(index),
-              let frame = layout.frame(of: ids[index])
-        else { return }
-        restoreHold = (ids[index], frame.minY - visibleTop, nil)
+        guard !state.isFollowing, !collectionView.isDragging else { return }
+        // A fling that is still running stops: the rows under it are about to change height, and a held row cannot stay at its
+        // place while the momentum carries the view on.
+        if collectionView.isDecelerating { collectionView.setContentOffset(collectionView.contentOffset, animated: false) }
+        if restoreHold == nil, let place = readerPlace { restoreHold = (place.id, place.offset, place.height) }
+        guard restoreHold != nil else { return }
         widthHoldToken += 1
         Task { @MainActor [weak self, token = widthHoldToken] in
             try? await Task.sleep(for: Self.rotationHold)
@@ -613,6 +636,7 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
     private func collectionDidLayout() {
         guard didInitialPin else { return }
         keepRestoredPlace()
+        noteReaderPlace()
         refresh()
     }
 

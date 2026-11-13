@@ -1,37 +1,49 @@
 import HermesCore
 import SwiftUI
+import UIKit
 
 /// "Connect to existing Hermes": gateway URL, then whichever sign-in methods the gateway offers.
 struct LoginView: View {
     @Bindable var model: LoginViewModel
     @FocusState private var focus: Field?
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     private enum Field: Hashable {
         case url, username, password, token
     }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: Theme.Spacing.xl) {
-                header
-                VStack(spacing: Theme.Spacing.l) {
-                    addressField
-                    stageContent
-                    if let message = model.errorMessage {
-                        errorBanner(message)
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(spacing: Theme.Spacing.xl) {
+                    header
+                    VStack(spacing: Theme.Spacing.l) {
+                        addressField.id(Field.url)
+                        stageContent
+                        if let message = model.errorMessage {
+                            errorBanner(message)
+                        }
                     }
                 }
+                .frame(maxWidth: 520)
+                .padding(.horizontal, Theme.Spacing.xl)
+                .padding(.top, Theme.Spacing.xxl)
+                .padding(.bottom, Theme.Spacing.xl)
+                .frame(maxWidth: .infinity)
             }
-            .frame(maxWidth: 520)
-            .padding(.horizontal, Theme.Spacing.xl)
-            .padding(.top, Theme.Spacing.xxl)
-            .padding(.bottom, Theme.Spacing.xl)
-            .frame(maxWidth: .infinity)
+            .scrollDismissesKeyboard(.interactively)
+            .scrollBounceBehavior(.basedOnSize)
+            // Keeps the end of the form (the Sign in button) in view as the keyboard shrinks the scroll view.
+            .defaultScrollAnchor(.bottom, for: .sizeChanges)
+            // A phone on its side has the keyboard over most of the screen: the field that has the focus is brought to the
+            // middle of what is left (a phone held upright has room for the form and keeps the anchor above). The focus can
+            // already be on the username field when the keyboard first comes up (it is set when the sign-in methods arrive,
+            // before any tap), so the keyboard itself is the trigger as well as a change of field.
+            .onChange(of: focus) { reveal(focused: proxy) }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+                reveal(focused: proxy)
+            }
         }
-        .scrollDismissesKeyboard(.interactively)
-        .scrollBounceBehavior(.basedOnSize)
-        // The keyboard shrinks the scroll view: keep the end of the form (the Sign in button) in view as it does.
-        .defaultScrollAnchor(.bottom, for: .sizeChanges)
         .background(background)
         .animation(.smooth(duration: 0.3), value: model.stage)
         .animation(.snappy, value: model.errorMessage)
@@ -40,6 +52,16 @@ struct LoginView: View {
         .onChange(of: model.discovery) { _, discovery in
             guard let discovery else { return }
             if !discovery.passwordProviders.isEmpty { focus = .username }
+        }
+    }
+
+    private func reveal(focused proxy: ScrollViewProxy) {
+        guard verticalSizeClass == .compact else { return }
+        Task { @MainActor in
+            // After the keyboard's own animation: the area it leaves is what the field is centred in.
+            try? await Task.sleep(for: .milliseconds(250))
+            guard let field = focus else { return }
+            withAnimation(.smooth(duration: 0.25)) { proxy.scrollTo(field, anchor: .center) }
         }
     }
 
@@ -213,6 +235,7 @@ struct LoginView: View {
                 .onSubmit { focus = .password }
                 .field()
                 .accessibilityIdentifier("login.username")
+                .id(Field.username)
             SecureField("Password", text: $model.password)
                 .textContentType(.password)
                 .submitLabel(.go)
@@ -220,6 +243,7 @@ struct LoginView: View {
                 .onSubmit { Task { await model.signInWithPassword() } }
                 .field()
                 .accessibilityIdentifier("login.password")
+                .id(Field.password)
             Button {
                 focus = nil
                 Task { await model.signInWithPassword() }
@@ -271,6 +295,7 @@ struct LoginView: View {
                     .onSubmit { Task { await model.signInWithToken() } }
                     .field()
                     .accessibilityIdentifier("login.tokenField")
+                    .id(Field.token)
                 Button {
                     focus = nil
                     Task { await model.signInWithToken() }

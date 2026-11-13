@@ -22,6 +22,7 @@ struct ComposerView: View {
     @State private var showsFileImporter = false
     @Environment(\.openURL) private var openURL
     @AppStorage(ReturnKeyMode.storageKey) private var returnKey = ReturnKeyMode.default
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     /// The suggestion the arrow keys are on (hardware keyboard); Tab and Return take it.
     @State private var highlightedSuggestion: ComposerSuggestion.ID?
 
@@ -64,7 +65,7 @@ struct ComposerView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             VStack(spacing: Theme.Spacing.s) {
-                if model.dictationState == .idle, model.modelControls != nil || workspace?.isVisible == true {
+                if showsPills {
                     HStack(spacing: Theme.Spacing.xs) {
                         if let workspace, workspace.isVisible { WorkspacePill(workspace: workspace) }
                         if let modelControls = model.modelControls {
@@ -96,6 +97,7 @@ struct ComposerView: View {
         .animation(.smooth(duration: 0.25), value: controls.side.running.map(\.id))
         .animation(.smooth(duration: 0.25), value: controls.editing != nil)
         .animation(.smooth(duration: 0.25), value: showsQueueButton)
+        .animation(.smooth(duration: 0.25), value: showsPills)
         .animation(.smooth(duration: 0.2), value: model.suggestions?.items.count ?? 0)
         .onChange(of: model.modelPickerRequests) { showsModelPicker = true }
         .onChange(of: model.suggestions?.items.map(\.id) ?? []) { _, ids in
@@ -157,6 +159,13 @@ struct ComposerView: View {
 
     /// A turn runs (and no edit is under way): the extra "Add to queue" button shows next to Send.
     private var showsQueueButton: Bool { model.isTurnRunning && controls.editing == nil }
+
+    /// The model and workspace pills sit above the field, except while a phone on its side has the keyboard up: the keyboard
+    /// takes more than half of the screen there, and what is left is for the field (and a suggestion list) and the transcript.
+    private var showsPills: Bool {
+        guard model.dictationState == .idle, model.modelControls != nil || workspace?.isVisible == true else { return false }
+        return !(verticalSizeClass == .compact && isFocused)
+    }
 
     @ViewBuilder
     private var inputRow: some View {
