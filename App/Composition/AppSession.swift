@@ -254,9 +254,14 @@ final class AppSession {
 
     /// The app became active or went to the background. Coming back checks the socket at once (a connection that died
     /// while suspended is replaced without waiting for the heartbeat) and refreshes what may have changed meanwhile;
-    /// the slow poll for chats that wait for an answer runs only while the app is active.
+    /// the slow poll for chats that wait for an answer runs only while the app is active. Leaving writes what the
+    /// transcript cache still holds for the disk (its own timer waits two seconds, and a phone put away, or an app swiped
+    /// off the switcher, right after a chat was opened lost that chat's offline copy).
     func scenePhaseChanged(isActive: Bool) {
-        if !isActive { sharePublisher?.publishNow() }
+        if !isActive {
+            sharePublisher?.publishNow()
+            transcripts.flushDisk()
+        }
         awaitingInput.setForeground(isActive)
         liveActivity.scenePhaseChanged(isActive: isActive)
         guard isActive, startTask != nil else { return }
