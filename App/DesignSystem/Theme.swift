@@ -58,18 +58,32 @@ extension Color {
     }
 }
 
-/// Dark label for controls drawn on the amber accent: the default white is only about 2.6:1 on the light-mode amber.
+/// Dark label for controls drawn on the amber accent: the default white is only about 2.6:1 on the light-mode amber. A
+/// disabled control has a dimmed, nearly grey fill, on which the system's tertiary label is about 2:1 in dark mode (measured
+/// from a screenshot) and the old dark-on-amber label was about 1.3:1: it takes the primary label at 60 %, over 4:1 on that
+/// fill in light and dark.
 private struct OnAccentLabel: ViewModifier {
     @Environment(\.isEnabled) private var isEnabled
 
     func body(content: Content) -> some View {
-        content.foregroundStyle(Color.black.opacity(isEnabled ? 0.88 : 0.3))
+        if isEnabled {
+            content.foregroundStyle(Color.black.opacity(0.88))
+        } else {
+            content.foregroundStyle(Color.primary.opacity(0.6))
+        }
     }
 }
 
 extension View {
     func onAccentLabel() -> some View {
         modifier(OnAccentLabel())
+    }
+
+    /// The header of a section of a plain list, which stays at the top while its rows scroll: the system background behind
+    /// the text, or a row passing under it shows through (on a phone on its side the pinned header sat on top of a row).
+    func pinnedHeader() -> some View {
+        frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(.systemBackground))
     }
 
     /// The divider under a row of the plain content lists, drawn in the row's background so it sits on the cell's bottom edge:
