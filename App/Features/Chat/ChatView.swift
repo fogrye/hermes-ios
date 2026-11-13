@@ -20,6 +20,8 @@ struct ChatView: View {
     @State private var showsWorkspace = false
     @Environment(\.openFiles) private var openFiles
     @Environment(\.filesStore) private var filesStore
+    /// The height between the navigation bar and the keyboard (or the bottom edge): what the composer may stack above its field.
+    @State private var composerRoom: CGFloat?
 
     var body: some View {
         // The environment (and the scene's focused values) is kept by UIKit trait caches long after the screen is gone:
@@ -32,6 +34,9 @@ struct ChatView: View {
             .environment(\.markdownFiles, linker.markdown)
             .environment(\.chatFiles, linker)
             .environment(\.canvasResolver, model.canvasResolver)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height - $0.safeAreaInsets.top - $0.safeAreaInsets.bottom } action: {
+                composerRoom = $0
+            }
             // A safe-area *bar*, not an inset: the system draws the scroll edge effect (the soft fade) under it; the
             // transcript's collection view sets its own edge effect styles.
             .safeAreaBar(edge: .bottom, spacing: 0) {
@@ -40,8 +45,9 @@ struct ChatView: View {
                         model: model.composer, controls: model.controls, actions: composerActions, workspace: composerWorkspace,
                         requestWaiting: model.newestRequestRowID != nil
                     )
-                        .frame(maxWidth: Theme.Layout.columnWidth)
-                        .frame(maxWidth: .infinity)
+                    .environment(\.composerRoom, composerRoom)
+                    .frame(maxWidth: Theme.Layout.columnWidth)
+                    .frame(maxWidth: .infinity)
                 }
             }
             .onChange(of: scenePhase) { _, phase in

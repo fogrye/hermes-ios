@@ -32,6 +32,15 @@ struct SuggestionList: View {
     /// A phone on its side: the list shares the height above the keyboard with the transcript and the field.
     private static let compactMaxHeight: CGFloat = 96
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.composerRoom) private var room
+
+    /// On its side the list stops under the navigation bar: what the chat has between the bar and the keyboard, less the
+    /// field and its padding.
+    private var maxListHeight: CGFloat {
+        guard verticalSizeClass == .compact else { return Self.maxHeight }
+        guard let room else { return Self.compactMaxHeight }
+        return min(Self.compactMaxHeight, max(56, room - 40))
+    }
 
     private var groups: [(title: String, items: [ComposerSuggestion])] {
         var result: [(String, [ComposerSuggestion])] = []
@@ -73,7 +82,7 @@ struct SuggestionList: View {
                 if let id { proxy.scrollTo(id) }
             }
         }
-        .frame(maxHeight: verticalSizeClass == .compact ? Self.compactMaxHeight : Self.maxHeight)
+        .frame(maxHeight: maxListHeight)
         .fixedSize(horizontal: false, vertical: true)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .accessibilityElement(children: .contain)

@@ -17,7 +17,8 @@ struct CronEditorView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            ScrollViewReader { proxy in
+                Form {
                 if !model.isEditing, !model.blueprints.isEmpty { startFromSection }
                 agentSection
                 if let blueprint = model.blueprint {
@@ -33,6 +34,12 @@ struct CronEditorView: View {
                             .foregroundStyle(.red)
                             .accessibilityIdentifier("cron.editor.error")
                     }
+                }
+                }
+                .onChange(of: focus) { _, field in
+                    // A phone on its side leaves a field a strip above the keyboard: the row is brought to the middle of it.
+                    guard let field else { return }
+                    withAnimation(.smooth(duration: 0.25)) { proxy.scrollTo(field, anchor: .center) }
                 }
             }
             .navigationTitle(model.title)
@@ -106,10 +113,12 @@ struct CronEditorView: View {
         Section {
             TextField("Morning briefing", text: $model.values.name)
                 .focused($focus, equals: .name)
+                .id(Field.name)
                 .accessibilityIdentifier("cron.editor.name")
             TextField("Prompt", text: $model.values.prompt, axis: .vertical)
                 .lineLimit(4...12)
                 .focused($focus, equals: .prompt)
+                .id(Field.prompt)
                 .accessibilityIdentifier("cron.editor.prompt")
         } header: {
             Text("Job")
@@ -139,6 +148,7 @@ struct CronEditorView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .focused($focus, equals: .custom)
+                    .id(Field.custom)
                     .accessibilityIdentifier("cron.editor.custom")
             }
         } header: {

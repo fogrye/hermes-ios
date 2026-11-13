@@ -20,3 +20,9 @@ struct BottomAnchoredLayout: Layout {
         )
     }
 }
+
+extension EnvironmentValues {
+    /// The height the chat has between the bottom of the navigation bar and the top of the keyboard (or the bottom edge), for
+    /// what the composer stacks above its field; `nil` where the screen has not measured it.
+    @Entry var composerRoom: CGFloat?
+}
