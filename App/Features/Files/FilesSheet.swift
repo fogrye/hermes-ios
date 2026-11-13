@@ -103,8 +103,10 @@ private struct StartingView: View {
     let close: () -> Void
 
     var body: some View {
-        List {
+        Group {
             if let failure {
+                // Not a row of a list: a list's separators and insets put it off centre (a line either side that starts
+                // and ends at different distances from the edges), and a row is only as tall as its content.
                 ContentUnavailableView {
                     Label("Can't Open Files", systemImage: "exclamationmark.triangle")
                 } description: {
@@ -113,18 +115,20 @@ private struct StartingView: View {
                     Button("Try Again", action: retry)
                         .accessibilityIdentifier("files.retry")
                 }
-                .listRowBackground(Color.clear)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ForEach(0..<9, id: \.self) { _ in
-                    FileRowView(entry: FileRowView.placeholder)
-                        .redacted(reason: .placeholder)
-                        .shimmering()
-                        .accessibilityHidden(true)
+                List {
+                    ForEach(0..<9, id: \.self) { _ in
+                        FileRowView(entry: FileRowView.placeholder)
+                            .redacted(reason: .placeholder)
+                            .shimmering()
+                            .accessibilityHidden(true)
+                    }
+                    .listRowSeparator(.hidden)
                 }
-                .listRowSeparator(.hidden)
+                .listStyle(.plain)
             }
         }
-        .listStyle(.plain)
         .navigationTitle("Files")
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .top, spacing: 0) {
