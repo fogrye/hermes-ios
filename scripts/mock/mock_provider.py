@@ -61,6 +61,7 @@ DIFF = """Here is the change.
 +    if phone.landscape:
 +        return phone.wide
 +    return phone.portrait
++    # a long line that runs past the edge of the block so the block scrolls sideways: wide, wider, widest, wide again
 ```
 """
 PAGE = """<html><body style="font-family:-apple-system"><h2 style="color:var(--foreground)">Audit preview</h2>

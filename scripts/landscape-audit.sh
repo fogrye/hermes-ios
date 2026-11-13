@@ -157,7 +157,8 @@ fi
 # MARK: Build
 
 cd "$root"
-xcodegen generate --quiet
+# Two audits of one checkout generate the project at the same time: the loser of the race tries again.
+for attempt in 1 2 3 4 5; do xcodegen generate --quiet && break; [ "$attempt" = 5 ] && exit 1; sleep $((attempt * 3)); done
 mkdir -p "$AUDIT_ROOT/logs"
 echo "==> building the UI tests"
 xcodebuild build-for-testing -project Hermes.xcodeproj -scheme HermesAuditUITests -destination "id=$udid" \

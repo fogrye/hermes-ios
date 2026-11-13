@@ -59,7 +59,7 @@ class AuditCase: XCTestCase {
             app.launchEnvironment["HERMES_UITEST_SERVER"] = Self.server
             if signedIn, reset { app.launchEnvironment["HERMES_UITEST_TOKEN"] = Self.token }
             app.launch()
-            let landmark = signedIn ? tabButton("chats") : app.textFields["login.url"]
+            let landmark = signedIn ? app.element("chats.list") : app.textFields["login.url"]
             if landmark.waitForExistence(timeout: 40) { break }
             if attempt == 1 { XCTFail("the app did not reach \(signedIn ? "the main UI" : "the login screen")") }
             app.terminate()
@@ -147,10 +147,14 @@ class AuditCase: XCTestCase {
         pause(1.2)
     }
 
-    /// A main tab's button (`tab.<name>`, the identifiers MainTabView puts on the tabs: they are in the accessibility tree of
-    /// the tab bar buttons on 26.5 and 27.2 whenever a root screen shows the bar; inside a pushed chat there is no bar).
+    /// A main tab's button: the `tab.<name>` identifier MainTabView puts on the tab, and, when the tab bar does not expose
+    /// it (the 27.2 floating bar sometimes shows its buttons by label only: 'Chats', 'Bots', …), the button of that label.
+    /// Inside a pushed chat there is no bar.
     func tabButton(_ name: String) -> XCUIElement {
-        app.tab(name)
+        let byIdentifier = app.tab(name)
+        if byIdentifier.waitForExistence(timeout: 2) { return byIdentifier }
+        let labels = ["chats": "Chats", "bots": "Bots", "scheduled": "Schedules", "settings": "Settings"]
+        return app.tabBars.buttons[labels[name] ?? name]
     }
 
     /// Taps the first button of a sheet or alert that closes it.
@@ -184,6 +188,12 @@ class AuditCase: XCTestCase {
     /// Pops pushed screens until the tab's root shows `rootIdentifier`.
     func popToRoot(_ rootIdentifier: String) {
         for _ in 0..<6 {
+            // A sheet left open by the screen before (the artifacts list) covers the chat's back button.
+            let done = app.buttons["artifacts.done"]
+            if done.exists, done.isHittable {
+                done.tap()
+                pause(0.9)
+            }
             if element(rootIdentifier).exists, element(rootIdentifier).isHittable { return }
             dragKeyboardAway()
             var back = app.buttons["BackButton"].firstMatch
