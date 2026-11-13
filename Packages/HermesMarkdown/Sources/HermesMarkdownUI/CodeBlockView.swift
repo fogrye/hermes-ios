@@ -63,7 +63,7 @@ public struct CodeBlockView: View, Equatable {
     @ViewBuilder
     private var bodyContent: some View {
         if isDiff {
-            FadingHorizontalScroll { DiffBodyView(code: code, style: style) }
+            FadingHorizontalScroll(fillsWidth: true) { DiffBodyView(code: code, style: style) }
         } else {
             FadingHorizontalScroll { codeText }
         }

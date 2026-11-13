@@ -86,7 +86,7 @@ final class ArtifactsAuditTests: AuditCase {
     }
 
     func testArtifactCodeAndDiff() throws {
-        expect("artifact-code", "artifact-patch", "artifact-patch-changes", "chat-diff-block")
+        expect("artifact-code", "artifact-patch", "artifact-patch-changes", "chat-diff-block", "chat-diff-scrolled")
         launch()
         openChat("code file")
         inBothOrientations {
@@ -106,6 +106,19 @@ final class ArtifactsAuditTests: AuditCase {
         inBothOrientations {
             jumpToEnd()
             snap("chat-diff-block")
+            // A line longer than the block: the block still scrolls sideways and the bands keep spanning it.
+            let line = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Added:'")).firstMatch
+            if line.waitForExistence(timeout: 3) {
+                let window = app.windows.firstMatch
+                let y = min(max(line.frame.midY / window.frame.height, 0.2), 0.8)
+                window.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: y))
+                    .press(
+                        forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: y)),
+                        withVelocity: .fast, thenHoldForDuration: 0.1
+                    )
+                pause(0.8)
+            }
+            snap("chat-diff-scrolled")
         }
     }
 
@@ -116,10 +129,28 @@ final class ArtifactsAuditTests: AuditCase {
         inBothOrientations {
             jumpToEnd()
             pause(2.0)
-            snap("chat-preview-card")
             let open = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Open '")).firstMatch
-            // The card is taller than what a phone on its side leaves above the composer: scroll its header into reach.
-            for _ in 0..<4 where !(open.exists && open.isHittable) { scroll(up: false, fast: false, in: element("chat.transcript")) }
+            XCTAssertTrue(open.waitForExistence(timeout: 10), "the preview card's Open button is missing")
+            let bar = app.navigationBars.firstMatch.frame
+            let transcript = element("chat.transcript")
+            // At the end the actions under the reply sit below the card; the card itself must be able to stand whole between the
+            // navigation bar and the composer, so the reader's finger brings it there: drag the content down until the Open
+            // header is just under the bar. A card taller than the room cannot (its header stays under the bar).
+            for _ in 0..<2 where open.frame.minY < bar.maxY + 6 {
+                let shift = bar.maxY + 10 - open.frame.minY
+                let from = transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
+                let to = transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2 + shift / transcript.frame.height))
+                from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.1)
+                pause(0.8)
+            }
+            snap("chat-preview-card")
+            let composer = element("composer.text").frame
+            if open.frame.minY < bar.maxY - 2 || open.frame.maxY > composer.minY {
+                defect(
+                    "the preview card's Open header is at \(Int(open.frame.minY))…\(Int(open.frame.maxY)) pt, "
+                        + "the room is \(Int(bar.maxY))…\(Int(composer.minY))"
+                )
+            }
             tap(open, "the Open button of the preview card")
             XCTAssertTrue(element("fileviewer.sheet").waitForExistence(timeout: 10), "the preview viewer did not open")
             pause(3)

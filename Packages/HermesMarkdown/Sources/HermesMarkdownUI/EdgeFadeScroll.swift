@@ -20,16 +20,31 @@ struct ScrollEdges: Equatable, Sendable {
 struct FadingHorizontalScroll<Content: View>: View {
     private let content: Content
     private let fadeWidth: CGFloat
+    private let fillsWidth: Bool
 
     @State private var edges = ScrollEdges()
 
-    init(fadeWidth: CGFloat = 28, @ViewBuilder content: () -> Content) {
+    /// `fillsWidth`: the content is at least as wide as the scroll view (a flexible content then spreads over it, e.g. the
+    /// row bands of a diff), and as wide as it needs to be when that is more.
+    init(fadeWidth: CGFloat = 28, fillsWidth: Bool = false, @ViewBuilder content: () -> Content) {
         self.fadeWidth = fadeWidth
+        self.fillsWidth = fillsWidth
         self.content = content()
     }
 
     var body: some View {
-        ScrollView(.horizontal) { content }
+        ScrollView(.horizontal) {
+            if fillsWidth {
+                // The clear strip is as wide as the scroll view and sets the stack's least width; the content (flexible) then
+                // takes the stack's width, which is the wider of the two.
+                ZStack(alignment: .topLeading) {
+                    Color.clear.frame(height: 0).containerRelativeFrame(.horizontal)
+                    content.frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else {
+                content
+            }
+        }
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
             .onScrollGeometryChange(for: ScrollEdges.self) { geometry in
                 .edges(offset: geometry.contentOffset.x, content: geometry.contentSize.width, container: geometry.containerSize.width)

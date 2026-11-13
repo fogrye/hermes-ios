@@ -2,7 +2,8 @@ import HermesMarkdown
 import SwiftUI
 
 /// A diff as lines with full-width backgrounds: green for added, red for removed, a quiet purple for headers and hunk
-/// markers. The width of every line is the widest line's, so the bands are even bars, not ragged text backgrounds.
+/// markers. The width of every line is the block's or the widest line's, whichever is more, so the bands are even bars, not
+/// ragged text backgrounds (`FadingHorizontalScroll(fillsWidth:)` gives it at least the block's width).
 struct DiffBodyView: View, Equatable {
     let code: String
     let style: MarkdownStyle
@@ -24,7 +25,7 @@ struct DiffBodyView: View, Equatable {
                     .accessibilityLabel(Self.spoken(line))
             }
         }
-        .fixedSize(horizontal: true, vertical: false)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 8)
     }
 
