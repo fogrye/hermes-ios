@@ -130,8 +130,13 @@ def _pdf(lines):
 def write_fixtures():
     os.makedirs(S, exist_ok=True)
     def put(name, data):
-        with open(os.path.join(S, name), "wb" if isinstance(data, bytes) else "w") as handle:
-            handle.write(data)
+        path = os.path.join(S, name)
+        raw = data if isinstance(data, bytes) else data.encode()
+        # A restart must not touch a file the app already delivered (it would show "Changed on the host").
+        if os.path.exists(path) and open(path, "rb").read() == raw:
+            return
+        with open(path, "wb") as handle:
+            handle.write(raw)
     put("data.csv", "name,city,amount,note\n" + "".join(
         "Person %d,City %d,%d.50,a longer note for row number %d\n" % (i, i % 7, i * 13, i) for i in range(1, 40)))
     put("pic.png", _png(320, 200, lambda x, y: ((x * 255) // 320, (y * 255) // 200, 140)))
@@ -147,7 +152,7 @@ def scenario(u):
     """keyword -> (tool steps, final text); a step is (tool name, arguments)."""
     n = next(COUNTER)
     if "clarify" in u:
-        return [("clarify", {"question": "Which colour should the landscape be?", "choices": ["Red", "Green", "Blue"]})], "Thanks, noted."
+        return [("clarify", {"questions": [{"question": "Which colour should the landscape be?", "choices": ["Red", "Green", "Blue"]}]})], "Thanks, noted."
     if "approve" in u:
         return [("terminal", {"command": "rm -rf %s/never" % S})], "Done."
     if "again" in u and "page" in u:   # writes over a file that already exists: write_file refuses it
@@ -219,7 +224,7 @@ class Handler(BaseHTTPRequestHandler):
         if steps is not None:
             self.server.last = (steps, final)
         steps, final = self.server.last
-        delay = 0.25 if "slow" in u else 0.05
+        delay = 0.6 if "slow" in u else 0.05
         step = steps[tools_done] if tools_done < len(steps) else None
         text = "" if step else final
         if not req.get("stream"):

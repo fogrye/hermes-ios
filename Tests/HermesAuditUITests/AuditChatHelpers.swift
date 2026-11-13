@@ -10,7 +10,7 @@ extension AuditCase {
         let row = app.buttons.matching(
             NSPredicate(format: "identifier BEGINSWITH 'chat.row.' AND label CONTAINS[c] %@", keyword)
         ).firstMatch
-        scrollToTop()
+        scrollToTop(rowPrefix: "chat.row.")
         var seen = Set<String>()
         for _ in 0..<24 {
             if row.exists, row.isHittable {
@@ -22,7 +22,7 @@ extension AuditCase {
             for candidate in app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'chat.row.'")).allElementsBoundByIndex {
                 seen.insert(candidate.label)
             }
-            app.swipeUp(velocity: .slow)
+            scroll(up: true, fast: false)
             pause(0.4)
         }
         XCTFail("no chat row for '\(keyword)'; saw \(seen.sorted())")

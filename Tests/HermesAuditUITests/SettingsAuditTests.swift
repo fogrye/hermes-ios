@@ -6,7 +6,7 @@ final class SettingsAuditTests: AuditCase {
     private func openSettings() {
         launch()
         openTab("settings")
-        XCTAssertTrue(element("settings.showReasoning").waitForExistence(timeout: 20), "Settings did not appear")
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 20), "Settings did not appear")
         pause(1.5)
     }
 
@@ -16,9 +16,9 @@ final class SettingsAuditTests: AuditCase {
         inBothOrientations {
             scrollToTop()
             snap("settings")
-            app.swipeUp()
+            scroll(up: true, fast: false)
             snap("settings-2")
-            app.swipeUp()
+            scroll(up: true, fast: false)
             snap("settings-3")
             scrollToEnd()
             snap("settings-bottom")
@@ -31,18 +31,17 @@ final class SettingsAuditTests: AuditCase {
         expect("agent-page", "agent-page-2", "agent-new-sheet", "agent-new-keyboard")
         openSettings()
         inBothOrientations {
-            scrollToTop()
-            let agent = app.elements(withIdentifierPrefix: "agent.row.").firstMatch
-            tap(agent, "an agent row")
+            reveal("agent.row.default")
+            tap(element("agent.row.default"), "the default agent row")
             XCTAssertTrue(element("agent.page").waitForExistence(timeout: 10), "the agent page did not open")
             pause(1.5)
             snap("agent-page")
-            app.swipeUp()
+            scroll(up: true, fast: false)
             pause(0.8)
             snap("agent-page-2")
-            popToRoot("settings.showReasoning")
+            popToNavigationRoot("Settings")
 
-            scrollToTop()
+            reveal("agents.new")
             tap(element("agents.new"), "the new agent row")
             XCTAssertTrue(element("newAgent.sheet").waitForExistence(timeout: 10), "the new agent sheet did not open")
             snap("agent-new-sheet")
@@ -66,13 +65,13 @@ final class SettingsAuditTests: AuditCase {
             tap(element("settings.workingIndicator"), "the working indicator row")
             pause(1.5)
             snap("settings-working-indicator")
-            popToRoot("settings.showReasoning")
+            popToNavigationRoot("Settings")
 
             reveal("settings.editModels")
             tap(element("settings.editModels"), "the edit models row")
             pause(2.0)
             snap("settings-edit-models")
-            popToRoot("settings.showReasoning")
+            popToNavigationRoot("Settings")
 
             reveal("settings.files")
             tap(element("settings.files"), "the files row")
@@ -96,7 +95,7 @@ final class SettingsAuditTests: AuditCase {
     /// Scrolls the Settings form until `identifier` is on screen.
     private func reveal(_ identifier: String) {
         scrollToTop()
-        for _ in 0..<8 where !(element(identifier).exists && element(identifier).isHittable) { app.swipeUp() }
+        for _ in 0..<8 where !(element(identifier).exists && element(identifier).isHittable) { scroll(up: true, fast: false) }
         pause(0.5)
     }
 }

@@ -99,7 +99,8 @@ if [ ! -e "$AUDIT_ROOT/.seeded-chats" ]; then
     seed_chat() {
         output=""
         for _ in 1 2 3; do
-            if output=$(hermes chat -Q -q "$2" --yolo 2> /dev/null); then break; fi
+            # The session id is printed on stderr.
+            if output=$(hermes chat -Q -q "$2" --yolo 2>&1); then break; fi
             output=""
             sleep 3
         done
@@ -177,12 +178,23 @@ run_tests() {
 # The result bundle must not exist already.
 "$root/scripts/clean.sh" path "$AUDIT_ROOT/logs/online-$tag.xcresult" > /dev/null 2>&1 || true
 "$root/scripts/clean.sh" path "$AUDIT_ROOT/logs/offline-$tag.xcresult" > /dev/null 2>&1 || true
-rm -f "$screens"/audit-"$tag"-*.png "$screens"/audit-"$tag"-defects.txt "$screens"/audit-"$tag"-FAILED-*.txt
+"$root/scripts/clean.sh" path "$AUDIT_ROOT/logs/only-$tag.xcresult" > /dev/null 2>&1 || true
+rm -f "$screens"/audit-"$tag"-FAILED-*.txt
+if [ -z "$only" ]; then rm -f "$screens"/audit-"$tag"-*.png "$screens"/audit-"$tag"-defects.txt; fi
 
 status=0
 if [ -n "$only" ]; then
-    # shellcheck disable=SC2046
-    run_tests only $(echo "$only" | tr ',' ' ') || status=1
+    # The offline class needs the dashboard stopped, so it runs on its own after the others.
+    online_only=$(echo "$only" | tr ',' '\n' | awk '!/^OfflineAuditTests/' | paste -sd' ' -)
+    offline_only=$(echo "$only" | tr ',' '\n' | awk '/^OfflineAuditTests/' | paste -sd' ' -)
+    # shellcheck disable=SC2086
+    if [ -n "$online_only" ]; then run_tests only $online_only || status=1; fi
+    if [ -n "$offline_only" ]; then
+        "$stack" dash-stop
+        # shellcheck disable=SC2086
+        run_tests offline $offline_only || status=1
+        "$stack" dash-start
+    fi
 else
     # shellcheck disable=SC2086
     run_tests online $online || status=1

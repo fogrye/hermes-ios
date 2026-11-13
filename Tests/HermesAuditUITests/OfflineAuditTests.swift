@@ -16,10 +16,10 @@ final class OfflineAuditTests: AuditCase {
         inBothOrientations {
             popToRoot("chats.list")
             openTab("chats")
-            scrollToTop()
+            scrollToTop(rowPrefix: "chat.row.")
             // A pull to refresh asks the dashboard again: the failure shows as a toast.
             let list = element("chats.list")
-            list.swipeDown(velocity: .slow)
+            scroll(up: false, fast: false, in: list)
             pause(1.2)
             snap("offline-chats-toast", settle: 0.2)
             pause(4)

@@ -147,11 +147,10 @@ class AuditCase: XCTestCase {
         pause(1.2)
     }
 
-    /// A main tab's button, found by its label: the `tab.*` identifiers do not reach the accessibility tree of the tab bar
-    /// buttons on the iOS 26.5 and 27.2 simulators this audit runs on.
+    /// A main tab's button (`tab.<name>`, the identifiers MainTabView puts on the tabs: they are in the accessibility tree of
+    /// the tab bar buttons on 26.5 and 27.2 whenever a root screen shows the bar; inside a pushed chat there is no bar).
     func tabButton(_ name: String) -> XCUIElement {
-        let labels = ["chats": "Chats", "bots": "Bots", "scheduled": "Schedules", "settings": "Settings"]
-        return app.tabBars.buttons[labels[name] ?? name].firstMatch
+        app.tab(name)
     }
 
     /// Taps the first button of a sheet or alert that closes it.
@@ -176,11 +175,32 @@ class AuditCase: XCTestCase {
         pause(0.7)
     }
 
+    /// Leaves the chat list's search (the field's Close button: the system labels it "Close" now, "Cancel" before).
+    func closeSearch() {
+        for label in ["Close", "Cancel"] where tapIfPresent(app.navigationBars.buttons[label].firstMatch, timeout: 1.5) { break }
+        pause(0.8)
+    }
+
     /// Pops pushed screens until the tab's root shows `rootIdentifier`.
     func popToRoot(_ rootIdentifier: String) {
         for _ in 0..<6 {
             if element(rootIdentifier).exists, element(rootIdentifier).isHittable { return }
-            let back = app.navigationBars.buttons.element(boundBy: 0)
+            dragKeyboardAway()
+            var back = app.buttons["BackButton"].firstMatch
+            if !back.exists { back = app.navigationBars.buttons.element(boundBy: 0) }
+            guard back.exists, back.isHittable else { return }
+            back.tap()
+            pause(0.9)
+        }
+    }
+
+    /// Pops pushed screens until the navigation bar of the tab's root (its title) shows with the tab bar.
+    func popToNavigationRoot(_ title: String) {
+        for _ in 0..<6 {
+            if app.navigationBars[title].exists, app.tabBars.firstMatch.exists, app.tabBars.firstMatch.isHittable { return }
+            dragKeyboardAway()
+            var back = app.buttons["BackButton"].firstMatch
+            if !back.exists { back = app.navigationBars.buttons.element(boundBy: 0) }
             guard back.exists, back.isHittable else { return }
             back.tap()
             pause(0.9)
@@ -212,21 +232,44 @@ class AuditCase: XCTestCase {
         pause(0.8)
     }
 
-    /// Swipes the screen up until nothing moves any more (the end of a list).
-    func scrollToEnd(maxSwipes: Int = 24) {
-        var last = Data()
+    /// One drag of the reader's finger across the window (a coordinate drag: `swipeUp()` did not scroll in landscape on the
+    /// 27.2 simulator). `up` moves the content up (towards the end of a list).
+    func scroll(up: Bool, fast: Bool = true, in target: XCUIElement? = nil) {
+        let area = target ?? app.windows.firstMatch
+        let from = area.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: up ? 0.75 : 0.25))
+        let to = area.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: up ? 0.25 : 0.75))
+        from.press(forDuration: 0.05, thenDragTo: to, withVelocity: fast ? .fast : .slow, thenHoldForDuration: 0.1)
+        pause(0.5)
+    }
+
+    /// Scrolls until the rows with `rowPrefix` stop moving (the end of a list). Without a prefix: until the window's picture
+    /// stops changing.
+    func scrollToEnd(rowPrefix: String? = nil, maxSwipes: Int = 16) {
+        var last = ""
         for _ in 0..<maxSwipes {
-            app.swipeUp(velocity: .fast)
-            pause(0.6)
-            let now = app.windows.firstMatch.screenshot().pngRepresentation
+            scroll(up: true)
+            let now = scrollSignature(rowPrefix)
             if now == last { return }
             last = now
         }
     }
 
-    func scrollToTop(maxSwipes: Int = 24) {
-        for _ in 0..<maxSwipes { app.swipeDown(velocity: .fast) }
-        pause(0.5)
+    func scrollToTop(rowPrefix: String? = nil, maxSwipes: Int = 16) {
+        var last = ""
+        for _ in 0..<maxSwipes {
+            scroll(up: false)
+            let now = scrollSignature(rowPrefix)
+            if now == last { return }
+            last = now
+        }
+    }
+
+    private func scrollSignature(_ rowPrefix: String?) -> String {
+        guard let rowPrefix else { return String(app.windows.firstMatch.screenshot().pngRepresentation.hashValue) }
+        return app.elements(withIdentifierPrefix: rowPrefix).allElementsBoundByIndex
+            .filter { $0.exists }
+            .map { "\($0.identifier)@\(Int($0.frame.minY))" }
+            .joined(separator: ",")
     }
 
     // MARK: Findings
@@ -247,7 +290,9 @@ class AuditCase: XCTestCase {
 
     /// After a scroll to the end: the last row must clear the floating tab bar.
     func checkClearsTabBar(rowPrefix: String, _ what: String) {
-        let rows = app.elements(withIdentifierPrefix: rowPrefix).allElementsBoundByIndex.filter { $0.exists && !$0.frame.isEmpty }
+        let screenHeight = app.windows.firstMatch.frame.height
+        let rows = app.elements(withIdentifierPrefix: rowPrefix).allElementsBoundByIndex
+            .filter { $0.exists && !$0.frame.isEmpty && $0.frame.minY < screenHeight }
         let bar = app.tabBars.firstMatch
         guard let last = rows.max(by: { $0.frame.maxY < $1.frame.maxY }), bar.exists else {
             return defect("\(what): no row or no tab bar to compare")

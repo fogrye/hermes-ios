@@ -11,10 +11,10 @@ final class ChatAuditTests: AuditCase {
         inBothOrientations {
             jumpToEnd()
             snap("chat-long-end")
-            transcript.swipeDown(velocity: .fast)
+            scroll(up: false, in: transcript)
             pause(1.0)
             snap("chat-long-scrolled")
-            for _ in 0..<4 { transcript.swipeDown(velocity: .fast) }
+            for _ in 0..<4 { scroll(up: false, in: transcript) }
             pause(1.0)
             snap("chat-long-top")
         }
@@ -25,7 +25,12 @@ final class ChatAuditTests: AuditCase {
         launch()
         openChat("long answer")
         inBothOrientations {
-            chatMenu("context")
+            // The toolbar's gauge opens the sheet; the menu lists "Context Usage" only while there is no gauge.
+            if element("chat.context").waitForExistence(timeout: 4) {
+                tap(element("chat.context"), "the context gauge")
+            } else {
+                chatMenu("context")
+            }
             XCTAssertTrue(element("context.sheet").waitForExistence(timeout: 8), "the context sheet did not open")
             snap("chat-context-sheet")
             closeSheet()
@@ -113,6 +118,11 @@ final class ChatAuditTests: AuditCase {
             composer.typeText("a draft while queued")
             dragKeyboardAway()
             snap("approval-queue")
+            // The draft must not carry over: the caret goes to the end of the text, then everything is deleted.
+            composer.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+            pause(0.6)
+            composer.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 40))
+            dragKeyboardAway()
         }
         tapIfPresent(app.buttons["approval.deny"], timeout: 5)
         waitForReply(timeout: 90)

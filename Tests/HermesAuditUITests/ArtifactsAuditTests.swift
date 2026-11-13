@@ -6,7 +6,7 @@ import XCTest
 final class ArtifactsAuditTests: AuditCase {
     /// The picture of the image chat (its thumbnail).
     private func chatPicture() -> XCUIElement {
-        app.images.matching(NSPredicate(format: "identifier BEGINSWITH 'chat.image' OR label CONTAINS[c] 'pic.png'")).firstMatch
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Image attachment'")).firstMatch
     }
 
     /// Opens the artifacts sheet of the open chat and its first row; `shotName` is the shot of the detail page.
@@ -30,12 +30,14 @@ final class ArtifactsAuditTests: AuditCase {
             jumpToEnd()
             snap("chat-csv")
             openFirstArtifact(list: "artifacts-list", detail: "artifact-csv")
-            let cell = element("artifacts.detail.table.cell")
-            if tapIfPresent(cell, timeout: 3) {
+            // A table cell's text opens its detail (long values are read there).
+            let cell = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'longer note for row number 3'")).firstMatch
+            if tapIfPresent(cell, timeout: 3), element("artifacts.detail.table.cell").waitForExistence(timeout: 3) {
                 pause(1.0)
                 snap("artifact-csv-cell")
                 closeSheet()
             } else {
+                defect("no cell detail opened from a table cell tap; the cell shot repeats the table")
                 snap("artifact-csv-cell")
             }
             closeSheet()
@@ -115,13 +117,14 @@ final class ArtifactsAuditTests: AuditCase {
             jumpToEnd()
             pause(2.0)
             snap("chat-preview-card")
-            let card = element("chat.preview.page")
-            let open = app.buttons["Open"].firstMatch
-            if !tapIfPresent(open, timeout: 3) { tapIfPresent(card, timeout: 2) }
-            XCTAssertTrue(element("canvas.viewer").waitForExistence(timeout: 10), "the preview viewer did not open")
+            let open = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Open '")).firstMatch
+            // The card is taller than what a phone on its side leaves above the composer: scroll its header into reach.
+            for _ in 0..<4 where !(open.exists && open.isHittable) { scroll(up: false, fast: false, in: element("chat.transcript")) }
+            tap(open, "the Open button of the preview card")
+            XCTAssertTrue(element("fileviewer.sheet").waitForExistence(timeout: 10), "the preview viewer did not open")
             pause(3)
             snap("preview-viewer")
-            if !tapIfPresent(element("canvas.done"), timeout: 2) { closeSheet() }
+            if !tapIfPresent(element("fileviewer.done"), timeout: 2) { closeSheet() }
             pause(0.8)
         }
     }
@@ -153,11 +156,14 @@ final class ArtifactsAuditTests: AuditCase {
         inBothOrientations {
             jumpToEnd()
             snap("chat-link")
-            let link = app.links.firstMatch
-            if tapIfPresent(link, timeout: 3) {
+            // The link is inline in the reply's text: tap on "the docs" (after "See ").
+            let reply = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'See the docs'")).firstMatch
+            if reply.waitForExistence(timeout: 3) {
+                reply.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 64, dy: 0)).tap()
                 pause(3.5)
                 snap("in-app-browser")
-                closeSheet()
+                let done = app.buttons.matching(NSPredicate(format: "identifier == 'Close' AND label == 'Done'")).firstMatch
+                if !tapIfPresent(done, timeout: 2) { closeSheet() }
             } else {
                 defect("no link found in the link chat; the in-app browser shot repeats the chat")
                 snap("in-app-browser")
@@ -179,7 +185,11 @@ final class ArtifactsAuditTests: AuditCase {
             let picture = chatPicture()
             XCTAssertTrue(picture.waitForExistence(timeout: 8), "no picture in the image chat")
             picture.press(forDuration: 1.2)
-            tap(app.buttons["chat.image.copy"].firstMatch, "the Copy item", timeout: 5)
+            let menuCopy = app.buttons.matching(
+                NSPredicate(format: "label == 'Copy' AND NOT identifier BEGINSWITH 'chat.turn'")
+            ).firstMatch
+            let copy = element("chat.image.copy").waitForExistence(timeout: 3) ? element("chat.image.copy") : menuCopy
+            tap(copy, "the Copy item", timeout: 5)
             XCTAssertTrue(element("toast").waitForExistence(timeout: 4), "no toast after Copy")
             snap("toast-copied", settle: 0.2)
             pause(4)
