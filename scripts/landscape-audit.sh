@@ -1,0 +1,218 @@
+#!/bin/sh
+# The landscape screenshot audit: every screen of the app in portrait and landscape (left), against an isolated dashboard
+# with a no-credentials mock provider and deterministic seed data. UI tests: Tests/HermesAuditUITests (their own target and
+# scheme, never part of `scripts/test.sh app` or `ui`).
+#
+#   scripts/landscape-audit.sh <simulator-udid-or-name> <light|dark> [options]
+#
+#     --only Class[/testName][,…]   run only these (classes: ListsAuditTests, ChatAuditTests, ArtifactsAuditTests,
+#                                   SettingsAuditTests, WorkspaceAuditTests, OfflineAuditTests); implies no contact sheet
+#                                   unless --sheet
+#     --skip-offline                leave out the offline set (the dashboard stays up)
+#     --sheet                       build the contact sheet even with --only
+#
+# Output (AUDIT_SCREENS, default /tmp/hermes-ios/screens):
+#     audit-<device>-<ios>-<appearance>-<screen>-<portrait|landscape>.png   (landscape shots are turned upright with sips)
+#     audit-<device>-<ios>-<appearance>-contact-<n>.png                     (portrait | landscape pairs, 10 screens a page)
+#     audit-<device>-<ios>-<appearance>-defects.txt                         (findings about the app, if any)
+#
+# The appearance is set with `simctl ui appearance` before the app launches (every test launches the app anew). The offline
+# set stops the dashboard (only the one this script started) and opens the app signed in from its caches.
+#
+# Environment: AUDIT_ROOT (/tmp/hermes-ios/audit: isolated HERMES_HOME, scratch, logs), AUDIT_SCREENS, AUDIT_DERIVED
+# (<repo>/.build/DD-Audit), AUDIT_DASH_PORT (18971), AUDIT_MOCK_PORT (18972), AUDIT_DEVICE (label for the file names; default
+# the simulator's name). The simulator is booted if needed and shut down again only if this script booted it. Never run two
+# audits on one simulator, and never one beside another xcodebuild run on it (AGENTS.md).
+set -eu
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+export AUDIT_ROOT=${AUDIT_ROOT:-/tmp/hermes-ios/audit}
+export AUDIT_DASH_PORT=${AUDIT_DASH_PORT:-18971}
+export AUDIT_MOCK_PORT=${AUDIT_MOCK_PORT:-18972}
+screens=${AUDIT_SCREENS:-/tmp/hermes-ios/screens}
+derived=${AUDIT_DERIVED:-"$root/.build/DD-Audit"}
+stack="$root/scripts/mock/audit-stack.sh"
+
+usage() {
+    sed -n '2,/^set -eu/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//' >&2
+    exit 2
+}
+
+[ $# -ge 2 ] || usage
+target=$1
+appearance=$2
+shift 2
+case "$appearance" in light | dark) ;; *) usage ;; esac
+only=""
+offline=1
+sheet=1
+while [ $# -gt 0 ]; do
+    case "$1" in
+    --only) only=${2:?--only needs a value}; sheet=0; shift 2 ;;
+    --skip-offline) offline=0; shift ;;
+    --sheet) sheet=1; shift ;;
+    *) usage ;;
+    esac
+done
+
+# MARK: Simulator
+
+udid=$(xcrun simctl list devices | awk -v t="$target" '
+    function id(s,    n, f, i) { n = split(s, f, /[ ()]+/); for (i = 1; i <= n; i++) if (length(f[i]) == 36 && f[i] ~ /^[0-9A-F-]+$/) return f[i] }
+    index($0, "(" t ")") || index($0, "    " t " (") == 1 { print id($0); exit }')
+[ -n "$udid" ] || { echo "no simulator matches '$target'" >&2; exit 1; }
+info=$(xcrun simctl list devices | awk -v u="$udid" '/^-- / { ios = $3 } index($0, u) { sub(/^ +/, ""); sub(/ \(.*/, ""); print $0 "|" ios; exit }')
+device=${AUDIT_DEVICE:-$(printf '%s' "${info%|*}" | tr -d ' ')}
+ios=${info#*|}
+tag="$device-$ios-$appearance"
+echo "==> audit $tag on $udid"
+
+state=$(xcrun simctl list devices | awk -v u="$udid" 'index($0, u) { print ($0 ~ /Booted/) ? "Booted" : "Shutdown" }')
+booted_here=0
+if [ "$state" != Booted ]; then
+    xcrun simctl boot "$udid"
+    booted_here=1
+fi
+xcrun simctl bootstatus "$udid" -b > /dev/null 2>&1
+
+cleanup() {
+    "$stack" stop > /dev/null 2>&1 || true
+    if [ "$booted_here" = 1 ]; then xcrun simctl shutdown "$udid" > /dev/null 2>&1 || true; fi
+}
+trap cleanup EXIT INT TERM
+
+xcrun simctl ui "$udid" appearance "$appearance"
+# The swipe-typing introduction would cover the keyboard the first time it shows.
+xcrun simctl spawn "$udid" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true || true
+
+# MARK: Servers and data
+
+mkdir -p "$screens" "$AUDIT_ROOT"
+started=$(date +%s)
+"$stack" start
+scratch="$AUDIT_ROOT/scratch"
+if [ ! -e "$AUDIT_ROOT/.seeded-chats" ]; then
+    echo "==> seeding chats and files"
+    export HERMES_HOME="$AUDIT_ROOT/home"
+    # Each chat gets a title (an untitled one is listed by its reply, which no test can look for). Oldest first: the list
+    # shows the newest on top. "never opened" is for the offline screens and no test opens it online.
+    seed_chat() {
+        output=""
+        for _ in 1 2 3; do
+            if output=$(hermes chat -Q -q "$2" --yolo 2> /dev/null); then break; fi
+            output=""
+            sleep 3
+        done
+        [ -n "$output" ] || { echo "seed '$2' failed" >&2; return 0; }
+        id=$(printf '%s\n' "$output" | sed -n 's/^session_id: //p')
+        if [ -z "$id" ] || ! hermes sessions rename "$id" "$1" > /dev/null 2>&1; then echo "title '$1' failed" >&2; fi
+        if [ "${3:-}" = pin ]; then hermes sessions pin "$id" > /dev/null 2>&1 || echo "pin '$1' failed" >&2; fi
+    }
+    seed_chat "Audit never opened" "never opened please"
+    seed_chat "Audit short hello" "short hello" pin
+    seed_chat "Audit link" "link please"
+    seed_chat "Audit preview card" "page please"
+    seed_chat "Audit diff" "diff please"
+    seed_chat "Audit patch" "patch please"
+    seed_chat "Audit code file" "code please"
+    seed_chat "Audit pdf" "pdf please"
+    seed_chat "Audit gif" "gif please"
+    seed_chat "Audit image" "image please"
+    seed_chat "Audit csv table" "csv please"
+    seed_chat "Audit tool call" "tool please"
+    seed_chat "Audit huge answer" "huge answer please"
+    seed_chat "Audit long answer" "long answer please"
+    mkdir -p "$scratch/project/src"
+    printf '# Audit project\n\nA small project for the screenshot audit.\n' > "$scratch/project/README.md"
+    printf 'def main():\n    print("hello")\n' > "$scratch/project/src/main.py"
+    printf 'notes about the project\n' > "$scratch/project/notes.txt"
+    cp "$scratch/data.csv" "$scratch/project/data.csv"
+    cp "$scratch/pic.png" "$scratch/project/pic.png"
+    hermes project create "Audit project" "$scratch/project" --description "A small project for the screenshot audit" \
+        --use > /dev/null 2>&1 || echo "seed project failed" >&2
+    touch "$AUDIT_ROOT/.seeded-chats"
+fi
+if [ ! -e "$AUDIT_ROOT/.seeded-run" ]; then
+    # A schedule that has run once (the run shows on its page).
+    token=$("$stack" token)
+    job=$(curl -s -H "Authorization: Bearer $token" "http://127.0.0.1:$AUDIT_DASH_PORT/api/cron/jobs" \
+        | sed -n 's/.*"id":"\([0-9a-f]*\)","name":"Audit daily summary".*/\1/p')
+    if [ -n "$job" ]; then
+        curl -s -o /dev/null -X POST -H "Authorization: Bearer $token" "http://127.0.0.1:$AUDIT_DASH_PORT/api/cron/jobs/$job/trigger"
+        sleep 20
+        touch "$AUDIT_ROOT/.seeded-run"
+    fi
+fi
+
+# MARK: Build
+
+cd "$root"
+xcodegen generate --quiet
+mkdir -p "$AUDIT_ROOT/logs"
+echo "==> building the UI tests"
+xcodebuild build-for-testing -project Hermes.xcodeproj -scheme HermesAuditUITests -destination "id=$udid" \
+    -derivedDataPath "$derived" > "$AUDIT_ROOT/logs/build-$tag.log" 2>&1 || { echo "build failed: $AUDIT_ROOT/logs/build-$tag.log" >&2; exit 1; }
+
+# MARK: Run
+
+online="ListsAuditTests ChatAuditTests ArtifactsAuditTests SettingsAuditTests WorkspaceAuditTests"
+run_tests() {
+    name=$1
+    shift
+    selection=""
+    for item in "$@"; do selection="$selection -only-testing:HermesAuditUITests/$item"; done
+    code=0
+    # shellcheck disable=SC2086
+    TEST_RUNNER_HERMES_AUDIT_SERVER="http://127.0.0.1:$AUDIT_DASH_PORT" \
+    TEST_RUNNER_HERMES_AUDIT_TOKEN=$("$stack" token) \
+    TEST_RUNNER_HERMES_AUDIT_TAG="$tag" \
+    TEST_RUNNER_HERMES_AUDIT_SCREENS="$screens" \
+        xcodebuild test-without-building -project Hermes.xcodeproj -scheme HermesAuditUITests -destination "id=$udid" \
+        -derivedDataPath "$derived" -retry-tests-on-failure -test-iterations 3 $selection \
+        -resultBundlePath "$AUDIT_ROOT/logs/$name-$tag.xcresult" > "$AUDIT_ROOT/logs/$name-$tag.log" 2>&1 || code=$?
+    echo "==> $name: exit $code ($AUDIT_ROOT/logs/$name-$tag.log)"
+    return $code
+}
+
+# The result bundle must not exist already.
+"$root/scripts/clean.sh" path "$AUDIT_ROOT/logs/online-$tag.xcresult" > /dev/null 2>&1 || true
+"$root/scripts/clean.sh" path "$AUDIT_ROOT/logs/offline-$tag.xcresult" > /dev/null 2>&1 || true
+rm -f "$screens"/audit-"$tag"-*.png "$screens"/audit-"$tag"-defects.txt "$screens"/audit-"$tag"-FAILED-*.txt
+
+status=0
+if [ -n "$only" ]; then
+    # shellcheck disable=SC2046
+    run_tests only $(echo "$only" | tr ',' ' ') || status=1
+else
+    # shellcheck disable=SC2086
+    run_tests online $online || status=1
+    if [ "$offline" = 1 ]; then
+        "$stack" dash-stop
+        run_tests offline OfflineAuditTests || status=1
+        "$stack" dash-start
+    fi
+fi
+
+# MARK: Turn landscape upright, contact sheets
+
+for file in "$screens"/audit-"$tag"-*-landscape.png; do
+    [ -e "$file" ] || continue
+    width=$(sips -g pixelWidth "$file" | awk '/pixelWidth/ { print $2 }')
+    height=$(sips -g pixelHeight "$file" | awk '/pixelHeight/ { print $2 }')
+    # The device's buffer is portrait: the phone turned left, so the picture turns a quarter turn the other way.
+    if [ "$height" -gt "$width" ]; then sips -r 270 "$file" > /dev/null; fi
+done
+if [ "$sheet" = 1 ]; then
+    python3 "$root/scripts/landscape-contact-sheet.py" "$screens" "audit-$tag" || echo "contact sheet failed" >&2
+fi
+
+shots=$(find "$screens" -name "audit-$tag-*.png" ! -name "audit-$tag-contact-*" | wc -l | tr -d ' ')
+echo "==> $shots screenshots, $(( $(date +%s) - started )) s, appearance $appearance, $tag"
+if [ -s "$screens/audit-$tag-defects.txt" ]; then
+    echo "==> findings about the app:"
+    sed 's/^/    /' "$screens/audit-$tag-defects.txt"
+fi
+if [ "$status" != 0 ]; then
+    echo "==> HARNESS FAILURES (after retries): see $AUDIT_ROOT/logs" >&2
+fi
+exit "$status"

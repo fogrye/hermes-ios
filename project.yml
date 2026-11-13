@@ -220,6 +220,23 @@ targets:
     dependencies:
       - target: Hermes
 
+  # The landscape screenshot audit (scripts/landscape-audit.sh): every screen in portrait and landscape against an isolated
+  # dashboard. Its own target and scheme so neither HermesTests nor the live UI flows (HermesUITests) ever run it.
+  HermesAuditUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: Tests/HermesAuditUITests
+        type: group
+      - path: Tests/HermesUITests/Support/UITestSupport.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: xyz.kuvshynov.hermes.audituitests
+        GENERATE_INFOPLIST_FILE: "YES"
+        TARGETED_DEVICE_FAMILY: "1"
+    dependencies:
+      - target: Hermes
+
 schemes:
   Hermes:
     build:
@@ -249,3 +266,15 @@ schemes:
         "-AppleLanguages (en)": true
       targets:
         - name: HermesUITests
+  HermesAuditUITests:
+    build:
+      targets:
+        Hermes: all
+        HermesAuditUITests: [test]
+    test:
+      config: Debug
+      commandLineArguments:
+        "-AppleLocale en_US": true
+        "-AppleLanguages (en)": true
+      targets:
+        - name: HermesAuditUITests

@@ -89,6 +89,17 @@ final class AppModel {
             return
         }
         guard let account = stored else {
+            #if DEBUG
+            if let token = options.sessionToken, let server = options.prefilledServer,
+               let address = try? ServerAddress.parse(server) {
+                do {
+                    await completeSignIn(try await auth.signInWithSessionToken(server: address, token: token))
+                    return
+                } catch {
+                    AppLog.auth.error("the UI test token sign-in failed: \(String(describing: error), privacy: .public)")
+                }
+            }
+            #endif
             onSignedOut()
             phase = .signedOut(makeLoginModel(initialURL: options.prefilledServer ?? "", notice: nil))
             return

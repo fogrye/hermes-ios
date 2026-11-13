@@ -1,0 +1,188 @@
+import XCTest
+
+/// A long reply, the chat's sheets and menus, the composer with its lists, tool rows.
+@MainActor
+final class ChatAuditTests: AuditCase {
+    func testChatLong() throws {
+        expect("chat-long-end", "chat-long-scrolled", "chat-long-top")
+        launch()
+        openChat("long answer")
+        let transcript = element("chat.transcript")
+        inBothOrientations {
+            jumpToEnd()
+            snap("chat-long-end")
+            transcript.swipeDown(velocity: .fast)
+            pause(1.0)
+            snap("chat-long-scrolled")
+            for _ in 0..<4 { transcript.swipeDown(velocity: .fast) }
+            pause(1.0)
+            snap("chat-long-top")
+        }
+    }
+
+    func testChatSheets() throws {
+        expect("chat-context-sheet", "chat-menu", "chat-model-picker", "chat-reasoning-menu")
+        launch()
+        openChat("long answer")
+        inBothOrientations {
+            chatMenu("context")
+            XCTAssertTrue(element("context.sheet").waitForExistence(timeout: 8), "the context sheet did not open")
+            snap("chat-context-sheet")
+            closeSheet()
+
+            tap(element("chat.menu"), "the chat options button")
+            snap("chat-menu")
+            tapAway()
+
+            tap(element("composer.model"), "the model pill")
+            XCTAssertTrue(element("model.picker").waitForExistence(timeout: 8), "the model picker did not open")
+            snap("chat-model-picker")
+            closeSheet()
+
+            tap(element("composer.reasoning"), "the reasoning pill")
+            snap("chat-reasoning-menu")
+            tapAway()
+        }
+    }
+
+    func testComposer() throws {
+        expect("composer-keyboard", "composer-seven-lines", "composer-slash", "composer-at", "composer-keyboard-dragged")
+        launch()
+        openChat("long answer")
+        let composer = element("composer.text")
+        inBothOrientations {
+            composer.tap()
+            pause(1.2)
+            snap("composer-keyboard")
+            composer.typeText("one\ntwo\nthree\nfour\nfive\nsix\nseven")
+            pause(0.8)
+            snap("composer-seven-lines")
+            if isLandscape, composer.frame.height > 90 {
+                defect("the composer field is \(Int(composer.frame.height)) pt tall with seven lines in landscape (two lines is about 56)")
+            }
+            composer.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 40))
+            composer.typeText("/")
+            pause(1.5)
+            snap("composer-slash")
+            assertAboveKeyboard(composer, "the composer field with the slash list")
+            composer.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 2))
+            composer.typeText("@")
+            pause(1.5)
+            snap("composer-at")
+            assertAboveKeyboard(composer, "the composer field with the @ list")
+            composer.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 2))
+            dragKeyboardAway()
+            snap("composer-keyboard-dragged")
+            if app.keyboards.firstMatch.exists { defect("the keyboard did not go with the drag") }
+        }
+    }
+
+    func testToolRows() throws {
+        expect("chat-tool-row", "chat-tool-expanded", "chat-patch-tools")
+        launch()
+        openChat("tool call")
+        inBothOrientations {
+            jumpToEnd()
+            snap("chat-tool-row")
+            tapIfPresent(element("chat.tool"))
+            snap("chat-tool-expanded")
+        }
+        openChat("Audit patch")
+        inBothOrientations {
+            jumpToEnd()
+            snap("chat-patch-tools")
+        }
+    }
+
+    func testApproval() throws {
+        expect("approval-card", "approval-composer-keyboard", "approval-queue")
+        launch()
+        startNewChat()
+        send("approve please")
+        XCTAssertTrue(element("chat.approval").waitForExistence(timeout: 60), "the approval card did not appear")
+        let composer = element("composer.text")
+        inBothOrientations {
+            dragKeyboardAway()
+            pause(0.6)
+            snap("approval-card")
+            composer.tap()
+            pause(1.0)
+            composer.typeText(isLandscape ? "queued beta" : "queued alpha")
+            snap("approval-composer-keyboard")
+            tapIfPresent(app.buttons["composer.addToQueue"], timeout: 2)
+            composer.typeText("a draft while queued")
+            dragKeyboardAway()
+            snap("approval-queue")
+        }
+        tapIfPresent(app.buttons["approval.deny"], timeout: 5)
+        waitForReply(timeout: 90)
+    }
+
+    func testClarify() throws {
+        expect("clarify-card", "clarify-keyboard")
+        launch()
+        startNewChat()
+        send("clarify please")
+        XCTAssertTrue(element("chat.clarify").waitForExistence(timeout: 60), "the clarify card did not appear")
+        inBothOrientations {
+            dragKeyboardAway()
+            pause(0.6)
+            snap("clarify-card")
+            let field = element("chat.clarify").textFields.firstMatch
+            if field.exists {
+                field.tap()
+                pause(1.2)
+                assertAboveKeyboard(field, "the clarify field")
+            }
+            snap("clarify-keyboard")
+            dragKeyboardAway()
+        }
+    }
+
+    func testBusy() throws {
+        expect("busy-streaming-keyboard", "busy-streaming", "busy-steered-keyboard", "busy-queue-keyboard", "busy-queue-popover")
+        launch()
+        inBothOrientations {
+            startNewChat()
+            send("slow long answer please")
+            let status = element("chat.status")
+            let reply = element("chat.message.assistant")
+            XCTAssertTrue(status.waitForExistence(timeout: 30) || reply.waitForExistence(timeout: 30), "the turn did not start")
+            pause(3)
+            snap("busy-streaming-keyboard")
+            dragKeyboardAway()
+            snap("busy-streaming")
+            let composer = element("composer.text")
+            composer.tap()
+            pause(0.8)
+            composer.typeText("steer it now")
+            app.buttons["composer.send"].tap()
+            pause(1.5)
+            snap("busy-steered-keyboard")
+            composer.typeText("queue this one")
+            tap(app.buttons["composer.addToQueue"], "the add to queue button", timeout: 5)
+            pause(1.0)
+            snap("busy-queue-keyboard")
+            if tapIfPresent(element("composer.queue.badge"), timeout: 2) {
+                pause(0.8)
+                snap("busy-queue-popover")
+                tapAway()
+            } else {
+                snap("busy-queue-popover")
+            }
+            tapIfPresent(app.buttons["composer.stop"], timeout: 2)
+            pause(2)
+        }
+    }
+
+    /// The element is wholly above the keyboard (the field the reader types in must not be covered).
+    func assertAboveKeyboard(_ element: XCUIElement, _ what: String) {
+        let keyboard = app.keyboards.firstMatch
+        guard keyboard.waitForExistence(timeout: 3), element.exists else {
+            return defect("\(what): no keyboard or no field")
+        }
+        if element.frame.maxY > keyboard.frame.minY + 0.5 {
+            defect("\(what) is covered by the keyboard: field \(element.frame) keyboard \(keyboard.frame)")
+        }
+    }
+}

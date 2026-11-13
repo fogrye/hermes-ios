@@ -1,0 +1,67 @@
+import XCTest
+
+/// Opening, starting and driving chats for the audit.
+extension AuditCase {
+    /// Opens the seeded chat whose row mentions `keyword` (the prompt it was seeded with).
+    func openChat(_ keyword: String) {
+        popToRoot("chats.list")
+        if !element("chats.list").exists { openTab("chats") }
+        XCTAssertTrue(element("chats.list").waitForExistence(timeout: 20), "the chat list is missing")
+        let row = app.buttons.matching(
+            NSPredicate(format: "identifier BEGINSWITH 'chat.row.' AND label CONTAINS[c] %@", keyword)
+        ).firstMatch
+        scrollToTop()
+        var seen = Set<String>()
+        for _ in 0..<24 {
+            if row.exists, row.isHittable {
+                row.tap()
+                XCTAssertTrue(element("chat.transcript").waitForExistence(timeout: 15), "the chat '\(keyword)' did not open")
+                pause(2.0)
+                return
+            }
+            for candidate in app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'chat.row.'")).allElementsBoundByIndex {
+                seen.insert(candidate.label)
+            }
+            app.swipeUp(velocity: .slow)
+            pause(0.4)
+        }
+        XCTFail("no chat row for '\(keyword)'; saw \(seen.sorted())")
+    }
+
+    /// Starts an empty chat from the Chats list and waits for its composer.
+    func startNewChat() {
+        popToRoot("chats.list")
+        if !element("chats.list").exists { openTab("chats") }
+        tap(element("chats.new"), "the new chat button")
+        XCTAssertTrue(element("composer.text").waitForExistence(timeout: 10), "the composer did not appear")
+        pause(1.0)
+    }
+
+    /// Types `text` in the composer and taps Send.
+    func send(_ text: String) {
+        type(text, into: element("composer.text"), "the composer")
+        let button = app.buttons["composer.send"]
+        XCTAssertTrue(button.waitForExistence(timeout: 5), "the send button is missing")
+        button.tap()
+        pause(0.8)
+    }
+
+    /// Waits until the reply is complete (the turn's action row shows).
+    func waitForReply(timeout: TimeInterval = 60) {
+        XCTAssertTrue(element("chat.turn.actions").waitForExistence(timeout: timeout), "the reply did not finish")
+        pause(0.8)
+    }
+
+    /// Opens a chat header menu entry (`chat.menu.<name>`).
+    func chatMenu(_ entry: String) {
+        tap(element("chat.menu"), "the chat options button")
+        tap(app.buttons["chat.menu.\(entry)"].firstMatch, "the \(entry) menu entry", timeout: 5)
+        pause(1.0)
+    }
+
+    /// Back to the transcript's end (the arrow shows when the reader is away from it).
+    func jumpToEnd() {
+        tapIfPresent(element("chat.scrollToBottom"), timeout: 1.5)
+        pause(0.6)
+    }
+}

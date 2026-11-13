@@ -1,0 +1,142 @@
+#!/bin/sh
+# The isolated dashboard + mock provider the screenshot audit (scripts/landscape-audit.sh) runs against. Nothing here
+# touches ~/.hermes: HERMES_HOME is a throwaway folder under /tmp/hermes-ios, the provider is a local mock with no
+# credentials, profiles are created with --no-alias.
+#
+#   scripts/mock/audit-stack.sh start        # mock provider + dashboard (idempotent), seeds profiles and schedules once
+#   scripts/mock/audit-stack.sh dash-stop    # stop only the dashboard (the offline screens)
+#   scripts/mock/audit-stack.sh dash-start   # start it again
+#   scripts/mock/audit-stack.sh stop         # stop both
+#   scripts/mock/audit-stack.sh status       # prints "up" or "down" per server
+#
+# Environment: AUDIT_ROOT (default /tmp/hermes-ios/audit), AUDIT_DASH_PORT (18971), AUDIT_MOCK_PORT (18972).
+# Only processes started here (their PIDs are in AUDIT_ROOT) are ever stopped.
+set -eu
+
+here=$(cd "$(dirname "$0")" && pwd)
+root=${AUDIT_ROOT:-/tmp/hermes-ios/audit}
+dash_port=${AUDIT_DASH_PORT:-18971}
+mock_port=${AUDIT_MOCK_PORT:-18972}
+home="$root/home"
+scratch="$root/scratch"
+user=tester
+password=audit-pass
+
+mkdir -p "$root" "$home" "$scratch"
+
+token() {
+    if [ ! -s "$root/token" ]; then
+        openssl rand -base64 33 | tr '+/' '-_' | tr -d '=\n' > "$root/token"
+        chmod 600 "$root/token"
+    fi
+    cat "$root/token"
+}
+
+alive() {
+    [ -s "$root/$1.pid" ] && kill -0 "$(cat "$root/$1.pid")" 2> /dev/null
+}
+
+stop_one() {
+    if alive "$1"; then
+        kill "$(cat "$root/$1.pid")" 2> /dev/null || true
+        # Wait for the port to be released (the dashboard drains its sockets first).
+        for _ in $(seq 1 40); do alive "$1" || break; sleep 0.25; done
+    fi
+    rm -f "$root/$1.pid"
+}
+
+# The dashboard (and `hermes chat`) start a gateway of their own (`gateway run --idle-exit`), which outlives the dashboard and
+# would refuse the next gateway of a recreated home. Only gateways that hold files under this stack's HERMES_HOME are stopped.
+kill_gateways() {
+    for pid in $(pgrep -f 'hermes_cli.main .*gateway run' || true); do
+        if lsof -nP -p "$pid" 2> /dev/null | grep -q "$home"; then kill "$pid" 2> /dev/null || true; fi
+    done
+}
+
+wait_http() {
+    for _ in $(seq 1 120); do
+        if curl -s -m 2 -o /dev/null "$1"; then return 0; fi
+        sleep 0.5
+    done
+    echo "timed out waiting for $1" >&2
+    return 1
+}
+
+mock_start() {
+    alive mock && return 0
+    nohup python3 "$here/mock_provider.py" "$mock_port" "$scratch" > "$root/mock.log" 2>&1 &
+    echo $! > "$root/mock.pid"
+    wait_http "http://127.0.0.1:$mock_port/v1/models"
+}
+
+write_config() {
+    cat > "$home/config.yaml" << EOF
+model:
+  default: mock-model
+  provider: custom
+  base_url: http://127.0.0.1:$mock_port/v1
+  api_key: mock
+agent:
+  max_turns: 5
+terminal:
+  cwd: $scratch
+approvals:
+  mode: manual
+EOF
+}
+
+# Profiles (bots) and schedules the lists need, created once per AUDIT_ROOT.
+seed_once() {
+    [ -e "$root/.seeded" ] && return 0
+    export HERMES_HOME="$home"
+    for name in scout atlas beacon cipher delta echo fable; do
+        hermes profile create --no-alias --clone --description "Audit bot $name" "$name" > /dev/null 2>&1 || true
+    done
+    for i in 1 2 3 4 5 6 7 8 9; do
+        hermes cron create --name "Audit job $i" --paused --deliver local "every ${i}h" "Say hello number $i" > /dev/null 2>&1 || true
+    done
+    hermes cron create --name "Audit daily summary" --deliver local "every 1h" "Summarise the day" > /dev/null 2>&1 || true
+    touch "$root/.seeded"
+}
+
+dash_start() {
+    alive dash && return 0
+    write_config
+    seed_once
+    (
+        export HERMES_HOME="$home"
+        export HERMES_DASHBOARD_PUBLIC_URL="http://hermes-test.invalid:$dash_port"
+        export HERMES_DASHBOARD_BASIC_AUTH_USERNAME=$user
+        export HERMES_DASHBOARD_BASIC_AUTH_PASSWORD=$password
+        HERMES_DASHBOARD_BASIC_AUTH_SECRET=$(openssl rand -hex 32)
+        export HERMES_DASHBOARD_BASIC_AUTH_SECRET
+        HERMES_DASHBOARD_SESSION_TOKEN=$(token)
+        export HERMES_DASHBOARD_SESSION_TOKEN
+        nohup hermes dashboard --host 127.0.0.1 --port "$dash_port" --no-open --skip-build --isolated > "$root/dash.log" 2>&1 &
+        echo $! > "$root/dash.pid"
+    )
+    wait_http "http://127.0.0.1:$dash_port/api/status"
+    for _ in $(seq 1 120); do
+        if grep -q HERMES_DASHBOARD_READY "$root/dash.log" 2> /dev/null; then return 0; fi
+        sleep 0.5
+    done
+    echo "the dashboard never reported ready" >&2
+    return 1
+}
+
+case "${1:-}" in
+start) mock_start; dash_start ;;
+dash-start) dash_start ;;
+dash-stop) stop_one dash ;;
+stop) stop_one dash; stop_one mock; kill_gateways ;;
+token) token ;;
+mock-restart) stop_one mock; mock_start ;;
+status)
+    alive mock && echo "mock up" || echo "mock down"
+    alive dash && echo "dashboard up" || echo "dashboard down"
+    ;;
+*)
+    echo "usage: $0 start|dash-start|dash-stop|stop|status|token" >&2
+    exit 2
+    ;;
+esac

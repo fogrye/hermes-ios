@@ -7,6 +7,9 @@ struct LaunchOptions: Equatable {
     var resetState = false
     /// `HERMES_UITEST_SERVER`: pre-fills the gateway URL field. Debug builds only.
     var prefilledServer: String?
+    /// `HERMES_UITEST_TOKEN` (with `HERMES_UITEST_SERVER`): signs in at launch with this deployment session token instead of
+    /// showing the login screen, so a screenshot audit never types. Debug builds only; not compiled into Release.
+    var sessionToken: String?
     /// The app process is only hosting unit tests: compose nothing, touch no Keychain or network.
     var isHostingUnitTests = false
 
@@ -16,6 +19,7 @@ struct LaunchOptions: Equatable {
         #if DEBUG
         options.resetState = UserDefaults.standard.bool(forKey: "HermesResetState")
         options.prefilledServer = environment["HERMES_UITEST_SERVER"].flatMap { $0.isEmpty ? nil : $0 }
+        options.sessionToken = environment["HERMES_UITEST_TOKEN"].flatMap { $0.isEmpty ? nil : $0 }
         #endif
         return options
     }

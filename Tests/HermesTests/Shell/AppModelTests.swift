@@ -89,6 +89,24 @@ struct AppModelTests {
         #expect(h.login?.urlText == "http://127.0.0.1:9119")
     }
 
+    @Test func theUITestTokenSignsInAtLaunchWithoutTheLoginScreen() async {
+        let h = Harness(options: LaunchOptions(prefilledServer: "http://127.0.0.1:9119", sessionToken: "audit-token"))
+        await h.model.launch()
+        #expect(h.auth.calls == ["token(audit-token)"])
+        #expect(h.session?.account == FakeAuth.account)
+        #expect(h.store.account == FakeAuth.account)
+        #expect(h.login == nil)
+    }
+
+    @Test func aRefusedUITestTokenFallsBackToTheLoginScreen() async {
+        let auth = FakeAuth()
+        auth.update { $0.tokenResult = .failure(AuthError.sessionExpired) }
+        let h = Harness(options: LaunchOptions(prefilledServer: "http://127.0.0.1:9119", sessionToken: "bad"), auth: auth)
+        await h.model.launch()
+        #expect(h.session == nil)
+        #expect(h.login?.urlText == "http://127.0.0.1:9119")
+    }
+
     @Test func resetStateClearsTheStoredAccountBeforeLoading() async {
         let h = Harness(storedAccount: FakeAuth.account, options: LaunchOptions(resetState: true))
         await h.model.launch()
