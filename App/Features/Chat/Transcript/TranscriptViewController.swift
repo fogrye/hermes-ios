@@ -1168,7 +1168,9 @@ extension TranscriptViewController {
     private func scroll(toOffset offset: CGFloat, animated: Bool) {
         if animated {
             isAnimatingScroll = true
-            collectionView.setContentOffset(CGPoint(x: 0, y: offset), animated: true)
+            // The horizontal offset is -(left safe inset), the one that centres the column: x 0 shifts the whole column left
+            // by the inset (a phone turned to landscape after the reader scrolled up, then jumped to the end).
+            collectionView.setContentOffset(CGPoint(x: -collectionView.adjustedContentInset.left, y: offset), animated: true)
         } else {
             collectionView.contentOffset.y = offset
         }
