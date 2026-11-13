@@ -233,6 +233,9 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
         let actions = actions
         let toggle = toggleTurn
         cell.backgroundConfiguration = .clear()
+        // The cell is a container (not an accessibility element, so VoiceOver reads the same as before): the identifier only
+        // lets a UI test find a row's frame, e.g. to check that a rotation keeps the reader's row in place.
+        cell.accessibilityIdentifier = "transcript.row.\(id)"
         cell.contentConfiguration = UIHostingConfiguration {
             TranscriptCellContent(item: item, actions: actions, toggleTurn: toggle, fades: fades)
                 .id(item.id)
@@ -331,14 +334,29 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
             return
         }
         let visibleTop = collectionView.contentOffset.y + collectionView.adjustedContentInset.top
-        guard let index = layout.firstIndex(reaching: visibleTop), ids.indices.contains(index),
-              let frame = layout.frame(of: ids[index])
+        // At the very top of the content the top padding is what is under the edge, not a row: the first row is the reader's.
+        let top = layout.firstIndex(reaching: visibleTop)
+            ?? (ids.first.flatMap { layout.frame(of: $0) }.map { visibleTop <= $0.minY } == true ? 0 : nil)
+        guard var index = top, ids.indices.contains(index),
+              var frame = layout.frame(of: ids[index])
         else {
             readerPlace = nil
             return
         }
+        // A sliver of the row at the top (the reader has all but a few points of it behind them) is not what they are
+        // reading: the row below it is held, and it keeps its screen y exactly. A row that rewraps at the new width cannot
+        // keep a sliver in place anyway (it would have to show at least `minimumVisible` of itself).
+        if frame.maxY - visibleTop < TranscriptRestore.minimumVisible, ids.indices.contains(index + 1),
+           let next = layout.frame(of: ids[index + 1]) {
+            index += 1
+            frame = next
+        }
         readerPlace = (ids[index], frame.minY - visibleTop, frame.height)
     }
+
+    /// Whether the held place is the reader's own place before a turn of the phone (its hidden part scales with the row)
+    /// rather than the opening's restored one.
+    private var holdScalesWithRow = false
 
     /// The view got a different width (a rotation, a split): every measurement is stale (the layout drops them) and the reader
     /// keeps their place. The row that was at the top of the screen is held where it was, under the top of what the reader
@@ -353,7 +371,10 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
         // A fling that is still running stops: the rows under it are about to change height, and a held row cannot stay at its
         // place while the momentum carries the view on.
         if collectionView.isDecelerating { collectionView.setContentOffset(collectionView.contentOffset, animated: false) }
-        if restoreHold == nil, let place = readerPlace { restoreHold = (place.id, place.offset, place.height) }
+        if restoreHold == nil, let place = readerPlace {
+            restoreHold = (place.id, place.offset, place.height)
+            holdScalesWithRow = true
+        }
         guard restoreHold != nil else { return }
         widthHoldToken += 1
         Task { @MainActor [weak self, token = widthHoldToken] in
@@ -838,7 +859,13 @@ extension TranscriptViewController {
         guard let hold = restoreHold, !collectionView.isDragging, !collectionView.isDecelerating,
               let frame = layout.frame(of: hold.id)
         else { return }
-        let wanted = TranscriptRestore.place(saved: hold.offset, savedHeight: hold.height, height: frame.height)
+        var wanted = TranscriptRestore.place(saved: hold.offset, savedHeight: hold.height, height: frame.height)
+        if holdScalesWithRow, hold.offset < 0, let old = hold.height, old > 0 {
+            // A turn of the phone rewraps the row at the top: the part of it behind the reader is the same share of it, not
+            // the same number of points (a paragraph of 8 lines that has 4 now). Rows that keep their height come out exactly
+            // where they were.
+            wanted = max(hold.offset * frame.height / old, TranscriptRestore.lowestOffset(forHeight: frame.height))
+        }
         let y = frame.minY - (collectionView.contentOffset.y + collectionView.adjustedContentInset.top)
         // Never past the end: the re-pin brings a view that is past it back, and the two would undo each other's move in every
         // layout pass they cause.
@@ -849,6 +876,7 @@ extension TranscriptViewController {
     /// The reader (or a send, the jump button, a change of type size) takes the view over: the opening place is not held.
     private func endRestoreHold() {
         restoreHold = nil
+        holdScalesWithRow = false
     }
 
     /// Content that arrived below a restored position while the reader was away: the jump button carries the dot until the end
