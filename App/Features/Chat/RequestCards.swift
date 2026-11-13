@@ -7,6 +7,8 @@ struct ApprovalCard: View, Equatable {
     let isAnswering: Bool
     let onAnswer: (ApprovalChoice) -> Void
 
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.request == rhs.request && lhs.isAnswering == rhs.isAnswering
     }
@@ -16,8 +18,12 @@ struct ApprovalCard: View, Equatable {
         return ApprovalChoice.allCases.filter(offered.contains)
     }
 
+    /// A phone on its side has about 250 pt for the transcript above the composer: the card is as short as it can be, its
+    /// choices in one row (a column of four full-size buttons is 200 pt by itself), so the answer is always in view.
+    private var isCompact: Bool { verticalSizeClass == .compact }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+        VStack(alignment: .leading, spacing: isCompact ? Theme.Spacing.s : Theme.Spacing.m) {
             Label("Approval needed", systemImage: "exclamationmark.shield.fill")
                 .font(.headline)
                 .foregroundStyle(.orange)
@@ -32,26 +38,41 @@ struct ApprovalCard: View, Equatable {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
             }
-            VStack(spacing: Theme.Spacing.s) {
-                ForEach(choices, id: \.self) { choice in
-                    Button { onAnswer(choice) } label: {
-                        Text(Self.title(of: choice)).frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
-                    .buttonBorderShape(.roundedRectangle(radius: Theme.Radius.small + 2))
-                    .controlSize(.large)
-                    .tint(choice == .deny ? .red : (choice == .once ? .accentColor : .secondary))
-                    .accessibilityIdentifier("approval.\(choice.rawValue)")
-                }
-            }
-            .disabled(isAnswering)
-            .opacity(isAnswering ? 0.6 : 1)
+            choiceButtons
+                .disabled(isAnswering)
+                .opacity(isAnswering ? 0.6 : 1)
         }
-        .padding(Theme.Spacing.l)
+        .padding(isCompact ? Theme.Spacing.m : Theme.Spacing.l)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.warningTint, in: RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chat.approval")
+    }
+
+    /// A column of full-width buttons; on a phone on its side one row when the titles fit side by side, the column when
+    /// they do not (a large type size).
+    @ViewBuilder private var choiceButtons: some View {
+        if isCompact {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Theme.Spacing.s) { buttons }
+                VStack(spacing: Theme.Spacing.s) { buttons }
+            }
+        } else {
+            VStack(spacing: Theme.Spacing.s) { buttons }
+        }
+    }
+
+    @ViewBuilder private var buttons: some View {
+        ForEach(choices, id: \.self) { choice in
+            Button { onAnswer(choice) } label: {
+                Text(Self.title(of: choice)).lineLimit(isCompact ? 1 : nil).frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.roundedRectangle(radius: Theme.Radius.small + 2))
+            .controlSize(isCompact ? .regular : .large)
+            .tint(choice == .deny ? .red : (choice == .once ? .accentColor : .secondary))
+            .accessibilityIdentifier("approval.\(choice.rawValue)")
+        }
     }
 
     nonisolated static func title(of choice: ApprovalChoice) -> String {

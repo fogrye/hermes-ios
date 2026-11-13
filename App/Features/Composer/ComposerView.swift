@@ -13,7 +13,8 @@ struct ComposerView: View {
     /// composer that has no workspace.
     var workspace: ComposerWorkspace?
     /// An approval or clarify card is waiting in the transcript. On a phone on its side the keyboard leaves it no room, so
-    /// the keyboard goes when one arrives (the field is one tap away).
+    /// the keyboard goes when one arrives (the field is one tap away), and the composer shrinks to its field row (no pills,
+    /// the queue as a badge) so the card, which has to be answered, stands whole above it.
     var requestWaiting = false
 
     /// Whether the text view has the keyboard; the field reports the user's own focus changes back through it.
@@ -192,16 +193,20 @@ struct ComposerView: View {
     private var controlHeight: CGFloat { isCompact ? 38 : 44 }
     private var circleSize: CGFloat { isCompact ? 32 : 36 }
 
-    /// The queue strip is a row of its own above the field. A phone on its side with the keyboard up has no row to spare
-    /// (the queue would take a third of what the transcript has left), so the queue becomes a badge beside the field and
-    /// its list a popover.
-    private var collapsesQueue: Bool { isCompact && isFocused }
+    /// A phone on its side that has little height for the transcript: the keyboard is up, or a card waits for its answer.
+    private var isTight: Bool { isCompact && (isFocused || requestWaiting) }
 
-    /// The model and workspace pills sit above the field, except while a phone on its side has the keyboard up: the keyboard
-    /// takes more than half of the screen there, and what is left is for the field (and a suggestion list) and the transcript.
+    /// The queue strip is a row of its own above the field. When the height is tight (see `isTight`) there is no row to
+    /// spare (the queue would take a third of what the transcript has left), so the queue becomes a badge beside the field
+    /// and its list a popover.
+    private var collapsesQueue: Bool { isTight }
+
+    /// The model and workspace pills sit above the field, except while the height is tight: the keyboard takes more than
+    /// half of the screen there, and what is left is for the field (and a suggestion list) and the transcript; a waiting
+    /// card needs the room more than the pills do.
     private var showsPills: Bool {
         guard model.dictationState == .idle, model.modelControls != nil || workspace?.isVisible == true else { return false }
-        return !(verticalSizeClass == .compact && isFocused)
+        return !isTight
     }
 
     @ViewBuilder
