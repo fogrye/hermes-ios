@@ -38,6 +38,8 @@ struct FileDocumentView: View {
                 .font(.system(.footnote, design: .monospaced))
                 .padding(Theme.Spacing.m)
             }
+            // A file that is smaller than the page sits at its top-leading corner (a scroll view of both axes centres it).
+            .defaultScrollAnchor(.topLeading)
             .accessibilityLabel(language)
             .accessibilityIdentifier("files.code")
         case let .plain(lines):
