@@ -75,7 +75,7 @@ final class WorkspaceAuditTests: AuditCase {
         tap(element("bots.new.room"), "the new group chat item", timeout: 5)
         XCTAssertTrue(element("newRoom.sheet").waitForExistence(timeout: 10), "the new group chat sheet did not open")
         type("Audit room", into: element("newRoom.name"), "the room name field")
-        dragKeyboardAway()
+        dismissKeyboardWithReturnKey()
         let members = app.elements(withIdentifierPrefix: "newRoom.bot.").allElementsBoundByIndex
         XCTAssertGreaterThanOrEqual(members.count, 2, "fewer than two agents to put in the room")
         for member in members.prefix(2) { member.tap() }
@@ -83,5 +83,15 @@ final class WorkspaceAuditTests: AuditCase {
         tap(element("newRoom.create"), "the Create button")
         XCTAssertTrue(element("room.composer").waitForExistence(timeout: 15), "the new room did not open")
         popToRoot("bots.list")
+    }
+
+    /// The keyboard goes by its Return key: a drag from the sheet's top down would dismiss the sheet itself.
+    private func dismissKeyboardWithReturnKey() {
+        guard app.keyboards.firstMatch.exists else { return }
+        let key = app.keyboards.buttons.matching(
+            NSPredicate(format: "label IN[c] {'return', 'done', 'go', 'next'}")
+        ).firstMatch
+        if key.exists { key.tap() }
+        pause(0.6)
     }
 }

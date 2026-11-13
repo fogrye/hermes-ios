@@ -194,7 +194,13 @@ final class ArtifactsAuditTests: AuditCase {
                 pause(3.5)
                 snap("in-app-browser")
                 let done = app.buttons.matching(NSPredicate(format: "identifier == 'Close' AND label == 'Done'")).firstMatch
-                if !tapIfPresent(done, timeout: 2) { closeSheet() }
+                // The browser is a remote view: its Done button is never reported hittable, so tap its centre.
+                if done.waitForExistence(timeout: 2) {
+                    done.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+                    _ = UITestSupport.waitUntil(timeout: 6) { !done.exists }
+                } else {
+                    closeSheet()
+                }
             } else {
                 defect("no link found in the link chat; the in-app browser shot repeats the chat")
                 snap("in-app-browser")
@@ -215,11 +221,18 @@ final class ArtifactsAuditTests: AuditCase {
             jumpToEnd()
             let picture = chatPicture()
             XCTAssertTrue(picture.waitForExistence(timeout: 8), "no picture in the image chat")
-            picture.press(forDuration: 1.2)
             let menuCopy = app.buttons.matching(
                 NSPredicate(format: "label == 'Copy' AND NOT identifier BEGINSWITH 'chat.turn'")
             ).firstMatch
-            let copy = element("chat.image.copy").waitForExistence(timeout: 3) ? element("chat.image.copy") : menuCopy
+            // The centre first; in landscape the picture is taller than the window and its centre can sit under the
+            // navigation bar, so then its lower and upper parts.
+            var copy = menuCopy
+            for offset in [0.5, 0.85, 0.65, 0.35] {
+                picture.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: offset)).press(forDuration: 1.2)
+                if element("chat.image.copy").waitForExistence(timeout: 3) { copy = element("chat.image.copy"); break }
+                if menuCopy.exists { break }
+                if element("fileviewer.done").exists { closeSheet() }
+            }
             tap(copy, "the Copy item", timeout: 5)
             XCTAssertTrue(element("toast").waitForExistence(timeout: 4), "no toast after Copy")
             snap("toast-copied", settle: 0.2)

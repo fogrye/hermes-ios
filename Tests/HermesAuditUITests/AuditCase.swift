@@ -277,7 +277,7 @@ class AuditCase: XCTestCase {
     private func scrollSignature(_ rowPrefix: String?) -> String {
         guard let rowPrefix else { return String(app.windows.firstMatch.screenshot().pngRepresentation.hashValue) }
         return app.elements(withIdentifierPrefix: rowPrefix).allElementsBoundByIndex
-            .filter { $0.exists }
+            .compactMap { try? $0.snapshot() }
             .map { "\($0.identifier)@\(Int($0.frame.minY))" }
             .joined(separator: ",")
     }

@@ -60,7 +60,7 @@ final class OfflineAuditTests: AuditCase {
         expect("offline-artifacts", "offline-files", "offline-projects", "offline-room")
         launchOffline()
         inBothOrientations {
-            openChat("csv table")
+            openChat("long answer")
             chatMenu("artifacts")
             pause(2.0)
             snap("offline-artifacts")

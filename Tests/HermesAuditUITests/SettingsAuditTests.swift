@@ -95,7 +95,7 @@ final class SettingsAuditTests: AuditCase {
     /// Scrolls the Settings form until `identifier` is on screen.
     private func reveal(_ identifier: String) {
         scrollToTop()
-        for _ in 0..<8 where !(element(identifier).exists && element(identifier).isHittable) { scroll(up: true, fast: false) }
+        for _ in 0..<30 where !(element(identifier).exists && element(identifier).isHittable) { scroll(up: true, fast: false) }
         pause(0.5)
     }
 }

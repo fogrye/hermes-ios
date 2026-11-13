@@ -15,7 +15,10 @@ extension AuditCase {
         for _ in 0..<24 {
             if row.exists, row.isHittable {
                 row.tap()
-                XCTAssertTrue(element("chat.transcript").waitForExistence(timeout: 15), "the chat '\(keyword)' did not open")
+                // The "not available offline" page has no transcript: it counts as opened too.
+                let opened = element("chat.transcript").waitForExistence(timeout: 8)
+                    || element("chat.offline").waitForExistence(timeout: 8)
+                XCTAssertTrue(opened, "the chat '\(keyword)' did not open")
                 pause(2.0)
                 return
             }
