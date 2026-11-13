@@ -642,17 +642,15 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
         let next = ChatFollowRule.following(state.isFollowing, after: event)
         guard next != state.isFollowing else { return }
         followsFromOpen = false
-        withAnimation(.snappy(duration: 0.2)) {
-            state.isFollowing = next
-            if next { state.hasNewCard = false }
-        }
+        state.isFollowing = next
+        if next { state.hasNewCard = false }
     }
 
     /// A side answer (`/btw`, `/background`) arrived. While the transcript follows its end the card is in view; otherwise it
     /// sits below what the reader sees, and the jump button says so until the end is reached.
     private func noteSideCard() {
         guard !state.isFollowing, !state.hasNewCard else { return }
-        withAnimation(.snappy(duration: 0.2)) { state.hasNewCard = true }
+        state.hasNewCard = true
     }
 
     /// A request that arrives while nothing follows the end (a reply streaming below a sent message that has landed) would
@@ -753,9 +751,9 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
     /// followed. While it is followed the view is about to be put back at the end (content that just grew is "below" for a
     /// pass), so the state does not flip back and forth with every streamed batch.
     private func refreshBelow(distance: CGFloat) {
-        let extends = ChatFollowRule.extendsBelow(distance: distance) && !state.isFollowing
-        if extends != state.hasContentBelow { withAnimation(.snappy(duration: 0.2)) { state.hasContentBelow = extends } }
-        if !extends, state.hasNewCard { state.hasNewCard = false }
+        let below = ChatFollowRule.hasContentBelow(current: state.hasContentBelow, distance: distance, isFollowing: state.isFollowing)
+        if below != state.hasContentBelow { state.hasContentBelow = below }
+        if !below, state.hasNewCard { state.hasNewCard = false }
     }
 
     // MARK: Paging in older rows
@@ -947,7 +945,7 @@ extension TranscriptViewController {
     private func noteUnreadBelow(_ unread: Bool) {
         defer { lastUnreadBelow = unread }
         guard unread, !lastUnreadBelow, didInitialPin, !state.isFollowing, !state.hasNewCard else { return }
-        withAnimation(.snappy(duration: 0.2)) { state.hasNewCard = true }
+        state.hasNewCard = true
     }
 }
 

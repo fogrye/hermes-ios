@@ -6,6 +6,8 @@ import SwiftUI
 struct ScrollToBottomButton: View {
     let isStreaming: Bool
     var hasNewCard = false
+    /// Whether the streaming dot pulses (a button that has faded out stops spending frames on it).
+    var pulses = true
     let action: () -> Void
 
     var body: some View {
@@ -17,7 +19,7 @@ struct ScrollToBottomButton: View {
                 .glassEffect(.regular.interactive(), in: .circle)
                 .overlay(alignment: .topTrailing) {
                     if isStreaming {
-                        PulsingDot(color: Theme.working, size: 10)
+                        PulsingDot(color: Theme.working, size: 10, isActive: pulses)
                             .offset(x: -2, y: 2)
                             .transition(.scale.combined(with: .opacity))
                     }
@@ -45,6 +47,12 @@ struct ScrollToBottomButton: View {
 /// The jump button on the bottom edge of the room between the navigation bar and the composer. A phone on its side can leave
 /// less than the button needs (keyboard up, a queue under the field): it would then ride up over the bar's own buttons, so it
 /// waits for room.
+///
+/// The button is always in the layout and only its opacity and scale change (toward its own centre, like Messages': a quick
+/// fade with a slight shrink, the same way in and out, Reduce Motion: the fade alone). It is never inserted or removed, so
+/// nothing about its position animates with it: a transition on a view that fills the room scales toward the room's centre
+/// and the button flew across the screen while it faded. Its dots are part of what fades: they are not updated while it is
+/// out (and not animated away on their own when the end is reached), and a button that comes back shows what is current.
 struct JumpButtonLayer: View {
     let isShown: Bool
     let isStreaming: Bool
@@ -53,16 +61,60 @@ struct JumpButtonLayer: View {
 
     /// The room the button needs: its 44 pt, the gap under it and the same above.
     static let room: CGFloat = 60
+    /// How small it is when it is out.
+    static let hiddenScale: CGFloat = 0.8
+    static let fade = Animation.smooth(duration: 0.2)
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// What the dots show: follows the props while the button is in, stays as it was while it is out.
+    @State private var dots: Dots
+    /// Whether the pulsing dot still runs: it stops once the button has faded out.
+    @State private var live: Bool
+
+    init(isShown: Bool, isStreaming: Bool, hasNewCard: Bool = false, action: @escaping () -> Void) {
+        self.isShown = isShown
+        self.isStreaming = isStreaming
+        self.hasNewCard = hasNewCard
+        self.action = action
+        _dots = State(initialValue: Dots(isStreaming: isStreaming, hasNewCard: hasNewCard))
+        _live = State(initialValue: isShown)
+    }
+
+    private struct Dots: Equatable {
+        var isStreaming: Bool
+        var hasNewCard: Bool
+    }
 
     var body: some View {
         GeometryReader { proxy in
-            if isShown, proxy.size.height >= Self.room {
-                ScrollToBottomButton(isStreaming: isStreaming, hasNewCard: hasNewCard, action: action)
-                    .padding(.trailing, Theme.Spacing.l)
-                    .padding(.bottom, Theme.Spacing.s)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                    .transition(.scale(scale: 0.6).combined(with: .opacity))
-            }
+            let visible = isShown && proxy.size.height >= Self.room
+            ScrollToBottomButton(isStreaming: dots.isStreaming, hasNewCard: dots.hasNewCard, pulses: live, action: action)
+                .opacity(visible ? 1 : 0)
+                .scaleEffect(visible || reduceMotion ? 1 : Self.hiddenScale)
+                .animation(Self.fade, value: visible)
+                .allowsHitTesting(visible)
+                .accessibilityHidden(!visible)
+                .padding(.trailing, Theme.Spacing.l)
+                .padding(.bottom, Theme.Spacing.s)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                .onChange(of: Dots(isStreaming: isStreaming, hasNewCard: hasNewCard)) { _, current in
+                    guard visible else { return }
+                    withAnimation(Self.fade) { dots = current }
+                }
+                .onChange(of: visible) { _, nowVisible in
+                    guard nowVisible else { return }
+                    var transaction = Transaction()
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) { dots = Dots(isStreaming: isStreaming, hasNewCard: hasNewCard) }
+                }
+                .task(id: visible) {
+                    if visible {
+                        live = true
+                    } else {
+                        try? await Task.sleep(for: .milliseconds(400))
+                        live = false
+                    }
+                }
         }
     }
 }

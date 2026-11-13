@@ -196,6 +196,49 @@ struct ChatScrollRuleTests {
         #expect(!ChatFollowRule.showsJumpButton(hasContentBelow: false, isFollowing: false))
     }
 
+    @Test("the jump button comes past one distance and goes at a closer one, so a finger at the boundary does not flicker it")
+    func jumpButtonHysteresis() {
+        let show = ChatFollowRule.jumpShowDistance
+        let hide = ChatFollowRule.jumpHideDistance
+        #expect(hide < show, "a gap between coming and going is the hysteresis")
+        #expect(hide > ChatFollowRule.belowThreshold, "it is already leaving when a scroll back is about to reach the end")
+        func below(_ current: Bool, _ distance: CGFloat, following: Bool = false) -> Bool {
+            ChatFollowRule.hasContentBelow(current: current, distance: distance, isFollowing: following)
+        }
+        // Out: it takes more than the hide distance to bring it.
+        #expect(!below(false, show), "exactly at the distance is not past it")
+        #expect(!below(false, hide + 1))
+        #expect(below(false, show + 1))
+        // In: it stays through everything between the two, and goes at the closer one.
+        #expect(below(true, show + 1))
+        #expect(below(true, hide + 1))
+        #expect(!below(true, hide))
+        #expect(!below(true, 0))
+        #expect(!below(true, -30), "pulled past the end")
+        // Following never offers it, wherever the view is.
+        for current in [true, false] { #expect(!below(current, show * 10, following: true)) }
+        // A finger wobbling around the boundary of either distance changes the state once, not with every step.
+        var state = false
+        var flips = 0
+        let up: [CGFloat] = Array(stride(from: hide - 4, through: show + 4, by: 1))
+        let down: [CGFloat] = Array(stride(from: show + 4, through: hide - 4, by: -1))
+        for distance in up + down {
+            let next = below(state, distance)
+            if next != state { flips += 1 }
+            state = next
+        }
+        #expect(flips == 2, "up past the show distance and down past the hide distance: \(flips) changes")
+        var wobble = false
+        var wobbleFlips = 0
+        let wobbling: [CGFloat] = [show - 2, show + 2, show - 2, show + 2, show - 2, show + 2, show - 2]
+        for distance in wobbling {
+            let next = below(wobble, distance)
+            if next != wobble { wobbleFlips += 1 }
+            wobble = next
+        }
+        #expect(wobbleFlips == 1, "around the show distance: in once, and it stays")
+    }
+
     // MARK: A whole send, keyboard up and down
 
     /// The viewport height with the keyboard lowered and raised on the test phone (screen 874, navigation bar 116, the

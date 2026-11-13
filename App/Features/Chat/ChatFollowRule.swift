@@ -14,8 +14,8 @@ import SwiftUI
 ///   not move the content, a bounce past the end and a keyboard drag that leaves the content where it is do not count).
 ///   Getting back to the end by the finger (or tapping the jump button) follows again, with the same stop rule for the
 ///   turn as long as the reply has not reached the top yet.
-/// - **The jump button shows exactly while the end is not followed** and content extends below the viewport, so it is
-///   hidden whenever the view sits at the end following it.
+/// - **The jump button shows only while the end is not followed** and content extends well below the viewport (with
+///   hysteresis, see `hasContentBelow`), so it is hidden whenever the view sits at the end following it.
 ///
 /// Every input is a measurement that is the same with the keyboard raised or lowered (`distance` is how far real content
 /// extends below the visible bottom edge, `offset` the content offset): the keyboard only changes the viewport height and
@@ -197,6 +197,22 @@ enum ChatFollowRule {
     /// Whether the jump-to-latest button shows: content extends below the viewport and nothing is following it.
     nonisolated static func showsJumpButton(hasContentBelow: Bool, isFollowing: Bool) -> Bool {
         hasContentBelow && !isFollowing
+    }
+
+    /// How far (pt) below the visible bottom edge content has to extend before the jump button comes, and how close to the end
+    /// the reader has to be for it to go. The gap is the hysteresis: a finger resting or wobbling around one distance (the
+    /// end's `belowThreshold` is where following starts and stops) never shows and hides the button over and over, and the
+    /// button is already on its way out when a scroll back (a fling, the finger) reaches the end. A reader a few points above
+    /// the end has nothing to jump to.
+    nonisolated static let jumpShowDistance: CGFloat = 48
+    nonisolated static let jumpHideDistance: CGFloat = 24
+
+    /// Whether the jump button is offered after a measurement: `current` is what it is now. Following never offers it (the end is
+    /// where the view is going or is); otherwise it appears past `jumpShowDistance` and stays until the reader is within
+    /// `jumpHideDistance` of the end.
+    nonisolated static func hasContentBelow(current: Bool, distance: CGFloat, isFollowing: Bool) -> Bool {
+        if isFollowing { return false }
+        return distance > (current ? jumpHideDistance : jumpShowDistance)
     }
 
     /// Whether the stop rule is armed for a turn that began (`message.start`) whoever sent its message: another client's turn,
