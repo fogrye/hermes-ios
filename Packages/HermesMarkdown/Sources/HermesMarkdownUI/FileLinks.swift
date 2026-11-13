@@ -51,10 +51,19 @@ extension EnvironmentValues {
     @Entry public var markdownFiles: MarkdownFileLinks?
 }
 
+/// Where a block can ask how tall the window is that the reader sees it in (set by the transcript). A reference, so the
+/// environment value keeps its identity (an environment holding a closure would invalidate every reader on each update); the
+/// height is read when a block is drawn, so a rotation is seen without reconfiguring every cell.
+@MainActor
+public final class MarkdownViewport {
+    let height: @MainActor () -> CGFloat?
+
+    public init(height: @escaping @MainActor () -> CGFloat?) { self.height = height }
+}
+
 public extension EnvironmentValues {
-    /// Set by the transcript: the height of the window the reader sees it in, so a block can keep itself shorter than a short
-    /// (landscape) window. A closure, read when the block is drawn, so a rotation is seen without reconfiguring every cell.
-    @Entry var markdownViewportHeight: (@MainActor () -> CGFloat?)?
+    /// Set by the transcript, so a block can keep itself shorter than a short (landscape) window.
+    @Entry var markdownViewport: MarkdownViewport?
 }
 
 /// Marks the run of an inline code span that names a file.

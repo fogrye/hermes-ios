@@ -54,7 +54,7 @@ struct DirectiveBlockView: View {
     #if canImport(UIKit)
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     #endif
-    @Environment(\.markdownViewportHeight) private var viewportHeight
+    @Environment(\.markdownViewport) private var viewport
     @ScaledMetric(relativeTo: .subheadline) private var headerHeight = CanvasCard.baseHeaderHeight
 
     /// The page area's height: the directive's, but in a short window (a phone on its side) no more than lets the whole card,
@@ -62,8 +62,8 @@ struct DirectiveBlockView: View {
     /// window the transcript reports, both known at the first frame, so nothing moves afterwards; upright it is untouched.
     private func pageHeight(designed: CGFloat) -> CGFloat {
         #if canImport(UIKit)
-        guard verticalSizeClass == .compact, let viewport = viewportHeight?() else { return designed }
-        return Self.cappedPageHeight(designed: designed, windowHeight: viewport, headerHeight: headerHeight)
+        guard verticalSizeClass == .compact, let windowHeight = viewport?.height() else { return designed }
+        return Self.cappedPageHeight(designed: designed, windowHeight: windowHeight, headerHeight: headerHeight)
         #else
         return designed
         #endif

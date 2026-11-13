@@ -233,7 +233,7 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
         }
         let actions = actions
         let toggle = toggleTurn
-        let viewport: @MainActor () -> CGFloat? = { [weak self] in self?.windowHeight }
+        let viewport = markdownViewport
         cell.backgroundConfiguration = .clear()
         // The cell is a container (not an accessibility element, so VoiceOver reads the same as before): the identifier only
         // lets a UI test find a row's frame, e.g. to check that a rotation keeps the reader's row in place.
@@ -242,14 +242,17 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
             TranscriptCellContent(item: item, actions: actions, toggleTurn: toggle, fades: fades)
                 .id(item.id)
                 .transcriptEnvironment(environment)
-                .environment(\.markdownViewportHeight, viewport)
+                .environment(\.markdownViewport, viewport)
         }
         .margins(.all, 0)
         .minSize(width: 0, height: 0)
     }
 
-    /// The height of the window the transcript is in (the screen's shape, not what the keyboard leaves): a block that would
-    /// not fit a short, landscape window shrinks itself by it.
+    /// What blocks ask for the height of the window the transcript is in: one object, so the environment value keeps its identity.
+    private lazy var markdownViewport = MarkdownViewport { [weak self] in self?.windowHeight }
+
+    /// The height of the window (the screen's shape, not what the keyboard leaves): a block that would not fit a short,
+    /// landscape window shrinks itself by it.
     private var windowHeight: CGFloat? {
         let height = view.window?.bounds.height ?? view.bounds.height
         return height > 0 ? height : nil
