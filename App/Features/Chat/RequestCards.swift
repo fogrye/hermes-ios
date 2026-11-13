@@ -97,9 +97,15 @@ struct ClarifyCard: View, Equatable {
 
     @State private var selected: [String: Set<String>] = [:]
     @State private var typed: [String: String] = [:]
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    /// A phone on its side has about 250 pt for the transcript above the composer: a card of a question and its choices in a
+    /// column is taller than that and its header ends up under the navigation bar. Here the choices share a row when they fit,
+    /// and everything is a little tighter, so the question and the way to answer it stand whole above the composer.
+    private var isCompact: Bool { verticalSizeClass == .compact }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.l) {
+        VStack(alignment: .leading, spacing: isCompact ? Theme.Spacing.s : Theme.Spacing.l) {
             Label("Hermes has a question", systemImage: "questionmark.bubble.fill")
                 .font(.headline)
                 .foregroundStyle(.tint)
@@ -111,9 +117,7 @@ struct ClarifyCard: View, Equatable {
                             .textFieldStyle(.roundedBorder)
                             .lineLimit(1...4)
                     } else {
-                        ForEach(question.choices, id: \.self) { choice in
-                            choiceButton(question, choice)
-                        }
+                        choices(of: question)
                     }
                 }
             }
@@ -126,14 +130,33 @@ struct ClarifyCard: View, Equatable {
                     .disabled(answers.isEmpty)
                     .accessibilityIdentifier("clarify.submit")
             }
-            .controlSize(.large)
+            .controlSize(isCompact ? .regular : .large)
             .disabled(isAnswering)
         }
-        .padding(Theme.Spacing.l)
+        .padding(isCompact ? Theme.Spacing.m : Theme.Spacing.l)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chat.clarify")
+    }
+
+    /// The choices of a question: a column; on a phone on its side one row when the choices fit side by side, the column when
+    /// they do not.
+    @ViewBuilder private func choices(of question: ClarifyQuestion) -> some View {
+        if isCompact {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Theme.Spacing.s) {
+                    ForEach(question.choices, id: \.self) { choiceButton(question, $0) }
+                }
+                VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+                    ForEach(question.choices, id: \.self) { choiceButton(question, $0) }
+                }
+            }
+        } else {
+            ForEach(question.choices, id: \.self) { choice in
+                choiceButton(question, choice)
+            }
+        }
     }
 
     private func binding(for id: String) -> Binding<String> {
@@ -151,7 +174,8 @@ struct ClarifyCard: View, Equatable {
                 Text(choice).foregroundStyle(.primary)
                 Spacer(minLength: 0)
             }
-            .padding(Theme.Spacing.m - 2)
+            .padding(.horizontal, Theme.Spacing.m - 2)
+            .padding(.vertical, isCompact ? Theme.Spacing.s : Theme.Spacing.m - 2)
             .background(
                 .quaternary.opacity(isSelected ? 0.9 : 0.5),
                 in: RoundedRectangle(cornerRadius: Theme.Radius.small + 2, style: .continuous)
