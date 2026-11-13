@@ -53,6 +53,9 @@ struct ScrollToBottomButton: View {
 /// nothing about its position animates with it: a transition on a view that fills the room scales toward the room's centre
 /// and the button flew across the screen while it faded. Its dots are part of what fades: they are not updated while it is
 /// out (and not animated away on their own when the end is reached), and a button that comes back shows what is current.
+/// And on a phone whose screen is as wide as the reading column the text runs close to the trailing edge, where the button
+/// would cover its last letters: the button then moves out towards the edge, over the safe area beside the text (the notch
+/// side's margin of a phone on its side), as far as it must to clear the text.
 struct JumpButtonLayer: View {
     let isShown: Bool
     let isStreaming: Bool
@@ -61,6 +64,10 @@ struct JumpButtonLayer: View {
 
     /// The room the button needs: its 44 pt, the gap under it and the same above.
     static let room: CGFloat = 60
+    static let buttonSize: CGFloat = 44
+    /// The gap kept between the button and the text beside it, and the least it keeps from the edge of the screen.
+    private static let gap: CGFloat = 4
+    private static let minimumEdge: CGFloat = 8
     /// How small it is when it is out.
     static let hiddenScale: CGFloat = 0.8
     static let fade = Animation.smooth(duration: 0.2)
@@ -94,7 +101,7 @@ struct JumpButtonLayer: View {
                 .animation(Self.fade, value: visible)
                 .allowsHitTesting(visible)
                 .accessibilityHidden(!visible)
-                .padding(.trailing, Theme.Spacing.l)
+                .padding(.trailing, Self.trailingPadding(width: proxy.size.width, insets: proxy.safeAreaInsets))
                 .padding(.bottom, Theme.Spacing.s)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                 .onChange(of: Dots(isStreaming: isStreaming, hasNewCard: hasNewCard)) { _, current in
@@ -116,5 +123,20 @@ struct JumpButtonLayer: View {
                     }
                 }
         }
+        // The whole width of the window: the safe area is where the button may have to go.
+        .ignoresSafeArea(.container, edges: .horizontal)
+    }
+
+    /// The button's distance from the window's trailing edge. `width` is the window's, `insets` its safe area. Normally the
+    /// button is `Theme.Spacing.l` inside the safe area; when the reading column's text (inset by the same margin) would be
+    /// under it, the button goes out as far as the text's edge less the button and a gap, if that still leaves a margin to the
+    /// edge of the screen, else it stays where it was (over the text, as a floating button does on a phone held upright).
+    static func trailingPadding(width: CGFloat, insets: EdgeInsets) -> CGFloat {
+        let margin = Theme.Spacing.l
+        let usual = insets.trailing + margin
+        let available = width - insets.leading - insets.trailing
+        let textEdge = insets.trailing + (available - min(available, Theme.Layout.columnWidth)) / 2 + margin
+        let clearing = textEdge - buttonSize - gap
+        return clearing >= usual ? usual : (clearing >= minimumEdge ? clearing : usual)
     }
 }
