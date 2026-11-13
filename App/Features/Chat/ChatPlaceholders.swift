@@ -3,14 +3,24 @@ import SwiftUI
 /// Empty conversation placeholder.
 struct EmptyChat: View {
     let isBot: Bool
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @State private var keyboardUp = false
+
+    /// A phone on its side with the keyboard up leaves the space between the title and the field too small for the glyph.
+    private var fits: Bool { !(verticalSizeClass == .compact && keyboardUp) }
 
     var body: some View {
         Image(systemName: isBot ? "person.crop.circle.badge.questionmark" : "sparkles")
             .font(.system(size: 44, weight: .light))
             .foregroundStyle(.tertiary)
             .symbolEffect(.pulse, options: .repeat(2))
+            .opacity(fits ? 1 : 0)
             .accessibilityHidden(true)
             .allowsHitTesting(false)
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+                guard let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+                keyboardUp = end.minY < UIScreen.main.bounds.height - 1
+            }
     }
 }
 

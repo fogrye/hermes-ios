@@ -12,6 +12,9 @@ struct ComposerView: View {
     /// The chat's project and branch (a pill beside the model pill) and "Files in <project>" in the "+" menu; `nil` for a
     /// composer that has no workspace.
     var workspace: ComposerWorkspace?
+    /// An approval or clarify card is waiting in the transcript. On a phone on its side the keyboard leaves it no room, so
+    /// the keyboard goes when one arrives (the field is one tap away).
+    var requestWaiting = false
 
     /// Whether the text view has the keyboard; the field reports the user's own focus changes back through it.
     @State private var isFocused = false
@@ -150,6 +153,9 @@ struct ComposerView: View {
             photoItems = []
         }
         .onChange(of: model.insertionCount) { isFocused = true }
+        .onChange(of: requestWaiting) { _, waiting in
+            if waiting && verticalSizeClass == .compact { isFocused = false }
+        }
         .onChange(of: model.recorderIsActive) { _, active in
             if !active { model.recorderStopped() }
         }

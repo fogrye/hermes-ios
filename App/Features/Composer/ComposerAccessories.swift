@@ -159,39 +159,63 @@ struct QueueStrip: View {
 
     var body: some View {
         let queue = controls.queue
+        let isCompact = verticalSizeClass == .compact
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            HStack(spacing: Theme.Spacing.s) {
-                Label(
-                    controls.isQueuePaused ? "\(queue.count) Queued — paused" : "\(queue.count) Queued",
-                    systemImage: "clock"
-                )
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .accessibilityIdentifier("composer.queue.title")
-                Spacer(minLength: 0)
-                if controls.isQueuePaused {
-                    Button("Resume", action: actions.resumeQueue)
-                        .font(.caption.weight(.semibold))
-                        .accessibilityIdentifier("composer.queue.resume")
+            if isCompact {
+                // A phone on its side: one line (the count, then the first message), so the strip never outgrows the room
+                // the keyboard leaves above the field.
+                HStack(spacing: Theme.Spacing.s) {
+                    titleLabel(queue.count, short: true)
+                    if let first = queue.first {
+                        QueueRow(
+                            message: first, canSendNow: !isTurnRunning || first.attachments.isEmpty, actions: actions
+                        )
+                    } else {
+                        Spacer(minLength: 0)
+                    }
+                    if controls.isQueuePaused { resumeButton }
                 }
-            }
-            ForEach(queue.prefix(rowLimit)) { message in
-                QueueRow(
-                    message: message, canSendNow: !isTurnRunning || message.attachments.isEmpty, actions: actions
-                )
-            }
-            if queue.count > rowLimit {
-                Text("+\(queue.count - rowLimit) more")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
+            } else {
+                HStack(spacing: Theme.Spacing.s) {
+                    titleLabel(queue.count, short: false)
+                    Spacer(minLength: 0)
+                    if controls.isQueuePaused { resumeButton }
+                }
+                ForEach(queue.prefix(Self.visibleRows)) { message in
+                    QueueRow(
+                        message: message, canSendNow: !isTurnRunning || message.attachments.isEmpty, actions: actions
+                    )
+                }
+                if queue.count > Self.visibleRows {
+                    Text("+\(queue.count - Self.visibleRows) more")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                }
             }
         }
         .padding(.horizontal, Theme.Spacing.m)
-        .padding(.vertical, Theme.Spacing.s)
+        .padding(.vertical, isCompact ? Theme.Spacing.xs : Theme.Spacing.s)
         .frame(maxWidth: .infinity, alignment: .leading)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("composer.queue")
+    }
+
+    private func titleLabel(_ count: Int, short: Bool) -> some View {
+        Label(
+            short ? "\(count)" : (controls.isQueuePaused ? "\(count) Queued — paused" : "\(count) Queued"),
+            systemImage: "clock"
+        )
+        .font(.caption.weight(.semibold))
+        .foregroundStyle(.secondary)
+        .accessibilityLabel(controls.isQueuePaused ? "\(count) Queued — paused" : "\(count) Queued")
+        .accessibilityIdentifier("composer.queue.title")
+    }
+
+    private var resumeButton: some View {
+        Button("Resume", action: actions.resumeQueue)
+            .font(.caption.weight(.semibold))
+            .accessibilityIdentifier("composer.queue.resume")
     }
 }
 

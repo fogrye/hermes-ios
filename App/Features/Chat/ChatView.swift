@@ -36,7 +36,10 @@ struct ChatView: View {
             // transcript's collection view sets its own edge effect styles.
             .safeAreaBar(edge: .bottom, spacing: 0) {
                 BottomAnchoredLayout {
-                    ComposerView(model: model.composer, controls: model.controls, actions: composerActions, workspace: composerWorkspace)
+                    ComposerView(
+                        model: model.composer, controls: model.controls, actions: composerActions, workspace: composerWorkspace,
+                        requestWaiting: model.newestRequestRowID != nil
+                    )
                         .frame(maxWidth: Theme.Layout.columnWidth)
                         .frame(maxWidth: .infinity)
                 }

@@ -828,12 +828,22 @@ extension TranscriptViewController {
     /// opening settles) its top goes back to where it was (kept `minimumVisible` into the screen when the row turned out
     /// shorter than was estimated), in the layout pass that measured it, before anything is drawn.
     private func keepRestoredPlace() {
+        guard restoreHold != nil else { return }
+        // The end is followed (the reader came back to it, or the view is short of the content after a turn): the re-pin owns
+        // the offset. Held place and re-pin each move it in the layout pass the other one causes, which never settles.
+        if state.isFollowing {
+            endRestoreHold()
+            return
+        }
         guard let hold = restoreHold, !collectionView.isDragging, !collectionView.isDecelerating,
               let frame = layout.frame(of: hold.id)
         else { return }
         let wanted = TranscriptRestore.place(saved: hold.offset, savedHeight: hold.height, height: frame.height)
         let y = frame.minY - (collectionView.contentOffset.y + collectionView.adjustedContentInset.top)
-        if abs(y - wanted) > ChatFollowRule.settled { collectionView.contentOffset.y += y - wanted }
+        // Never past the end: the re-pin brings a view that is past it back, and the two would undo each other's move in every
+        // layout pass they cause.
+        let target = min(collectionView.contentOffset.y + y - wanted, maxOffset)
+        if abs(target - collectionView.contentOffset.y) > ChatFollowRule.settled { collectionView.contentOffset.y = target }
     }
 
     /// The reader (or a send, the jump button, a change of type size) takes the view over: the opening place is not held.
