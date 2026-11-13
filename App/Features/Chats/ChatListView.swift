@@ -356,16 +356,14 @@ struct SessionListRow: View, Equatable {
     @Binding var renaming: SessionSummary?
     @Binding var moving: SessionSummary?
 
+    /// Compares what `SessionRow` draws without building one: its initializer is main-actor isolated (it reads the
+    /// environment), and equality runs off the main actor.
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.loadsMore == rhs.loadsMore && lhs.canMove == rhs.canMove
-            && SessionRow(
-                session: lhs.session, now: lhs.now, agent: lhs.agent, awaitingInput: lhs.awaitingInput, isWorking: lhs.isWorking,
-                forkParentTitle: lhs.forkParentTitle, last: lhs.last, workspace: lhs.workspace
-            )
-            == SessionRow(
-                session: rhs.session, now: rhs.now, agent: rhs.agent, awaitingInput: rhs.awaitingInput, isWorking: rhs.isWorking,
-                forkParentTitle: rhs.forkParentTitle, last: rhs.last, workspace: rhs.workspace
-            )
+            && lhs.session == rhs.session && lhs.agent == rhs.agent
+            && SessionRow.age(of: lhs.session, now: lhs.now) == SessionRow.age(of: rhs.session, now: rhs.now)
+            && lhs.awaitingInput == rhs.awaitingInput && lhs.isWorking == rhs.isWorking
+            && lhs.forkParentTitle == rhs.forkParentTitle && lhs.last == rhs.last && lhs.workspace == rhs.workspace
     }
 
     var body: some View {

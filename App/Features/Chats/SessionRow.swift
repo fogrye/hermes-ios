@@ -319,7 +319,12 @@ struct SessionRow: View, Equatable {
         }
     }
 
-    nonisolated private var age: String? {
+    nonisolated private var age: String? { Self.age(of: session, now: now, formatter: formatter) }
+
+    /// The age text a row shows for `session` at `now` (what equality compares instead of `now`).
+    nonisolated static func age(
+        of session: SessionSummary, now: Date, formatter: RelativeTimeFormatter = RelativeTimeFormatter()
+    ) -> String? {
         DateGrouping.activityDate(session).map { formatter.string(for: $0, now: now) }
     }
 
