@@ -103,6 +103,19 @@ struct CanvasWebTests {
         return result as? String ?? ""
     }
 
+    /// The theme once the page has finished loading and its tokens are computed (never a fixed wait: a loaded simulator
+    /// finishes a page late, and a read before that is an empty answer, not a wrong one).
+    private func settledTheme(_ controller: CanvasWebController, finished: Opened) async throws -> String {
+        _ = await eventually(timeout: .seconds(30)) { finished.finished }
+        let deadline = ContinuousClock.now + .seconds(30)
+        var theme = try await computedTheme(controller)
+        while !theme.contains("--accent=#"), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+            theme = try await computedTheme(controller)
+        }
+        return theme
+    }
+
     @Test("a ::preview page gets the same tokens, font and colour scheme in the card as in the full-screen viewer")
     func cardAndViewerShareTheTheme() async throws {
         let page = "<!doctype html><html><head><style>body{font-family:inherit;color:var(--foreground)}</style></head><body>x</body></html>"
@@ -113,15 +126,18 @@ struct CanvasWebTests {
 
         let cardController = CanvasWebController()
         let viewerController = CanvasWebController()
+        let cardLoaded = Opened()
+        let viewerLoaded = Opened()
+        cardController.onFinished = { cardLoaded.finished = true }
+        viewerController.onFinished = { viewerLoaded.finished = true }
         let card = try host(
             CanvasPageView(source: page, kind: .html, controller: cardController, interactive: false, themed: true)
         )
         let viewer = try host(
             CanvasPageView(source: page, kind: .html, controller: viewerController, interactive: true, underneath: .bottom, themed: true)
         )
-        await settle(1200)
-        let cardTheme = try await computedTheme(cardController)
-        let viewerTheme = try await computedTheme(viewerController)
+        let cardTheme = try await settledTheme(cardController, finished: cardLoaded)
+        let viewerTheme = try await settledTheme(viewerController, finished: viewerLoaded)
         #expect(cardTheme.contains("--accent=#007aff") || cardTheme.contains("--accent=#0a84ff"), "\(cardTheme)")
         #expect(cardTheme.contains("bg=rgba(0, 0, 0, 0)"), "transparent page: \(cardTheme)")
         #expect(cardTheme.contains("scheme=light dark"), "\(cardTheme)")
