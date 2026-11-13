@@ -114,6 +114,17 @@ struct TranscriptPositionTests {
             }
         }
 
+        /// Polls `condition` until it holds or the timeout passes (the window is laid out between the checks).
+        func wait(timeout: Duration = .seconds(10), _ condition: () -> Bool) async -> Bool {
+            let deadline = ContinuousClock.now + timeout
+            while ContinuousClock.now < deadline {
+                window?.layoutIfNeeded()
+                if condition() { return true }
+                try? await Task.sleep(for: .milliseconds(30))
+            }
+            return condition()
+        }
+
         func close() {
             window?.isHidden = true
             window?.rootViewController = nil
@@ -450,6 +461,27 @@ struct TranscriptPositionTests {
         host.push()
         await host.settle()
         #expect(!host.state.hasNewCard)
+        host.close()
+    }
+
+    // MARK: Rotation
+
+    @Test("rotating while scrolled up and then jumping to the end keeps the column where the left safe inset puts it (x = -inset, never 0)")
+    func jumpToEndAfterRotationKeepsTheHorizontalOffset() async throws {
+        let host = try Host(items: Self.rows(0..<200), stable: ChatViewModel.isStablePositionID)
+        await host.settle()
+        host.drag(by: -3000)
+        await host.settle()
+        // A phone turned to landscape: the window is wide and short, and the camera cutout side takes 62 pt of safe area.
+        host.window?.frame = CGRect(x: 0, y: 0, width: 874, height: 402)
+        host.controller.additionalSafeAreaInsets = UIEdgeInsets(top: 0, left: 62, bottom: 0, right: 0)
+        host.window?.layoutIfNeeded()
+        await host.settle()
+        #expect(host.collection.adjustedContentInset.left >= 62, "the inset the rotation puts on the column")
+        host.controller.jumpToBottom()
+        #expect(await host.wait { abs(host.distance) < 1 }, "the jump did not reach the end: distance \(host.distance)")
+        await host.settle()
+        #expect(host.collection.contentOffset.x == -host.collection.adjustedContentInset.left, "offset x \(host.collection.contentOffset.x), inset \(host.collection.adjustedContentInset.left)")
         host.close()
     }
 }

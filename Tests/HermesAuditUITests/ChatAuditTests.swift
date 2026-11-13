@@ -20,6 +20,33 @@ final class ChatAuditTests: AuditCase {
         }
     }
 
+    /// Rotating while scrolled up and then tapping the ↓ button used to leave the whole column 62 pt left of its place
+    /// (the scroll animated to x = 0 instead of -(left safe inset)). The row's left edge must not move with the jump.
+    func testRotateThenJumpToEnd() throws {
+        expect("chat-rotate-jump")
+        launch()
+        openChat("long answer")
+        rotate(landscape: false)
+        jumpToEnd()
+        let transcript = element("chat.transcript")
+        for _ in 0..<3 { scroll(up: false, in: transcript) }
+        pause(1.0)
+        snap("chat-rotate-jump")
+        rotate(landscape: true)
+        pause(0.8)
+        let rows = {
+            self.app.elements(withIdentifierPrefix: "transcript.row.").allElementsBoundByIndex.filter { $0.exists && $0.frame.width > 0 }
+        }
+        guard let before = rows().map(\.frame.minX).min() else { return XCTFail("no transcript row on screen after the rotation") }
+        XCTAssertTrue(element("chat.scrollToBottom").waitForExistence(timeout: 6), "the ↓ button is missing after the rotation")
+        tap(element("chat.scrollToBottom"), "the ↓ button")
+        pause(1.2)
+        guard let after = rows().map(\.frame.minX).min() else { return XCTFail("no transcript row on screen after the jump") }
+        snap("chat-rotate-jump")
+        XCTAssertEqual(after, before, accuracy: 1, "the column moved \(before - after) pt sideways with the jump to the end")
+        rotate(landscape: false)
+    }
+
     func testChatSheets() throws {
         expect("chat-context-sheet", "chat-menu", "chat-model-picker", "chat-reasoning-menu")
         launch()
