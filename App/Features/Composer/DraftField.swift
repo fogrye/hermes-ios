@@ -24,7 +24,11 @@ struct DraftField: View {
             model: model, text: model.draft, placeholder: model.placeholder,
             catalogRevision: model.suggestions?.catalogRevision ?? 0, isFocused: $isFocused, onKey: onKey
         )
+        .padding(.vertical, ComposerTextView.verticalInset)
         .frame(maxWidth: .infinity)
+        // A tap in the padding above or below the text puts the caret in the field, as it did when the padding was the text
+        // view's own.
+        .background(Color.clear.contentShape(.rect).onTapGesture { isFocused = true })
     }
 }
 

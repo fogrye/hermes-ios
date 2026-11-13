@@ -18,7 +18,9 @@ final class ComposerTextView: UITextView {
     var visibleLines = ComposerTextView.maxLines {
         didSet { if visibleLines != oldValue { setNeedsLayout() } }
     }
-    /// Space above and below the text (the old field's padding); the sides carry none.
+    /// Space above and below the field (the old field's padding). The owner pads it around the view (`DraftField`): as the
+    /// text container's inset it scrolled with the text, and a field scrolled to its end showed the bottom of the line above
+    /// in its top padding (a half-cut line, and a window of two lines and a bit).
     static let verticalInset: CGFloat = 8
 
     /// A hardware key the composer owns. Answers true when it acted on the key; false hands it to the system (a new line
@@ -64,7 +66,7 @@ final class ComposerTextView: UITextView {
         textColor = .label
         backgroundColor = .clear
         isOpaque = false
-        textContainerInset = UIEdgeInsets(top: Self.verticalInset, left: 0, bottom: Self.verticalInset, right: 0)
+        textContainerInset = .zero
         textContainer.lineFragmentPadding = 0
         contentInsetAdjustmentBehavior = .never
         alwaysBounceVertical = false

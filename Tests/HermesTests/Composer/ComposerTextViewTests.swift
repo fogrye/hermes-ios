@@ -266,6 +266,26 @@ struct ComposerTextViewTests {
         #expect(field.height(fitting: 300) == short, "the height of two lines of text is the same under either cap")
     }
 
+    @Test("seven lines in the two-line field of a phone on its side: the window holds two whole lines and rests on a line")
+    func compactWindowHoldsWholeLines() async throws {
+        let model = await model()
+        let host = FieldHost(model: model, probe: FieldProbe()).environment(\.verticalSizeClass, .compact)
+        let mounted = try Mounted(host)
+        let field = try #require(mounted.field)
+        #expect(await eventually { mounted.window?.layoutIfNeeded(); return field.visibleLines == ComposerTextView.compactMaxLines })
+        let draft = (1...7).map(String.init).joined(separator: "\n")
+        model.draft = draft
+        #expect(await eventually { field.text == draft })
+        field.selectedRange = NSRange(location: (draft as NSString).length, length: 0)
+        #expect(await eventually { mounted.window?.layoutIfNeeded(); return field.isScrollEnabled })
+        field.scrollRangeToVisible(field.selectedRange)
+        mounted.window?.layoutIfNeeded()
+        let pitch = field.contentSize.height / 7
+        #expect(abs(field.bounds.height - 2 * pitch) < 1, "two lines of \(pitch) pt in a window of \(field.bounds.height) pt")
+        let lines = field.contentOffset.y / pitch
+        #expect(abs(lines - lines.rounded()) < 0.05, "the window starts \(lines) lines down: the line above would show in part")
+    }
+
     // MARK: Focus
 
     @Test("the binding focuses the field, and ending the edit clears the binding")
