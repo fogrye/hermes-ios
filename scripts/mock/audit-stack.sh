@@ -9,7 +9,11 @@
 #   scripts/mock/audit-stack.sh stop         # stop both
 #   scripts/mock/audit-stack.sh status       # prints "up" or "down" per server
 #
-# Environment: AUDIT_ROOT (default /tmp/hermes-ios/audit), AUDIT_DASH_PORT (18971), AUDIT_MOCK_PORT (18972).
+# Environment: AUDIT_ROOT (default /tmp/hermes-ios/audit: pids, logs, token, seed markers), AUDIT_DASH_PORT (18971),
+# AUDIT_MOCK_PORT (18972), AUDIT_HOME (the isolated HERMES_HOME, default $AUDIT_ROOT/home), AUDIT_SCRATCH (fixture files and
+# the mock's working folder, default $AUDIT_ROOT/scratch). Two stacks with different values run side by side.
+# `reset` stops this stack and deletes its home, scratch and .seeded* markers (through scripts/clean.sh, so only inside
+# /tmp/hermes-ios), so the next `start` seeds a fresh home.
 # Only processes started here (their PIDs are in AUDIT_ROOT) are ever stopped.
 set -eu
 
@@ -17,12 +21,12 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=${AUDIT_ROOT:-/tmp/hermes-ios/audit}
 dash_port=${AUDIT_DASH_PORT:-18971}
 mock_port=${AUDIT_MOCK_PORT:-18972}
-home="$root/home"
-scratch="$root/scratch"
+home=${AUDIT_HOME:-$root/home}
+scratch=${AUDIT_SCRATCH:-$root/scratch}
 user=tester
 password=audit-pass
 
-mkdir -p "$root" "$home" "$scratch"
+mkdir -p "$root"
 
 token() {
     if [ ! -s "$root/token" ]; then
@@ -125,11 +129,17 @@ dash_start() {
 }
 
 case "${1:-}" in
-start) mock_start; dash_start ;;
+start) mkdir -p "$home" "$scratch"; mock_start; dash_start ;;
 dash-start) dash_start ;;
 dash-stop) stop_one dash ;;
 stop) stop_one dash; stop_one mock; kill_gateways ;;
 token) token ;;
+reset)
+    stop_one dash; stop_one mock; kill_gateways
+    "$here/../clean.sh" path "$home" > /dev/null
+    "$here/../clean.sh" path "$scratch" > /dev/null
+    rm -f "$root"/.seeded*
+    ;;
 mock-restart) stop_one mock; mock_start ;;
 status)
     alive mock && echo "mock up" || echo "mock down"

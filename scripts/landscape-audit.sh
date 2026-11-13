@@ -10,6 +10,7 @@
 #                                   unless --sheet
 #     --skip-offline                leave out the offline set (the dashboard stays up)
 #     --sheet                       build the contact sheet even with --only
+#     --keep-home                   do not reset the stack: reuse the home seeded by an earlier run (quick re-runs of a few tests)
 #
 # Output (AUDIT_SCREENS, default /tmp/hermes-ios/screens):
 #     audit-<device>-<ios>-<appearance>-<screen>-<portrait|landscape>.png   (landscape shots are turned upright with sips)
@@ -19,9 +20,12 @@
 # The appearance is set with `simctl ui appearance` before the app launches (every test launches the app anew). The offline
 # set stops the dashboard (only the one this script started) and opens the app signed in from its caches.
 #
-# Environment: AUDIT_ROOT (/tmp/hermes-ios/audit: isolated HERMES_HOME, scratch, logs), AUDIT_SCREENS, AUDIT_DERIVED
+# Environment: AUDIT_ROOT (/tmp/hermes-ios/audit: pids, token, logs, seed markers), AUDIT_HOME (the isolated HERMES_HOME;
+# $AUDIT_ROOT/home), AUDIT_SCRATCH (fixtures, the mock's folder; $AUDIT_ROOT/scratch), AUDIT_SCREENS, AUDIT_DERIVED
 # (<repo>/.build/DD-Audit), AUDIT_DASH_PORT (18971), AUDIT_MOCK_PORT (18972), AUDIT_DEVICE (label for the file names; default
-# the simulator's name). The simulator is booted if needed and shut down again only if this script booted it. Never run two
+# the simulator's name). Two audits run at once when each has its own AUDIT_ROOT (or AUDIT_HOME + AUDIT_SCRATCH), ports,
+# DerivedData and simulator. Every run starts with the stack reset: a fresh home is seeded (about 6 minutes).
+# The simulator is booted if needed and shut down again only if this script booted it. Never run two
 # audits on one simulator, and never one beside another xcodebuild run on it (AGENTS.md).
 set -eu
 
@@ -29,6 +33,8 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 export AUDIT_ROOT=${AUDIT_ROOT:-/tmp/hermes-ios/audit}
 export AUDIT_DASH_PORT=${AUDIT_DASH_PORT:-18971}
 export AUDIT_MOCK_PORT=${AUDIT_MOCK_PORT:-18972}
+export AUDIT_HOME=${AUDIT_HOME:-$AUDIT_ROOT/home}
+export AUDIT_SCRATCH=${AUDIT_SCRATCH:-$AUDIT_ROOT/scratch}
 screens=${AUDIT_SCREENS:-/tmp/hermes-ios/screens}
 derived=${AUDIT_DERIVED:-"$root/.build/DD-Audit"}
 stack="$root/scripts/mock/audit-stack.sh"
@@ -46,11 +52,13 @@ case "$appearance" in light | dark) ;; *) usage ;; esac
 only=""
 offline=1
 sheet=1
+reset=1
 while [ $# -gt 0 ]; do
     case "$1" in
     --only) only=${2:?--only needs a value}; sheet=0; shift 2 ;;
     --skip-offline) offline=0; shift ;;
     --sheet) sheet=1; shift ;;
+    --keep-home) reset=0; shift ;;
     *) usage ;;
     esac
 done
@@ -89,11 +97,12 @@ xcrun simctl spawn "$udid" defaults write com.apple.keyboard.preferences DidShow
 
 mkdir -p "$screens" "$AUDIT_ROOT"
 started=$(date +%s)
+if [ "$reset" = 1 ]; then "$stack" reset; fi
 "$stack" start
-scratch="$AUDIT_ROOT/scratch"
+scratch=$AUDIT_SCRATCH
 if [ ! -e "$AUDIT_ROOT/.seeded-chats" ]; then
     echo "==> seeding chats and files"
-    export HERMES_HOME="$AUDIT_ROOT/home"
+    export HERMES_HOME="$AUDIT_HOME"
     # Each chat gets a title (an untitled one is listed by its reply, which no test can look for). Oldest first: the list
     # shows the newest on top. "never opened" is for the offline screens and no test opens it online.
     seed_chat() {
