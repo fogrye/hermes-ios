@@ -7,43 +7,76 @@ struct LoginView: View {
     @Bindable var model: LoginViewModel
     @FocusState private var focus: Field?
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @State private var position = ScrollPosition()
+    @State private var probe = RevealProbe()
 
     private enum Field: Hashable {
         case url, username, password, token
     }
 
+    /// What `reveal` needs and nothing the body reads: written by geometry callbacks (every frame of a scroll), so it is a
+    /// plain reference that never invalidates the view.
+    private final class RevealProbe {
+        var scrollFrame = CGRect.zero
+        var offset: CGFloat = 0
+        var contentHeight: CGFloat = 0
+        var containerHeight: CGFloat = 0
+        var insets = EdgeInsets()
+        var fields: [Field: CGRect] = [:]
+        /// The keyboard's top edge in window coordinates while it is up.
+        var keyboardTop: CGFloat?
+        /// The scroll that is waiting for the keyboard to settle: a newer trigger replaces it instead of racing it.
+        var pending: Task<Void, Never>?
+    }
+
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                VStack(spacing: Theme.Spacing.xl) {
-                    header
-                    VStack(spacing: Theme.Spacing.l) {
-                        addressField.id(Field.url)
-                        stageContent
-                        if let message = model.errorMessage {
-                            errorBanner(message)
-                        }
+        ScrollView {
+            VStack(spacing: Theme.Spacing.xl) {
+                header
+                VStack(spacing: Theme.Spacing.l) {
+                    addressField.modifier(Tracked(field: .url, probe: probe))
+                    stageContent
+                    if let message = model.errorMessage {
+                        errorBanner(message)
                     }
                 }
-                .frame(maxWidth: 520)
-                .padding(.horizontal, Theme.Spacing.xl)
-                .padding(.top, Theme.Spacing.xxl)
-                .padding(.bottom, Theme.Spacing.xl)
-                .frame(maxWidth: .infinity)
             }
-            .scrollDismissesKeyboard(.interactively)
-            .scrollBounceBehavior(.basedOnSize)
-            // Keeps the end of the form (the Sign in button) in view as the keyboard shrinks the scroll view.
-            .defaultScrollAnchor(.bottom, for: .sizeChanges)
-            // A phone on its side has the keyboard over most of the screen: the field that has the focus is brought to the
-            // middle of what is left (a phone held upright has room for the form and keeps the anchor above). The focus can
-            // already be on the username field when the keyboard first comes up (it is set when the sign-in methods arrive,
-            // before any tap), so the keyboard itself is the trigger as well as a change of field.
-            .onChange(of: focus) { reveal(focused: proxy) }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
-                reveal(focused: proxy)
-            }
+            .frame(maxWidth: 520)
+            .padding(.horizontal, Theme.Spacing.xl)
+            .padding(.top, Theme.Spacing.xxl)
+            .padding(.bottom, Theme.Spacing.xl)
+            .frame(maxWidth: .infinity)
         }
+        .scrollPosition($position)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { probe.scrollFrame = $0 }
+        .onScrollGeometryChange(for: ScrollMetrics.self) { geometry in
+            ScrollMetrics(
+                offset: geometry.contentOffset.y, content: geometry.contentSize.height, container: geometry.containerSize.height,
+                insets: geometry.contentInsets
+            )
+        } action: { _, metrics in
+            probe.offset = metrics.offset
+            probe.contentHeight = metrics.content
+            probe.containerHeight = metrics.container
+            probe.insets = metrics.insets
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .scrollBounceBehavior(.basedOnSize)
+        // Keeps the end of the form (the Sign in button) in view as the keyboard shrinks the scroll view.
+        .defaultScrollAnchor(.bottom, for: .sizeChanges)
+        // A phone on its side has the keyboard over most of the screen: the field that has the focus is brought to the
+        // middle of what the keyboard leaves visible (a phone held upright has room for the form and keeps the anchor above).
+        // The focus can already be on the username field when the keyboard first comes up (it is set when the sign-in methods
+        // arrive, before any tap), so the keyboard itself is the trigger as well as a change of field.
+        .onChange(of: focus) { reveal() }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
+            let frame = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect) ?? .zero
+            probe.keyboardTop = frame.isEmpty ? nil : frame.minY
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            probe.keyboardTop = nil
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in reveal() }
         .background(background)
         .animation(.smooth(duration: 0.3), value: model.stage)
         .animation(.snappy, value: model.errorMessage)
@@ -55,13 +88,43 @@ struct LoginView: View {
         }
     }
 
-    private func reveal(focused proxy: ScrollViewProxy) {
+    private struct ScrollMetrics: Equatable {
+        var offset: CGFloat
+        var content: CGFloat
+        var container: CGFloat
+        var insets: EdgeInsets
+    }
+
+    /// Scrolls the focused field to the middle of the part of the scroll view the keyboard leaves visible: between the
+    /// scroll view's top and the keyboard's top edge (its suggestions bar included), in the same window coordinates, not the
+    /// middle of the scroll view as a whole.
+    private func reveal() {
         guard verticalSizeClass == .compact else { return }
-        Task { @MainActor in
-            // After the keyboard's own animation: the area it leaves is what the field is centred in.
+        probe.pending?.cancel()
+        probe.pending = Task { @MainActor in
+            // After the keyboard's own animation.
             try? await Task.sleep(for: .milliseconds(250))
-            guard let field = focus else { return }
-            withAnimation(.smooth(duration: 0.25)) { proxy.scrollTo(field, anchor: .center) }
+            guard !Task.isCancelled else { return }
+            guard let field = focus, let frame = probe.fields[field], let keyboardTop = probe.keyboardTop else { return }
+            let top = probe.scrollFrame.minY
+            let bottom = min(probe.scrollFrame.maxY, keyboardTop)
+            guard bottom > top else { return }
+            let target = frame.midY - (top + bottom) / 2
+            // The scroll view may itself end above the keyboard already (then the offset range is its own): clamp to it.
+            let lowest = -probe.insets.top
+            let highest = max(lowest, probe.contentHeight - probe.containerHeight + probe.insets.bottom)
+            let offset = min(max(probe.offset + target, lowest), highest)
+            withAnimation(.smooth(duration: 0.25)) { position.scrollTo(y: offset) }
+        }
+    }
+
+    /// Notes where a field is (window coordinates) for `reveal`.
+    private struct Tracked: ViewModifier {
+        let field: Field
+        let probe: RevealProbe
+
+        func body(content: Content) -> some View {
+            content.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { probe.fields[field] = $0 }
         }
     }
 
@@ -235,7 +298,7 @@ struct LoginView: View {
                 .onSubmit { focus = .password }
                 .field()
                 .accessibilityIdentifier("login.username")
-                .id(Field.username)
+                .modifier(Tracked(field: .username, probe: probe))
             SecureField("Password", text: $model.password)
                 .textContentType(.password)
                 .submitLabel(.go)
@@ -243,7 +306,7 @@ struct LoginView: View {
                 .onSubmit { Task { await model.signInWithPassword() } }
                 .field()
                 .accessibilityIdentifier("login.password")
-                .id(Field.password)
+                .modifier(Tracked(field: .password, probe: probe))
             Button {
                 focus = nil
                 Task { await model.signInWithPassword() }
@@ -295,7 +358,7 @@ struct LoginView: View {
                     .onSubmit { Task { await model.signInWithToken() } }
                     .field()
                     .accessibilityIdentifier("login.tokenField")
-                    .id(Field.token)
+                    .modifier(Tracked(field: .token, probe: probe))
                 Button {
                     focus = nil
                     Task { await model.signInWithToken() }
