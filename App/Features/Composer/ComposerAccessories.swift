@@ -58,40 +58,66 @@ struct SuggestionList: View {
 
     var body: some View {
         let groups = groups
+        let compact = verticalSizeClass == .compact
         ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(groups, id: \.title) { group in
-                        if groups.count > 1, verticalSizeClass != .compact {
-                            Text(group.title)
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                                .textCase(.uppercase)
-                                .padding(.horizontal, Theme.Spacing.l)
-                                .padding(.top, Theme.Spacing.s)
-                                .padding(.bottom, Theme.Spacing.xs)
-                        }
-                        ForEach(group.items) { item in
-                            SuggestionRow(
-                                item: item, isHighlighted: item.id == highlighted, isCompact: verticalSizeClass == .compact
-                            ) { onPick(item) }
-                                .id(item.id)
+            RowsHeight(maxHeight: maxListHeight, rowCount: compact ? items.count : nil, inset: Theme.Spacing.xs) {
+                ScrollView {
+                    // Not lazy: the layout above needs the whole content's height, and a list is at most a few dozen rows.
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(groups, id: \.title) { group in
+                            if groups.count > 1, !compact {
+                                Text(group.title)
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                                    .textCase(.uppercase)
+                                    .padding(.horizontal, Theme.Spacing.l)
+                                    .padding(.top, Theme.Spacing.s)
+                                    .padding(.bottom, Theme.Spacing.xs)
+                            }
+                            ForEach(group.items) { item in
+                                SuggestionRow(item: item, isHighlighted: item.id == highlighted, isCompact: compact) { onPick(item) }
+                                    .id(item.id)
+                            }
                         }
                     }
+                    .padding(.vertical, Theme.Spacing.xs)
                 }
-                .padding(.vertical, Theme.Spacing.xs)
+                .scrollBounceBehavior(.basedOnSize)
             }
-            .scrollBounceBehavior(.basedOnSize)
             .onChange(of: highlighted) { _, id in
                 if let id { proxy.scrollTo(id) }
             }
         }
-        .frame(maxHeight: maxListHeight)
-        .fixedSize(horizontal: false, vertical: true)
+        .clipShape(.rect(cornerRadius: 22, style: .continuous))
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Suggestions")
         .accessibilityIdentifier("composer.suggestions")
+    }
+}
+
+/// Sizes its one child, a scroll view of rows, to its content up to `maxHeight`, and when the rows are all of one height
+/// (`rowCount`, a phone on its side) to a whole number of them: the scroll view fills exactly what it is given, so a row cut
+/// by the list's edge cannot be drawn beyond it, and no row shows half. `inset` is the padding above and below the rows.
+private struct RowsHeight: Layout {
+    var maxHeight: CGFloat
+    var rowCount: Int?
+    var inset: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let child = subviews.first else { return .zero }
+        let content = child.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        var height = min(content.height, maxHeight)
+        if content.height > maxHeight, let rowCount, rowCount > 0 {
+            let row = (content.height - 2 * inset) / CGFloat(rowCount)
+            let fitting = max(1, ((maxHeight - 2 * inset) / row).rounded(.down))
+            height = fitting * row + 2 * inset
+        }
+        return CGSize(width: proposal.width ?? content.width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
     }
 }
 
@@ -102,10 +128,56 @@ private struct SuggestionRow: View {
     var isCompact = false
     let action: () -> Void
 
-    private var rowLayout: AnyLayout {
-        isCompact
-            ? AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Theme.Spacing.s))
-            : AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+    /// Regular height: the name and its usage hint above the description (two lines of it). On its side: all of it in one
+    /// line when it fits, else the name and the description alone (a hint cut in the middle of a word says nothing).
+    @ViewBuilder private var texts: some View {
+        if isCompact {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
+                    titleLine(showsHint: true)
+                    summary
+                }
+                HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
+                    titleLine(showsHint: false)
+                    summary
+                }
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 2) {
+                titleLine(showsHint: true)
+                summary
+            }
+        }
+    }
+
+    private func titleLine(showsHint: Bool) -> some View {
+        HStack(spacing: Theme.Spacing.s) {
+            Text(item.title)
+                .font(.system(.subheadline, design: .monospaced).weight(.semibold))
+                .foregroundStyle(.primary)
+                .fadeTruncation()
+                .lineLimit(1)
+                .layoutPriority(1)
+            if showsHint, let hint = item.usageHint {
+                Text(hint)
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(.tertiary)
+                    .fadeTruncation()
+                    .lineLimit(1)
+                    .layoutPriority(1)
+            }
+        }
+    }
+
+    @ViewBuilder private var summary: some View {
+        if !item.summary.isEmpty {
+            Text(item.summary)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fadeTruncation()
+                .lineLimit(isCompact ? 1 : 2)
+                .multilineTextAlignment(.leading)
+        }
     }
 
     var body: some View {
@@ -115,30 +187,7 @@ private struct SuggestionRow: View {
                     .font(.footnote)
                     .foregroundStyle(item.kind == .skill ? Color.accentColor : .secondary)
                     .frame(width: 20)
-                rowLayout {
-                    HStack(spacing: Theme.Spacing.s) {
-                        Text(item.title)
-                            .font(.system(.subheadline, design: .monospaced).weight(.semibold))
-                            .foregroundStyle(.primary)
-                            .fadeTruncation()
-                            .lineLimit(1)
-                        if let hint = item.usageHint {
-                            Text(hint)
-                                .font(.system(.caption, design: .monospaced))
-                                .foregroundStyle(.tertiary)
-                                .fadeTruncation()
-                                .lineLimit(1)
-                        }
-                    }
-                    if !item.summary.isEmpty {
-                        Text(item.summary)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .fadeTruncation()
-                            .lineLimit(isCompact ? 1 : 2)
-                            .multilineTextAlignment(.leading)
-                    }
-                }
+                texts
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, Theme.Spacing.l)
