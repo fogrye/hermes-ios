@@ -13,6 +13,7 @@ struct NewAgentView: View {
     @State private var previewImage: UIImage?
     @State private var isPickingModel = false
     @State private var showsAdvanced = false
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @FocusState private var focus: Field?
 
     private enum Field: Hashable { case title, handle, details, instructions, emoji }
@@ -20,8 +21,16 @@ struct NewAgentView: View {
     var body: some View {
         NavigationStack {
             Form {
-                lookSection
-                identitySection
+                // A phone on its side has room for little more than a field above the keyboard: the name comes first there
+                // (the avatar card is a scroll away), and in portrait the card leads as before. Either way the name has the
+                // keyboard when the sheet opens.
+                if Self.leadsWithIdentity(verticalSizeClass: verticalSizeClass) {
+                    identitySection
+                    lookSection
+                } else {
+                    lookSection
+                    identitySection
+                }
                 advancedSection
                 if let message = model.errorMessage {
                     Section {
@@ -34,6 +43,11 @@ struct NewAgentView: View {
             .navigationTitle(model.cloneFrom == nil ? "New Agent" : "Duplicate Agent")
             .navigationBarTitleDisplayMode(.inline)
             .scrollDismissesKeyboard(.interactively)
+            .task {
+                // The sheet is still sliding in when this starts: a focus asked for before the field is on screen is dropped.
+                try? await Task.sleep(for: .milliseconds(400))
+                if focus == nil { focus = .title }
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
@@ -80,6 +94,11 @@ struct NewAgentView: View {
     private func create() async {
         focus = nil
         if let agent = await model.create() { onCreated(agent, model.notice) }
+    }
+
+    /// Compact height: the name field is the first row, so it is on screen (and can take focus) in the sheet's first frame.
+    nonisolated static func leadsWithIdentity(verticalSizeClass: UserInterfaceSizeClass?) -> Bool {
+        verticalSizeClass == .compact
     }
 
     // MARK: Sections
