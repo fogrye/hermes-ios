@@ -84,6 +84,10 @@ struct HTMLSandboxTests {
         let style = HTMLSandbox.widgetThemeStyle
         #expect(style.contains("color-scheme: light dark"))
         #expect(style.contains("prefers-color-scheme: dark"))
+        // The body keeps clear of the card's and the safe area's edge, with a padding of no specificity: a page's own `body`
+        // rule wins, and `padding: 0` makes it full-bleed.
+        #expect(style.contains(":where(body) { padding: 12px; box-sizing: border-box; }"))
+        #expect(style.contains("html, body { margin: 0;"), "no margin")
         for token in ["--foreground", "--muted-foreground", "--accent", "--border", "--card"] {
             #expect(style.components(separatedBy: token + ":").count == 3, "\(token) is set once for light and once for dark")
         }

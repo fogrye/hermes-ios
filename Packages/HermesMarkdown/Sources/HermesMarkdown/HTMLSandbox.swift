@@ -51,7 +51,8 @@ public enum HTMLSandbox {
 
     /// `document(source:kind:)` for a page that a reply draws in place (`::preview`), with the theme Hermes Desktop hands such
     /// a widget (`themePrelude` in `inline-preview-directive.tsx`): the tokens `--foreground`, `--muted-foreground`,
-    /// `--accent`, `--border` and `--card`, the app's colour scheme, the system font, no margin and a transparent background.
+    /// `--accent`, `--border` and `--card`, the app's colour scheme, the system font, no margin (a 12 pt padding the page can
+    /// replace, see `widgetThemeStyle`) and a transparent background.
     /// They come first in the head, so the page's own styles override every one of them, and a standalone page keeps its
     /// design. The card in the reply and the full-screen viewer both load this document (`widgetThemeStyle` is the one
     /// source), on the system background: light values in light appearance, dark values in dark.
@@ -147,15 +148,19 @@ public enum HTMLSandbox {
     """
 
     /// The theme of a widget page: the one stylesheet the card and the viewer share. Light values by default, the dark set
-    /// under `prefers-color-scheme: dark` (the web view follows the app's appearance for a widget page).
+    /// under `prefers-color-scheme: dark` (the web view follows the app's appearance for a widget page). The body has no margin
+    /// but 12 pt of padding, so a page that sets none (a card box, a heading) does not touch the edge of the card or of the
+    /// safe area; `:where` gives that padding no weight, so any `body` rule of the page's own replaces it (`padding: 0` for a
+    /// page that fills the edge).
     public static let widgetThemeStyle = """
     <style>
     :root { color-scheme: light dark; --foreground: #1c1c1e; --muted-foreground: #6c6c70; --accent: #007aff; \
     --border: #d8d8dc; --card: #f4f4f6; }
     @media (prefers-color-scheme: dark) { :root { --foreground: #f2f2f7; --muted-foreground: #98989f; --accent: #0a84ff; \
     --border: #38383a; --card: #1c1c1e; } }
-    html, body { margin: 0; padding: 0; background: transparent; color: var(--foreground); \
+    html, body { margin: 0; background: transparent; color: var(--foreground); \
     font-family: -apple-system, system-ui, sans-serif; }
+    :where(body) { padding: 12px; box-sizing: border-box; }
     </style>
     """
 
