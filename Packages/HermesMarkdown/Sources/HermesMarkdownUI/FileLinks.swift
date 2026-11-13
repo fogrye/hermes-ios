@@ -51,6 +51,12 @@ extension EnvironmentValues {
     @Entry public var markdownFiles: MarkdownFileLinks?
 }
 
+public extension EnvironmentValues {
+    /// Set by the transcript: the height of the window the reader sees it in, so a block can keep itself shorter than a short
+    /// (landscape) window. A closure, read when the block is drawn, so a rotation is seen without reconfiguring every cell.
+    @Entry var markdownViewportHeight: (@MainActor () -> CGFloat?)?
+}
+
 /// Marks the run of an inline code span that names a file.
 enum InlineFileAttribute: AttributedStringKey {
     typealias Value = MarkdownFileTarget

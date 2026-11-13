@@ -51,6 +51,32 @@ struct DirectiveBlockView: View {
 
     @Environment(\.markdownMedia) private var provider
     @Environment(\.markdownIsStreaming) private var isStreaming
+    #if canImport(UIKit)
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    #endif
+    @Environment(\.markdownViewportHeight) private var viewportHeight
+    @ScaledMetric(relativeTo: .subheadline) private var headerHeight = CanvasCard.baseHeaderHeight
+
+    /// The page area's height: the directive's, but in a short window (a phone on its side) no more than lets the whole card,
+    /// its Open header included, stand between the navigation bar and the composer. Decided from the size class and the
+    /// window the transcript reports, both known at the first frame, so nothing moves afterwards; upright it is untouched.
+    private func pageHeight(designed: CGFloat) -> CGFloat {
+        #if canImport(UIKit)
+        guard verticalSizeClass == .compact, let viewport = viewportHeight?() else { return designed }
+        return Self.cappedPageHeight(designed: designed, windowHeight: viewport, headerHeight: headerHeight)
+        #else
+        return designed
+        #endif
+    }
+
+    /// What a window on its side spends on the navigation bar, the composer, the home indicator and the card's margins.
+    static let chromeAllowance: CGFloat = 200
+
+    /// `designed`, or less when the card (this and its header) would not stand whole in a window `windowHeight` tall.
+    static func cappedPageHeight(designed: CGFloat, windowHeight: CGFloat, headerHeight: CGFloat) -> CGFloat {
+        let fits = (windowHeight - chromeAllowance - headerHeight).rounded(.down)
+        return min(designed, max(CGFloat(PreviewDirective.minHeight) / 2, fits))
+    }
 
     var body: some View {
         if directive.isOpen {
@@ -62,7 +88,8 @@ struct DirectiveBlockView: View {
         } else if let file = directive.previewFile {
             if let provider {
                 provider.previewView(
-                    forFile: file, pageHeight: PreviewDirective.inlineHeight(fromAttribute: directive.attributes["height"]),
+                    forFile: file,
+                    pageHeight: pageHeight(designed: PreviewDirective.inlineHeight(fromAttribute: directive.attributes["height"])),
                     isStreaming: isStreaming
                 )
             } else {

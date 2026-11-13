@@ -65,6 +65,22 @@ struct PreviewDirectiveRenderTests {
         #expect(PreviewDirective.inlineHeight(fromAttribute: "wide") == 280)
     }
 
+    @Test("on its side a phone caps the page so the whole card, its header included, fits above the composer")
+    func landscapeCap() {
+        let header = CanvasCard.baseHeaderHeight
+        for window in [CGFloat(375), 390, 402, 440] {
+            let page = DirectiveBlockView.cappedPageHeight(designed: 280, windowHeight: window, headerHeight: header)
+            #expect(page < 280, "a card of 280 + header does not fit a window \(window) pt tall")
+            #expect(page >= CGFloat(PreviewDirective.minHeight) / 2)
+        }
+        // A tall enough window keeps the design; a tiny one keeps a usable page.
+        #expect(DirectiveBlockView.cappedPageHeight(designed: 280, windowHeight: 874, headerHeight: header) == 280)
+        #expect(DirectiveBlockView.cappedPageHeight(designed: 280, windowHeight: 100, headerHeight: header) == 60)
+        // A bigger header (larger text) takes its share.
+        let larger = DirectiveBlockView.cappedPageHeight(designed: 280, windowHeight: 440, headerHeight: 80)
+        #expect(larger < DirectiveBlockView.cappedPageHeight(designed: 280, windowHeight: 440, headerHeight: header))
+    }
+
     @Test("while the reply streams, a preview is asked for as streaming")
     func streamingFlag() {
         let provider = RecordingProvider()
