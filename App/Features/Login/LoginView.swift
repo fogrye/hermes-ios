@@ -14,7 +14,17 @@ struct LoginView: View {
         case url, username, password, token
     }
 
-    /// What `reveal` needs and nothing the body reads: written by geometry callbacks (every frame of a scroll), so it is a
+    /// What `LoginReveal` looks for on screen: the fields, and the controls that submit them.
+    private enum Landmark: Hashable {
+        case field(Field), continueButton, signIn, tokenSignIn
+    }
+
+    /// A phone on its side: the keyboard takes more than half of the height, so the form is laid out tighter (the title is
+    /// one line, the fields and buttons are shorter) and the field that has the keyboard is shown together with the button
+    /// that submits it.
+    private var isCompact: Bool { verticalSizeClass == .compact }
+
+    /// What the reveal needs and nothing the body reads: written by geometry callbacks (every frame of a scroll), so it is a
     /// plain reference that never invalidates the view.
     private final class RevealProbe {
         var scrollFrame = CGRect.zero
@@ -22,19 +32,24 @@ struct LoginView: View {
         var contentHeight: CGFloat = 0
         var containerHeight: CGFloat = 0
         var insets = EdgeInsets()
-        var fields: [Field: CGRect] = [:]
+        var frames: [Landmark: CGRect] = [:]
         /// The keyboard's top edge in window coordinates while it is up.
         var keyboardTop: CGFloat?
         /// The scroll that is waiting for the keyboard to settle: a newer trigger replaces it instead of racing it.
         var pending: Task<Void, Never>?
+        /// How many times a scroll that ended somewhere else may be put right. The system scrolls to a field on its own
+        /// schedule, which on a busy phone is after ours: the offset it comes to rest at is not the one that was asked for.
+        var settles = 0
+        /// The reader dragged the form since the keyboard came up: it stays where they left it.
+        var readerScrolled = false
     }
 
     var body: some View {
         ScrollView {
-            VStack(spacing: Theme.Spacing.xl) {
+            VStack(spacing: isCompact ? Theme.Spacing.m : Theme.Spacing.xl) {
                 header
-                VStack(spacing: Theme.Spacing.l) {
-                    addressField.modifier(Tracked(field: .url, probe: probe))
+                VStack(spacing: isCompact ? Theme.Spacing.m : Theme.Spacing.l) {
+                    addressField.modifier(Tracked(landmark: .field(.url), probe: probe))
                     stageContent
                     if let message = model.errorMessage {
                         errorBanner(message)
@@ -43,8 +58,8 @@ struct LoginView: View {
             }
             .frame(maxWidth: 520)
             .padding(.horizontal, Theme.Spacing.xl)
-            .padding(.top, Theme.Spacing.xxl)
-            .padding(.bottom, Theme.Spacing.xl)
+            .padding(.top, isCompact ? Theme.Spacing.m : Theme.Spacing.xxl)
+            .padding(.bottom, isCompact ? Theme.Spacing.m : Theme.Spacing.xl)
             .frame(maxWidth: .infinity)
         }
         .scrollPosition($position)
@@ -60,23 +75,28 @@ struct LoginView: View {
             probe.containerHeight = metrics.container
             probe.insets = metrics.insets
         }
+        .onScrollPhaseChange { _, phase in scrollPhaseChanged(to: phase) }
         .scrollDismissesKeyboard(.interactively)
         .scrollBounceBehavior(.basedOnSize)
-        // Keeps the end of the form (the Sign in button) in view as the keyboard shrinks the scroll view.
-        .defaultScrollAnchor(.bottom, for: .sizeChanges)
-        // A phone on its side has the keyboard over most of the screen: the field that has the focus is brought to the
-        // middle of what the keyboard leaves visible (a phone held upright has room for the form and keeps the anchor above).
-        // The focus can already be on the username field when the keyboard first comes up (it is set when the sign-in methods
-        // arrive, before any tap), so the keyboard itself is the trigger as well as a change of field.
-        .onChange(of: focus) { reveal() }
+        // Keeps the end of the form (the Sign in button) in view as the keyboard shrinks the scroll view. On its side the
+        // reveal below decides where the form rests, and an anchor would be a second opinion.
+        .defaultScrollAnchor(isCompact ? nil : .bottom, for: .sizeChanges)
+        // A phone on its side has the keyboard over most of the screen: the field that has the focus is brought into the part
+        // of the form the keyboard leaves visible, with the button that submits it (a phone held upright has room for the
+        // form and keeps the anchor above). The focus can already be on the username field when the keyboard first comes up
+        // (it is set when the sign-in methods arrive, before any tap), so the keyboard itself is the trigger as well as a
+        // change of field.
+        .onChange(of: focus) { scheduleReveal() }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
             let frame = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect) ?? .zero
             probe.keyboardTop = frame.isEmpty ? nil : frame.minY
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
             probe.keyboardTop = nil
+            probe.pending?.cancel()
+            probe.settles = 0
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in reveal() }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in scheduleReveal() }
         .background(background)
         .animation(.smooth(duration: 0.3), value: model.stage)
         .animation(.snappy, value: model.errorMessage)
@@ -95,36 +115,79 @@ struct LoginView: View {
         var insets: EdgeInsets
     }
 
-    /// Scrolls the focused field to the middle of the part of the scroll view the keyboard leaves visible: between the
-    /// scroll view's top and the keyboard's top edge (its suggestions bar included), in the same window coordinates, not the
-    /// middle of the scroll view as a whole.
-    private func reveal() {
-        guard verticalSizeClass == .compact else { return }
-        probe.pending?.cancel()
-        probe.pending = Task { @MainActor in
-            // After the keyboard's own animation.
-            try? await Task.sleep(for: .milliseconds(250))
-            guard !Task.isCancelled else { return }
-            guard let field = focus, let frame = probe.fields[field], let keyboardTop = probe.keyboardTop else { return }
-            let top = probe.scrollFrame.minY
-            let bottom = min(probe.scrollFrame.maxY, keyboardTop)
-            guard bottom > top else { return }
-            let target = frame.midY - (top + bottom) / 2
-            // The scroll view may itself end above the keyboard already (then the offset range is its own): clamp to it.
-            let lowest = -probe.insets.top
-            let highest = max(lowest, probe.contentHeight - probe.containerHeight + probe.insets.bottom)
-            let offset = min(max(probe.offset + target, lowest), highest)
-            withAnimation(.smooth(duration: 0.25)) { position.scrollTo(y: offset) }
+    // MARK: Reveal
+
+    /// What goes with a field on screen: the control above it that gives it context, and the one that submits it.
+    private static func companions(of field: Field) -> (leading: Landmark?, through: Landmark?) {
+        switch field {
+        case .url: (nil, .continueButton)
+        case .username: (nil, .signIn)
+        case .password: (.field(.username), .signIn)
+        case .token: (nil, .tokenSignIn)
         }
     }
 
-    /// Notes where a field is (window coordinates) for `reveal`.
+    /// After the keyboard's own animation, puts the focused field (with what goes with it) into the part of the scroll view
+    /// the keyboard leaves visible.
+    private func scheduleReveal() {
+        guard isCompact else { return }
+        probe.pending?.cancel()
+        probe.readerScrolled = false
+        probe.settles = 3
+        probe.pending = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            placeFocusedField()
+        }
+    }
+
+    /// A scroll that ends is checked against the plan: the system's own scroll to the field (its animation is not ours to
+    /// time) must not leave the form somewhere else than the reveal put it. A drag of the reader's ends the checking.
+    private func scrollPhaseChanged(to phase: ScrollPhase) {
+        switch phase {
+        case .interacting:
+            probe.readerScrolled = true
+        case .idle:
+            guard probe.settles > 0, !probe.readerScrolled, placeFocusedField() else { return }
+            probe.settles -= 1
+        default:
+            break
+        }
+    }
+
+    /// Scrolls to where `LoginReveal` puts the focused field: keyboard top and scroll frame in the same window coordinates.
+    /// Returns whether it had to scroll.
+    @discardableResult
+    private func placeFocusedField() -> Bool {
+        guard isCompact, let field = focus, let frame = probe.frames[.field(field)], let keyboardTop = probe.keyboardTop else {
+            return false
+        }
+        let top = probe.scrollFrame.minY
+        let bottom = min(probe.scrollFrame.maxY, keyboardTop)
+        guard bottom > top else { return false }
+        // The container is what the insets leave of the scroll view: its content ends `container` below the offset's end.
+        let lowest = -probe.insets.top
+        let highest = max(lowest, probe.contentHeight - probe.containerHeight - probe.insets.top)
+        let companions = Self.companions(of: field)
+        let offset = LoginReveal.offset(
+            current: probe.offset, visible: top...bottom, focus: frame,
+            leading: companions.leading.flatMap { probe.frames[$0] }, through: companions.through.flatMap { probe.frames[$0] },
+            limits: lowest...highest
+        )
+        guard abs(offset - probe.offset) > 1 else { return false }
+        withAnimation(.smooth(duration: 0.25)) { position.scrollTo(y: offset) }
+        return true
+    }
+
+    /// Notes where a landmark is (window coordinates) for the reveal.
     private struct Tracked: ViewModifier {
-        let field: Field
+        let landmark: Landmark
         let probe: RevealProbe
 
         func body(content: Content) -> some View {
-            content.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { probe.fields[field] = $0 }
+            content
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { probe.frames[landmark] = $0 }
+                .onDisappear { probe.frames[landmark] = nil }
         }
     }
 
@@ -143,27 +206,47 @@ struct LoginView: View {
         .ignoresSafeArea()
     }
 
-    private var header: some View {
-        VStack(spacing: Theme.Spacing.m) {
-            Image(systemName: "bolt.fill")
-                .font(.system(size: 34, weight: .semibold))
-                .foregroundStyle(Color.accentColor)
-                .frame(width: 76, height: 76)
-                .glassEffect(.regular, in: .rect(cornerRadius: 24))
-                .accessibilityHidden(true)
-            Text("Hermes")
-                .font(.system(.largeTitle, design: .rounded, weight: .bold))
-            Text("Connect to existing Hermes")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+    @ViewBuilder private var header: some View {
+        if isCompact {
+            HStack(spacing: Theme.Spacing.m) {
+                Image(systemName: "bolt.fill")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 44, height: 44)
+                    .glassEffect(.regular, in: .rect(cornerRadius: 14))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Hermes")
+                        .font(.system(.title2, design: .rounded, weight: .bold))
+                    Text("Connect to existing Hermes")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+        } else {
+            VStack(spacing: Theme.Spacing.m) {
+                Image(systemName: "bolt.fill")
+                    .font(.system(size: 34, weight: .semibold))
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 76, height: 76)
+                    .glassEffect(.regular, in: .rect(cornerRadius: 24))
+                    .accessibilityHidden(true)
+                Text("Hermes")
+                    .font(.system(.largeTitle, design: .rounded, weight: .bold))
+                Text("Connect to existing Hermes")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.bottom, Theme.Spacing.s)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
         }
-        .padding(.bottom, Theme.Spacing.s)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
     }
 
     private var addressField: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+        VStack(alignment: .leading, spacing: isCompact ? Theme.Spacing.xs : Theme.Spacing.s) {
             Text("Gateway URL")
                 .font(.footnote.weight(.medium))
                 .foregroundStyle(.secondary)
@@ -191,9 +274,10 @@ struct LoginView: View {
                 Text("Continue").frame(maxWidth: .infinity).onAccentLabel()
             }
             .buttonStyle(.glassProminent)
-            .controlSize(.large)
+            .controlSize(isCompact ? .regular : .large)
             .disabled(!model.canContinue)
             .accessibilityIdentifier("login.continue")
+            .modifier(Tracked(landmark: .continueButton, probe: probe))
             .transition(.opacity)
 
         case .detecting:
@@ -254,7 +338,7 @@ struct LoginView: View {
     }
 
     private func methods(_ discovery: AuthDiscovery) -> some View {
-        VStack(spacing: Theme.Spacing.l) {
+        VStack(spacing: isCompact ? Theme.Spacing.m : Theme.Spacing.l) {
             if model.isSignedInToProxy { proxySignedInNote }
             if !discovery.requiresSignIn {
                 connectSection(discovery)
@@ -288,7 +372,7 @@ struct LoginView: View {
     }
 
     private func passwordSection(_ provider: AuthProviderInfo) -> some View {
-        VStack(spacing: Theme.Spacing.m) {
+        VStack(spacing: isCompact ? Theme.Spacing.s : Theme.Spacing.m) {
             TextField("Username", text: $model.username)
                 .textContentType(.username)
                 .textInputAutocapitalization(.never)
@@ -298,7 +382,7 @@ struct LoginView: View {
                 .onSubmit { focus = .password }
                 .field()
                 .accessibilityIdentifier("login.username")
-                .modifier(Tracked(field: .username, probe: probe))
+                .modifier(Tracked(landmark: .field(.username), probe: probe))
             SecureField("Password", text: $model.password)
                 .textContentType(.password)
                 .submitLabel(.go)
@@ -306,7 +390,7 @@ struct LoginView: View {
                 .onSubmit { Task { await model.signInWithPassword() } }
                 .field()
                 .accessibilityIdentifier("login.password")
-                .modifier(Tracked(field: .password, probe: probe))
+                .modifier(Tracked(landmark: .field(.password), probe: probe))
             Button {
                 focus = nil
                 Task { await model.signInWithPassword() }
@@ -314,9 +398,10 @@ struct LoginView: View {
                 busyLabel("Sign in", busy: model.activity == .password).onAccentLabel()
             }
             .buttonStyle(.glassProminent)
-            .controlSize(.large)
+            .controlSize(isCompact ? .regular : .large)
             .disabled(!model.canSignInWithPassword)
             .accessibilityIdentifier("login.signIn")
+            .modifier(Tracked(landmark: .signIn, probe: probe))
         }
         .disabled(model.isBusy && model.activity != .password)
     }
@@ -358,7 +443,7 @@ struct LoginView: View {
                     .onSubmit { Task { await model.signInWithToken() } }
                     .field()
                     .accessibilityIdentifier("login.tokenField")
-                    .modifier(Tracked(field: .token, probe: probe))
+                    .modifier(Tracked(landmark: .field(.token), probe: probe))
                 Button {
                     focus = nil
                     Task { await model.signInWithToken() }
@@ -369,6 +454,7 @@ struct LoginView: View {
                 .controlSize(.large)
                 .disabled(!model.canSignInWithToken)
                 .accessibilityIdentifier("login.token")
+                .modifier(Tracked(landmark: .tokenSignIn, probe: probe))
             }
             .padding(.top, Theme.Spacing.m)
         } label: {
@@ -376,7 +462,7 @@ struct LoginView: View {
                 .font(.subheadline.weight(.medium))
         }
         .tint(.secondary)
-        .padding(Theme.Spacing.l)
+        .padding(isCompact ? Theme.Spacing.m : Theme.Spacing.l)
         .background(Theme.cardBackground, in: .rect(cornerRadius: Theme.Radius.large))
     }
 
@@ -404,11 +490,18 @@ struct LoginView: View {
     }
 }
 
-private extension View {
-    /// The rounded text-field surface shared by every input on this screen.
-    func field() -> some View {
-        padding(.horizontal, Theme.Spacing.l)
-            .padding(.vertical, Theme.Spacing.m + 2)
+/// The rounded text-field surface shared by every input on this screen; on a phone on its side its rows are shorter.
+private struct FieldSurface: ViewModifier {
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, Theme.Spacing.l)
+            .padding(.vertical, verticalSizeClass == .compact ? Theme.Spacing.s + 2 : Theme.Spacing.m + 2)
             .background(Theme.cardBackground, in: .rect(cornerRadius: Theme.Radius.medium))
     }
+}
+
+private extension View {
+    func field() -> some View { modifier(FieldSurface()) }
 }
