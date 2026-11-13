@@ -6,8 +6,9 @@
 #   scripts/landscape-audit.sh <simulator-udid-or-name> <light|dark> [options]
 #
 #     --only Class[/testName][,…]   run only these (classes: ListsAuditTests, ChatAuditTests, ArtifactsAuditTests,
-#                                   SettingsAuditTests, WorkspaceAuditTests, OfflineAuditTests); implies no contact sheet
-#                                   unless --sheet
+#                                   SettingsAuditTests, WorkspaceAuditTests, OfflineAuditTests; the offline class is preceded
+#                                   by OfflinePrimeTests, which opens the chats it needs while the dashboard is up); implies no
+#                                   contact sheet unless --sheet
 #     --skip-offline                leave out the offline set (the dashboard stays up)
 #     --sheet                       build the contact sheet even with --only
 #     --keep-home                   do not reset the stack: reuse the home seeded by an earlier run (quick re-runs of a few tests)
@@ -187,10 +188,18 @@ run_tests() {
 
 # The result bundle must not exist already.
 "$root/scripts/clean.sh" path "$AUDIT_ROOT/logs/online-$tag.xcresult" > /dev/null 2>&1 || true
+"$root/scripts/clean.sh" path "$AUDIT_ROOT/logs/prime-$tag.xcresult" > /dev/null 2>&1 || true
 "$root/scripts/clean.sh" path "$AUDIT_ROOT/logs/offline-$tag.xcresult" > /dev/null 2>&1 || true
 "$root/scripts/clean.sh" path "$AUDIT_ROOT/logs/only-$tag.xcresult" > /dev/null 2>&1 || true
 rm -f "$screens"/audit-"$tag"-FAILED-*.txt
 if [ -z "$only" ]; then rm -f "$screens"/audit-"$tag"-*.png "$screens"/audit-"$tag"-defects.txt; fi
+
+# The offline screens open from what the last launch left in the caches: every online test launches the app with its state
+# reset, so what is cached when the dashboard stops is whatever the last test happened to open. `OfflinePrimeTests` opens the
+# chats the offline set needs, with the dashboard up, and gives the cache time to reach the disk.
+prime_offline() {
+    run_tests prime OfflinePrimeTests || status=1
+}
 
 status=0
 if [ -n "$only" ]; then
@@ -200,6 +209,7 @@ if [ -n "$only" ]; then
     # shellcheck disable=SC2086
     if [ -n "$online_only" ]; then run_tests only $online_only || status=1; fi
     if [ -n "$offline_only" ]; then
+        prime_offline
         "$stack" dash-stop
         # shellcheck disable=SC2086
         run_tests offline $offline_only || status=1
@@ -209,6 +219,7 @@ else
     # shellcheck disable=SC2086
     run_tests online $online || status=1
     if [ "$offline" = 1 ]; then
+        prime_offline
         "$stack" dash-stop
         run_tests offline OfflineAuditTests || status=1
         "$stack" dash-start

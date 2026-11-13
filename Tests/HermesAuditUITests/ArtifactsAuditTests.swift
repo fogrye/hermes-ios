@@ -85,14 +85,21 @@ final class ArtifactsAuditTests: AuditCase {
         }
     }
 
-    func testArtifactCodeAndDiff() throws {
-        expect("artifact-code", "artifact-patch", "artifact-patch-changes", "chat-diff-block", "chat-diff-scrolled")
+    /// One test per chat: a test that goes through three chats ran past the point where the small phone's simulator went to its
+    /// lock screen (every run of the old single test failed there after the first chat), so each chat has its own launch.
+    func testArtifactCode() throws {
+        expect("artifact-code")
         launch()
         openChat("code file")
         inBothOrientations {
             openFirstArtifact(list: nil, detail: "artifact-code")
             closeSheet()
         }
+    }
+
+    func testArtifactPatch() throws {
+        expect("artifact-patch", "artifact-patch-changes")
+        launch()
         openChat("Audit patch")
         inBothOrientations {
             openFirstArtifact(list: nil, detail: "artifact-patch")
@@ -102,23 +109,44 @@ final class ArtifactsAuditTests: AuditCase {
             snap("artifact-patch-changes")
             closeSheet()
         }
+    }
+
+    /// A drag of the reader's finger sideways at `fraction` of the window's height (`towardsEnd`: the content goes left).
+    private func dragSideways(atHeight fraction: CGFloat, towardsEnd: Bool) {
+        let window = app.windows.firstMatch
+        let y = min(max(fraction, 0.2), 0.8)
+        let start = CGVector(dx: towardsEnd ? 0.85 : 0.15, dy: y)
+        let end = CGVector(dx: towardsEnd ? 0.15 : 0.85, dy: y)
+        window.coordinate(withNormalizedOffset: start)
+            .press(
+                forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: end),
+                withVelocity: .fast, thenHoldForDuration: 0.1
+            )
+        pause(0.8)
+    }
+
+    func testChatDiff() throws {
+        expect("chat-diff-block", "chat-diff-scrolled")
+        launch()
         openChat("Audit diff")
         inBothOrientations {
             jumpToEnd()
             snap("chat-diff-block")
             // A line longer than the block: the block still scrolls sideways and the bands keep spanning it.
             let line = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Added:'")).firstMatch
-            if line.waitForExistence(timeout: 3) {
-                let window = app.windows.firstMatch
-                let y = min(max(line.frame.midY / window.frame.height, 0.2), 0.8)
-                window.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: y))
-                    .press(
-                        forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: y)),
-                        withVelocity: .fast, thenHoldForDuration: 0.1
-                    )
-                pause(0.8)
+            let found = line.waitForExistence(timeout: 3)
+            if !found { defect("the diff's long added line is not on screen: the block cannot be shown scrolled") }
+            if found {
+                // Read before the first drag: the line's start leaves the screen with it.
+                let height = line.frame.midY / app.windows.firstMatch.frame.height
+                dragSideways(atHeight: height, towardsEnd: true)
+                snap("chat-diff-scrolled")
+                // The block keeps its sideways offset through a turn of the phone: back to its start, or the next orientation's
+                // first shot would show it scrolled too (the two shots of the pair were the same picture).
+                dragSideways(atHeight: height, towardsEnd: false)
+            } else {
+                snap("chat-diff-scrolled")
             }
-            snap("chat-diff-scrolled")
         }
     }
 

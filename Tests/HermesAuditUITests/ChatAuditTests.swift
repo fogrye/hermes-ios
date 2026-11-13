@@ -156,7 +156,7 @@ final class ChatAuditTests: AuditCase {
     }
 
     func testClarify() throws {
-        expect("clarify-card", "clarify-keyboard")
+        expect("clarify-card")
         launch()
         startNewChat()
         send("clarify please")
@@ -165,14 +165,40 @@ final class ChatAuditTests: AuditCase {
             dragKeyboardAway()
             pause(0.6)
             snap("clarify-card")
+            checkClarifyHeaderBelowBar()
+        }
+    }
+
+    /// An open-ended question has a text field: the keyboard comes up for it (the question with choices has no field, so the
+    /// keyboard shot of the single test showed no keyboard and equalled the card's).
+    func testClarifyTyped() throws {
+        expect("clarify-typed-card", "clarify-keyboard")
+        launch()
+        startNewChat()
+        send("clarify typed please")
+        XCTAssertTrue(element("chat.clarify").waitForExistence(timeout: 60), "the clarify card did not appear")
+        inBothOrientations {
+            dragKeyboardAway()
+            pause(0.6)
+            snap("clarify-typed-card")
             let field = element("chat.clarify").textFields.firstMatch
-            if field.exists {
-                field.tap()
-                pause(1.2)
-                assertAboveKeyboard(field, "the clarify field")
-            }
+            XCTAssertTrue(field.waitForExistence(timeout: 5), "the open-ended question has no text field")
+            field.tap()
+            pause(1.2)
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the keyboard did not come up for the clarify field")
+            assertAboveKeyboard(field, "the clarify field")
             snap("clarify-keyboard")
             dragKeyboardAway()
+        }
+    }
+
+    /// The card's header ("Hermes has a question") is on screen below the navigation bar, not under its title.
+    private func checkClarifyHeaderBelowBar() {
+        let card = element("chat.clarify")
+        let bar = app.navigationBars.firstMatch
+        guard card.exists, bar.exists else { return defect("no clarify card or navigation bar to compare") }
+        if card.frame.minY < bar.frame.maxY - 2 {
+            defect("the clarify card starts at \(Int(card.frame.minY)) pt, under the navigation bar that ends at \(Int(bar.frame.maxY)) pt")
         }
     }
 

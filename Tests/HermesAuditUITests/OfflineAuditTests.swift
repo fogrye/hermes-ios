@@ -76,16 +76,32 @@ final class OfflineAuditTests: AuditCase {
             snap("offline-projects")
             popToRoot("chats.list")
             openTab("bots")
-            let row = app.elements(withIdentifierPrefix: "room.row.").firstMatch
-            if tapIfPresent(row, timeout: 3) {
-                pause(3.0)
-                snap("offline-room")
-                popToRoot("bots.list")
-            } else {
-                defect("no cached group chat row offline (the online run creates it)")
-                snap("offline-room")
+            // Group chats are read live from the gateway and kept nowhere (the Bots list has no Group Chats section without
+            // the server, as the README says): the room the online run made is not offered, so there is no room to open.
+            let room = app.elements(withIdentifierPrefix: "room.row.").firstMatch
+            if room.waitForExistence(timeout: 3) {
+                defect("a group chat row shows with the dashboard stopped: rooms are not meant to be kept offline")
             }
+            snap("offline-room")
             openTab("chats")
         }
+    }
+}
+
+/// Runs by itself, last of the online set and with the dashboard still up (`scripts/landscape-audit.sh`): opens the chats the
+/// offline screens need, so they are in the cache when the dashboard stops. Every online test launches the app with its state
+/// reset, so without this the cache holds whatever the last of them opened, and which chat that was decided whether the
+/// cached chat opened offline (on the small phone it said "Not available offline" while the big phone showed the transcript).
+@MainActor
+final class OfflinePrimeTests: AuditCase {
+    func testPrimeOfflineCache() throws {
+        launch()
+        openChat("long answer")
+        jumpToEnd()
+        // The transcript reaches the disk two seconds after it was stored, through the cache's own writer; the next launch
+        // (the offline one) reads it from there.
+        pause(6)
+        popToRoot("chats.list")
+        pause(1)
     }
 }

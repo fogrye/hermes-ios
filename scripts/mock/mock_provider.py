@@ -152,6 +152,8 @@ def write_fixtures():
 def scenario(u):
     """keyword -> (tool steps, final text); a step is (tool name, arguments)."""
     n = next(COUNTER)
+    if "clarify" in u and "typed" in u:   # an open-ended question (no choices): the card has a text field
+        return [("clarify", {"questions": [{"question": "What should the landscape page be called?"}]})], "Thanks, noted."
     if "clarify" in u:
         return [("clarify", {"questions": [{"question": "Which colour should the landscape be?", "choices": ["Red", "Green", "Blue"]}]})], "Thanks, noted."
     if "approve" in u:
