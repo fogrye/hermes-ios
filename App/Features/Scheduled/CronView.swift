@@ -110,6 +110,7 @@ struct CronView: View {
                     }
                 } header: {
                     Text(section.title)
+                        .pinnedHeader()
                         .accessibilityIdentifier("cron.section.\(section.title.lowercased())")
                 }
             }

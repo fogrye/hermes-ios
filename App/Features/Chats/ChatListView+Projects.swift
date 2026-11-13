@@ -15,6 +15,7 @@ extension ChatListView {
                 }
             } header: {
                 Text("Pinned")
+                    .pinnedHeader()
                     .accessibilityIdentifier("chats.section.pinned")
             }
         }
@@ -127,6 +128,7 @@ struct ProjectSectionHeader: View {
             .accessibilityIdentifier("chats.project.\(header.id).menu")
         }
         .textCase(nil)
+        .pinnedHeader()
         .accessibilityIdentifier("chats.project.\(header.id)")
     }
 }
