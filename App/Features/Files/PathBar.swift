@@ -3,13 +3,18 @@ import SwiftUI
 
 /// The folders from the top of what the server shares down to the one on screen, one tappable crumb each. A fixed-height strip
 /// that scrolls sideways and rests on its last crumb, so it is complete in the first frame (the path is known when the screen
-/// opens) and never grows.
+/// opens) and never grows. `isInline` is the same crumbs without the bar behind them, for the navigation bar's title slot (a
+/// phone on its side has no height for a strip of its own).
 struct PathBar: View {
     let path: String
     let top: String
+    var isInline = false
     let go: (String) -> Void
 
-    @ScaledMetric(relativeTo: .subheadline) private var height = 36
+    @ScaledMetric(relativeTo: .subheadline) private var stripHeight = 36
+    @ScaledMetric(relativeTo: .subheadline) private var inlineHeight = 30
+
+    private var height: CGFloat { isInline ? inlineHeight : stripHeight }
 
     var body: some View {
         let crumbs = FilePaths.crumbs(for: path, from: top)
@@ -44,7 +49,7 @@ struct PathBar: View {
             .onAppear { proxy.scrollTo(crumbs.last?.id, anchor: .trailing) }
             .onChange(of: path) { proxy.scrollTo(crumbs.last?.id, anchor: .trailing) }
         }
-        .background(.bar)
+        .background(isInline ? AnyShapeStyle(Color.clear) : AnyShapeStyle(.bar))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("files.pathBar")
     }

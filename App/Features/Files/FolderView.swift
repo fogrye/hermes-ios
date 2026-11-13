@@ -11,6 +11,7 @@ struct FolderView: View {
     let isRoot: Bool
 
     @Environment(\.filesSession) private var session
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var showsPhotoPicker = false
     @State private var showsFileImporter = false
@@ -23,13 +24,21 @@ struct FolderView: View {
 
     private var store: FilesStore? { session?.store }
 
+    /// A phone on its side: the rows get the height. The filter folds into a search button in the bar, the path moves into
+    /// the bar as its title, and the rows are as tall as their two lines.
+    private var isCompact: Bool { verticalSizeClass == .compact }
+
     var body: some View {
         content
             .navigationTitle(model.title)
             .navigationBarTitleDisplayMode(.inline)
             .safeAreaInset(edge: .top, spacing: 0) { pathBar }
             .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
-            .searchable(text: $model.query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Filter this folder")
+            .searchable(
+                text: $model.query, placement: isCompact ? .toolbar : .navigationBarDrawer(displayMode: .always),
+                prompt: "Filter this folder"
+            )
+            .searchToolbarBehavior(isCompact ? .minimize : .automatic)
             .toolbar { toolbar }
             .task { await model.revalidate() }
             .refreshable { await model.refresh() }
@@ -79,6 +88,7 @@ struct FolderView: View {
                             .shimmering()
                             .accessibilityHidden(true)
                     }
+                    .listRowInsets(rowInsets)
                     .listRowSeparator(.hidden)
                 }
             } else if visible.isEmpty {
@@ -100,7 +110,11 @@ struct FolderView: View {
         .contextMenu { FileMenu(entry: entry, actions: actions, session: session) }
         .accessibilityIdentifier(entry.isDirectory ? "files.row.folder" : "files.row.file")
         .accessibilityLabel(entry.name)
+        .listRowInsets(rowInsets)
     }
+
+    /// A phone on its side: rows hug their two lines, so a screen of them is six or seven, not four.
+    private var rowInsets: EdgeInsets? { isCompact ? FileRowView.compactInsets : nil }
 
     private func footer(count: Int) -> some View {
         Text(count == 1 ? "1 item" : "\(count) items")
@@ -145,7 +159,7 @@ struct FolderView: View {
     // MARK: Chrome
 
     @ViewBuilder private var pathBar: some View {
-        if let store {
+        if let store, !isCompact {
             PathBar(path: model.path, top: store.policy.topFolder) { session?.navigator.go(to: $0) }
         }
     }
@@ -183,6 +197,11 @@ struct FolderView: View {
                     .accessibilityIdentifier("files.done")
             }
         }
+        if isCompact, let store {
+            ToolbarItem(placement: .principal) {
+                PathBar(path: model.path, top: store.policy.topFolder, isInline: true) { session?.navigator.go(to: $0) }
+            }
+        }
         ToolbarItemGroup(placement: .topBarTrailing) {
             Menu {
                 Button("New Folder…", systemImage: "folder.badge.plus") { model.beginNewFolder() }
@@ -204,6 +223,10 @@ struct FolderView: View {
             if let store {
                 SortMenu(preferences: store.preferences)
             }
+        }
+        if isCompact {
+            // The search button goes up with the other buttons: left to itself it floats over the rows at the bottom.
+            DefaultToolbarItem(kind: .search, placement: .topBarTrailing)
         }
     }
 

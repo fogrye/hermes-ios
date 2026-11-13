@@ -44,6 +44,10 @@ struct FileRowView: View {
         }
     }
 
+    /// The insets of a row in a window that is short (a phone on its side): the default 13 pt above and below its two lines
+    /// would leave four rows on the small phone.
+    static let compactInsets = EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16)
+
     /// A row that stands in for a file while the folder loads.
     static let placeholder = FileEntry(
         name: "placeholder.name",
