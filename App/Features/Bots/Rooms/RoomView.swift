@@ -52,9 +52,11 @@ struct RoomView: View {
     private var transcript: some View {
         RoomTranscriptView(model: model)
             .safeAreaBar(edge: .bottom, spacing: 0) {
-                RoomComposer(model: model, focused: $composerFocused)
-                    .frame(maxWidth: Theme.Layout.columnWidth)
-                    .frame(maxWidth: .infinity)
+                BottomAnchoredLayout {
+                    RoomComposer(model: model, focused: $composerFocused)
+                        .frame(maxWidth: Theme.Layout.columnWidth)
+                        .frame(maxWidth: .infinity)
+                }
             }
     }
 }

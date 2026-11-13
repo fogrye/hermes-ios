@@ -23,16 +23,12 @@ struct ChatTranscriptView: View {
     var body: some View {
         let rows = model.rows
         content(rows, hasEarlier: model.hasEarlierRows)
-            .overlay(alignment: .bottomTrailing) {
-                if ChatFollowRule.showsJumpButton(hasContentBelow: scroll.hasContentBelow, isFollowing: scroll.isFollowing),
-                   !rows.isEmpty {
-                    ScrollToBottomButton(isStreaming: model.isRunning, hasNewCard: scroll.hasNewCard) {
-                        scroll.jumpToBottom()
-                    }
-                    .padding(.trailing, Theme.Spacing.l)
-                    .padding(.bottom, Theme.Spacing.s)
-                    .transition(.scale(scale: 0.6).combined(with: .opacity))
-                }
+            .overlay {
+                JumpButtonLayer(
+                    isShown: ChatFollowRule.showsJumpButton(hasContentBelow: scroll.hasContentBelow, isFollowing: scroll.isFollowing)
+                        && !rows.isEmpty,
+                    isStreaming: model.isRunning, hasNewCard: scroll.hasNewCard
+                ) { scroll.jumpToBottom() }
             }
     }
 

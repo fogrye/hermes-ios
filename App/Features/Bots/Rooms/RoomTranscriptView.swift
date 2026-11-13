@@ -17,16 +17,12 @@ struct RoomTranscriptView: View {
         let rows = model.rows
         transcript
             .overlay { placeholder(isEmpty: rows.isEmpty) }
-            .overlay(alignment: .bottomTrailing) {
-                if ChatFollowRule.showsJumpButton(hasContentBelow: scroll.hasContentBelow, isFollowing: scroll.isFollowing),
-                   !rows.isEmpty {
-                    ScrollToBottomButton(isStreaming: model.isBusy, hasNewCard: false) {
-                        scroll.jumpToBottom()
-                    }
-                    .padding(.trailing, Theme.Spacing.l)
-                    .padding(.bottom, Theme.Spacing.s)
-                    .transition(.scale(scale: 0.6).combined(with: .opacity))
-                }
+            .overlay {
+                JumpButtonLayer(
+                    isShown: ChatFollowRule.showsJumpButton(hasContentBelow: scroll.hasContentBelow, isFollowing: scroll.isFollowing)
+                        && !rows.isEmpty,
+                    isStreaming: model.isBusy
+                ) { scroll.jumpToBottom() }
             }
     }
 
