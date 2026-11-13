@@ -29,6 +29,8 @@ struct ComposerView: View {
     /// The suggestion the arrow keys are on (hardware keyboard); Tab and Return take it.
     @State private var highlightedSuggestion: ComposerSuggestion.ID?
     @State private var fieldBlockHeight: CGFloat = 0
+    /// The queue's popover, which stands in for its strip while a phone on its side has the keyboard up.
+    @State private var showsQueue = false
     @Environment(\.composerRoom) private var room
 
     private static let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
@@ -57,7 +59,7 @@ struct ComposerView: View {
                 SideTaskStrip(tasks: controls.side.running, onStopWaiting: actions.dismissSide)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            if !controls.queue.isEmpty {
+            if !controls.queue.isEmpty, !collapsesQueue {
                 QueueStrip(controls: controls, isTurnRunning: model.isTurnRunning, actions: actions)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -93,12 +95,13 @@ struct ComposerView: View {
                 }
                 inputRow
             }
-            .padding(Theme.Spacing.s)
+            .padding(.horizontal, isCompact ? Theme.Spacing.xs + 2 : Theme.Spacing.s)
+            .padding(.vertical, isCompact ? Theme.Spacing.xxs : Theme.Spacing.s)
             .glassEffect(.regular, in: Self.shape)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fieldBlockHeight = $0 }
         }
         .padding(.horizontal, Theme.Spacing.m)
-        .padding(.bottom, Theme.Spacing.xs)
+        .padding(.bottom, isCompact ? 0 : Theme.Spacing.xs)
         .animation(.smooth(duration: 0.25), value: model.attachments.map(\.id))
         .animation(.smooth(duration: 0.25), value: model.loadingAttachmentCount)
         .animation(.smooth(duration: 0.25), value: model.modelControls?.message)
@@ -124,10 +127,7 @@ struct ComposerView: View {
         }
         .alert(
             "Use this model?",
-            isPresented: Binding(
-                get: { model.modelControls?.confirmation != nil },
-                set: { if !$0 { model.modelControls?.confirmation = nil } }
-            ),
+            isPresented: confirmationShown,
             presenting: model.modelControls?.confirmation
         ) { _ in
             Button("Use model") { Task { await model.modelControls?.confirmPendingModel() } }
@@ -159,6 +159,12 @@ struct ComposerView: View {
             photoItems = []
         }
         .onChange(of: model.insertionCount) { isFocused = true }
+        .modifier(
+            FocusSync(
+                model: model, isFocused: isFocused, collapsesQueue: collapsesQueue, queueIsEmpty: controls.queue.isEmpty,
+                showsQueue: $showsQueue
+            )
+        )
         .onChange(of: requestWaiting) { _, waiting in
             if waiting && verticalSizeClass == .compact { isFocused = false }
         }
@@ -167,10 +173,29 @@ struct ComposerView: View {
         }
     }
 
+    private var confirmationShown: Binding<Bool> {
+        Binding(
+            get: { model.modelControls?.confirmation != nil },
+            set: { if !$0 { model.modelControls?.confirmation = nil } }
+        )
+    }
+
     // MARK: Input row
 
     /// A turn runs (and no edit is under way): the extra "Add to queue" button shows next to Send.
     private var showsQueueButton: Bool { model.isTurnRunning && controls.editing == nil }
+
+    private var isCompact: Bool { verticalSizeClass == .compact }
+
+    /// The height of a control in the input row and its round glyph: a phone on its side with the keyboard up has
+    /// the room for the field, not for 44 pt buttons (the field itself is 38 pt tall).
+    private var controlHeight: CGFloat { isCompact ? 38 : 44 }
+    private var circleSize: CGFloat { isCompact ? 32 : 36 }
+
+    /// The queue strip is a row of its own above the field. A phone on its side with the keyboard up has no row to spare
+    /// (the queue would take a third of what the transcript has left), so the queue becomes a badge beside the field and
+    /// its list a popover.
+    private var collapsesQueue: Bool { isCompact && isFocused }
 
     /// The model and workspace pills sit above the field, except while a phone on its side has the keyboard up: the keyboard
     /// takes more than half of the screen there, and what is left is for the field (and a suggestion list) and the transcript.
@@ -186,6 +211,7 @@ struct ComposerView: View {
             HStack(alignment: .bottom, spacing: Theme.Spacing.s) {
                 attachMenu
                 DraftField(model: model, isFocused: $isFocused, onKey: handleKey)
+                if collapsesQueue, !controls.queue.isEmpty { queueBadge }
                 if showsQueueButton { queueButton }
                 primaryButton
             }
@@ -215,14 +241,14 @@ struct ComposerView: View {
             Image(systemName: "plus")
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(.primary)
-                .frame(width: 36, height: 36)
+                .frame(width: circleSize, height: circleSize)
                 .background(.quaternary, in: Circle())
-                .frame(width: 44, height: 44)
+                .frame(width: controlHeight, height: controlHeight)
                 .contentShape(Rectangle())
         }
         .accessibilityLabel("Attach")
         .accessibilityIdentifier("composer.attach")
-        .frame(height: 44)
+        .frame(height: controlHeight)
     }
 
     // MARK: Primary action
@@ -243,7 +269,32 @@ struct ComposerView: View {
         .animation(.smooth(duration: 0.2), value: action)
         .accessibilityLabel(Self.label(for: action))
         .accessibilityIdentifier(Self.identifier(for: action))
-        .frame(height: 44)
+        .frame(height: controlHeight)
+    }
+
+    /// While a phone on its side has the keyboard up: the count of queued messages; a tap lists them (Send now / Edit /
+    /// Delete), as the strip does.
+    private var queueBadge: some View {
+        Button { showsQueue.toggle() } label: {
+            Label("\(controls.queue.count)", systemImage: "clock")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, Theme.Spacing.s)
+                .frame(height: circleSize)
+                .background(.quaternary, in: Capsule())
+                .frame(minWidth: controlHeight, minHeight: controlHeight)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(controls.isQueuePaused ? "\(controls.queue.count) Queued — paused" : "\(controls.queue.count) Queued")
+        .accessibilityIdentifier("composer.queue.badge")
+        .frame(height: controlHeight)
+        .popover(isPresented: $showsQueue) {
+            QueueStrip(controls: controls, isTurnRunning: model.isTurnRunning, actions: actions, listsAll: true)
+                .frame(minWidth: 300, maxWidth: 420)
+                .padding(Theme.Spacing.s)
+                .presentationCompactAdaptation(.popover)
+        }
     }
 
     /// While a turn runs, next to Send: always puts the message in the queue (Send follows the preference in Settings).
@@ -252,9 +303,9 @@ struct ComposerView: View {
             Image(systemName: "text.line.last.and.arrowtriangle.forward")
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(.primary)
-                .frame(width: 32, height: 32)
+                .frame(width: circleSize - 4, height: circleSize - 4)
                 .background(.quaternary, in: Circle())
-                .frame(width: 40, height: 44)
+                .frame(width: controlHeight - 4, height: controlHeight)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -263,7 +314,7 @@ struct ComposerView: View {
         .animation(.smooth(duration: 0.2), value: model.canQueue)
         .accessibilityLabel("Add to queue")
         .accessibilityIdentifier("composer.addToQueue")
-        .frame(height: 44)
+        .frame(height: controlHeight)
         .transition(.scale(scale: 0.6).combined(with: .opacity))
     }
 
@@ -272,9 +323,9 @@ struct ComposerView: View {
             .font(.system(size: 17, weight: .semibold))
             .foregroundStyle(Self.glyphColor(for: action))
             .contentTransition(.symbolEffect(.replace))
-            .frame(width: 36, height: 36)
+            .frame(width: circleSize, height: circleSize)
             .background(background(for: action), in: Circle())
-            .frame(width: 44, height: 44)
+            .frame(width: controlHeight, height: controlHeight)
             .contentShape(Rectangle())
     }
 
@@ -372,6 +423,23 @@ struct ComposerView: View {
 
     private func openSettings() {
         if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+    }
+}
+
+/// What follows the field's focus: the model's mirror of it (the chat's chrome reads that), and the queue's popover, which
+/// closes when its badge goes (the keyboard left, the queue emptied).
+private struct FocusSync: ViewModifier {
+    let model: ComposerViewModel
+    let isFocused: Bool
+    let collapsesQueue: Bool
+    let queueIsEmpty: Bool
+    @Binding var showsQueue: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: isFocused) { _, focused in model.isFieldFocused = focused }
+            .onChange(of: collapsesQueue) { _, collapsed in if !collapsed { showsQueue = false } }
+            .onChange(of: queueIsEmpty) { _, empty in if empty { showsQueue = false } }
     }
 }
 

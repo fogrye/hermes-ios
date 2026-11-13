@@ -34,9 +34,6 @@ struct ChatView: View {
             .environment(\.markdownFiles, linker.markdown)
             .environment(\.chatFiles, linker)
             .environment(\.canvasResolver, model.canvasResolver)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height - $0.safeAreaInsets.top - $0.safeAreaInsets.bottom } action: {
-                composerRoom = $0
-            }
             // A safe-area *bar*, not an inset: the system draws the scroll edge effect (the soft fade) under it; the
             // transcript's collection view sets its own edge effect styles.
             .safeAreaBar(edge: .bottom, spacing: 0) {
@@ -50,6 +47,10 @@ struct ChatView: View {
                     .frame(maxWidth: .infinity)
                 }
             }
+            // Measured outside the bar: inside it the composer's own height is already off the room, and the suggestion list
+            // (part of the composer) would shrink the room it asks for. The height is already what the bars and the keyboard
+            // leave (subtracting the safe-area insets again took the keyboard off twice).
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerRoom = $0 }
             .onChange(of: scenePhase) { _, phase in
                 guard phase == .active else { return }
                 model.appBecameActive()
@@ -70,6 +71,7 @@ struct ChatView: View {
             .fileViewerSheet(Bindable(model.controls).fileViewer, chat: model)
             .navigationBarTitleDisplayMode(.inline)
             .hidesTabBar()
+            .hidesBarWhileTyping(model.composer.isFieldFocused)
             .navigationTitle(ChatPreview.friendly(model.title))
             .toolbar { toolbar }
             .toast($toast)

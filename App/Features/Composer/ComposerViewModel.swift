@@ -121,6 +121,9 @@ final class ComposerViewModel {
     var isReconnecting = false
     /// Mirrored from the chat: the transcript already holds a user message.
     var hasConversation = false
+    /// Mirrored from the composer view: the text view has the keyboard. The chat's chrome reads it (a phone on its side
+    /// gives the bar up while the reader types, see `HidesBarWhileTyping`).
+    var isFieldFocused = false
 
     private(set) var recorder: (any VoiceRecording)?
 

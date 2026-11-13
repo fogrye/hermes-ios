@@ -30,6 +30,7 @@ struct RoomView: View {
         .navigationSubtitle(model.statusLine)
         .navigationBarTitleDisplayMode(.inline)
         .hidesTabBar()
+        .hidesBarWhileTyping(composerFocused)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Details", systemImage: "info.circle") { showsDetails = true }

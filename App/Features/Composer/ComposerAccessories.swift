@@ -31,12 +31,13 @@ struct SuggestionList: View {
     let onPick: (ComposerSuggestion) -> Void
 
     private static let maxHeight: CGFloat = 264
-    /// A phone on its side: the list shares the height above the keyboard with the transcript and the field.
-    private static let compactMaxHeight: CGFloat = 96
+    /// A phone on its side: the list shares the height above the keyboard with the transcript and the field (four of its
+    /// one-line rows, as far as the room goes).
+    private static let compactMaxHeight: CGFloat = 120
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
-    /// On its side the list stops under the navigation bar: what the chat has between the bar and the keyboard, less the
-    /// field and its padding.
+    /// On its side the list covers the transcript, up to the top of the window: what the chat has above the keyboard (the
+    /// navigation bar is out of the way while the reader types, `HidesBarWhileTyping`), less the field and its padding.
     private var maxListHeight: CGFloat {
         guard verticalSizeClass == .compact else { return Self.maxHeight }
         guard let room else { return Self.compactMaxHeight }
@@ -172,14 +173,16 @@ struct QueueStrip: View {
     let controls: ChatControlState
     let isTurnRunning: Bool
     let actions: ComposerActions
+    /// The full list (the title and every row), for the popover that stands in for the strip: no glass of its own and the
+    /// regular-height layout wherever the window is.
+    var listsAll = false
 
     private static let visibleRows = 3
     @Environment(\.verticalSizeClass) private var verticalSizeClass
-    private var rowLimit: Int { verticalSizeClass == .compact ? 1 : Self.visibleRows }
 
     var body: some View {
         let queue = controls.queue
-        let isCompact = verticalSizeClass == .compact
+        let isCompact = verticalSizeClass == .compact && !listsAll
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             if isCompact {
                 // A phone on its side: one line (the count, then the first message), so the strip never outgrows the room
@@ -216,7 +219,7 @@ struct QueueStrip: View {
         .padding(.horizontal, Theme.Spacing.m)
         .padding(.vertical, isCompact ? Theme.Spacing.xs : Theme.Spacing.s)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .modifier(StripBackground(isShown: !listsAll))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("composer.queue")
     }
@@ -236,6 +239,20 @@ struct QueueStrip: View {
         Button("Resume", action: actions.resumeQueue)
             .font(.caption.weight(.semibold))
             .accessibilityIdentifier("composer.queue.resume")
+    }
+}
+
+/// The queue strip's glass, left out where the list stands in a popover (which has a surface of its own).
+private struct StripBackground: ViewModifier {
+    let isShown: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if isShown {
+            content.glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        } else {
+            content
+        }
     }
 }
 

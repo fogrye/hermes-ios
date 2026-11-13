@@ -23,6 +23,10 @@ struct ChatListView: View {
     @Environment(\.chatPreviews) var previews
     @Environment(\.runningTools) var runningTools
     @Environment(\.openProject) var openProject
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    /// A phone on its side: too little height for a button floating over the rows, so the new-chat button is in the bar.
+    private var isCompact: Bool { verticalSizeClass == .compact }
 
     var body: some View {
         content
@@ -41,16 +45,17 @@ struct ChatListView: View {
             .toolbar {
                 projectsButton
                 groupingMenu
+                if isCompact { newChatToolbarItem }
             }
-            .overlay(alignment: .bottomTrailing) { newChatButton }
-            .contentMargins(.bottom, 72, for: .scrollContent)
+            .overlay(alignment: .bottomTrailing) { if !isCompact { newChatButton } }
+            .contentMargins(.bottom, isCompact ? 0 : 72, for: .scrollContent)
             .task { await model.revalidate() }
             .task { await projects.revalidate() }
             .minuteClock($now)
             .toast($model.toast)
             .toast($projects.toast)
-            // The new-chat button floats at the trailing edge: the toast stays clear of it.
-            .undoToast(model.undoWindow, sideClearance: 72)
+            // Where the new-chat button floats at the trailing edge, the toast stays clear of it.
+            .undoToast(model.undoWindow, sideClearance: isCompact ? Theme.Spacing.l : 72)
             .sheet(item: $renaming) { session in
                 RenameSheet(session: session) { title in
                     Task { await model.rename(session, to: title) }
@@ -115,10 +120,30 @@ struct ChatListView: View {
         }
     }
 
+    /// The new-chat button in the bar (a phone on its side), where it covers no row.
+    @ToolbarContentBuilder private var newChatToolbarItem: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            newChatMenu { Image(systemName: "square.and.pencil") }
+        }
+    }
+
     /// A floating glass button above the tab bar, within thumb reach. A tap starts a chat (in the agent's default project,
     /// when it has one); a long press offers every agent and "Run In…". The overlay lives in the safe area, so it moves
     /// with the minimizing tab bar.
     private var newChatButton: some View {
+        newChatMenu {
+            Image(systemName: "square.and.pencil")
+                .font(.title2.weight(.semibold))
+                .frame(width: 56, height: 56)
+                .contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .circle)
+        .padding(.trailing, Theme.Spacing.l)
+        .padding(.bottom, Theme.Spacing.s)
+    }
+
+    private func newChatMenu<Label: View>(@ViewBuilder label: () -> Label) -> some View {
         Menu {
             Section("New Chat with…") {
                 ForEach(newChatAgents) { bot in
@@ -132,17 +157,10 @@ struct ChatListView: View {
                     .accessibilityIdentifier("chats.newIn")
             }
         } label: {
-            Image(systemName: "square.and.pencil")
-                .font(.title2.weight(.semibold))
-                .frame(width: 56, height: 56)
-                .contentShape(.circle)
+            label()
         } primaryAction: {
             open(projects.newChatTarget(profile: nil))
         }
-        .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .circle)
-        .padding(.trailing, Theme.Spacing.l)
-        .padding(.bottom, Theme.Spacing.s)
         .accessibilityLabel("New session")
         .accessibilityIdentifier("chats.new")
     }
