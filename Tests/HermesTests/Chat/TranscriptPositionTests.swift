@@ -23,6 +23,8 @@ struct TranscriptPositionTests {
         /// What the screen was told to keep, and how often the first layout said it had used the position it was given.
         var saved: [TranscriptPosition] = []
         var consumed = 0
+        /// What the transcript said of the last row being in front of the reader.
+        var signals: [EndSignal] = []
 
         init(
             items: [TranscriptCellItem], restore: TranscriptPosition? = nil, bottomInset: CGFloat? = nil,
@@ -41,6 +43,7 @@ struct TranscriptPositionTests {
                 restore: restore
             )
             controller.savePosition = { [weak self] in self?.saved.append($0) }
+            controller.endSignal = { [weak self] in self?.signals.append($0) }
             controller.consumeRestore = { [weak self] in self?.consumed += 1 }
             controller.isStableID = stable
             if let contentSize { controller.traitOverrides.preferredContentSizeCategory = contentSize }
@@ -187,6 +190,63 @@ struct TranscriptPositionTests {
         let position = try #require(host.controller.currentPosition())
         #expect(position.isAtEnd)
         #expect(position.lastID == "row-199#0")
+        host.close()
+    }
+
+    // MARK: The end in front of the reader
+
+    @Test("the end is reported when the last row is on screen, and again each time the reader leaves it or comes back")
+    func reportsTheEnd() async throws {
+        let host = try Host(items: Self.rows(0..<200), stable: ChatViewModel.isStablePositionID)
+        await host.settle()
+        #expect(host.signals == [.visible], "a chat opened at its end has its last row in front of the reader")
+
+        host.drag(by: -3000)
+        await host.settle()
+        #expect(host.signals == [.visible, .hidden], "scrolled up: not in sight")
+
+        host.drag(by: 6000)
+        await host.settle()
+        #expect(host.signals == [.visible, .hidden, .visible], "scrolled back to the end")
+        host.close()
+    }
+
+    @Test("a chat opened in the middle has no end in front of the reader until they get there (the opening may touch it for a layout pass)")
+    func silentInTheMiddle() async throws {
+        let position = try await leaveInTheMiddle()
+        let host = try Host(items: Self.rows(0..<200), restore: position, stable: ChatViewModel.isStablePositionID)
+        await host.settle()
+        #expect(host.signals.last != .visible, "the last row is not on screen")
+        host.drag(by: 20_000)
+        await host.settle()
+        #expect(host.signals.last == .visible)
+        host.close()
+    }
+
+    @Test("rows that arrive while the end is in front of the reader are followed there: it stays in sight")
+    func followedRowsKeepTheEnd() async throws {
+        let host = try Host(items: Self.rows(0..<200), stable: ChatViewModel.isStablePositionID)
+        await host.settle()
+        host.update(Self.rows(0..<203))
+        await host.settle()
+        #expect(host.signals.last == .visible && abs(host.distance) < 1)
+        #expect(!host.signals.contains(.left))
+        host.close()
+    }
+
+    @Test("leaving the screen or the app says so, and coming back reports the end again")
+    func leavingAndReturning() async throws {
+        let host = try Host(items: Self.rows(0..<200), stable: ChatViewModel.isStablePositionID)
+        await host.settle()
+        host.controller.viewWillDisappear(false)
+        #expect(host.signals == [.visible, .left])
+        host.controller.viewDidAppear(false)
+        #expect(host.signals == [.visible, .left, .visible])
+
+        NotificationCenter.default.post(name: UIApplication.willResignActiveNotification, object: nil)
+        #expect(host.signals.suffix(1) == [.left])
+        NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        #expect(host.signals.suffix(1) == [.visible])
         host.close()
     }
 
@@ -450,6 +510,7 @@ struct TranscriptPositionTests {
         host.state.jumpToBottom()
         await host.settle()
         #expect(!host.state.hasNewCard, "at the end the dot is gone")
+        #expect(host.signals.last == .visible, "and the chat is told the same moment: the list's dot goes out with it")
         host.close()
     }
 

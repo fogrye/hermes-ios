@@ -22,6 +22,9 @@ struct ChatSessionContext {
     /// The row the chat list holds for a stored session (`nil` when it is not among the loaded rows): where a chat opened
     /// without a row learns its fork parent, and what a fork's "Forked from …" names.
     var knownSession: @MainActor (SessionKey) -> SessionSummary? = { _ in nil }
+    /// The chat showed its newest messages: the Chats list reads the row and the server's read mark moves (see
+    /// `ChatListViewModel.markRead`). Answers whether the server took it.
+    var markRead: @MainActor (SessionKey) async -> Bool = { _ in true }
     /// Deletes a chat through the chat list: the row goes, "Chat deleted · Undo" is offered there and the server is asked
     /// when the undo window ends.
     var deleteSession: @MainActor (SessionKey) -> Void = { _ in }

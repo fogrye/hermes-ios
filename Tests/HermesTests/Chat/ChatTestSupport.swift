@@ -23,6 +23,7 @@ extension ChatSessionContext {
         sessionCreated: @escaping () -> Void = {},
         roster: [BotProfile] = [],
         knownSession: @escaping @MainActor (SessionKey) -> SessionSummary? = { _ in nil },
+        markRead: @escaping @MainActor (SessionKey) async -> Bool = { _ in true },
         deleteSession: @escaping @MainActor (SessionKey) -> Void = { _ in },
         positions: TranscriptPositionStore = TranscriptPositionStore()
     ) -> ChatSessionContext {
@@ -39,6 +40,7 @@ extension ChatSessionContext {
             sessionCreated: sessionCreated,
             roster: { roster },
             knownSession: knownSession,
+            markRead: markRead,
             deleteSession: deleteSession,
             positions: positions
         )
@@ -55,6 +57,22 @@ final class DeletedChats {
     var keys: [SessionKey] = []
 }
 
+/// What the chat list says of the chat under test, and the reads the chat reported: a read that succeeds puts the row's dot
+/// out as the list does (`ChatListViewModel.markRead`).
+@MainActor
+final class ReadMarks {
+    /// The list's row; `nil` when the list has not loaded the chat.
+    var row: SessionSummary?
+    var keys: [SessionKey] = []
+    var succeeds = true
+
+    func markRead(_ key: SessionKey) -> Bool {
+        keys.append(key)
+        if succeeds { row?.unread = false }
+        return succeeds
+    }
+}
+
 /// A chat view model wired to scriptable fakes, already running (subscribed and attached).
 @MainActor
 final class ChatHarness {
@@ -67,6 +85,8 @@ final class ChatHarness {
     private let creations: SessionCreations
     /// The chats this screen handed to the list for deletion (`ChatViewModel.requestDelete()`).
     let deletedChats = DeletedChats()
+    /// What the list says of the chat and the reads the chat reported.
+    let readMarks = ReadMarks()
     private var runTask: Task<Void, Never>?
     private var seq = 0
 
@@ -87,6 +107,7 @@ final class ChatHarness {
         roster: [BotProfile] = [],
         knownSession: @escaping @MainActor (SessionKey) -> SessionSummary? = { _ in nil },
         positions: TranscriptPositionStore = TranscriptPositionStore(),
+        listedUnread: Bool? = nil,
         sleep: @escaping Sleep = { _ in }
     ) {
         preferences = Preferences(defaults: TestDefaults.make(prefix: "hermes.tests"))
@@ -101,10 +122,15 @@ final class ChatHarness {
         creations = counter
         context = .testing(
             dashboard: dashboard, gateway: gateway, drafts: drafts, transcripts: transcripts,
-            modelSnapshots: modelSnapshots, sessionCreated: { counter.count += 1 }, roster: roster, knownSession: knownSession,
+            modelSnapshots: modelSnapshots, sessionCreated: { counter.count += 1 }, roster: roster,
+            knownSession: { [readMarks] key in knownSession(key) ?? readMarks.row },
+            markRead: { [readMarks] key in readMarks.markRead(key) },
             deleteSession: { [deletedChats] key in deletedChats.keys.append(key) },
             positions: positions
         )
+        readMarks.row = listedUnread.flatMap { unread in
+            target.storedID.map { SessionSummary(id: $0, unread: unread, profile: target.profile) }
+        }
         model = ChatViewModel(
             target: target, dashboard: dashboard, gateway: gateway, preferences: preferences, context: context,
             makeRecorder: { recorder }, makeTranscriber: { transcriber }, fallbackModel: fallbackModel,

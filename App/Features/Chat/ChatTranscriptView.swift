@@ -103,6 +103,7 @@ struct ChatTranscriptView: View {
         let unreadBelow = model.unreadBelow
         let savePosition: (TranscriptPosition) -> Void = { [weak model] in model?.savePosition($0) }
         let consumeRestore: () -> Void = { [weak model] in model?.openPosition = nil }
+        let endSignal: (EndSignal) -> Void = { [weak model] in model?.endSignal($0) }
         return GeometryReader { proxy in
             // The collection runs under the bars and the keyboard; what they cover reaches it as insets.
             let safe = proxy.safeAreaInsets
@@ -115,7 +116,8 @@ struct ChatTranscriptView: View {
                     restore: restore, unreadBelow: unreadBelow
                 ),
                 state: scroll, actions: actions, toggleTurn: toggleTurn, showEarlier: showEarlier, consumeJump: consumeJump,
-                savePosition: savePosition, consumeRestore: consumeRestore, isStableID: ChatViewModel.isStablePositionID
+                savePosition: savePosition, consumeRestore: consumeRestore, isStableID: ChatViewModel.isStablePositionID,
+                endSignal: endSignal
             )
             .ignoresSafeArea()
         }
@@ -174,6 +176,8 @@ struct TranscriptCollection: UIViewControllerRepresentable {
     var savePosition: (TranscriptPosition) -> Void = { _ in }
     var consumeRestore: () -> Void = {}
     var isStableID: (String) -> Bool = { _ in true }
+    /// Whether the end of the transcript is in front of the reader (see `EndSignal`). The closure holds the model weakly.
+    var endSignal: (EndSignal) -> Void = { _ in }
 
     @Environment(\.displayScale) private var displayScale
 
@@ -188,6 +192,7 @@ struct TranscriptCollection: UIViewControllerRepresentable {
         controller.showEarlier = showEarlier
         controller.savePosition = savePosition
         controller.consumeRestore = consumeRestore
+        controller.endSignal = endSignal
         controller.isStableID = isStableID
         controller.consumeJump = consumeJump
         controller.update(input, actions: actions, toggleTurn: toggleTurn)

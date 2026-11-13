@@ -449,6 +449,23 @@ final class ChatListViewModel {
         )
     }
 
+    /// The chat screen has shown the end of the chat: the row is read at once and the server's watermark moves with it
+    /// (what Desktop does when it opens a chat; every other client's dot goes too). A chat the list has not loaded is
+    /// marked on the server all the same. Nothing is toasted: a failure puts the row back and answers `false`, so the chat
+    /// tries again at its next look at the end.
+    func markRead(_ key: SessionKey) async -> Bool {
+        let request: @Sendable () async throws -> Void = { [dashboard] in
+            try await dashboard.setUnread(false, sessionID: key.id, profile: key.profile.isEmpty ? nil : key.profile)
+        }
+        guard let row = loadedRows.first(where: { $0.key == key }) ?? serverSearch?.rows.first(where: { $0.key == key }) else {
+            return (try? await request()) != nil
+        }
+        return await perform(
+            on: row, failure: nil, edit: { $0.unread = false }, inverse: { [previous = row.unread] in $0.unread = previous },
+            request: request
+        )
+    }
+
     /// The row leaves the list at once and "Chat archived · Undo" stays for the length of the undo window; the server is
     /// asked when the window settles (see `UndoWindow`). The pin goes with an archive that happened, not before.
     func archive(_ session: SessionSummary) {
@@ -493,19 +510,21 @@ final class ChatListViewModel {
     }
 
     /// Applies the change to every place the row lives (loaded pages and the search result), sends the request, and
-    /// on failure undoes exactly this change, leaving concurrent edits and fresher server data alone. (Pins do not go
+    /// on failure undoes exactly this change, leaving concurrent edits and fresher server data alone. `failure` is the
+    /// toast of that failure (`nil`: silent). Answers whether the server took the change. (Pins do not go
     /// through here: they are local first and never roll back; removals go through `remove`.)
+    @discardableResult
     private func perform(
         on session: SessionSummary,
-        failure: String,
+        failure: String?,
         edit: @escaping (inout SessionSummary) -> Void,
         inverse: @escaping (inout SessionSummary) -> Void,
         request: @Sendable () async throws -> Void
-    ) async {
+    ) async -> Bool {
         let key = session.key
         let loadedIndex = loadedRows.firstIndex { $0.key == key }
         let searchIndex = serverSearch?.rows.firstIndex { $0.key == key }
-        guard loadedIndex != nil || searchIndex != nil else { return }
+        guard loadedIndex != nil || searchIndex != nil else { return false }
 
         let overlay = Overlay(key: key, removes: false, edit: edit)
         overlays.append(overlay)
@@ -519,14 +538,16 @@ final class ChatListViewModel {
             }
             // Pull the authoritative state, which also retires the overlay.
             live.request()
+            return true
         } catch {
             overlays.removeAll { $0.id == overlay.id }
             if let current = loadedRows.firstIndex(where: { $0.key == key }) { inverse(&loadedRows[current]) }
             if let current = serverSearch?.rows.firstIndex(where: { $0.key == key }) { inverse(&serverSearch!.rows[current]) }
             if !Self.isSessionExpiry(error) {
-                toast = .error(failure)
+                if let failure { toast = .error(failure) }
                 live.request()
             }
+            return false
         }
     }
 

@@ -134,6 +134,8 @@ final class ChatViewModel {
     @ObservationIgnored var eventsAtLoad = 0
     /// The position the chat opened at, until the first server copy has been compared with it (`noteNewContentBelow`).
     @ObservationIgnored var restoredPosition: TranscriptPosition?
+    /// When the chat counts as read (see `ChatViewModel+ReadMark`).
+    @ObservationIgnored var readMark = ReadMark()
     @ObservationIgnored let untitled: String
     /// The artifacts derived at the last opening of the sheet and what the host said of their files (see `ArtifactsIndex`).
     @ObservationIgnored let artifactsIndex = ArtifactsIndex()
@@ -321,7 +323,7 @@ final class ChatViewModel {
         target.draftKey ?? storedSessionID.map { ChatTarget.draftKey(forStoredID: $0, profile: target.profile) }
     }
 
-    private var cacheKey: SessionKey? {
+    var cacheKey: SessionKey? {
         storedSessionID.map { SessionKey(id: $0, profile: target.profile) }
     }
 
@@ -445,6 +447,7 @@ final class ChatViewModel {
             transcript.setRunning(live.running || sentMeanwhile, at: now())
             // A steer the stored rows do not hold, in a turn that is over, was dropped (a stop clears it): it can be sent again.
             if !transcript.isRunning { transcript.finalizeSteers(interrupted: true) }
+            noteServerCopyShown()
             phase = .ready
             let firstLoad = !hasLoadedHistory
             hasLoadedHistory = true
@@ -550,6 +553,7 @@ final class ChatViewModel {
         if transcript.turnCount != turnCount { turnCount = transcript.turnCount }
         let newestRequest = transcript.pendingRequests.last.map { "request-\($0.id)" }
         if newestRequest != newestRequestRowID { newestRequestRowID = newestRequest }
+        noteReadContentChange()
         drainQueueIfIdle()
     }
 

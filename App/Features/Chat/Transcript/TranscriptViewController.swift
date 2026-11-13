@@ -5,6 +5,16 @@ import HermesMarkdownUI
 import SwiftUI
 import UIKit
 
+/// Whether the last row of a transcript is in front of the reader (`TranscriptViewController.endSignal`).
+enum EndSignal: Equatable {
+    /// The last row is on screen, the screen is shown and the app is in front.
+    case visible
+    /// The last row went out of sight (a scroll away, rows that arrived below).
+    case hidden
+    /// The screen is covered or left, or the app goes away.
+    case left
+}
+
 /// What the SwiftUI side reads of the transcript's scroll state (the jump button) and the one thing it can ask for.
 @MainActor
 @Observable
@@ -112,6 +122,12 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
     var savePosition: (TranscriptPosition) -> Void = { _ in }
     /// The first layout took (or could not use) the position it was given.
     var consumeRestore: () -> Void = {}
+    /// Whether the end of the transcript is in front of the reader (see `EndSignal`); the chat reads its messages as read
+    /// from it (`ChatViewModel+ReadMark`). The closure holds the model weakly.
+    var endSignal: (EndSignal) -> Void = { _ in }
+    private var reportedEnd = false
+    /// The screen is shown and the app is in front: what is at the end of the transcript is seen.
+    private var isWatched = true
     /// Whether an entry is the same row after a reload (`row-12`, not the status line or a request card): only those can be a
     /// reading position, since the others are not there the next time.
     var isStableID: (String) -> Bool = { _ in true }
@@ -175,6 +191,9 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
         for name in [UIApplication.willResignActiveNotification, UIApplication.didEnterBackgroundNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(appLeft), name: name, object: nil)
         }
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(appReturned), name: UIApplication.didBecomeActiveNotification, object: nil
+        )
     }
 
     @available(*, unavailable)
@@ -696,6 +715,7 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
         // A re-pin that scrolled to the landing offset lands the reply in the same pass.
         if !isApplying { landIfReached(extent) }
         refreshBelow(distance: extent.distance)
+        noteEnd()
     }
 
     /// Puts the view back at the end while following, at rest, and short of it (see `ChatFollowRule.repinTarget`).
@@ -805,6 +825,12 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         reportPosition()
+        noteWatched(false)
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        noteWatched(true)
     }
 
     func collectionView(_ collectionView: UICollectionView, shouldHighlightItemAt indexPath: IndexPath) -> Bool { false }
@@ -840,6 +866,30 @@ extension TranscriptViewController {
 
     @objc private func appLeft() {
         reportPosition()
+        noteWatched(false)
+    }
+
+    @objc private func appReturned() {
+        noteWatched(true)
+    }
+
+    /// Tells the screen when the last row comes into the reader's sight or leaves it (`endSignal`).
+    private func noteEnd() {
+        let visible = isWatched && didInitialPin && !ids.isEmpty && ChatFollowRule.isAtEnd(distance: extent.distance)
+        guard visible != reportedEnd else { return }
+        reportedEnd = visible
+        endSignal(visible ? .visible : .hidden)
+    }
+
+    private func noteWatched(_ watched: Bool) {
+        guard watched != isWatched else { return }
+        isWatched = watched
+        if watched {
+            if didInitialPin { noteEnd() }
+        } else {
+            reportedEnd = false
+            endSignal(.left)
+        }
     }
 
     /// Where the view opens when the reader left in the middle: the content offset that puts the saved row back at its place on
