@@ -39,7 +39,12 @@ struct CronEditorView: View {
                 .onChange(of: focus) { _, field in
                     // A phone on its side leaves a field a strip above the keyboard: the row is brought to the middle of it.
                     guard let field else { return }
-                    withAnimation(.smooth(duration: 0.25)) { proxy.scrollTo(field, anchor: .center) }
+                    // The keyboard's inset arrives a beat after the focus: the scroll waits for it.
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(400))
+                        guard focus == field else { return }
+                        withAnimation(.smooth(duration: 0.25)) { proxy.scrollTo(field, anchor: .center) }
+                    }
                 }
             }
             .navigationTitle(model.title)

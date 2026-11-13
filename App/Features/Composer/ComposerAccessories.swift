@@ -26,20 +26,21 @@ struct SuggestionList: View {
     let items: [ComposerSuggestion]
     /// The row the arrow keys are on; Tab and Return take it.
     var highlighted: ComposerSuggestion.ID?
+    /// The height the chat leaves for this list between the navigation bar and the field (nil where it is not measured).
+    var room: CGFloat?
     let onPick: (ComposerSuggestion) -> Void
 
     private static let maxHeight: CGFloat = 264
     /// A phone on its side: the list shares the height above the keyboard with the transcript and the field.
     private static let compactMaxHeight: CGFloat = 96
     @Environment(\.verticalSizeClass) private var verticalSizeClass
-    @Environment(\.composerRoom) private var room
 
     /// On its side the list stops under the navigation bar: what the chat has between the bar and the keyboard, less the
     /// field and its padding.
     private var maxListHeight: CGFloat {
         guard verticalSizeClass == .compact else { return Self.maxHeight }
         guard let room else { return Self.compactMaxHeight }
-        return min(Self.compactMaxHeight, max(56, room - 40))
+        return min(Self.compactMaxHeight, max(40, room))
     }
 
     private var groups: [(title: String, items: [ComposerSuggestion])] {
@@ -60,7 +61,7 @@ struct SuggestionList: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(groups, id: \.title) { group in
-                        if groups.count > 1 {
+                        if groups.count > 1, verticalSizeClass != .compact {
                             Text(group.title)
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.secondary)
@@ -70,7 +71,9 @@ struct SuggestionList: View {
                                 .padding(.bottom, Theme.Spacing.xs)
                         }
                         ForEach(group.items) { item in
-                            SuggestionRow(item: item, isHighlighted: item.id == highlighted) { onPick(item) }
+                            SuggestionRow(
+                                item: item, isHighlighted: item.id == highlighted, isCompact: verticalSizeClass == .compact
+                            ) { onPick(item) }
                                 .id(item.id)
                         }
                     }
@@ -94,7 +97,15 @@ struct SuggestionList: View {
 private struct SuggestionRow: View {
     let item: ComposerSuggestion
     var isHighlighted = false
+    /// A phone on its side: one line per row so a few fit between the navigation bar and the field.
+    var isCompact = false
     let action: () -> Void
+
+    private var rowLayout: AnyLayout {
+        isCompact
+            ? AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Theme.Spacing.s))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+    }
 
     var body: some View {
         Button(action: action) {
@@ -103,7 +114,7 @@ private struct SuggestionRow: View {
                     .font(.footnote)
                     .foregroundStyle(item.kind == .skill ? Color.accentColor : .secondary)
                     .frame(width: 20)
-                VStack(alignment: .leading, spacing: 2) {
+                rowLayout {
                     HStack(spacing: Theme.Spacing.s) {
                         Text(item.title)
                             .font(.system(.subheadline, design: .monospaced).weight(.semibold))
@@ -123,14 +134,14 @@ private struct SuggestionRow: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fadeTruncation()
-                            .lineLimit(2)
+                            .lineLimit(isCompact ? 1 : 2)
                             .multilineTextAlignment(.leading)
                     }
                 }
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, Theme.Spacing.l)
-            .padding(.vertical, Theme.Spacing.s)
+            .padding(.vertical, isCompact ? Theme.Spacing.xs : Theme.Spacing.s)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(.rect)
             .background(isHighlighted ? Color.accentColor.opacity(0.18) : .clear)

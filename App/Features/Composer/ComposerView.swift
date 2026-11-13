@@ -28,6 +28,8 @@ struct ComposerView: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     /// The suggestion the arrow keys are on (hardware keyboard); Tab and Return take it.
     @State private var highlightedSuggestion: ComposerSuggestion.ID?
+    @State private var fieldBlockHeight: CGFloat = 0
+    @Environment(\.composerRoom) private var room
 
     private static let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
 
@@ -64,7 +66,10 @@ struct ComposerView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             if let suggestions = model.suggestions, suggestions.isVisible, model.dictationState == .idle {
-                SuggestionList(items: suggestions.items, highlighted: highlightedSuggestion, onPick: accept)
+                SuggestionList(
+                    items: suggestions.items, highlighted: highlightedSuggestion,
+                    room: room.map { $0 - fieldBlockHeight - Theme.Spacing.s - Theme.Spacing.xs }, onPick: accept
+                )
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             VStack(spacing: Theme.Spacing.s) {
@@ -90,6 +95,7 @@ struct ComposerView: View {
             }
             .padding(Theme.Spacing.s)
             .glassEffect(.regular, in: Self.shape)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fieldBlockHeight = $0 }
         }
         .padding(.horizontal, Theme.Spacing.m)
         .padding(.bottom, Theme.Spacing.xs)
