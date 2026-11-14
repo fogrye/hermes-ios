@@ -337,6 +337,40 @@ struct RoomTranscriptTests {
 
     // MARK: Lifetime
 
+    /// The group chat's transcript is the same controller: a drag toward older messages puts the keyboard away after
+    /// `ChatKeyboardRule.dismissDistance`, not before (`TranscriptKeyboardTests` covers the rule and the controller).
+    @Test("a drag toward older messages puts the group chat's keyboard away after the distance")
+    func dragPutsTheKeyboardAway() async throws {
+        let host = try Host()
+        await host.open()
+        await host.settle()
+        let field = ComposerTextView()
+        field.text = "a draft"
+        field.frame = CGRect(x: 0, y: 700, width: 300, height: 40)
+        host.window.addSubview(field)
+        #expect(field.becomeFirstResponder())
+
+        let view = host.controller.collectionView!
+        view.forcedDragging = true
+        view.forcedTranslation = 0
+        host.controller.scrollViewWillBeginDragging(view)
+        for _ in 0..<5 {
+            view.forcedTranslation = (view.forcedTranslation ?? 0) + 5
+            view.contentOffset.y -= 5
+        }
+        #expect(field.isFirstResponder, "25 pt is short of the distance")
+        for _ in 0..<2 {
+            view.forcedTranslation = (view.forcedTranslation ?? 0) + 5
+            view.contentOffset.y -= 5
+        }
+        #expect(!field.isFirstResponder, "35 pt of finger toward older messages")
+        #expect(field.text == "a draft")
+        view.forcedDragging = false
+        view.forcedTranslation = nil
+        host.controller.scrollViewDidEndDragging(view, willDecelerate: false)
+        host.window.isHidden = true
+    }
+
     /// The transcript keeps the actions and the environment it was given in its cells; a popped screen must still free the
     /// model they reach (the closures hold it weakly).
     @Test("the room's cells do not keep the model alive")

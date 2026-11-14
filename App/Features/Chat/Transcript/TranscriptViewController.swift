@@ -158,6 +158,10 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
     private var heldItems: [TranscriptCellItem]?
     private var holdTask: Task<Void, Never>?
 
+    /// The drag under way and the keyboard's resting frame in screen coordinates (`TranscriptViewController+Keyboard`).
+    var keyboardDrag = TranscriptKeyboardDrag()
+    var keyboardFrameOnScreen: CGRect?
+
     // Counters of the last input (a change is an event).
     private var hasSeenInput = false
     private var lastSendCount: Int?
@@ -193,6 +197,9 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
         }
         NotificationCenter.default.addObserver(
             self, selector: #selector(appReturned), name: UIApplication.didBecomeActiveNotification, object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(keyboardFrameChanged), name: UIResponder.keyboardWillChangeFrameNotification, object: nil
         )
     }
 
@@ -780,6 +787,7 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
         // it takes the content (`scrollViewDidScroll`), so a tap, a bounce at the end or a keyboard drag that leaves the
         // content where it is never loses the end.
         userMoved = true
+        keyboardDragBegan()
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
@@ -790,9 +798,11 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
             apply(event)
         }
         refresh()
+        keyboardDragMoved()
     }
 
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        keyboardDrag = TranscriptKeyboardDrag()
         if !decelerate { scrollDidSettle() }
     }
 
@@ -957,8 +967,13 @@ final class TranscriptCollectionView: UICollectionView {
     var safeAreaChanged: (() -> Void)?
     /// Tests drive a drag without a finger: while set, the view reports `isDragging` as this.
     var forcedDragging: Bool?
+    /// ... and the finger's way down the screen (the content going toward older messages) as this.
+    var forcedTranslation: CGFloat?
 
     override var isDragging: Bool { forcedDragging ?? super.isDragging }
+
+    /// How far the finger has moved down the screen since the drag began (negative: up).
+    var dragTranslation: CGFloat { forcedTranslation ?? panGestureRecognizer.translation(in: self).y }
 
     override func safeAreaInsetsDidChange() {
         super.safeAreaInsetsDidChange()
