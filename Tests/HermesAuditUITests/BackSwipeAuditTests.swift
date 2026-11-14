@@ -43,6 +43,79 @@ final class BackSwipeAuditTests: AuditCase {
         run("room", list: "bots.list", open: { self.openRoom() }, composer: "room.composer", launching: false)
     }
 
+    /// The bar is its final self from the first frame of a chat that opens: the gauge's slot (the reading arrives a moment
+    /// later) must not narrow the title after it was drawn. Each chat is opened cold (the first time after launch) and again
+    /// from the cache, in portrait and in landscape; a screen recording (scripts/hdr-open.sh) is stepped frame by frame.
+    /// The chats get a turn first, so the server has a live agent that reports its context window as soon as the chat attaches
+    /// (an agent that is not built yet reports none, and the gauge's slot stays a clear ring).
+    func testHeaderOpensWithItsFinalLayout() {
+        launch()
+        openTab("chats")
+        XCTAssertTrue(element("chats.list").waitForExistence(timeout: 20), "the chat list did not appear")
+        pause(1.5)
+        warmChats()
+        for landscape in [false, true] {
+            launch()
+            openTab("chats")
+            XCTAssertTrue(element("chats.list").waitForExistence(timeout: 20), "the chat list did not appear")
+            pause(1.5)
+            rotate(landscape: landscape)
+            for title in ["Short title", Self.longChat, "Short title", Self.longChat] {
+                print("HDROPEN \(Self.tag) \(landscape ? "landscape" : "portrait") \(title) \(Date().timeIntervalSince1970)")
+                openChat(title)
+                settleHeader()
+                pause(1.5)
+                popToRoot("chats.list")
+                pause(1.0)
+            }
+            rotate(landscape: false)
+        }
+    }
+
+    /// A turn in each chat, so the server has a live agent for it (it reports its context window as soon as the chat attaches;
+    /// an agent that is not built yet reports none and the gauge's slot stays a clear ring).
+    private func warmChats() {
+        for title in ["Short title", Self.longChat] {
+            openChat(title)
+            send("short hello")
+            waitForReply()
+            popToRoot("chats.list")
+        }
+    }
+
+    /// Turning the phone with a chat open leaves the bar as it is in a chat opened in the new orientation: the title view
+    /// follows the slot both ways (wider in landscape, narrower back in portrait).
+    func testHeaderRotated() {
+        launch()
+        openTab("chats")
+        XCTAssertTrue(element("chats.list").waitForExistence(timeout: 20), "the chat list did not appear")
+        pause(1.5)
+        warmChats()
+        for (name, keyword) in [("chat-long", Self.longChat), ("chat-short", "Short title")] {
+            for startsLandscape in [false, true] {
+                let from = startsLandscape ? "landscape" : "portrait"
+                rotate(landscape: startsLandscape)
+                popToRoot("chats.list")
+                pause(1.0)
+                openChat(keyword)
+                settleHeader()
+                rotate(landscape: !startsLandscape)
+                pause(1.0)
+                let region = barRegion(extra: 8)
+                let turned = shot(region)
+                save(turned, "\(name)-rotated-from-\(from)")
+                popToRoot("chats.list")
+                pause(1.0)
+                openChat(keyword)
+                settleHeader()
+                let fresh = shot(region)
+                save(fresh, "\(name)-fresh-after-\(from)")
+                expectIdentical(turned, fresh, "\(name): the header turned from \(from) and one opened after turning", tag: "\(name)-rotated-\(from)")
+            }
+        }
+        rotate(landscape: false)
+    }
+
     /// The Bot Chat's header opens the agent's page on top of the chat: coming back to the chat (the Back button, a back swipe
     /// that completes, one that is cancelled first) shows the header as it was.
     func testBotChatAfterTheAgentPageWasOnIt() {
@@ -275,8 +348,11 @@ final class BackSwipeAuditTests: AuditCase {
     private func barRegion(extra: CGFloat) -> CGRect {
         let window = app.windows.firstMatch.frame
         let bar = app.navigationBars.firstMatch
-        let bottom = bar.waitForExistence(timeout: 1) ? bar.frame.maxY : 56
-        return CGRect(x: 0, y: 0, width: window.width, height: min(bottom + extra, window.height))
+        let exists = bar.waitForExistence(timeout: 1)
+        // From the top of the bar: the status bar above it has a clock that changes with the minute.
+        let top = exists ? bar.frame.minY : 0
+        let bottom = exists ? bar.frame.maxY : 56
+        return CGRect(x: 0, y: top, width: window.width, height: min(bottom + extra, window.height) - top)
     }
 
     /// The whole screen, upright and with its orientation drawn in (the device's buffer is portrait: a phone turned left turns

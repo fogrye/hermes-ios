@@ -1,23 +1,26 @@
 import HermesCore
 import SwiftUI
 
-/// The toolbar's context gauge: a ring that fills with the share of the context window in use.
+/// The toolbar's context gauge: a ring that fills with the share of the context window in use. Without a reading (`nil`) it
+/// is a clear ring of the same size, which keeps the gauge's place in the bar until the reading arrives.
 struct ContextGauge: View {
-    let meter: ContextMeter
+    let meter: ContextMeter?
 
     var body: some View {
         ZStack {
-            Circle().stroke(.quaternary, lineWidth: 3)
-            Circle()
-                .trim(from: 0, to: max(0.02, meter.fraction))
-                .stroke(Self.color(for: meter.level), style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                .rotationEffect(.degrees(-90))
+            if let meter {
+                Circle().stroke(.quaternary, lineWidth: 3)
+                Circle()
+                    .trim(from: 0, to: max(0.02, meter.fraction))
+                    .stroke(Self.color(for: meter.level), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            }
         }
         .frame(width: 20, height: 20)
-        .animation(.smooth(duration: 0.3), value: meter.fraction)
+        .animation(.smooth(duration: 0.3), value: meter?.fraction)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Context usage")
-        .accessibilityValue("\(meter.percentLabel), \(meter.tokensLabel) tokens")
+        .accessibilityValue(meter.map { "\($0.percentLabel), \($0.tokensLabel) tokens" } ?? "")
     }
 
     static func color(for level: ContextMeter.Level) -> Color {

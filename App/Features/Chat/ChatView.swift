@@ -136,11 +136,13 @@ struct ChatView: View {
             ChatToolbarTitle(model: model)
         }
         if model.controls.meter != nil || model.hasSession {
+            // The gauge's slot is in the bar from the first frame (the reading arrives with the session's first event): until
+            // then it holds a clear ring of the final size, so the title's slot never narrows after first paint.
             ToolbarItem(placement: .topBarTrailing) {
-                if let meter = model.controls.meter {
-                    Button { showsContext = true } label: { ContextGauge(meter: meter) }
-                        .accessibilityIdentifier("chat.context")
-                }
+                Button { showsContext = true } label: { ContextGauge(meter: model.controls.meter) }
+                    .disabled(model.controls.meter == nil)
+                    .accessibilityHidden(model.controls.meter == nil)
+                    .accessibilityIdentifier("chat.context")
             }
         }
         if model.hasSession {

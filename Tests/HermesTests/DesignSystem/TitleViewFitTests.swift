@@ -96,4 +96,36 @@ struct TitleViewFitTests {
         fitter.viewDidAppear(false)
         #expect(titleView.frame == before)
     }
+
+    @Test func aTurnedScreenGivesTheTitleViewTheWidthOfItsNewSlotBothWays() async throws {
+        let window = try mounted()
+        defer { window.isHidden = true }
+        var found: (UIView, UIViewController)?
+        #expect(await eventually(timeout: .seconds(10)) {
+            window.layoutIfNeeded()
+            found = self.titleViewAndFitter(in: window)
+            return found != nil && (found?.0.superview?.bounds.width ?? 0) > 0
+        }, "the title view never reached the bar")
+        let (titleView, fitter) = try #require(found)
+        let fitterController = try #require(fitter as? TitleViewFitController)
+        let portraitSlot = try #require(titleView.superview).bounds
+
+        // The phone is turned: the window is wider, the bar is laid out for it, the fitter is told as the transition runs.
+        window.frame = CGRect(x: 0, y: 0, width: 874, height: 402)
+        window.layoutIfNeeded()
+        fitterController.measureAgain()
+        let landscapeView = try #require(fitterController.parent?.navigationItem.titleView)
+        let landscapeSlot = try #require(landscapeView.superview).bounds
+        #expect(landscapeSlot.width > portraitSlot.width, "the slot did not grow: \(landscapeSlot) after \(portraitSlot)")
+        #expect(landscapeView.frame == landscapeSlot, "the title view is \(landscapeView.frame) in a slot of \(landscapeSlot)")
+
+        // And back: the view is never left wider than the slot it is in.
+        window.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
+        window.layoutIfNeeded()
+        fitterController.measureAgain()
+        let backView = try #require(fitterController.parent?.navigationItem.titleView)
+        let backSlot = try #require(backView.superview).bounds
+        #expect(backSlot.width < landscapeSlot.width, "the slot did not shrink: \(backSlot) after \(landscapeSlot)")
+        #expect(backView.frame == backSlot, "the title view is \(backView.frame) in a slot of \(backSlot)")
+    }
 }
