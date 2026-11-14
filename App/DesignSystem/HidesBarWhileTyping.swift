@@ -7,17 +7,24 @@ extension View {
     /// navigation bar steps aside (as the toolbars of Safari do) and comes back with the keyboard. Portrait and every
     /// regular-height window keep the bar.
     func hidesBarWhileTyping(_ isTyping: Bool) -> some View {
+        modifier(HidesBarWhileTyping(isTyping: { isTyping }))
+    }
+
+    /// The same, for a screen that must not be re-evaluated when focus moves with the keyboard's first frame (its toolbar,
+    /// sheets and composer with it): `isTyping` is read inside the modifier, and only upright-never (not at all in a
+    /// regular-height window).
+    func hidesBarWhileTyping(reading isTyping: @escaping () -> Bool) -> some View {
         modifier(HidesBarWhileTyping(isTyping: isTyping))
     }
 }
 
 private struct HidesBarWhileTyping: ViewModifier {
-    let isTyping: Bool
+    let isTyping: () -> Bool
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     /// A hardware keyboard focuses the field without drawing a keyboard: the bar goes only for the one on the screen.
     @State private var keyboardUp = false
 
-    private var hidden: Bool { isTyping && keyboardUp && verticalSizeClass == .compact }
+    private var hidden: Bool { verticalSizeClass == .compact && keyboardUp && isTyping() }
 
     func body(content: Content) -> some View {
         content

@@ -21,7 +21,8 @@ struct ChatView: View {
     @Environment(\.openFiles) private var openFiles
     @Environment(\.filesStore) private var filesStore
     /// The height between the navigation bar and the keyboard (or the bottom edge): what the composer may stack above its field.
-    @State private var composerRoom: CGFloat?
+    /// A holder, not a `@State` height: the keyboard moves it every frame and nothing but a suggestion list reads it.
+    @State private var composerRoom = MeasuredHeight()
 
     var body: some View {
         // The environment (and the scene's focused values) is kept by UIKit trait caches long after the screen is gone:
@@ -50,7 +51,7 @@ struct ChatView: View {
             // Measured outside the bar: inside it the composer's own height is already off the room, and the suggestion list
             // (part of the composer) would shrink the room it asks for. The height is already what the bars and the keyboard
             // leave (subtracting the safe-area insets again took the keyboard off twice).
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerRoom = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerRoom.value = $0 }
             .onChange(of: scenePhase) { _, phase in
                 guard phase == .active else { return }
                 model.appBecameActive()
@@ -72,7 +73,7 @@ struct ChatView: View {
             .navigationBarTitleDisplayMode(.inline)
             .hidesTabBar()
             .fitsTitleView()
-            .hidesBarWhileTyping(model.composer.isFieldFocused)
+            .hidesBarWhileTyping(reading: { model.composer.isFieldFocused })
             .navigationTitle(ChatPreview.friendly(model.title))
             .toolbar { toolbar }
             .toast($toast)

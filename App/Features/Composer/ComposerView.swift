@@ -29,7 +29,9 @@ struct ComposerView: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     /// The suggestion the arrow keys are on (hardware keyboard); Tab and Return take it.
     @State private var highlightedSuggestion: ComposerSuggestion.ID?
-    @State private var fieldBlockHeight: CGFloat = 0
+    /// The height of the glass block with the field (for the suggestion list's room). A holder: the block's height moves with
+    /// every line the field grows by, and only an open suggestion list needs it.
+    @State private var fieldBlock = MeasuredHeight()
     /// The queue's popover, which stands in for its strip while a phone on its side has the keyboard up.
     @State private var showsQueue = false
     @Environment(\.composerRoom) private var room
@@ -69,11 +71,10 @@ struct ComposerView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             if let suggestions = model.suggestions, suggestions.isVisible, model.dictationState == .idle {
-                SuggestionList(
-                    items: suggestions.items, highlighted: highlightedSuggestion,
-                    room: room.map { $0 - fieldBlockHeight - Theme.Spacing.s - Theme.Spacing.xs }, onPick: accept
+                MeasuredSuggestionList(
+                    items: suggestions.items, highlighted: highlightedSuggestion, screen: room, fieldBlock: fieldBlock, onPick: accept
                 )
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             VStack(spacing: Theme.Spacing.s) {
                 if showsPills {
@@ -99,7 +100,7 @@ struct ComposerView: View {
             .padding(.horizontal, isCompact ? Theme.Spacing.xs + 2 : Theme.Spacing.s)
             .padding(.vertical, isCompact ? Theme.Spacing.xxs : Theme.Spacing.s)
             .glassEffect(.regular, in: Self.shape)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fieldBlockHeight = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fieldBlock.value = $0 }
         }
         .padding(.horizontal, Theme.Spacing.m)
         .padding(.bottom, isCompact ? 0 : Theme.Spacing.xs)

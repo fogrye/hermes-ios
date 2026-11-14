@@ -21,8 +21,17 @@ struct BottomAnchoredLayout: Layout {
     }
 }
 
+/// A height one view measures (`onGeometryChange`) for another to read. A reference with an observed value, so the screen that
+/// holds it and everything between the writer and the reader are not invalidated when it changes, only the views that read
+/// `value` in their body. (A `@State` height on the chat screen re-evaluated the whole screen, its toolbar included, on every
+/// frame the keyboard moved: the composer's room is measured from the screen's own size.)
+@Observable
+final class MeasuredHeight {
+    var value: CGFloat?
+}
+
 extension EnvironmentValues {
     /// The height the chat has between the bottom of the navigation bar and the top of the keyboard (or the bottom edge), for
-    /// what the composer stacks above its field; `nil` where the screen has not measured it.
-    @Entry var composerRoom: CGFloat?
+    /// what the composer stacks above its field; `nil` where the screen has not measured it. Only a suggestion list reads it.
+    @Entry var composerRoom: MeasuredHeight?
 }

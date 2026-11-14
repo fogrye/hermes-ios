@@ -96,6 +96,29 @@ struct SuggestionList: View {
     }
 }
 
+/// The suggestion list with the room the chat has for it: what the screen measured (`screen`) less the glass block with the
+/// field (`fieldBlock`) and its gaps. Both are read here, in the list's own body, so the keyboard moving the one and the field
+/// growing the other re-evaluate only an open list, not the composer or the chat.
+struct MeasuredSuggestionList: View {
+    let items: [ComposerSuggestion]
+    var highlighted: ComposerSuggestion.ID?
+    let screen: MeasuredHeight?
+    let fieldBlock: MeasuredHeight
+    let onPick: (ComposerSuggestion) -> Void
+
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    /// Only a phone on its side (compact height) sizes the list by the room; upright it is capped at its own height.
+    private var room: CGFloat? {
+        guard verticalSizeClass == .compact, let height = screen?.value else { return nil }
+        return height - (fieldBlock.value ?? 0) - Theme.Spacing.s - Theme.Spacing.xs
+    }
+
+    var body: some View {
+        SuggestionList(items: items, highlighted: highlighted, room: room, onPick: onPick)
+    }
+}
+
 /// Sizes its one child, a scroll view of rows, to its content up to `maxHeight`, and when the rows are all of one height
 /// (`rowCount`, a phone on its side) to a whole number of them: the scroll view fills exactly what it is given, so a row cut
 /// by the list's edge cannot be drawn beyond it, and no row shows half. `inset` is the padding above and below the rows.
