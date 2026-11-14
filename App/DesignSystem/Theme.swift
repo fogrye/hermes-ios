@@ -79,13 +79,6 @@ extension View {
         modifier(OnAccentLabel())
     }
 
-    /// The header of a section of a plain list, which stays at the top while its rows scroll: the system background behind
-    /// the text, or a row passing under it shows through (on a phone on its side the pinned header sat on top of a row).
-    func pinnedHeader() -> some View {
-        frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(.systemBackground))
-    }
-
     /// The divider under a row of the plain content lists, drawn in the row's background so it sits on the cell's bottom edge:
     /// a hairline in the system separator colour that starts at the text column (after the avatar, or `leadingInset` when the
     /// row's picture is not an avatar) and runs to the trailing margin, and none under the last row of a section (Messages,

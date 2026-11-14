@@ -20,13 +20,16 @@ final class ListsAuditTests: AuditCase {
     }
 
     func testChatsList() throws {
-        expect("chats-list", "chats-list-end", "chats-search", "chats-search-empty", "chats-view-options")
+        expect("chats-list", "chats-pinned", "chats-list-end", "chats-search", "chats-search-empty", "chats-view-options")
         launch()
         XCTAssertTrue(element("chats.list").waitForExistence(timeout: 30), "the chat list did not appear")
         pause(2)
         inBothOrientations {
             scrollToTop(rowPrefix: "chat.row.")
             snap("chats-list")
+            // A slow drag leaves a date header pinned under the bar with rows passing under it.
+            scroll(up: true, fast: false)
+            snap("chats-pinned")
             scrollToEnd(rowPrefix: "chat.row.")
             snap("chats-list-end")
             checkClearsTabBar(rowPrefix: "chat.row.", "Chats list end")
