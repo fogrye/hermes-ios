@@ -34,6 +34,12 @@ struct ScrollToBottomButton: View {
                 }
         }
         .buttonStyle(.plain)
+        // On iOS 26.5 a glass effect inside a button's label made the accessibility element the 13 x 16 pt arrow alone (27.2:
+        // the 44 pt button): XCUITest taps on it did nothing while a finger worked (VoiceOver was not tried). One element for
+        // the whole 44 pt circle restores them; the dots are decoration the label already says.
+        .contentShape(.circle)
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isButton)
         .accessibilityLabel(label)
         .accessibilityIdentifier("chat.scrollToBottom")
     }

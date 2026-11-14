@@ -48,6 +48,7 @@ final class ChatAuditTests: AuditCase {
         XCTAssertTrue(element("chat.scrollToBottom").waitForExistence(timeout: 6), "the ↓ button is missing after the rotation")
         tap(element("chat.scrollToBottom"), "the ↓ button")
         pause(1.2)
+        XCTAssertTrue(element("chat.turn.actions").waitForExistence(timeout: 4), "the ↓ tap did not bring the end of the reply into view")
         guard let after = rows().map(\.frame.minX).min() else { return XCTFail("no transcript row on screen after the jump") }
         snap("chat-rotate-jump")
         XCTAssertEqual(after, before, accuracy: 1, "the column moved \(before - after) pt sideways with the jump to the end")
