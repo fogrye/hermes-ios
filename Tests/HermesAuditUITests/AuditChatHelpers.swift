@@ -64,7 +64,13 @@ extension AuditCase {
 
     /// Back to the transcript's end (the arrow shows when the reader is away from it).
     func jumpToEnd() {
-        tapIfPresent(element("chat.scrollToBottom"), timeout: 1.5)
+        // After a rotation the arrow takes a moment to show; one tap is not always taken while the view settles, so the arrow
+        // is tapped until it is gone (on its side the "end" shot of the long chat was the top of it: the arrow was still there).
+        pause(0.8)
+        for _ in 0..<3 {
+            guard tapIfPresent(element("chat.scrollToBottom"), timeout: 2.5) else { break }
+            pause(1.0)
+        }
         pause(0.6)
     }
 }

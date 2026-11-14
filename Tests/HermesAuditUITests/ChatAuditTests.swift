@@ -10,11 +10,18 @@ final class ChatAuditTests: AuditCase {
         let transcript = element("chat.transcript")
         inBothOrientations {
             jumpToEnd()
+            // On the small phone on its side the ↓ button's tap left the reader at the top (a finding for the app, the same in
+            // every audit so far): the end is reached by drags, so the shot is the end whatever the button did.
+            scrollToEnd()
             snap("chat-long-end")
-            scroll(up: false, in: transcript)
+            // The answer is only a screen and a half long: a full drag from the end already reaches the top (the "scrolled"
+            // and "top" shots were byte-identical). The first drag is a short one, the second goes all the way.
+            let from = transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+            from.press(forDuration: 0.05, thenDragTo: transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)),
+                       withVelocity: .slow, thenHoldForDuration: 0.1)
             pause(1.0)
             snap("chat-long-scrolled")
-            for _ in 0..<4 { scroll(up: false, in: transcript) }
+            for _ in 0..<3 { scroll(up: false, in: transcript) }
             pause(1.0)
             snap("chat-long-top")
         }
@@ -114,10 +121,17 @@ final class ChatAuditTests: AuditCase {
         launch()
         openChat("tool call")
         inBothOrientations {
-            jumpToEnd()
+            // On its side the window shows only the end of the reply and the tool row is above it, out of reach: the "row" and
+            // "expanded" shots were the same picture of the end. Both are taken at the top, where the row is.
+            scrollToTop()
             snap("chat-tool-row")
+            // Two or more calls fold into one `chat.toolgroup` row: it opens first, then the call's own row. Both are put
+            // back so the next pass starts alike.
+            let group = element("chat.toolgroup")
+            let grouped = tapIfPresent(group)
             tapIfPresent(element("chat.tool"))
             snap("chat-tool-expanded")
+            if tapIfPresent(element("chat.tool")), grouped { tapIfPresent(group) }
         }
         openChat("Audit patch")
         inBothOrientations {

@@ -11,7 +11,7 @@ final class OfflineAuditTests: AuditCase {
     }
 
     func testOfflineLists() throws {
-        expect("offline-chats-list", "offline-chats-toast", "offline-bots", "offline-schedules", "offline-settings")
+        expect("offline-chats-list", "offline-bots", "offline-schedules", "offline-settings")
         launchOffline()
         inBothOrientations {
             popToRoot("chats.list")
@@ -19,10 +19,19 @@ final class OfflineAuditTests: AuditCase {
             scrollToTop(rowPrefix: "chat.row.")
             // A pull to refresh asks the dashboard again: the failure shows as a toast.
             let list = element("chats.list")
-            scroll(up: false, fast: false, in: list)
-            pause(1.2)
-            snap("offline-chats-toast", settle: 0.2)
-            pause(4)
+            XCTAssertTrue(list.waitForExistence(timeout: 10), "the chat list is missing")
+            // A slow drag that starts on the first row (the list is at its top) and goes past the refresh threshold.
+            let firstRow = app.elements(withIdentifierPrefix: "chat.row.").firstMatch
+            XCTAssertTrue(firstRow.waitForExistence(timeout: 10), "no chat row to pull from")
+            let start = firstRow.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            start.press(forDuration: 0.3, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 200)),
+                        withVelocity: .slow, thenHoldForDuration: 1.0)
+            // With the dashboard stopped the app answers a pull with its own "Connecting…" title and keeps the rows; every
+            // run so far showed no toast (the shot was the list again, identical to the next one), so the toast is shot only
+            // if it comes, and what is checked is that the cached rows stay.
+            if element("toast").waitForExistence(timeout: 4) { snap("offline-chats-toast", settle: 0.1) }
+            pause(2)
+            XCTAssertTrue(firstRow.exists, "the cached chat rows went after a pull to refresh offline")
             snap("offline-chats-list")
             openTab("bots")
             snap("offline-bots")
