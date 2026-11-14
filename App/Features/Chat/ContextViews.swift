@@ -2,25 +2,29 @@ import HermesCore
 import SwiftUI
 
 /// The toolbar's context gauge: a ring that fills with the share of the context window in use. Without a reading (`nil`) it
-/// is a clear ring of the same size, which keeps the gauge's place in the bar until the reading arrives.
+/// is the bare track of the same size: it holds the gauge's place in the bar from the first frame, the reading fills it in
+/// place, and it already opens the Context sheet (which says what is known).
 struct ContextGauge: View {
     let meter: ContextMeter?
 
+    /// The gauge's side: the same with and without a reading, so the bar never changes when the reading arrives.
+    static let side: CGFloat = 20
+
     var body: some View {
         ZStack {
+            Circle().stroke(.quaternary, lineWidth: 3)
             if let meter {
-                Circle().stroke(.quaternary, lineWidth: 3)
                 Circle()
                     .trim(from: 0, to: max(0.02, meter.fraction))
                     .stroke(Self.color(for: meter.level), style: StrokeStyle(lineWidth: 3, lineCap: .round))
                     .rotationEffect(.degrees(-90))
             }
         }
-        .frame(width: 20, height: 20)
+        .frame(width: Self.side, height: Self.side)
         .animation(.smooth(duration: 0.3), value: meter?.fraction)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Context usage")
-        .accessibilityValue(meter.map { "\($0.percentLabel), \($0.tokensLabel) tokens" } ?? "")
+        .accessibilityValue(meter.map { "\($0.percentLabel), \($0.tokensLabel) tokens" } ?? "No reading yet")
     }
 
     static func color(for level: ContextMeter.Level) -> Color {
@@ -29,6 +33,17 @@ struct ContextGauge: View {
         case .high: .orange
         case .critical: .red
         }
+    }
+}
+
+/// The gauge as the chat's toolbar button: enabled with and without a reading (the sheet shows what the server has told).
+struct ContextGaugeButton: View {
+    let meter: ContextMeter?
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) { ContextGauge(meter: meter) }
+            .accessibilityIdentifier("chat.context")
     }
 }
 

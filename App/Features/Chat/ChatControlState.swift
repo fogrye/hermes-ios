@@ -88,6 +88,9 @@ final class ChatControlState {
     }
 
     func apply(breakdown: ContextBreakdown) {
+        // An answer from before the server built the agent (all zeros) must not erase a window a later one gave: the two
+        // requests can finish in either order.
+        if breakdown.meter == nil, self.breakdown?.meter != nil { return }
         self.breakdown = breakdown
     }
 

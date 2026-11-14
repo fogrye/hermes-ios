@@ -535,6 +535,46 @@ struct ChatPowerFlowTests {
         #expect(h.model.controls.meter?.tokensLabel == "~20K / 100K")
     }
 
+    @Test("meter: the server builds a resumed session's agent after the resume answered, so session.info asks for the window again")
+    func meterIsAskedAgainWhenTheAgentIsReady() async {
+        let h = await harness()
+        defer { h.stop() }
+        #expect(await eventually { h.gateway.calls.contains("contextBreakdown(rt-s1)") })
+        #expect(h.model.controls.meter == nil, "the attach's answer was all zeros: the agent was not built yet")
+        #expect(h.model.showsContextGauge, "a chat with a session holds the gauge's slot without a reading")
+        h.gateway.chat.update {
+            $0.breakdown = ContextBreakdown(categories: [], contextUsed: 13_000, contextMax: 256_000, contextPercent: 5, isEstimate: true)
+        }
+        h.emit(.sessionInfo(model: "m", provider: nil, running: nil), runtimeID: "rt-s1")
+        #expect(await eventually { h.model.controls.meter?.tokensLabel == "~13K / 256K" })
+    }
+
+    @Test("meter: session.info with a window already known does not ask the server again")
+    func meterIsNotAskedAgainOnceKnown() async {
+        let h = await harness()
+        defer { h.stop() }
+        #expect(await eventually { h.gateway.calls.contains("contextBreakdown(rt-s1)") })
+        h.model.controls.apply(usage: SessionUsage(calls: 1, contextUsed: 10_000, contextMax: 100_000, contextPercent: 10))
+        let before = h.gateway.calls.filter { $0.hasPrefix("contextBreakdown(") }.count
+        h.emit(.sessionInfo(model: "m", provider: nil, running: nil), runtimeID: "rt-s1")
+        h.emit(.sessionTitle(storedSessionID: nil, title: "After"), runtimeID: "rt-s1")
+        #expect(await eventually { h.model.title == "After" })
+        #expect(h.gateway.calls.filter { $0.hasPrefix("contextBreakdown(") }.count == before)
+    }
+
+    @Test("meter: an answer without a window that comes late does not erase the window a later one gave")
+    func aZeroBreakdownDoesNotEraseTheWindow() async {
+        let h = await harness()
+        defer { h.stop() }
+        let known = ContextBreakdown(categories: [], contextUsed: 20_000, contextMax: 100_000, contextPercent: 20, isEstimate: false)
+        h.model.controls.apply(breakdown: known)
+        h.model.controls.apply(
+            breakdown: ContextBreakdown(categories: [], contextUsed: 0, contextMax: 0, contextPercent: 0, isEstimate: false)
+        )
+        #expect(h.model.controls.meter?.percent == 20)
+        #expect(h.model.controls.breakdown == known)
+    }
+
     @Test("typed commands: /undo N validates, /steer needs text, a skill sends its body but shows the invocation")
     func commands() async {
         let h = await harness(history: twoTurns()) { gateway in

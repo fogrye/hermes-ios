@@ -80,6 +80,7 @@ extension ChatViewModel {
         var toolFinished = false
         var modelResumed = false
         var turnStarted = false
+        var sessionInfoWithoutWindow = false
         for event in batch {
             if let usage = event.usage { controls.apply(usage: usage) }
             switch event.kind {
@@ -88,6 +89,9 @@ extension ChatViewModel {
                 if !trimmed.isEmpty { title = trimmed }
             case let .sessionInfo(newModel, provider, _, reasoningEffort, fast):
                 modelControls.adopt(model: newModel, provider: provider, reasoningEffort: reasoningEffort, fast: fast)
+                // The server builds a resumed session's agent after it answered the resume: the window the attach asked for
+                // was zero then, and `session.info` (sent when the agent is ready) carries no window before a turn ran.
+                if controls.meter == nil { sessionInfoWithoutWindow = true }
             case let .sideComplete(completion):
                 receiveSideCompletion(completion, at: date)
             case let .sessionControl(control):
@@ -114,6 +118,8 @@ extension ChatViewModel {
             Task { await refreshMeter() }
             publishLastMessage()
             turnEndedForOtherClients()
+        } else if sessionInfoWithoutWindow, controls.meter == nil {
+            Task { await refreshMeter() }
         }
     }
 

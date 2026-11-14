@@ -136,14 +136,11 @@ struct ChatView: View {
         ToolbarItem(placement: .principal) {
             ChatToolbarTitle(model: model)
         }
-        if model.controls.meter != nil || model.hasSession {
-            // The gauge's slot is in the bar from the first frame (the reading arrives with the session's first event): until
-            // then it holds a clear ring of the final size, so the title's slot never narrows after first paint.
+        if model.showsContextGauge {
+            // The gauge's slot is in the bar from the first frame of a chat with a session: a bare ring until the reading
+            // arrives (it replaces the ring in place), so the title's slot never narrows after first paint. Always a live button.
             ToolbarItem(placement: .topBarTrailing) {
-                Button { showsContext = true } label: { ContextGauge(meter: model.controls.meter) }
-                    .disabled(model.controls.meter == nil)
-                    .accessibilityHidden(model.controls.meter == nil)
-                    .accessibilityIdentifier("chat.context")
+                ContextGaugeButton(meter: model.controls.meter) { showsContext = true }
             }
         }
         if model.hasSession {
@@ -343,7 +340,7 @@ private struct ChatOptionsMenu: View {
         inputs.canBrowseFiles = filesStore != nil
         inputs.hasGoal = model.controls.goal != nil
         inputs.canUndo = model.canUndoFromMenu
-        inputs.hasContextGauge = model.controls.meter != nil
+        inputs.hasContextGauge = model.showsContextGauge
         inputs.canManageSession = model.canManageSession
         inputs.isPinned = model.isPinned
         inputs.canMove = projects?.isSupported == true && !model.workspace.isMoving

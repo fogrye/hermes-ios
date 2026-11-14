@@ -101,6 +101,10 @@ extension ChatViewModel {
     /// The chat has a session on the server (a message was sent, or the chat was opened from the list).
     var hasSession: Bool { storedSessionID != nil }
 
+    /// The toolbar holds the context gauge: from the first frame of a chat with a session (a bare ring until the server
+    /// reports its window), and for a chat that has a reading already.
+    var showsContextGauge: Bool { hasSession || controls.meter != nil }
+
     // MARK: Context
 
     /// What a freshly attached session tells: the context window and the standing goal.
