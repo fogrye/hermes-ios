@@ -71,6 +71,7 @@ struct ChatView: View {
             .fileViewerSheet(Bindable(model.controls).fileViewer, chat: model)
             .navigationBarTitleDisplayMode(.inline)
             .hidesTabBar()
+            .fitsTitleView()
             .hidesBarWhileTyping(model.composer.isFieldFocused)
             .navigationTitle(ChatPreview.friendly(model.title))
             .toolbar { toolbar }
