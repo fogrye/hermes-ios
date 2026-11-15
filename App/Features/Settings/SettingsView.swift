@@ -2,7 +2,8 @@ import HermesCore
 import HermesMarkdown
 import SwiftUI
 
-/// Settings tab: account, the agents (each configured on its own page), chat preferences, models, about, sign out.
+/// Settings tab: the account, the agents (each configured on its own page), models, files, chat preferences, storage and
+/// sign out, laid out as the Settings board draws it: hairline-bordered cards of 50pt rows.
 ///
 /// Every row exists from the first frame: values that are still on their way show as redacted placeholders of the same
 /// size and are replaced in place, so nothing is inserted above or below what the reader sees.
@@ -11,141 +12,89 @@ struct SettingsView: View {
     var bots: BotsViewModel
     var status: ConnectionStatus
 
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @ScaledMetric(relativeTo: .headline) private var avatarSize = 44
-    @Environment(\.newAgent) private var newAgent
+    @ScaledMetric(relativeTo: .headline) private var avatarSize = 52
     @Environment(\.openFiles) private var openFiles
     @Environment(\.filesStore) private var filesStore
     @Environment(\.proxySession) private var proxySession
     @AppStorage(HTMLNetworkChoices.defaultKey) private var htmlPreviewNetworkByDefault = false
+    @AppStorage(LinkOpening.storageKey) private var linksOpenInApp = true
+    @State private var isConfirmingClear = false
 
     var body: some View {
         @Bindable var preferences = model.preferences
-        Form {
-            Section("Account") {
-                accountHeader
-                row("Provider", model.providerName, placeholder: "provider")
-                LabeledContent("Gateway") {
-                    Text(model.serverURL)
-                        .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
-                        .textSelection(.enabled)
-                }
-                row("Hermes version", model.hermesVersion, placeholder: "0.00.0")
-                LabeledContent("Connection") {
-                    HStack(spacing: Theme.Spacing.s) {
-                        Circle().fill(connectionColor).frame(width: 8, height: 8)
-                        Text(connectionText)
+        ScrollView {
+            VStack(spacing: 20) {
+                if verticalSizeClass == .compact {
+                    // Landscape: the account and Agents / Models / Files on the left, Chat on the right, 46pt rows.
+                    HStack(alignment: .top, spacing: 16) {
+                        VStack(spacing: 14) { leftColumn }.frame(maxWidth: .infinity)
+                        chatGroup.frame(maxWidth: .infinity)
                     }
-                    .accessibilityElement(children: .combine)
+                } else {
+                    leftColumn
+                    chatGroup
                 }
-                if proxySession.lapsed {
-                    Button("Sign In to Proxy…", action: proxySession.signIn)
-                        .disabled(proxySession.isSigningIn)
-                        .accessibilityIdentifier("settings.proxy.signIn")
-                }
-            }
 
-            agentsSection
-
-            Section {
-                Toggle("Show Reasoning", isOn: $preferences.showReasoning)
-                    .accessibilityIdentifier("settings.showReasoning")
-                Toggle("Show Tool Calls", isOn: $preferences.showToolActivity)
-                    .accessibilityIdentifier("settings.showToolCalls")
-                NavigationLink {
-                    WorkingIndicatorSettingsView(preferences: preferences)
-                } label: {
-                    LabeledContent("Working Indicator", value: preferences.workingIndicator.title)
-                }
-                .accessibilityIdentifier("settings.workingIndicator")
-                Picker("Send While Working", selection: $preferences.busySend) {
-                    ForEach(BusySendBehavior.allCases) { behavior in
-                        Text(behavior.title).tag(behavior)
-                    }
-                }
-                .accessibilityIdentifier("settings.busySend")
-                Picker("Dictation", selection: $preferences.dictationEngine) {
-                    ForEach(DictationEngine.allCases) { engine in
-                        Text(engine.title).tag(engine)
-                    }
-                }
-            } header: {
-                Text("Chat")
-            } footer: {
-                Text(Self.chatFooter)
-            }
-
-            Section {
-                Picker("Return Key", selection: $preferences.returnKey) {
-                    ForEach(ReturnKeyMode.allCases) { mode in
-                        Text(mode.title).tag(mode)
-                    }
-                }
-                .accessibilityIdentifier("settings.returnKey")
-            } header: {
-                Text("Hardware Keyboard")
-            } footer: {
-                Text(preferences.returnKey.detail)
-            }
-
-            Section {
-                Toggle("Allow Network by Default", isOn: $htmlPreviewNetworkByDefault)
-                    .accessibilityIdentifier("settings.htmlPreviewNetwork")
-            } header: {
-                Text("HTML Previews")
-            } footer: {
-                Text("Off by default. Pages can load content from the internet when on.")
-            }
-
-            if filesStore != nil {
-                Section {
-                    Button { openFiles(FilesLaunch(start: .profileDefault)) } label: {
-                        HStack {
-                            Label("Files", systemImage: "folder")
-                            Spacer()
-                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                GraphiteGroup(title: "Hardware Keyboard", footer: preferences.returnKey.detail) {
+                    menuRow("Return Key", value: preferences.returnKey.title, id: "settings.returnKey") {
+                        Picker("Return Key", selection: $preferences.returnKey) {
+                            ForEach(ReturnKeyMode.allCases) { Text($0.title).tag($0) }
                         }
-                        .contentShape(Rectangle())
+                    }
+                }
+
+                GraphiteGroup(
+                    title: "HTML Previews", footer: "Off by default. Pages can load content from the internet when on."
+                ) {
+                    Toggle("Allow Network by Default", isOn: $htmlPreviewNetworkByDefault)
+                        .toggleStyle(GraphiteToggleStyle())
+                        .accessibilityIdentifier("settings.htmlPreviewNetwork")
+                }
+
+                GraphiteGroup(title: "Links", footer: "Long-press a link for Open in Safari.") {
+                    menuRow("Open links in", value: linksOpenInApp ? "Hermes" : "Safari", id: "settings.linksOpenIn") {
+                        Picker("Open links in", selection: $linksOpenInApp) {
+                            Text("Hermes").tag(true)
+                            Text("Safari").tag(false)
+                        }
+                    }
+                }
+
+                GraphiteGroup(title: "About") {
+                    GraphiteRow(title: "Version") { GraphiteValue(text: Self.appVersion, mono: true) }
+                }
+
+                GraphiteCard {
+                    if model.hasStorage { storageRow }
+                    Button { model.requestSignOut() } label: {
+                        GraphiteRow(title: "Sign Out", titleColor: Theme.dangerInk) {}
                     }
                     .buttonStyle(.plain)
-                    .accessibilityIdentifier("settings.files")
-                } footer: {
-                    Text("Browse and upload files in your server's shared folders.")
-                }
-            }
-
-            LiveActivitySettingsSection(preferences: preferences)
-
-            LinkOpeningSettingsSection()
-
-            Section {
-                editModelsRow
-            } footer: {
-                Text("Choose which models appear in pickers on this iPhone.")
-            }
-
-            if model.hasStorage { storageSection }
-
-            Section("About") {
-                LabeledContent("Version", value: Self.appVersion)
-            }
-
-            Section {
-                Button("Sign out", role: .destructive) { model.requestSignOut() }
-                    .frame(maxWidth: .infinity)
                     .disabled(model.isSigningOut)
                     .accessibilityIdentifier("settings.signOut")
-                    // On iOS 26 a confirmation dialog is a bubble anchored to the view it is attached to: on the Form it
-                    // pointed at the middle of the screen instead of at the button.
+                    // On iOS 26 a confirmation dialog is a bubble anchored to the view it is attached to: on the scroll
+                    // view it pointed at the middle of the screen instead of at the button.
                     .confirmationDialog("Sign out of Hermes?", isPresented: $model.isConfirmingSignOut, titleVisibility: .visible) {
                         Button("Sign out", role: .destructive) { Task { await model.confirmSignOut() } }
                             .accessibilityIdentifier("settings.signOut.confirm")
                     } message: {
                         Text("You'll need to sign in again to use \(model.serverURL).")
                     }
+                }
             }
+            .environment(\.graphiteRowHeight, verticalSizeClass == .compact ? 46 : 50)
+            .frame(maxWidth: Theme.Layout.columnWidth)
+            .padding(.horizontal, Theme.Spacing.l)
+            .padding(.top, verticalSizeClass == .compact ? Theme.Spacing.xs : Theme.Spacing.l)
+            .padding(.bottom, Theme.Spacing.xl)
+            .frame(maxWidth: .infinity)
         }
+        .background(Theme.ground)
+        .scrollEdgeEffectStyle(.soft, for: .top)
         .connectionStatusTitle("Settings")
+        .navigationBarTitleDisplayMode(verticalSizeClass == .compact ? .inline : .automatic)
         // The session already loaded these when it started; this only refreshes values older than half a minute.
         .task {
             await model.revalidate()
@@ -160,43 +109,158 @@ struct SettingsView: View {
         .animation(.easeOut(duration: 0.2), value: model.hasLoaded)
     }
 
-    // MARK: Agents
+    @ViewBuilder private var leftColumn: some View {
+        accountCard
+        if proxySession.lapsed {
+            GraphiteCard {
+                Button(action: proxySession.signIn) {
+                    GraphiteRow(title: "Sign In to Proxy…") {}
+                }
+                .buttonStyle(.plain)
+                .disabled(proxySession.isSigningIn)
+                .accessibilityIdentifier("settings.proxy.signIn")
+            }
+        }
+        agentsCard
+    }
 
-    /// "Hermes (Default)" first, then the specialised agents. Rows of the same height stand in until the list is known.
-    private var agentsSection: some View {
-        Section {
-            if bots.bots.isEmpty {
-                agentPlaceholders
-            } else {
-                ForEach(Self.ordered(bots.bots)) { bot in
-                    NavigationLink(value: AgentRoute(name: bot.name)) {
-                        AgentSettingsRow(bot: bot, avatar: bots.avatar(for: bot), size: avatarSize)
-                    }
-                    .accessibilityIdentifier("agent.row.\(bot.name)")
+    private var chatGroup: some View {
+        @Bindable var preferences = model.preferences
+        return GraphiteGroup(title: "Chat") {
+            Toggle("Show Reasoning", isOn: $preferences.showReasoning)
+                .accessibilityIdentifier("settings.showReasoning")
+            Toggle("Show Tool Calls", isOn: $preferences.showToolActivity)
+                .accessibilityIdentifier("settings.showToolCalls")
+            LiveActivitySettingsSection(preferences: preferences)
+            menuRow("Send While Working", value: preferences.busySend.title, id: "settings.busySend") {
+                Picker("Send While Working", selection: $preferences.busySend) {
+                    ForEach(BusySendBehavior.allCases) { Text($0.title).tag($0) }
                 }
             }
-            Button { newAgent() } label: {
-                Label("New Agent", systemImage: "plus.circle.fill")
+            NavigationLink {
+                WorkingIndicatorSettingsView(preferences: preferences)
+            } label: {
+                GraphiteRow(title: "Working Indicator") {
+                    GraphiteValue(text: preferences.workingIndicator.title)
+                    GraphiteChevron()
+                }
             }
-            .accessibilityIdentifier("agents.new")
-        } header: {
-            Text("Agents")
-        } footer: {
-            Text("Agents are specialists with their own model, skills and instructions.")
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("settings.workingIndicator")
+            menuRow("Dictation", value: preferences.dictationEngine.title, id: "settings.dictation") {
+                Picker("Dictation", selection: $preferences.dictationEngine) {
+                    ForEach(DictationEngine.allCases) { Text($0.title).tag($0) }
+                }
+            }
+        }
+        .toggleStyle(GraphiteToggleStyle())
+    }
+
+    // MARK: Account
+
+    /// Avatar, name, "host · user" and the connection with the server's version, as one card.
+    private var accountCard: some View {
+        HStack(spacing: 14) {
+            if model.isIdentityKnown {
+                AvatarView(name: model.accountName, image: nil, color: nil, size: avatarSize)
+            } else {
+                Circle().fill(.quaternary).frame(width: avatarSize, height: avatarSize)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                if model.isIdentityKnown {
+                    Text(model.accountName).font(.headline).lineLimit(1)
+                } else {
+                    Text("Signed-in account").font(.headline).redacted(reason: .placeholder)
+                }
+                Text(accountLine)
+                    .font(Font.meta(.caption)).foregroundStyle(Theme.ink2)
+                    .lineLimit(1).fadeTruncation()
+                    .textSelection(.enabled)
+                HStack(spacing: 6) {
+                    Circle().fill(connectionColor).frame(width: 6, height: 6)
+                    Text(connectionLine).font(Font.meta(.caption2)).foregroundStyle(Theme.ink3).lineLimit(1)
+                }
+                .accessibilityElement(children: .combine)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Theme.hairline, lineWidth: 1))
+        .accessibilityElement(children: .combine)
+    }
+
+    private var accountLine: String {
+        let host = model.account.server.baseURL.host() ?? model.serverURL
+        guard let detail = model.accountDetail, detail != host else { return host }
+        return "\(host) · \(detail)"
+    }
+
+    private var connectionLine: String {
+        let state = connectionText.lowercased()
+        guard let version = model.hermesVersion else { return state }
+        return "\(state) · hermes \(version)"
+    }
+
+    // MARK: Agents, models, files
+
+    private var agentsCard: some View {
+        GraphiteCard {
+            NavigationLink(value: AgentsListRoute()) {
+                GraphiteRow(title: "Agents") {
+                    agentStack
+                    Text("\(max(bots.bots.count, bots.lastLaunchBots.count))")
+                        .font(Font.meta(.caption)).foregroundStyle(Theme.ink2)
+                    GraphiteChevron()
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("settings.agents")
+            modelsRow
+            if filesStore != nil {
+                Button { openFiles(FilesLaunch(start: .profileDefault)) } label: {
+                    GraphiteRow(title: "Files") { GraphiteChevron() }
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("settings.files")
+            }
         }
     }
 
-    /// The agents' rows of a list that has not answered yet: the real row, redacted, with the agents the last launch saw
-    /// (`BotsViewModel.lastLaunchBots`; two samples on a first launch), so what follows does not move when the list arrives.
-    private var agentPlaceholders: some View {
-        let known = Self.ordered(bots.lastLaunchBots)
-        let agents = known.isEmpty
-            ? [BotProfile(name: "default", model: "claude-sonnet", isDefault: true), BotProfile(name: "agent", displayName: "Agent name")]
-            : known
-        return ForEach(agents) { bot in
-            AgentSettingsRow(bot: bot, avatar: nil, size: avatarSize, placeholder: true)
-                .redacted(reason: .placeholder)
-                .accessibilityHidden(true)
+    /// The first three agents' avatars, overlapping, ringed in the card's colour.
+    private var agentStack: some View {
+        let list = Self.ordered(bots.bots.isEmpty ? bots.lastLaunchBots : bots.bots).prefix(3)
+        return HStack(spacing: -10) {
+            ForEach(Array(list)) { bot in
+                AvatarView(name: bot.title, image: bots.avatar(for: bot), look: AvatarLook(bot), size: 24)
+                    .padding(2)
+                    .background(Theme.surface, in: Circle())
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder private var modelsRow: some View {
+        if let options = model.catalog.options(for: nil) {
+            let shown = ModelPickerContent.manageSections(options: options, preferences: model.filter.preferences, query: "")
+                .reduce(0) { $0 + $1.shownCount }
+            NavigationLink {
+                ManageModelsView(options: options, filter: model.filter)
+            } label: {
+                GraphiteRow(title: "Models") {
+                    GraphiteValue(text: "\(shown) shown", mono: true)
+                    GraphiteChevron()
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("settings.editModels")
+        } else {
+            GraphiteRow(title: "Models") {
+                GraphiteValue(text: "0 shown", mono: true).redacted(reason: .placeholder)
+                GraphiteChevron()
+            }
+            .accessibilityIdentifier("settings.editModels")
         }
     }
 
@@ -208,44 +272,28 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: Models
-
-    @ViewBuilder private var editModelsRow: some View {
-        if let options = model.catalog.options(for: nil) {
-            NavigationLink {
-                ManageModelsView(options: options, filter: model.filter)
-            } label: {
-                Label("Edit Models", systemImage: "slider.horizontal.3")
-            }
-            .accessibilityIdentifier("settings.editModels")
-        } else {
-            Label("Edit Models", systemImage: "slider.horizontal.3")
-                .foregroundStyle(.secondary)
-                .accessibilityIdentifier("settings.editModels")
-        }
-    }
-
     // MARK: Storage
 
-    /// The chats this iPhone keeps to show at once: how much they take, and clearing them. The row is there from the first
-    /// frame; the figure is a placeholder of the same size until it is read.
-    private var storageSection: some View {
-        Section {
-            LabeledContent("Saved Chats") {
+    /// The chats this iPhone keeps to show at once: how much they take. A tap offers to clear them. The row is there from
+    /// the first frame; the figure is a placeholder of the same size until it is read.
+    private var storageRow: some View {
+        Button { isConfirmingClear = true } label: {
+            GraphiteRow(title: "Saved Chats") {
                 if let bytes = model.storedBytes {
-                    Text(Self.sizeText(bytes))
+                    GraphiteValue(text: Self.sizeText(bytes), mono: true)
                 } else {
-                    Text("0.0 MB").redacted(reason: .placeholder)
+                    GraphiteValue(text: "0.0 MB", mono: true).redacted(reason: .placeholder)
                 }
             }
-            .accessibilityIdentifier("settings.storage")
+        }
+        .buttonStyle(.plain)
+        .disabled(model.storedBytes == 0)
+        .accessibilityIdentifier("settings.storage")
+        .confirmationDialog("Clear saved chats?", isPresented: $isConfirmingClear, titleVisibility: .visible) {
             Button("Clear Saved Chats", role: .destructive) { Task { await model.clearStorage() } }
-                .disabled(model.storedBytes == 0)
                 .accessibilityIdentifier("settings.storage.clear")
-        } header: {
-            Text("Storage")
-        } footer: {
-            Text("Recent chats are kept on this iPhone so they open at once, offline too.")
+        } message: {
+            Text("Recent chats are kept on this iPhone so they open at once, offline too. They load again from the server.")
         }
     }
 
@@ -255,46 +303,18 @@ struct SettingsView: View {
 
     // MARK: Rows
 
-    /// A value row: the value, a placeholder while the first load is out, "—" when the server had none.
-    private func row(_ title: String, _ value: String?, placeholder: String) -> some View {
-        LabeledContent(title) {
-            if let value {
-                Text(value)
-            } else if model.hasLoaded {
-                Text("—").foregroundStyle(.secondary)
-            } else {
-                Text(placeholder).redacted(reason: .placeholder)
+    /// A row whose value is chosen from a menu: title, the chosen value and a chevron.
+    private func menuRow<Options: View>(_ title: String, value: String, id: String, @ViewBuilder options: () -> Options) -> some View {
+        Menu {
+            options()
+        } label: {
+            GraphiteRow(title: title) {
+                GraphiteValue(text: value)
+                GraphiteChevron()
             }
         }
-    }
-
-    private var accountHeader: some View {
-        HStack(spacing: Theme.Spacing.m) {
-            if model.isIdentityKnown {
-                AvatarView(name: model.accountName, image: nil, color: nil, size: avatarSize)
-            } else {
-                Circle().fill(.quaternary).frame(width: avatarSize, height: avatarSize)
-            }
-            VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                if model.isIdentityKnown {
-                    Text(model.accountName).font(.headline)
-                } else {
-                    Text("Signed-in account").font(.headline).redacted(reason: .placeholder)
-                }
-                // The detail arrives with the identity, after the name (kept with the account) is drawn: its line is held
-                // until the server has answered, and dropped (the card keeps its height) when there is none.
-                if let detail = model.accountDetail, detail != model.accountName {
-                    Text(detail).font(.subheadline).foregroundStyle(.secondary)
-                } else if !model.hasLoaded {
-                    Text("account@example.com").font(.subheadline).redacted(reason: .placeholder)
-                }
-            }
-        }
-        .frame(minHeight: avatarSize)
-        .padding(.vertical, Theme.Spacing.xs)
-        // The separator starts at the name column, whatever the avatar holds (see `BotRow`).
-        .alignmentGuide(.listRowSeparatorLeading) { [inset = avatarSize + Theme.Spacing.m] _ in inset }
-        .accessibilityElement(children: .combine)
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(id)
     }
 
     private var connectionText: String {
@@ -309,59 +329,17 @@ struct SettingsView: View {
 
     private var connectionColor: Color {
         switch status.state {
-        case .connected: .green
+        case .connected: Color(red: 0.247, green: 0.725, blue: 0.314)
         case .connecting, .reconnecting: .orange
-        case .disconnected: .secondary
-        case .failed: .red
+        case .disconnected: Theme.ink3
+        case .failed: Theme.dangerInk
         }
     }
-
-    /// What the two switches hide, exactly (the rows, the live lines, and what stays whatever is chosen).
-    private static let chatFooter = """
-        Show Reasoning: the model's thinking text. Show Tool Calls: the rows for commands, file edits and searches, \
-        while a reply streams and in history alike, and the names of tools in the status lines (in the chat, in the Chats \
-        list and on the Lock Screen). Failed calls and approval and question cards always show.
-        """
 
     private static var appVersion: String {
         let info = Bundle.main.infoDictionary
         let version = info?["CFBundleShortVersionString"] as? String ?? "—"
         let build = info?["CFBundleVersion"] as? String ?? "—"
         return "\(version) (\(build))"
-    }
-}
-
-/// One agent in Settings: avatar, name (the default one is "Hermes (Default)"), handle and model.
-private struct AgentSettingsRow: View {
-    let bot: BotProfile
-    let avatar: UIImage?
-    let size: CGFloat
-
-    var placeholder = false
-
-    var body: some View {
-        HStack(spacing: Theme.Spacing.m) {
-            if placeholder {
-                AvatarView(badge: .placeholderAvatar, size: size)
-            } else {
-                AvatarView(name: bot.title, image: avatar, look: AvatarLook(bot), size: size)
-            }
-            VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                Text(bot.isDefault ? "\(bot.title) (Default)" : bot.title).font(.headline).fadeTruncation().lineLimit(1)
-                Text(subtitle).font(.subheadline).foregroundStyle(.secondary).fadeTruncation().lineLimit(1)
-            }
-        }
-        .frame(minHeight: size)
-        .padding(.vertical, Theme.Spacing.xs)
-        // The separator starts at the name column, whatever the avatar holds (see `BotRow`).
-        .alignmentGuide(.listRowSeparatorLeading) { [inset = size + Theme.Spacing.m] _ in inset }
-        .accessibilityElement(children: .combine)
-    }
-
-    private var subtitle: String {
-        var parts = ["@\(BotMentions.handle(of: bot))"]
-        if let model = bot.model, !model.isEmpty { parts.append(ModelDisplayName.displayName(model)) }
-        if bot.meta?.hidden == true { parts.append("Hidden") }
-        return parts.joined(separator: " · ")
     }
 }

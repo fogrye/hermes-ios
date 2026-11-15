@@ -35,9 +35,11 @@ final class WorkspacePickerModel {
 
     let mode: Mode
     let profile: String?
-    private let projects: ProjectsModel
+    let projects: ProjectsModel
     private(set) var checkouts: [String: Checkouts] = [:]
-    private(set) var openProjects: Set<String> = []
+    /// The git project whose checkouts the Worktrees card lists: the one whose chevron was tapped, else the default or current
+    /// git project, else the first.
+    private var focusedID: String?
     private(set) var isLoading = false
 
     init(projects: ProjectsModel, profile: String?, mode: Mode) {
@@ -64,6 +66,15 @@ final class WorkspacePickerModel {
 
     var hasDefault: Bool { list?.active != nil }
 
+    /// The git project the Worktrees card is about (`nil` when no project is a git checkout).
+    var worktreeRow: Row? {
+        let git = rows.filter(\.isGit)
+        return git.first { $0.id == focusedID } ?? git.first { $0.isCurrent || $0.isDefault } ?? git.first
+    }
+
+    /// A card is there for more than one git project: its title says which.
+    var hasSeveralGitProjects: Bool { rows.filter(\.isGit).count > 1 }
+
     func isCurrentCheckout(_ worktree: GitWorktree) -> Bool {
         guard case let .move(folder) = mode, let folder else { return false }
         return ProjectPath.key(folder) == ProjectPath.key(worktree.path)
@@ -81,20 +92,37 @@ final class WorkspacePickerModel {
         isLoading = false
     }
 
-    /// Opens or closes a git project's checkouts (reading them the first time).
-    func toggleCheckouts(of project: ProjectInfo) async {
-        if openProjects.contains(project.id) {
-            openProjects.remove(project.id)
-            return
-        }
-        openProjects.insert(project.id)
-        guard checkouts[project.id] == nil || checkouts[project.id] == .failed, let path = project.workingDirectory else { return }
-        checkouts[project.id] = .loading
+    /// Reads the checkouts of the project the Worktrees card shows (the first time it is shown, or after a failure).
+    func loadCheckouts() async {
+        guard let project = worktreeRow?.project, checkouts[project.id] == nil || checkouts[project.id] == .failed else { return }
+        await readCheckouts(of: project)
+    }
+
+    /// Shows `project`'s checkouts in the Worktrees card.
+    func focus(_ project: ProjectInfo) async {
+        focusedID = project.id
+        await loadCheckouts()
+    }
+
+    /// Reads the checkouts again (a worktree was just added).
+    func reloadCheckouts() async {
+        guard let project = worktreeRow?.project else { return }
+        await readCheckouts(of: project, keepingShown: true)
+    }
+
+    private func readCheckouts(of project: ProjectInfo, keepingShown: Bool = false) async {
+        guard let path = project.workingDirectory else { return }
+        if !keepingShown { checkouts[project.id] = .loading }
         do {
             checkouts[project.id] = .loaded(try await projects.service.gitWorktrees(path: path))
         } catch {
-            checkouts[project.id] = .failed
+            if !keepingShown { checkouts[project.id] = .failed }
         }
+    }
+
+    /// The model behind "New Worktree…" for the Worktrees card's project.
+    func newWorktree() -> ProjectCheckouts? {
+        worktreeRow?.project.workingDirectory.map { ProjectCheckouts(projects: projects, repoPath: $0) }
     }
 
     /// What picking `project` (or one of its checkouts) stands for.
@@ -114,6 +142,7 @@ struct WorkspacePickerSheet: View {
     let title: String
     /// `nil` is "No project" (only offered by Run In).
     let pick: (ChatWorkspace?) -> Void
+    @State private var addingWorktree: WorktreeRequest?
     @Environment(\.dismiss) private var dismiss
 
     init(model: WorkspacePickerModel, title: String, pick: @escaping (ChatWorkspace?) -> Void) {
@@ -125,20 +154,27 @@ struct WorkspacePickerSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                if model.mode == .runIn {
-                    Section {
+                Section {
+                    if model.rows.isEmpty {
+                        emptyRow
+                    }
+                    ForEach(model.rows) { row in
+                        projectRow(row)
+                    }
+                    if model.mode == .runIn {
                         Button {
                             choose(nil)
                         } label: {
                             HStack(spacing: Theme.Spacing.m) {
-                                ProjectAvatar(isNoProject: true, size: 36)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("No project").foregroundStyle(.primary)
-                                    Text("Hermes picks the folder").font(.caption).foregroundStyle(.secondary)
+                                ProjectAvatar(isNoProject: true, size: 30, tile: true)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text("No project").font(.subheadline.weight(.medium)).foregroundStyle(Theme.ink)
+                                    Text("default").font(Font.meta(.caption2)).foregroundStyle(Theme.ink3)
                                 }
                                 Spacer(minLength: 0)
-                                if !model.hasDefault { DefaultTag() }
+                                if !model.hasDefault { Image(systemName: "checkmark").foregroundStyle(Theme.ink) }
                             }
+                            .contentShape(.rect)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("runin.none")
@@ -148,33 +184,45 @@ struct WorkspacePickerSheet: View {
                             }
                         }
                     }
-                }
-                Section {
-                    if model.rows.isEmpty {
-                        emptyRow
-                    }
-                    ForEach(model.rows) { row in
-                        projectRow(row)
-                        if model.openProjects.contains(row.id) { checkoutRows(row) }
-                    }
                 } header: {
-                    Text("Projects")
+                    // The description sits in the header (a row of its own left a blank band above it).
+                    VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+                        Text("A project is a folder on the Hermes host that chats run in.")
+                            .font(.subheadline).foregroundStyle(Theme.ink2).textCase(nil).padding(.horizontal, 4)
+                        GraphiteHeader("Project")
+                    }
                 } footer: {
                     if model.mode == .runIn, !model.rows.isEmpty {
-                        Text("New chats start in the default project.")
+                        Text("The checked project is where new chats start.").foregroundStyle(Theme.ink3)
                     }
                 }
+                .graphiteCard()
+                worktreesSection
             }
             .listStyle(.insetGrouped)
+            .graphiteForm()
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done", systemImage: "checkmark") { dismiss() }
+                        .buttonStyle(.glassProminent)
+                        .accessibilityIdentifier("workspace.picker.done")
+                }
             }
-            .task { await model.load() }
-            .animation(.snappy, value: model.openProjects)
+            .task {
+                await model.load()
+                await model.loadCheckouts()
+            }
+            .animation(.snappy, value: model.worktreeRow?.id)
+            .sheet(
+                item: $addingWorktree,
+                onDismiss: { Task { await model.reloadCheckouts() } },
+                content: { NewWorktreeSheet(checkouts: $0.model, projects: model.projects) }
+            )
             .accessibilityIdentifier("workspace.picker")
         }
+        .tint(Theme.ink)
         .presentationDetents([.medium, .large])
     }
 
@@ -187,10 +235,10 @@ struct WorkspacePickerSheet: View {
         if model.isLoading {
             HStack {
                 ProgressView()
-                Text("Loading projects…").foregroundStyle(.secondary)
+                Text("Loading projects…").foregroundStyle(Theme.ink2)
             }
         } else {
-            Text("No projects yet. Create one from the Chats menu → Projects.").foregroundStyle(.secondary)
+            Text("No projects yet. Create one from the Chats menu → Projects.").foregroundStyle(Theme.ink2)
         }
     }
 
@@ -200,14 +248,18 @@ struct WorkspacePickerSheet: View {
                 choose(model.choice(project: row.project))
             } label: {
                 HStack(spacing: Theme.Spacing.m) {
-                    ProjectAvatar(color: row.project.color, glyph: row.project.icon, isGit: row.isGit, size: 36)
+                    ProjectAvatar(
+                        color: row.project.color, glyph: row.project.icon, isGit: row.isGit, size: 30, tile: true
+                    )
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(row.project.name).foregroundStyle(.primary).lineLimit(2)
-                        Text(row.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text(row.project.name).font(.subheadline.weight(.medium)).foregroundStyle(Theme.ink).lineLimit(2)
+                        Text(row.subtitle).font(Font.meta(.caption2)).foregroundStyle(Theme.ink3).lineLimit(1)
+                            .fadeMiddleTruncation()
                     }
                     Spacer(minLength: 0)
-                    if row.isDefault, model.mode == .runIn { DefaultTag() }
-                    if row.isCurrent { Image(systemName: "checkmark").foregroundStyle(.tint) }
+                    if (row.isDefault && model.mode == .runIn) || row.isCurrent {
+                        Image(systemName: "checkmark").foregroundStyle(Theme.ink)
+                    }
                 }
                 .contentShape(.rect)
             }
@@ -215,17 +267,16 @@ struct WorkspacePickerSheet: View {
             .accessibilityIdentifier("runin.project.\(row.id)")
             if row.isGit {
                 Button {
-                    Task { await model.toggleCheckouts(of: row.project) }
+                    Task { await model.focus(row.project) }
                 } label: {
-                    Image(systemName: "chevron.right")
+                    Image(systemName: "arrow.triangle.branch")
                         .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .rotationEffect(.degrees(model.openProjects.contains(row.id) ? 90 : 0))
+                        .foregroundStyle(model.worktreeRow?.id == row.id ? Theme.ink : Theme.ink3)
                         .frame(width: 32, height: 32)
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(model.openProjects.contains(row.id) ? "Hide worktrees" : "Show worktrees")
+                .accessibilityLabel("Show worktrees")
                 .accessibilityIdentifier("runin.lanes.\(row.id)")
             }
             if model.mode == .runIn {
@@ -238,7 +289,7 @@ struct WorkspacePickerSheet: View {
                 } label: {
                     Image(systemName: "ellipsis")
                         .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.ink2)
                         .frame(width: 32, height: 32)
                         .contentShape(.rect)
                 }
@@ -248,37 +299,82 @@ struct WorkspacePickerSheet: View {
         }
     }
 
-    @ViewBuilder private func checkoutRows(_ row: WorkspacePickerModel.Row) -> some View {
-        switch model.checkouts[row.id] {
-        case .loaded(let trees):
-            ForEach(trees) { tree in
-                Button {
-                    choose(model.choice(project: row.project, checkout: tree))
-                } label: {
-                    HStack(spacing: Theme.Spacing.s) {
-                        Image(systemName: "arrow.triangle.branch")
-                            .foregroundStyle(.secondary)
-                            .frame(width: 28)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(tree.title).foregroundStyle(.primary).lineLimit(2)
-                            Text(tree.isMain ? "Main checkout" : ProjectPath.lastComponent(tree.path))
-                                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                        }
-                        Spacer(minLength: 0)
-                        if model.isCurrentCheckout(tree) { Image(systemName: "checkmark").foregroundStyle(.tint) }
-                    }
-                    .contentShape(.rect)
+    /// The Worktrees card of a git project: its main checkout, the worktrees it has and "New Worktree…" (amber).
+    @ViewBuilder private var worktreesSection: some View {
+        if let row = model.worktreeRow {
+            Section {
+                switch model.checkouts[row.id] {
+                case .loaded(let trees):
+                    ForEach(trees) { tree in checkoutRow(tree, of: row) }
+                    newWorktreeRow
+                case .failed:
+                    Text("Couldn't read the worktrees.").font(.footnote).foregroundStyle(Theme.ink2)
+                case .loading, nil:
+                    ProgressView().frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.plain)
-                .padding(.leading, Theme.Spacing.xl)
-                .accessibilityIdentifier("runin.checkout.\(tree.title)")
+            } header: {
+                GraphiteHeader(model.hasSeveralGitProjects ? "Worktrees · \(row.project.name)" : "Worktrees")
             }
-        case .failed:
-            Text("Couldn't read the worktrees.").font(.footnote).foregroundStyle(.secondary).padding(.leading, Theme.Spacing.xl)
-        case .loading, nil:
-            ProgressView().frame(maxWidth: .infinity).padding(.leading, Theme.Spacing.xl)
+            .graphiteCard()
         }
     }
+
+    private func checkoutRow(_ tree: GitWorktree, of row: WorkspacePickerModel.Row) -> some View {
+        Button {
+            choose(model.choice(project: row.project, checkout: tree))
+        } label: {
+            HStack(spacing: Theme.Spacing.m) {
+                Image(systemName: "arrow.triangle.branch")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.ink)
+                    .frame(width: 30, height: 30)
+                    .background(Theme.fill, in: .rect(cornerRadius: 8))
+                VStack(alignment: .leading, spacing: 2) {
+                    if tree.isMain {
+                        Text("Main checkout").font(.subheadline.weight(.medium)).foregroundStyle(Theme.ink).lineLimit(1)
+                        Text(tree.branch ?? "main").font(Font.meta(.caption2)).foregroundStyle(Theme.ink3).lineLimit(1)
+                            .fadeMiddleTruncation()
+                    } else {
+                        Text(tree.title).font(Font.meta(.subheadline).weight(.medium)).foregroundStyle(Theme.ink).lineLimit(1)
+                            .fadeMiddleTruncation()
+                        Text("../\(ProjectPath.lastComponent(tree.path))")
+                            .font(Font.meta(.caption2)).foregroundStyle(Theme.ink3).lineLimit(1)
+                            .fadeMiddleTruncation()
+                    }
+                }
+                Spacer(minLength: 0)
+                if model.isCurrentCheckout(tree) { Image(systemName: "checkmark").foregroundStyle(Theme.ink) }
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("runin.checkout.\(tree.title)")
+    }
+
+    private var newWorktreeRow: some View {
+        Button {
+            if let checkouts = model.newWorktree() { addingWorktree = WorktreeRequest(model: checkouts) }
+        } label: {
+            HStack(spacing: Theme.Spacing.m) {
+                Image(systemName: "plus")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.signalInk)
+                    .frame(width: 30, height: 30)
+                    .background(Theme.signal.opacity(0.18), in: .rect(cornerRadius: 8))
+                Text("New Worktree…").font(.subheadline.weight(.medium)).foregroundStyle(Theme.signalInk)
+                Spacer(minLength: 0)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("runin.newWorktree")
+    }
+}
+
+/// "New Worktree…" from the Run In sheet: the checkouts model of the project it is for.
+private struct WorktreeRequest: Identifiable {
+    let id = UUID()
+    let model: ProjectCheckouts
 }
 
 /// "Default" next to the project that is the agent's default for new chats.
@@ -286,9 +382,9 @@ struct DefaultTag: View {
     var body: some View {
         Text("Default")
             .font(.caption2.weight(.semibold))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Theme.ink2)
             .padding(.horizontal, 7)
             .padding(.vertical, 2)
-            .background(Color(.tertiarySystemFill), in: .capsule)
+            .background(Theme.fill, in: .capsule)
     }
 }

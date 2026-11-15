@@ -21,6 +21,10 @@ struct ChatRowActions {
     var retrySide: (String) -> Void
     var answerClarify: (ClarifyRequest, [String: String]?) -> Void
     let images: MediaImageLoader
+    /// The clarify card's title, worked out when the transcript is built (see `ChatTranscriptView.clarifyTitle`).
+    var clarifyTitle = ClarifyCard.defaultTitle
+    /// The approval card's title ("<Agent> wants to run"), worked out the same way.
+    var approvalTitle = ApprovalCard.defaultTitle
 }
 
 /// Chooses the view of one transcript row. Equatable on the row's own inputs, so streaming deltas and disclosure toggles
@@ -36,11 +40,14 @@ struct ChatRowView: View, Equatable {
     let animatesIn: Bool
     /// The chat is idle and loaded: Edit & Resend and Regenerate are on offer.
     let canRewind: Bool
+    /// The half of a shared reasoning + tools card this row draws.
+    var join = CardJoin.none
     let actions: ChatRowActions
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.row == rhs.row && lhs.expansion == rhs.expansion && lhs.isAnswering == rhs.isAnswering
             && lhs.offersRetry == rhs.offersRetry && lhs.animatesIn == rhs.animatesIn && lhs.canRewind == rhs.canRewind
+            && lhs.join == rhs.join
     }
 
     var body: some View {
@@ -63,16 +70,19 @@ struct ChatRowView: View, Equatable {
             // A reply is laid out block by block (`TranscriptEntry`, `AssistantBlockRow`), never as one row.
             EmptyView()
         case let .reasoning(block):
-            ReasoningRow(block: block, isExpanded: expansion.contains(block.id), onToggle: { actions.toggle(block.id) })
+            ReasoningRow(block: block, isExpanded: expansion.contains(block.id), join: join, onToggle: { actions.toggle(block.id) })
                 .equatable()
         case let .tools(id, tools):
             if tools.count > 2 {
-                ToolGroupRow(rowID: id, tools: tools, expanded: expansion, onToggle: actions.toggle)
+                ToolGroupRow(rowID: id, tools: tools, expanded: expansion, join: join, onToggle: actions.toggle)
                     .equatable()
             } else {
                 VStack(alignment: .leading, spacing: Theme.Spacing.m) {
                     ForEach(tools) { tool in
-                        ToolRow(tool: tool, isExpanded: expansion.contains(tool.id), onToggle: { actions.toggle(tool.id) })
+                        ToolRow(
+                            tool: tool, isExpanded: expansion.contains(tool.id), onToggle: { actions.toggle(tool.id) },
+                            join: tool.id == tools.first?.id ? join : .none
+                        )
                             .equatable()
                     }
                 }
@@ -80,9 +90,17 @@ struct ChatRowView: View, Equatable {
         case let .notice(notice):
             NoticeRow(notice: notice, canRetry: offersRetry, onRetry: actions.retryTurn).equatable()
         case let .request(.approval(request)):
-            ApprovalCard(request: request, isAnswering: isAnswering, onAnswer: { actions.answerApproval(request, $0) }).equatable()
+            ApprovalCard(
+                request: request, isAnswering: isAnswering, title: actions.approvalTitle,
+                onAnswer: { actions.answerApproval(request, $0) }
+            )
+            .equatable()
         case let .request(.clarify(request)):
-            ClarifyCard(request: request, isAnswering: isAnswering, onAnswer: { actions.answerClarify(request, $0) }).equatable()
+            ClarifyCard(
+                request: request, isAnswering: isAnswering, title: actions.clarifyTitle,
+                onAnswer: { actions.answerClarify(request, $0) }
+            )
+            .equatable()
         case let .answered(note):
             AnsweredNote(note: note)
         case let .turn(turn):

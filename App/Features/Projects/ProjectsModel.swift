@@ -55,6 +55,9 @@ final class ProjectsModel {
 
     @ObservationIgnored private(set) var index: ProjectIndex?
     @ObservationIgnored let service: any ProjectsServicing
+    /// The host of the server this session is signed in to ("homelab.local"), for the Chats list's status line; known from the
+    /// first frame (`server` is the account's URL).
+    @ObservationIgnored let serverHost: String?
     @ObservationIgnored private let gateway: any GatewayServicing
     @ObservationIgnored private let groupingStore: PerServerDefaults<ChatGrouping>
     @ObservationIgnored private let persistence: ListSnapshotPersistence<ProjectsSnapshot>?
@@ -77,6 +80,7 @@ final class ProjectsModel {
     ) {
         self.service = service
         self.gateway = gateway
+        serverHost = URL(string: server)?.host(percentEncoded: false)
         let groupingStore = PerServerDefaults<ChatGrouping>(prefix: Self.groupingPrefix, server: server, defaults: defaults)
         self.groupingStore = groupingStore
         grouping = Self.storedGrouping(groupingStore, defaults: defaults)

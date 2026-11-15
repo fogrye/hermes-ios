@@ -77,12 +77,17 @@ struct ProjectChatsView: View {
                 } header: {
                     if lanes.count > 1 {
                         Label(lane.lane.label, systemImage: lane.lane.isMain ? "arrow.triangle.branch" : "arrow.triangle.pull")
+                            .font(Font.meta(.footnote).weight(.semibold))
+                            .foregroundStyle(Theme.ink2)
+                            .textCase(nil)
                             .accessibilityIdentifier("project.lane.\(lane.lane.label)")
                     }
                 }
             }
         }
         .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(Theme.ground)
         .refreshable { await chatList.refresh() }
         .animation(.snappy, value: lanes.flatMap { lane in lane.rows.map { "\(lane.id):\($0.key.storageKey)" } })
         .toolbar {

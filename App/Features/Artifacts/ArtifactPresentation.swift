@@ -23,9 +23,8 @@ extension Artifact {
     var symbolColor: Color {
         if let fileKind { return fileKind.symbolColor }
         switch kind {
-        case .page: return .orange
-        case .code: return .indigo
-        default: return .teal
+        case .page, .code: return Theme.ink
+        default: return Theme.ink
         }
     }
 

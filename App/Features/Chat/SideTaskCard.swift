@@ -18,7 +18,7 @@ struct SideTaskCard: View, Equatable {
             header
             Text(task.prompt)
                 .font(.subheadline.weight(.medium))
-                .foregroundStyle(task.kind == .aside ? .primary : .secondary)
+                .foregroundStyle(task.kind == .aside ? Theme.ink : Theme.ink2)
                 .fadeTruncation()
                 .lineLimit(task.kind == .aside ? 4 : 3)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -27,8 +27,8 @@ struct SideTaskCard: View, Equatable {
         }
         .padding(Theme.Spacing.m)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Self.tint(of: task.kind).opacity(0.10), in: Self.shape)
-        .overlay(Self.shape.strokeBorder(Self.tint(of: task.kind).opacity(0.35), lineWidth: 1))
+        .background(Theme.surface, in: Self.shape)
+        .overlay(Self.shape.strokeBorder(Theme.hairline, lineWidth: 1))
         .padding(.leading, Theme.Spacing.m)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(task.kind == .aside ? "chat.side.aside" : "chat.side.background")
@@ -36,8 +36,8 @@ struct SideTaskCard: View, Equatable {
 
     private static let shape = RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous)
 
-    nonisolated static func tint(of kind: SideTaskKind) -> Color {
-        kind == .aside ? .indigo : .teal
+    static func tint(of kind: SideTaskKind) -> Color {
+        Theme.ink2
     }
 
     nonisolated static func title(of kind: SideTaskKind) -> String {
@@ -58,7 +58,7 @@ struct SideTaskCard: View, Equatable {
             Button(action: onDismiss) {
                 Image(systemName: "xmark")
                     .font(.caption.weight(.bold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.ink2)
                     .frame(width: 28, height: 28)
                     .contentShape(Rectangle())
             }
@@ -74,9 +74,9 @@ struct SideTaskCard: View, Equatable {
         case .running:
             ProgressView().controlSize(.mini).tint(Theme.working)
         case .done:
-            Image(systemName: "checkmark.circle.fill").font(.footnote).foregroundStyle(.green)
+            Image(systemName: "checkmark.circle.fill").font(.footnote).foregroundStyle(Theme.ink2)
         case .failed:
-            Image(systemName: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(.orange)
+            Image(systemName: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(.red)
         }
     }
 
@@ -103,6 +103,7 @@ struct SideTaskCard: View, Equatable {
                 Button("Try Again", action: onRetry)
                     .buttonStyle(.bordered)
                     .controlSize(.small)
+                    .tint(Theme.ink)
                     .accessibilityIdentifier("chat.side.retry")
             }
         }

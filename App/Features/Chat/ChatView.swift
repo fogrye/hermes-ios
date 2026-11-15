@@ -35,6 +35,7 @@ struct ChatView: View {
             .environment(\.markdownFiles, linker.markdown)
             .environment(\.chatFiles, linker)
             .environment(\.canvasResolver, model.canvasResolver)
+            .background(Theme.ground.ignoresSafeArea())
             // A safe-area *bar*, not an inset: the system draws the scroll edge effect (the soft fade) under it; the
             // transcript's collection view sets its own edge effect styles.
             .safeAreaBar(edge: .bottom, spacing: 0) {
@@ -290,10 +291,121 @@ struct ChatView: View {
 private struct ChatToolbarTitle: View {
     let model: ChatViewModel
     @Environment(\.connectionStatus) private var connectionStatus
+    @Environment(\.botsDirectory) private var botsDirectory
+    @Environment(\.projectsModel) private var projects
+    @Environment(\.openChat) private var openChat
+
+    /// A new chat that nothing was sent in yet: its title is the agent menu.
+    private var isEmptyNewChat: Bool {
+        if case .newChat = model.target { return !model.hasSession }
+        return false
+    }
+
+    /// The same agents, in the same order, as the compose button's "New Chat with…" menu.
+    private var agents: [BotProfile] {
+        let all = botsDirectory?.bots ?? []
+        let defaultAgent = all.first(where: \.isDefault) ?? BotProfile(name: "default", isDefault: true)
+        return [defaultAgent] + BotsViewModel.sorted(all.filter { !$0.isDefault })
+    }
+
+    private var currentAgentName: String {
+        let badge = botsDirectory?.avatarBadge(forProfile: model.target.profile) ?? .hermes
+        return badge.name
+    }
+
+    /// Switches this empty chat to `agent`'s new chat, in its place (the way `/new` and "Run In" replace a chat).
+    /// The draft is not carried over: a draft belongs to the chat it was typed in.
+    private func switchAgent(to profile: String?) {
+        guard ProfileScope.normalized(profile) != model.target.profile else { return }
+        let instance = (model.target.newChatInstance ?? 0) + 1
+        let target = projects?.newChatTarget(profile: profile, instance: instance) ?? .newChat(profile: profile, instance: instance)
+        openChat(target, replacingCurrent: true)
+    }
+
+    private func menuIcon(_ bot: BotProfile) -> Image {
+        let badge = botsDirectory?.avatarBadge(forProfile: bot.name) ?? .hermes
+        let renderer = ImageRenderer(content: AvatarView(badge: badge, size: 24))
+        renderer.scale = 3
+        return renderer.uiImage.map { Image(uiImage: $0).renderingMode(.original) } ?? Image(systemName: "person.circle")
+    }
+
+    /// "Agent · model · reasoning", the parts known now; a part that arrives later changes this one line in place.
+    private var detail: String? {
+        let controls = model.modelControls
+        let agent = botsDirectory?.lookSnapshot(forProfile: model.target.profile)?.title
+        let reasoning = controls.isReasoningKnown && controls.supportsReasoning ? controls.effectiveReasoning.title : nil
+        let parts = [agent, model.modelSubtitle, reasoning].compactMap { $0 }.filter { !$0.isEmpty }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    /// The empty new chat's line under its title: "model · effort" (the agent is in the title).
+    private var newChatDetail: String? {
+        let controls = model.modelControls
+        let reasoning = controls.isReasoningKnown && controls.supportsReasoning ? controls.effectiveReasoning.shortLabel.lowercased() : nil
+        let parts = [model.modelSubtitle, reasoning].compactMap { $0 }.filter { !$0.isEmpty }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    /// "agent · model · effort", or while a turn runs "agent · working" with a blue dot (the same one line, in place).
+    @ViewBuilder private var subtitle: some View {
+        if model.composer.isAwaitingRequest, connectionStatus?.display == nil {
+            let agent = botsDirectory?.lookSnapshot(forProfile: model.target.profile)?.title ?? "Hermes"
+            HStack(spacing: 5) {
+                Circle().fill(Theme.needsInput).frame(width: 6, height: 6)
+                Text("\(agent) · waiting for you").fadeTruncation().lineLimit(1)
+            }
+            .font(Font.meta(.caption2))
+            .foregroundStyle(Theme.waitingInk)
+        } else if model.isRunningMirror, connectionStatus?.display == nil {
+            let agent = botsDirectory?.lookSnapshot(forProfile: model.target.profile)?.title ?? "Hermes"
+            HStack(spacing: 5) {
+                Circle().fill(Theme.working).frame(width: 6, height: 6)
+                WorkingLabel(text: "\(agent) · working", since: model.composer.turnStartedAt)
+            }
+            .font(Font.meta(.caption2))
+            .foregroundStyle(Theme.working)
+        } else {
+            Text(connectionStatus?.display?.text ?? detail ?? " ")
+                .font(Font.meta(.caption2))
+                .foregroundStyle(Theme.ink3)
+                .fadeTruncation()
+                .lineLimit(1)
+                .contentTransition(.opacity)
+        }
+    }
 
     var body: some View {
         if case let .bot(bot) = model.target {
             BotChatHeader(model: model, bot: bot)
+        } else if isEmptyNewChat {
+            Menu {
+                Picker("New Chat with…", selection: Binding(get: { model.target.profile }, set: { switchAgent(to: $0) })) {
+                    ForEach(agents) { bot in
+                        Label { Text(bot.title) } icon: { menuIcon(bot) }
+                            .tag(ProfileScope.normalized(bot.name))
+                    }
+                }
+            } label: {
+                VStack(spacing: 0) {
+                    HStack(spacing: 4) {
+                        Text("New chat with \(currentAgentName)")
+                            .font(.system(.body, weight: .semibold))
+                            .foregroundStyle(Theme.ink)
+                            .lineLimit(1)
+                            .fadeTruncation()
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(Theme.ink2)
+                    }
+                    Text(connectionStatus?.display?.text ?? newChatDetail ?? " ")
+                        .font(Font.meta(.caption2))
+                        .foregroundStyle(Theme.ink3)
+                        .lineLimit(1)
+                }
+            }
+            .accessibilityLabel("New chat with \(currentAgentName)")
+            .accessibilityHint("Choose another agent")
+            .accessibilityIdentifier("chat.title")
         } else {
             VStack(spacing: 0) {
                 Text(ChatPreview.friendly(model.title))
@@ -303,15 +415,10 @@ private struct ChatToolbarTitle: View {
                     .contentTransition(.opacity)
                 // The subtitle line is always laid out (a blank one while the model is unknown): the title never
                 // moves when the model name arrives.
-                Text(connectionStatus?.display?.text ?? model.modelSubtitle ?? " ")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .fadeTruncation()
-                    .lineLimit(1)
-                    .contentTransition(.opacity)
+                subtitle
             }
             .animation(.smooth(duration: 0.3), value: model.title)
-            .animation(.smooth(duration: 0.3), value: model.modelSubtitle)
+            .animation(.smooth(duration: 0.3), value: detail)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier("chat.title")
@@ -350,9 +457,16 @@ private struct ChatOptionsMenu: View {
     var body: some View {
         let menu = menu
         Menu {
-            ForEach(menu.entries, id: \.self) { entry in
+            let lists: [ChatMenuEntry] = [.agentSettings, .files, .artifacts, .contextUsage]
+            let first = menu.entries.filter(lists.contains), second = menu.entries.filter { !lists.contains($0) }
+            ForEach(first, id: \.self) { entry in
                 button(for: entry)
             }
+            if !first.isEmpty, !second.isEmpty || !menu.chat.isEmpty { Divider() }
+            ForEach(second, id: \.self) { entry in
+                button(for: entry)
+            }
+            if !second.isEmpty, !menu.chat.isEmpty { Divider() }
             if !menu.chat.isEmpty {
                 Menu(ChatHeaderMenu.chatTitle, systemImage: ChatHeaderMenu.chatSymbol) {
                     ForEach(menu.chat.filter { !$0.isDestructive }, id: \.self) { entry in

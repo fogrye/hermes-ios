@@ -16,7 +16,7 @@ struct WorkspaceBlendTests {
         SessionSummary(id: id, title: "Chat \(id)", hidden: hidden)
     }
 
-    @Test("a stored project offers files, project page, new chat, copy path and switching; its chats are on the page")
+    @Test("a stored project offers files, project page, new chat, copy path and switching; its chats are listed too")
     func storedProject() {
         let node = ProjectTreeNode(id: "p_1", label: "Beacon", path: "/work/beacon", sessionCount: 2)
         let model = WorkspaceSheetModel(
@@ -24,7 +24,7 @@ struct WorkspaceBlendTests {
             recentChats: [chat("a"), chat("b"), chat("c", hidden: true), chat("d")], canBrowseFiles: true, canMove: true, isMoving: false
         )
         #expect(model.title == "Beacon" && model.subtitle == "Project · Git" && model.branch == "main")
-        #expect(model.rows.map(\.action) == [.files, .project(id: "p_1"), .newChat, .copyPath])
+        #expect(model.rows.map(\.action) == [.files, .chats(nodeID: "p_1"), .project(id: "p_1"), .newChat, .copyPath])
         #expect(model.recent.isEmpty, "the project page lists the newest chats")
         #expect(model.moveRow?.title == "Switch Project…" && model.moveRow?.isEnabled == true)
     }

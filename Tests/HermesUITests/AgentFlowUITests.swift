@@ -63,6 +63,7 @@ class AgentFlowUITests: LiveUITestCase {
     private func deleteAgents(_ handles: [String], required: Bool) {
         for handle in handles {
             openTab("settings")
+            if app.element("settings.agents").waitForExistence(timeout: 10) { app.element("settings.agents").tap() }
             let row = app.element("agent.row.\(handle)")
             if !row.waitForExistence(timeout: required ? 15 : 4) {
                 XCTAssertFalse(required, "\(handle) is not listed")
@@ -108,6 +109,7 @@ class AgentFlowUITests: LiveUITestCase {
     /// Create "scout" from Settings; it lands in its Bot Chat.
     private func createScout() {
         openTab("settings")
+        if app.element("settings.agents").waitForExistence(timeout: 10) { app.element("settings.agents").tap() }
         tapElement("agents.new")
         XCTAssertTrue(app.element("newAgent.sheet").waitForExistence(timeout: 10))
         shot("new-agent-empty")

@@ -33,7 +33,7 @@ struct LaunchView: View {
             Color(.systemGroupedBackground).ignoresSafeArea()
             Image(systemName: "bolt.fill")
                 .font(.system(size: 34, weight: .semibold))
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(Theme.ink)
                 .frame(width: 76, height: 76)
                 .glassEffect(.regular, in: .rect(cornerRadius: 24))
         }

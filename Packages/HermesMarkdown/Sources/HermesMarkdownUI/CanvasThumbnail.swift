@@ -13,7 +13,7 @@ final class CanvasSnapshots {
 
     /// The page is laid out this big and photographed down to `width`.
     static let layoutSize = CGSize(width: 390, height: 500)
-    static let width: CGFloat = 120
+    static let width: CGFloat = 200
     /// How long a page may take to load, and how long it is given to draw after it has.
     static let loadTimeout: Duration = .seconds(6)
     static let settle: Duration = .milliseconds(700)
@@ -35,12 +35,12 @@ final class CanvasSnapshots {
     init(folder: URL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("CanvasThumbnails", isDirectory: true)) {
         self.folder = folder
-        memory.countLimit = 120
+        memory.countLimit = 40
     }
 
     /// Part of every cache key (memory and disk): raised whenever the page's document, its policy or the picture's layout
     /// change, so pictures made by an older build are not kept.
-    static let version = 1
+    static let version = 5
 
     private func cacheKey(_ key: String, network: Bool) -> String { "v\(Self.version)-\(key)-\(network ? "n" : "o")" }
 
@@ -129,8 +129,15 @@ final class CanvasSnapshots {
         let controller = CanvasWebController()
         let web = controller.web
         // Off screen but in a window, so the page lays out and draws.
-        web.frame = CGRect(origin: CGPoint(x: -10_000, y: 0), size: Self.layoutSize)
+        // Below the window's top safe area: a web view that overlaps it gets that inset as page padding (about 59 pt under the
+        // Dynamic Island), which put the page 30 pt down in the card.
+        web.frame = CGRect(origin: CGPoint(x: -10_000, y: window.safeAreaInsets.top), size: Self.layoutSize)
         web.isUserInteractionEnabled = false
+        // The web view is clear (a page paints its own background), and a clear snapshot turns black in the JPEG kept on
+        // disk: photograph the page on white.
+        web.isOpaque = true
+        web.backgroundColor = .white
+        web.scrollView.backgroundColor = .white
         window.addSubview(web)
         defer {
             web.removeFromSuperview()
@@ -163,11 +170,14 @@ public struct CanvasThumbnail: View {
     private let source: String
     private let kind: HTMLSandbox.Kind
     private let key: String
+    /// The chat's thumbnail has its own rounded corners and hairline; a card that scales it up clips the page itself.
+    private let framed: Bool
     @State private var image: UIImage?
 
     public static let size = CGSize(width: 52, height: 66)
 
-    public init(source: String, kind: HTMLSandbox.Kind) {
+    public init(source: String, kind: HTMLSandbox.Kind, framed: Bool = true) {
+        self.framed = framed
         self.source = source
         self.kind = kind
         let key = HTMLNetworkChoices.pageKey(kind: kind, source: source)
@@ -192,8 +202,10 @@ public struct CanvasThumbnail: View {
             }
         }
         .frame(width: Self.size.width, height: Self.size.height)
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.5) }
+        .clipShape(RoundedRectangle(cornerRadius: framed ? 8 : 0, style: .continuous))
+        .overlay {
+            if framed { RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.5) }
+        }
         .task(id: "\(key)|\(network)") {
             let found = await CanvasSnapshots.shared.image(source: source, kind: kind, key: key, network: network)
             guard !Task.isCancelled, let found else { return }

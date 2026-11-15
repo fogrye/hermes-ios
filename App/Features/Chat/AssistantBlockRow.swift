@@ -20,6 +20,9 @@ struct AssistantBlockRow: View, Equatable {
             MarkdownBlockRow(block: block, selectable: !isStreaming, endsText: isLast)
                 .transformEnvironment(\.markdownFiles) { $0?.source = messageID }
                 .accessibilityIdentifier("chat.message.assistant")
+                // Drawn by the text itself after its last word (no layout space: the row has the same height while
+                // streaming and after; AGENTS.md: no size change on its own).
+                .environment(\.markdownStreamingCursor, isStreaming && isLast ? Theme.ink : nil)
         } else {
             Color.clear.frame(maxWidth: .infinity, maxHeight: 0)
         }

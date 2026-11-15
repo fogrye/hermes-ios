@@ -7,6 +7,8 @@ import UIKit
 struct MemoryView: View {
     @Bindable var model: MemoryViewModel
     let agentTitle: String
+    /// The file the segmented control shows.
+    @State private var file: MemoryFile = .memory
 
     var body: some View {
         List {
@@ -29,6 +31,7 @@ struct MemoryView: View {
                 content
             }
         }
+        .graphiteForm()
         .navigationTitle("Memory")
         .navigationSubtitle(agentTitle)
         .navigationBarTitleDisplayMode(.inline)
@@ -74,7 +77,9 @@ struct MemoryView: View {
                 Section { ContentUnavailableView.search(text: model.query).listRowBackground(Color.clear) }
             }
         } else {
-            ForEach(MemoryFile.allCases) { file in entrySection(file, searching: false) }
+            filePicker
+            budgetSection(model.usage(of: file), file: file)
+            entrySection(file, searching: false)
             switchesSection
             providerSection
             if model.settings?.writeApproval == true { approvalSection }
@@ -85,11 +90,10 @@ struct MemoryView: View {
     private func entrySection(_ file: MemoryFile, searching: Bool) -> some View {
         let entries = model.visibleEntries(in: file)
         return Section {
-            if !searching { MemoryBudgetRow(usage: model.usage(of: file), file: file) }
             if entries.isEmpty {
                 Text(emptyText(file))
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.ink2)
                     .accessibilityIdentifier("memory.empty.\(file.rawValue)")
             }
             ForEach(entries) { entry in
@@ -109,10 +113,11 @@ struct MemoryView: View {
                 .accessibilityIdentifier("memory.entry.\(file.rawValue)")
             }
         } header: {
-            Text(file.title)
+            if searching { GraphiteHeader(file.title) }
         } footer: {
             if !searching { Text(file.summary) }
         }
+        .graphiteCard()
         .accessibilityIdentifier("memory.section.\(file.rawValue)")
     }
 
@@ -120,6 +125,30 @@ struct MemoryView: View {
         file == .memory
             ? "Nothing saved yet. Ask \(agentTitle) to remember something."
             : "Nothing saved about you yet."
+    }
+
+    /// Agent Notes | About You.
+    private var filePicker: some View {
+        Section {
+            Picker("File", selection: $file) {
+                ForEach(MemoryFile.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("memory.files")
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets())
+        }
+        .listSectionSpacing(Theme.Spacing.m)
+    }
+
+    /// "MEMORY.md  1,412 of 2,200 characters" and the bar, above the card of entries.
+    private func budgetSection(_ usage: MemoryUsage, file: MemoryFile) -> some View {
+        Section {
+            MemoryBudgetRow(usage: usage, file: file)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 0, leading: Theme.Spacing.xs, bottom: 0, trailing: Theme.Spacing.xs))
+        }
+        .listSectionSpacing(Theme.Spacing.s)
     }
 
     private var switchesSection: some View {
@@ -133,10 +162,11 @@ struct MemoryView: View {
                 .accessibilityIdentifier("memory.switch.\(file.rawValue)")
             }
         } header: {
-            Text("Use in Chats")
+            GraphiteHeader("Use in Chats")
         } footer: {
             Text("Files that are off stay saved but aren't used in chats.")
         }
+        .graphiteCard()
     }
 
     private var providerSection: some View {
@@ -149,14 +179,15 @@ struct MemoryView: View {
                         if let readiness = model.providerReadiness, readiness != .ready {
                             Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
                         }
-                        Text(model.providerTitle)
+                        Text(model.providerTitle).graphiteMeta(.body)
                     }
                 }
             }
             .accessibilityIdentifier("memory.provider")
         } header: {
-            Text("Memory Provider")
+            GraphiteHeader("Memory Provider")
         }
+        .graphiteCard()
     }
 
     private var approvalSection: some View {
@@ -165,9 +196,10 @@ struct MemoryView: View {
                 Text("New memories wait for your approval. Review them in a chat with /memory pending.")
                     .font(.subheadline)
             } icon: {
-                Image(systemName: "hand.raised").foregroundStyle(.secondary)
+                Image(systemName: "hand.raised").foregroundStyle(Theme.ink2)
             }
         }
+        .graphiteCard()
         .accessibilityIdentifier("memory.approval")
     }
 
@@ -179,30 +211,30 @@ struct MemoryView: View {
                     .accessibilityIdentifier("memory.clear.\(file.rawValue)")
             }
         }
+        .graphiteCard()
     }
 
     /// The screen as it looks with a few entries per file, until the first answer: the real budget and entry rows with
     /// sample text, then the sections that do not depend on the answer, so nothing is inserted above what the reader sees.
     @ViewBuilder private var skeleton: some View {
-        ForEach(MemoryFile.allCases) { file in
-            Section {
-                MemoryBudgetRow(usage: MemoryUsage(used: 1480, limit: file == .memory ? 2200 : 1375), file: file)
-                ForEach(Array(Self.samples(for: file).enumerated()), id: \.offset) { index, text in
-                    NavigationLink {
-                        EmptyView()
-                    } label: {
-                        MemoryEntryRow(entry: MemoryEntry(id: "placeholder-\(file.rawValue)-\(index)", file: file, fingerprint: "", text: text))
-                    }
-                }
-            } header: {
-                Text(file.title)
-            } footer: {
-                Text(file.summary)
-            }
+        filePicker
+        budgetSection(MemoryUsage(used: 1480, limit: file == .memory ? 2200 : 1375), file: file)
             .redacted(reason: .placeholder)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+        Section {
+            ForEach(Array(Self.samples(for: file).enumerated()), id: \.offset) { index, text in
+                NavigationLink {
+                    EmptyView()
+                } label: {
+                    MemoryEntryRow(entry: MemoryEntry(id: "placeholder-\(file.rawValue)-\(index)", file: file, fingerprint: "", text: text))
+                }
+            }
+        } footer: {
+            Text(file.summary)
         }
+        .graphiteCard()
+        .redacted(reason: .placeholder)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
         switchesSection
         providerSection
         clearSection
@@ -230,29 +262,36 @@ private struct MemoryEntryRow: View {
     let entry: MemoryEntry
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-            Text(entry.title).font(.body).fadeTruncation().lineLimit(2)
-            if let detail = entry.detail {
-                Text(detail).font(.subheadline).foregroundStyle(.secondary).fadeTruncation().lineLimit(2)
-            }
-        }
-        .padding(.vertical, Theme.Spacing.xxs)
-        .accessibilityElement(children: .combine)
+        Text(entry.text)
+            .font(.subheadline)
+            .fadeTruncation()
+            .lineLimit(2)
+            .padding(.vertical, Theme.Spacing.xxs)
+            .accessibilityElement(children: .combine)
     }
 }
 
-/// How full a file's character budget is.
+/// How full a file's character budget is: the file name, "1,412 of 2,200 characters", and a 6 pt bar.
 private struct MemoryBudgetRow: View {
     let usage: MemoryUsage
     let file: MemoryFile
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            ProgressView(value: usage.fraction)
-                .tint(usage.isFull ? .red : usage.isNearlyFull ? .orange : .accentColor)
-            Text("\(usage.used.formatted()) of \(usage.limit.formatted()) characters")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs + 2) {
+            HStack {
+                Text(file.fileName).font(.footnote).foregroundStyle(Theme.ink2)
+                Spacer(minLength: Theme.Spacing.s)
+                Text("\(usage.used.formatted()) of \(usage.limit.formatted()) characters").graphiteMeta(.caption)
+            }
+            Capsule().fill(Theme.hairline)
+                .frame(height: 6)
+                .overlay(alignment: .leading) {
+                    GeometryReader { proxy in
+                        Capsule()
+                            .fill(usage.isFull ? Color.red : usage.isNearlyFull ? Color.orange : Theme.ink)
+                            .frame(width: proxy.size.width * min(max(usage.fraction, 0), 1))
+                    }
+                }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(file.title) budget")

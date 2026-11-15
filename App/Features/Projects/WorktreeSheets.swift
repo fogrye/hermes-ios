@@ -35,58 +35,31 @@ struct NewWorktreeSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    Picker("Source", selection: $source) {
-                        ForEach(Source.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets())
-                }
-                switch source {
-                case .newBranch:
-                    Section {
-                        TextField("Branch name", text: $name)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .accessibilityIdentifier("worktree.name")
-                        if !localBranches.isEmpty {
-                            Picker("Based on", selection: $base) {
-                                ForEach(localBranches) { Text($0.name).tag(Optional($0.name)) }
-                            }
-                        }
-                    } footer: {
-                        Text("A branch name has no spaces.")
-                    }
-                case .existing:
-                    Section {
-                        if freeBranches.isEmpty {
-                            Text("Every branch is checked out already.").foregroundStyle(.secondary)
-                        }
-                        ForEach(freeBranches) { branch in
-                            Button {
-                                existing = branch.name
-                            } label: {
-                                HStack {
-                                    Text(branch.name).foregroundStyle(.primary).lineLimit(1)
-                                    if branch.isRemote { Text("remote").font(.caption).foregroundStyle(.secondary) }
-                                    Spacer(minLength: 0)
-                                    if existing == branch.name { Image(systemName: "checkmark").foregroundStyle(.tint) }
-                                }
-                                .contentShape(.rect)
-                            }
-                            .buttonStyle(.plain)
-                        }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    GraphiteSegmented(
+                        items: Source.allCases.map { (id: $0, title: $0.rawValue) }, selection: $source,
+                        trackRadius: 20, thumbRadius: 17, identifier: "worktree.source"
+                    )
+                    switch source {
+                    case .newBranch: newBranchCard
+                    case .existing: existingCard
                     }
                 }
+                .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 16)
             }
-            .navigationTitle("New Worktree")
+            .background(Theme.ground)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .principal) {
+                    VStack(spacing: 1) {
+                        Text("New Worktree").font(.headline).foregroundStyle(Theme.ink)
+                        Text(ProjectPath.lastComponent(checkouts.repoPath)).graphiteMeta(.caption2).lineLimit(1)
+                    }
+                }
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Create") { create() }
+                    GraphiteSheetAction(title: "Create") { create() }
                         .disabled(request == nil || checkouts.isAdding)
                         .accessibilityIdentifier("worktree.create")
                 }
@@ -97,9 +70,63 @@ struct NewWorktreeSheet: View {
             }
             .toast($projects.toast)
         }
-        .presentationDetents([.medium, .large])
+        .tint(Theme.ink)
+        .presentationDetents([.large])
         .interactiveDismissDisabled(checkouts.isAdding)
         .accessibilityIdentifier("worktree.sheet")
+    }
+
+    private var newBranchCard: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            GraphiteCard {
+                TextField("Branch name", text: $name)
+                    .font(Font.meta(.callout))
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .padding(.horizontal, 14)
+                    .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+                    .accessibilityIdentifier("worktree.name")
+                if !localBranches.isEmpty {
+                    Menu {
+                        Picker("Based on", selection: $base) {
+                            ForEach(localBranches) { Text($0.name).tag(Optional($0.name)) }
+                        }
+                    } label: {
+                        GraphiteRow(title: "Based on") {
+                            Text(base ?? "").font(Font.meta(.footnote)).foregroundStyle(Theme.ink2).lineLimit(1)
+                            Image(systemName: "chevron.up.chevron.down").font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(Theme.chevron)
+                        }
+                    }
+                    .accessibilityIdentifier("worktree.base")
+                }
+            }
+            Text("A branch name has no spaces.").font(.footnote).lineSpacing(1).foregroundStyle(Theme.ink3).padding(.horizontal, 4)
+        }
+    }
+
+    private var existingCard: some View {
+        GraphiteCard {
+            if freeBranches.isEmpty {
+                GraphiteRow(title: "Every branch is checked out already.", titleColor: Theme.ink2) { EmptyView() }
+            }
+            ForEach(freeBranches) { branch in
+                Button {
+                    existing = branch.name
+                } label: {
+                    HStack(spacing: 8) {
+                        Text(branch.name).font(Font.meta(.subheadline)).foregroundStyle(Theme.ink).lineLimit(1).fadeMiddleTruncation()
+                        if branch.isRemote { Text("remote").font(Font.meta(.caption2)).foregroundStyle(Theme.ink3) }
+                        Spacer(minLength: 0)
+                        GraphiteCheck(isOn: existing == branch.name)
+                    }
+                    .padding(.horizontal, 14)
+                    .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+            }
+        }
     }
 
     private func create() {

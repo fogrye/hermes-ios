@@ -146,7 +146,10 @@ struct MarkdownBlockView: View, Equatable {
     var body: some View {
         switch block {
         case .heading(let level, let text):
-            InlineText(source: text, style: style, font: style.headingFont(level: level), textStyle: style.headingTextStyle(level: level))
+            InlineText(
+                source: text, style: style, font: style.headingFont(level: level),
+                textStyle: style.headingTextStyle(level: level), endsText: endsText
+            )
                 .equatable()
                 .padding(.top, level <= 2 ? 4 : 2)
                 .accessibilityAddTraits(.isHeader)
@@ -157,7 +160,7 @@ struct MarkdownBlockView: View, Equatable {
                 // An image of a file of the host is its picture, like a delivered file.
                 MediaParagraphView(parts: parts, style: style)
             } else {
-                InlineText(source: text, style: style, font: style.bodyFont, textStyle: style.bodyTextStyle).equatable()
+                InlineText(source: text, style: style, font: style.bodyFont, textStyle: style.bodyTextStyle, endsText: endsText).equatable()
             }
         case .codeBlock("math", let code):
             MathBlockView(source: code).equatable()
@@ -171,7 +174,7 @@ struct MarkdownBlockView: View, Equatable {
                 }
                 .foregroundStyle(.secondary)
         case .list(let list):
-            MarkdownListView(list: list, style: style, depth: listDepth).equatable()
+            MarkdownListView(list: list, style: style, depth: listDepth, endsText: endsText).equatable()
         case .table(let table):
             MarkdownTableView(table: table, style: style).equatable()
         case .directive(let directive):
@@ -189,15 +192,19 @@ struct InlineText: View, Equatable {
     let style: MarkdownStyle
     let font: Font
     var textStyle: Font.TextStyle = .body
+    var endsText = false
 
     @Environment(\.markdownFiles) private var files
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.source == rhs.source && lhs.style == rhs.style && lhs.font == rhs.font && lhs.textStyle == rhs.textStyle
+            && lhs.endsText == rhs.endsText
     }
 
     var body: some View {
-        InlineContent(attributed: InlineRenderer.render(source, codeFont: style.codeFont, files: files), textStyle: textStyle)
+        InlineContent(
+            attributed: InlineRenderer.render(source, codeFont: style.codeFont, files: files), textStyle: textStyle, endsText: endsText
+        )
             .font(font)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -210,11 +217,12 @@ struct MarkdownListView: View, Equatable {
     let list: MarkdownList
     let style: MarkdownStyle
     let depth: Int
+    var endsText = false
 
     @ScaledMetric(relativeTo: .body) private var unit: CGFloat = 10
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.list == rhs.list && lhs.style == rhs.style && lhs.depth == rhs.depth
+        lhs.list == rhs.list && lhs.style == rhs.style && lhs.depth == rhs.depth && lhs.endsText == rhs.endsText
     }
 
     private var markerWidth: CGFloat {
@@ -235,7 +243,8 @@ struct MarkdownListView: View, Equatable {
                         blocks: list.items[index].blocks,
                         style: style,
                         listDepth: depth + 1,
-                        spacing: spacing
+                        spacing: spacing,
+                        endsText: endsText && index == list.items.count - 1
                     )
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }

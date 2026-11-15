@@ -21,14 +21,16 @@ struct InlineContent: View {
     let attributed: AttributedString
     /// The text style the paragraph is set in: formulas are drawn at its (Dynamic Type scaled) size.
     var textStyle: Font.TextStyle = .body
+    /// This paragraph ends the text: it draws the streaming cursor when the environment asks for one.
+    var endsText = false
 
     var body: some View {
         if attributed.runs.contains(where: {
             $0.link != nil || $0[InlineMathAttribute.self] != nil || $0[InlineFileAttribute.self] != nil
         }) {
-            InteractiveParagraph(attributed: attributed, textStyle: textStyle)
+            InteractiveParagraph(attributed: attributed, textStyle: textStyle, endsText: endsText)
         } else {
-            Text(attributed)
+            Text(attributed).modifier(StreamingCursorModifier(isActive: endsText))
         }
     }
 }
@@ -36,14 +38,16 @@ struct InlineContent: View {
 private struct InteractiveParagraph: View {
     let attributed: AttributedString
     let textStyle: Font.TextStyle
+    let endsText: Bool
 
     @ScaledMetric private var fontSize: CGFloat
     /// Bumped when a formula's picture arrives: the paragraph is built again from the renderer's memory.
     @State private var drawn = 0
 
-    init(attributed: AttributedString, textStyle: Font.TextStyle) {
+    init(attributed: AttributedString, textStyle: Font.TextStyle, endsText: Bool) {
         self.attributed = attributed
         self.textStyle = textStyle
+        self.endsText = endsText
         _fontSize = ScaledMetric(wrappedValue: textStyle.referencePointSize, relativeTo: textStyle)
     }
 
@@ -53,6 +57,7 @@ private struct InteractiveParagraph: View {
         let pieces = InlinePieces(attributed, fontSize: fontSize)
         let pending = pieces.pendingFormulas
         pieces.text
+            .modifier(StreamingCursorModifier(isActive: endsText))
             .overlayPreferenceValue(Text.LayoutKey.self) { layouts in
                 InlineHitAreas(layouts: layouts, targets: pieces.targets, fontSize: fontSize)
             }

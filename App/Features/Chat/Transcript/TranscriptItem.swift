@@ -24,6 +24,7 @@ nonisolated struct TranscriptCellItem: Identifiable, Equatable {
     let id: String
     /// Space above the item (the lazy rows of old carried it the same way: blocks of one reply sit closer together).
     let gap: CGFloat
+    var join = CardJoin.none
     let content: Content
 
     nonisolated static let statusID = "transcript.status"
@@ -73,7 +74,7 @@ extension TranscriptCellItem {
                     false
                 }
                 items.append(Self(
-                    id: entry.id, gap: entry.gap,
+                    id: entry.id, gap: entry.gap, join: entry.join,
                     content: .row(
                         row, expansion: presentation.expansion(of: row), isAnswering: isAnswering,
                         offersRetry: row.id == retryID, animatesIn: fresh.contains(row.id), canRewind: canRewind

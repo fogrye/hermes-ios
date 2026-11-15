@@ -127,12 +127,14 @@ private struct StartingView: View {
                     .listRowSeparator(.hidden)
                 }
                 .listStyle(.plain)
+                .scrollContentBackground(.hidden)
             }
         }
+        .background(Theme.ground)
         .navigationTitle("Files")
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .top, spacing: 0) {
-            Color.clear.frame(height: 36).background(.bar)
+            Color.clear.frame(height: 36).background(Theme.ground)
         }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {

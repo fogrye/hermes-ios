@@ -1,24 +1,55 @@
+import HermesCore
 import SwiftUI
 
-/// Empty conversation placeholder.
+/// Empty conversation placeholder: a new chat shows its agent (avatar, name, what it is), a Bot Chat keeps its glyph.
 struct EmptyChat: View {
     let isBot: Bool
+    var profile: String?
+    /// The chat has no project of its own yet: it starts in the default one.
+    var startsInDefaultProject = false
+    @Environment(\.botsDirectory) private var directory
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var keyboardUp = false
 
     /// A phone on its side with the keyboard up leaves the space between the title and the field too small for the glyph.
     private var fits: Bool { !(verticalSizeClass == .compact && keyboardUp) }
 
+    private var agent: BotProfile? {
+        profile.flatMap { directory?.bot(named: $0) } ?? (profile == nil ? directory?.bots.first(where: \.isDefault) : nil)
+    }
+
     var body: some View {
-        Image(systemName: isBot ? "person.crop.circle.badge.questionmark" : "sparkles")
-            .font(.system(size: 44, weight: .light))
-            .foregroundStyle(.tertiary)
-            .symbolEffect(.pulse, options: .repeat(2))
+        content
             .opacity(fits ? 1 : 0)
-            .accessibilityHidden(true)
             .allowsHitTesting(false)
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
+    }
+
+    @ViewBuilder private var content: some View {
+        if isBot {
+            Image(systemName: "person.crop.circle.badge.questionmark")
+                .font(.system(size: 44, weight: .light))
+                .foregroundStyle(.tertiary)
+                .symbolEffect(.pulse, options: .repeat(2))
+                .accessibilityHidden(true)
+        } else {
+            let badge = directory?.avatarBadge(forProfile: profile) ?? .hermes
+            VStack(spacing: Theme.Spacing.s) {
+                AvatarView(badge: badge, size: 64)
+                Text(badge.name).font(.system(.title2, weight: .bold)).foregroundStyle(Theme.ink)
+                if let about = agent?.meta?.description?.nonEmpty ?? agent?.description?.nonEmpty {
+                    Text(about).font(.subheadline).foregroundStyle(Theme.ink2).lineLimit(3)
+                }
+                if startsInDefaultProject {
+                    Text("New chats start in the default project.").font(.footnote).foregroundStyle(Theme.ink3)
+                }
+            }
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, Theme.Spacing.xl)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("chat.empty")
+        }
     }
 }
 

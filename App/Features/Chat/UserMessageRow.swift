@@ -19,6 +19,21 @@ struct UserMessageRow: View, Equatable {
         lhs.message == rhs.message && lhs.canRewind == rhs.canRewind && lhs.isExpanded == rhs.isExpanded
     }
 
+    /// 20 pt corners, the tail corner (bottom trailing) 6.
+    private static let bubbleShape = UnevenRoundedRectangle(
+        topLeadingRadius: Theme.Radius.bubble, bottomLeadingRadius: Theme.Radius.bubble, bottomTrailingRadius: 6,
+        topTrailingRadius: Theme.Radius.bubble, style: .continuous
+    )
+    /// The bubble while its actions are open (dark #34343A; light a step darker than the bubble).
+    private static var pressedBubble: Color { Color(uiColor: pressedBubbleUI) }
+    nonisolated private static var pressedBubbleUI: UIColor {
+        UIColor { traits in
+            traits.userInterfaceStyle == .dark
+                ? UIColor(red: 0x34 / 255, green: 0x34 / 255, blue: 0x3A / 255, alpha: 1)
+                : UIColor(red: 0xE2 / 255, green: 0xE2 / 255, blue: 0xDE / 255, alpha: 1)
+        }
+    }
+
     private var imageAttachments: [MessageAttachment] { message.attachments.filter { $0.kind == .image } }
     private var fileAttachments: [MessageAttachment] { message.attachments.filter { $0.kind == .file } }
 
@@ -43,9 +58,11 @@ struct UserMessageRow: View, Equatable {
                 if !message.text.isEmpty {
                     LinkedText(message.text)
                         .textSelection(.enabled)
+                        .foregroundStyle(Theme.ink)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
-                        .background(Theme.userBubble, in: RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))
+                        .background(isExpanded ? Self.pressedBubble : Theme.userBubble, in: Self.bubbleShape)
+                        .overlay { if isExpanded { Self.bubbleShape.strokeBorder(Theme.ink3, lineWidth: 1.5) } }
                         .contentShape(.rect)
                         .onTapGesture(perform: onToggleActions)
                         .accessibilityAction(named: isExpanded ? "Hide message actions" : "Show message actions", onToggleActions)

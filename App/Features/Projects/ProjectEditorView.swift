@@ -40,15 +40,18 @@ struct ProjectEditorView: View {
                     }
                     .listRowBackground(Color.clear)
                 }
-                Section("Name") {
+                Section {
                     TextField("Name", text: $draft.name)
                         .accessibilityIdentifier("project.editor.name")
                     TextField("Description", text: $draft.description, axis: .vertical)
                         .lineLimit(1...4)
                         .accessibilityIdentifier("project.editor.description")
+                } header: {
+                    GraphiteHeader("Name")
                 }
-                Section("Color") { ColorSwatches(color: $draft.color) }
-                Section("Icon") { GlyphGrid(icon: $draft.icon) }
+                .graphiteCard()
+                Section { ColorSwatches(color: $draft.color) } header: { GraphiteHeader("Color") }.graphiteCard()
+                Section { GlyphGrid(icon: $draft.icon) } header: { GraphiteHeader("Icon") }.graphiteCard()
                 foldersSection
                 if isNew, agents.count > 1 {
                     Section {
@@ -58,10 +61,12 @@ struct ProjectEditorView: View {
                             }
                         }
                     } footer: {
-                        Text("Added to this agent's project list.")
+                        Text("Added to this agent's project list.").foregroundStyle(Theme.ink3)
                     }
+                    .graphiteCard()
                 }
             }
+.graphiteForm()
             .navigationTitle(isNew ? "New Project" : "Edit Project")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -74,6 +79,7 @@ struct ProjectEditorView: View {
             }
             .toast($projects.toast)
         }
+        .tint(Theme.ink)
         .presentationDetents([.large])
         .interactiveDismissDisabled(isSaving)
         .accessibilityIdentifier("project.editor")
@@ -87,17 +93,17 @@ struct ProjectEditorView: View {
                         draft.setPrimary(folder.path)
                     } label: {
                         Image(systemName: folder.isPrimary ? "star.fill" : "star")
-                            .foregroundStyle(folder.isPrimary ? Color.accentColor : .secondary)
+                            .foregroundStyle(folder.isPrimary ? Theme.ink : Theme.ink3)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(folder.isPrimary ? "Primary folder" : "Make primary folder")
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(ProjectPath.lastComponent(folder.path)).lineLimit(1)
+                        Text(ProjectPath.lastComponent(folder.path)).font(Font.meta(.subheadline)).foregroundStyle(Theme.ink).lineLimit(1)
                         Text(folder.path)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .font(Font.meta(.caption2))
+                            .foregroundStyle(Theme.ink3)
                             .lineLimit(1)
-                            .truncationMode(.middle)
+                            .truncationMode(.head).fadeTruncation()
                     }
                 }
                 .swipeActions(edge: .trailing) {
@@ -113,14 +119,16 @@ struct ProjectEditorView: View {
                     .accessibilityIdentifier("project.editor.folderField")
                 Button("Add", systemImage: "plus.circle.fill", action: addFolder)
                     .labelStyle(.iconOnly)
+                    .foregroundStyle(Theme.ink)
                     .disabled(folderText.trimmingCharacters(in: .whitespaces).isEmpty)
                     .accessibilityIdentifier("project.editor.addFolder")
             }
         } header: {
-            Text("Folders")
+            GraphiteHeader("Folders")
         } footer: {
-            Text("Paths on the Hermes host. New chats start in the starred folder.")
+            Text("Paths on the Hermes host. New chats start in the starred folder.").foregroundStyle(Theme.ink3)
         }
+        .graphiteCard()
     }
 
     private func addFolder() {
@@ -180,11 +188,11 @@ private struct ColorSwatches: View {
                 if let css {
                     Circle().fill(ProjectAppearance.color(css))
                 } else {
-                    Circle().fill(Color(.systemGray5))
-                    if !selected { Image(systemName: "circle.slash").foregroundStyle(.secondary) }
+                    Circle().fill(Theme.fill)
+                    if !selected { Image(systemName: "circle.slash").foregroundStyle(Theme.ink3) }
                 }
                 if selected {
-                    Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(css == nil ? Color.primary : .white)
+                    Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(css == nil ? Theme.ink : .white)
                 }
             }
             .frame(width: 36, height: 36)
@@ -225,10 +233,10 @@ private struct GlyphGrid: View {
         } label: {
             Image(systemName: symbol)
                 .font(.title3)
-                .foregroundStyle(selected ? Color.accentColor : .primary)
+                .foregroundStyle(Theme.ink)
                 .frame(width: 44, height: 44)
-                .background(selected ? Color.accentColor.opacity(0.16) : Color(.systemGray6), in: .rect(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.accentColor.opacity(selected ? 0.7 : 0), lineWidth: 1.5))
+                .background(selected ? Theme.ink.opacity(0.12) : Theme.fill, in: .rect(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.ink.opacity(selected ? 0.7 : 0), lineWidth: 1.5))
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)

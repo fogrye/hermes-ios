@@ -32,16 +32,16 @@ struct ForkBanner: View {
     var body: some View {
         if let parent = model.forkParent {
             Button { openChat.revealOrReplace(.session(parent.summary)) } label: {
-                HStack(spacing: Theme.Spacing.s) {
-                    Image(systemName: "arrow.triangle.branch").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
-                    label(of: parent).font(.footnote).fadeTruncation().lineLimit(1)
+                HStack(spacing: 10) {
+                    Image(systemName: "arrow.triangle.branch").font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.ink2)
+                    label(of: parent).font(.subheadline).fadeTruncation().lineLimit(1)
                     Spacer(minLength: Theme.Spacing.xs)
-                    Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(.tertiary)
+                    Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(Theme.ink3)
                 }
                 .padding(.horizontal, Theme.Spacing.m)
-                .frame(minHeight: 32)
-                .background(.regularMaterial, in: Capsule())
-                .contentShape(Capsule())
+                .frame(minHeight: 40)
+                .background(Theme.fill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
             .buttonStyle(.plain)
             .padding(.horizontal, Theme.Spacing.m)
@@ -54,7 +54,7 @@ struct ForkBanner: View {
 
     /// "Forked from" quietly, the parent's title in the primary colour so a long title still reads as a name.
     private func label(of parent: ForkParent) -> Text {
-        guard let title = parent.title else { return Text("Forked from another chat").foregroundStyle(.secondary) }
-        return Text("\(Text("Forked from ").foregroundStyle(.secondary))\(Text(title).fontWeight(.medium))")
+        guard let title = parent.title else { return Text("Forked from another chat").foregroundStyle(Theme.ink2) }
+        return Text("\(Text("Forked from ").foregroundStyle(Theme.ink2))\(Text(title).fontWeight(.medium).foregroundStyle(Theme.ink))")
     }
 }

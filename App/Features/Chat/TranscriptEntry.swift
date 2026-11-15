@@ -9,6 +9,11 @@ import HermesMarkdownUI
 /// swing by tens of thousands of points (the average of the rows measured so far, with a few giants among rows of 50 pt),
 /// and a cell that tall is measured, laid out and redrawn as a whole on every streamed batch. Cut into blocks, every entry is
 /// a few hundred points at most, the estimate stays close to what is measured, and only the blocks on screen get a cell.
+/// Which half of a shared reasoning + tools card a row draws (see `TranscriptEntry.join`).
+nonisolated enum CardJoin: Equatable {
+    case none, top, bottom
+}
+
 nonisolated struct TranscriptEntry: Identifiable, Equatable {
     enum Content: Equatable {
         case row(ChatRow)
@@ -22,6 +27,8 @@ nonisolated struct TranscriptEntry: Identifiable, Equatable {
     /// Space between the previous entry and this one: the transcript itself adds none, so that blocks of one reply sit
     /// closer together than separate rows.
     let gap: CGFloat
+    /// A reasoning row directly followed by a tool row of the turn is drawn as the top half of one card, the tool row as its bottom.
+    var join = CardJoin.none
 
     /// Space between two rows of the transcript, and between a reply and what follows it.
     nonisolated static let rowGap = Theme.Spacing.l
@@ -47,12 +54,21 @@ nonisolated struct TranscriptEntry: Identifiable, Equatable {
     static func entries(of rows: [ChatRow], replies: ReplyBlocks) -> [Self] {
         var entries: [Self] = []
         entries.reserveCapacity(rows.count)
-        for row in rows {
+        var joinsPrevious = false
+        for (index, row) in rows.enumerated() {
             let gap = entries.isEmpty ? 0 : rowGap
             guard case let .assistant(message) = row else {
-                entries.append(Self(id: row.id, content: .row(row), gap: gap))
+                var join = CardJoin.none
+                if joinsPrevious {
+                    join = .bottom
+                } else if case .reasoning = row, index + 1 < rows.count, case .tools = rows[index + 1] {
+                    join = .top
+                }
+                joinsPrevious = join == .top
+                entries.append(Self(id: row.id, content: .row(row), gap: join == .bottom ? 0 : gap, join: join))
                 continue
             }
+            joinsPrevious = false
             let blocks = replies.blocks(of: message)
             if blocks.isEmpty {
                 entries.append(Self(

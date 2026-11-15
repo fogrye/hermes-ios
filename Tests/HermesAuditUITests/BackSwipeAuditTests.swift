@@ -297,8 +297,7 @@ final class BackSwipeAuditTests: AuditCase {
 
     private func ensureRoom() {
         if app.elements(withIdentifierPrefix: "room.row.").firstMatch.waitForExistence(timeout: 4) { return }
-        tap(element("bots.new"), "the new button")
-        tap(element("bots.new.room"), "the new group chat item", timeout: 5)
+        tap(element("bots.new.room"), "the new group chat button", timeout: 5)
         XCTAssertTrue(element("newRoom.sheet").waitForExistence(timeout: 10), "the new group chat sheet did not open")
         type(Self.roomName, into: element("newRoom.name"), "the room name field")
         let key = app.keyboards.buttons.matching(NSPredicate(format: "label IN[c] {'return', 'done', 'go', 'next'}")).firstMatch

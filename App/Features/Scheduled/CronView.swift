@@ -13,9 +13,12 @@ struct CronView: View {
     @State private var now = Date()
     /// The line counts of the rows on screen: a row keeps its height while it is visible.
     @State private var shapes = RowShapes<String, CronRowShape>()
+    /// The Active / Paused / Completed tab of the list.
+    @State private var phase = CronJob.Phase.active
 
     var body: some View {
         content
+            .background(Theme.ground)
             .animation(.easeOut(duration: 0.2), value: stateKey)
             .connectionStatusTitle("Schedules")
             .navigationBarTitleDisplayMode(.large)
@@ -54,13 +57,11 @@ struct CronView: View {
     @ViewBuilder private var content: some View {
         switch stateKey {
         case 1:
-            ContentUnavailableView {
-                Label("Couldn't load scheduled jobs", systemImage: "wifi.exclamationmark")
-            } description: {
-                Text("Check your connection and try again.")
-            } actions: {
-                Button("Try again") { Task { await model.refresh() } }
-            }
+            EmptyStateView(
+                symbol: "wifi.exclamationmark", title: "Couldn't load scheduled jobs", message: "Check your connection and try again.",
+                primary: .init(title: "Try again", identifier: "cron.retry") { Task { await model.refresh() } }
+            )
+            .frame(maxHeight: .infinity)
             .transition(.opacity)
         case 2:
             emptyState.transition(.opacity)
@@ -72,14 +73,11 @@ struct CronView: View {
     /// A scroll container is required for pull-to-refresh to work on an empty state.
     private var emptyState: some View {
         ScrollView {
-            ContentUnavailableView {
-                Label("No scheduled jobs yet", systemImage: "clock.arrow.circlepath")
-            } description: {
-                Text("Jobs run Hermes on a schedule: a morning briefing, a weekly review, a check every 15 minutes.")
-            } actions: {
-                Button("New Job") { editor = makeEditor(.create) }
-                    .accessibilityIdentifier("cron.empty.new")
-            }
+            EmptyStateView(
+                symbol: "clock", title: "No scheduled jobs yet",
+                message: "Run any agent on a timer: a morning briefing, a weekly audit, a nightly backup check.",
+                primary: .init(title: "New Job", identifier: "cron.empty.new") { editor = makeEditor(.create) }
+            )
             .containerRelativeFrame(.vertical)
         }
         .refreshable { await model.refresh() }
@@ -93,32 +91,85 @@ struct CronView: View {
     private var list: some View {
         let loading = stateKey == 0
         let sections = loading ? model.placeholderSections(now: now) : model.sections
-        let first = sections.first?.jobs.first?.id
+        let groups = Self.groups(of: phase, in: sections, now: now)
+        let first = groups.first?.jobs.first?.id
         return List {
-            ForEach(sections) { section in
-                Section {
-                    ForEach(section.jobs) { job in
-                        Group {
-                            if loading {
-                                CronRow(job: job, now: now, running: false, agent: .placeholderAvatar)
-                                    .placeholderRow(label: job.id == first ? "Loading scheduled jobs" : nil, identifier: "cron.skeleton")
-                            } else {
-                                row(for: job)
-                            }
-                        }
-                        .rowDivider(isLast: job.id == section.jobs.last?.id)
-                    }
-                } header: {
-                    Text(section.title)
-                        .accessibilityIdentifier("cron.section.\(section.title.lowercased())")
+            phaseBar(sections)
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 14, leading: 16, bottom: 4, trailing: 16))
+            ForEach(groups) { group in
+                if let title = group.title {
+                    Text(title)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.ink2)
+                        .listRowInsets(EdgeInsets(top: 18, leading: 16, bottom: 6, trailing: 16))
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("cron.section.\(title.lowercased())")
                 }
+                ForEach(group.jobs) { job in
+                    Group {
+                        if loading {
+                            CronRow(job: job, now: now, running: false, agent: .placeholderAvatar)
+                                .placeholderRow(label: job.id == first ? "Loading scheduled jobs" : nil, identifier: "cron.skeleton")
+                        } else {
+                            row(for: job)
+                        }
+                    }
+                    .rowDivider(isLast: job.id == group.jobs.last?.id, leadingInset: 68)
+                    .listRowInsets(.vertical, 0)
+                }
+            }
+            if groups.isEmpty {
+                Text("No \(phase.title.lowercased()) jobs")
+                    .font(.subheadline).foregroundStyle(Theme.ink3)
+                    .frame(maxWidth: .infinity).padding(.top, Theme.Spacing.xl)
+                    .listRowSeparator(.hidden).listRowBackground(Color.clear)
+                    .accessibilityIdentifier("cron.phase.empty")
             }
         }
         .listStyle(.plain)
+        .environment(\.defaultMinListHeaderHeight, 0)
+        .scrollContentBackground(.hidden)
         .refreshable { await model.refresh() }
-        .animation(.snappy, value: sections.flatMap { section in section.jobs.map { "\(section.phase):\($0.id)" } })
+        .animation(.snappy, value: groups.flatMap { group in group.jobs.map { "\(group.id):\($0.id)" } })
         .tracksListWidth()
         .accessibilityIdentifier("cron.list")
+    }
+
+    /// Active 5 / Paused 2 / Completed: the counts are of the jobs in each phase.
+    private func phaseBar(_ sections: [CronJobSection]) -> some View {
+        let items = CronJob.Phase.allCases.map { phase -> (id: CronJob.Phase, title: String) in
+            let count = sections.first { $0.phase == phase }?.jobs.count ?? 0
+            return (phase, "\(phase.title) \(count)")
+        }
+        return GraphiteSegmented(items: items, selection: $phase, identifier: "cron.phase")
+    }
+
+    /// A tab's rows: the active ones by when they run (Today with what is overdue, This week, Later), the paused and
+    /// completed ones as they come.
+    private struct JobGroup: Identifiable {
+        var id: String
+        var title: String?
+        var jobs: [CronJob]
+    }
+
+    private static func groups(of phase: CronJob.Phase, in sections: [CronJobSection], now: Date) -> [JobGroup] {
+        let jobs = sections.first { $0.phase == phase }?.jobs ?? []
+        guard phase == .active else { return jobs.isEmpty ? [] : [JobGroup(id: phase.title, title: nil, jobs: jobs)] }
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: now)
+        func days(_ job: CronJob) -> Int {
+            guard let next = job.nextRunAt else { return .max }
+            return calendar.dateComponents([.day], from: today, to: calendar.startOfDay(for: next)).day ?? .max
+        }
+        return [
+            JobGroup(id: "today", title: "Today", jobs: jobs.filter { days($0) <= 0 }),
+            JobGroup(id: "week", title: "This week", jobs: jobs.filter { (1...6).contains(days($0)) }),
+            JobGroup(id: "later", title: "Later", jobs: jobs.filter { days($0) > 6 })
+        ].filter { !$0.jobs.isEmpty }
     }
 
     private func row(for job: CronJob) -> some View {
@@ -134,24 +185,31 @@ struct CronView: View {
             } label: {
                 Label("Delete", systemImage: "trash")
             }
-            Button {
-                Task { await model.togglePause(job) }
-            } label: {
-                Label(job.isPaused ? "Resume" : "Pause", systemImage: job.isPaused ? "play.fill" : "pause.fill")
+            .tint(Theme.dynamic(light: 0xC4281C, dark: 0xC4281C))
+            if !job.isCompleted {
+                Button {
+                    Task { await model.togglePause(job) }
+                } label: {
+                    Label(job.isPaused ? "Resume" : "Pause", systemImage: job.isPaused ? "play.fill" : "pause.fill")
+                }
+                .tint(.gray)
             }
-            .tint(job.isPaused ? .green : .orange)
         }
         .contextMenu {
-            Button {
-                Task { await model.runNow(job) }
-            } label: {
-                Label("Run Now", systemImage: "play.circle")
+            if !job.isCompleted {  // the server refuses to trigger a terminal job (409)
+                Button {
+                    Task { await model.runNow(job) }
+                } label: {
+                    Label("Run Now", systemImage: "play.circle")
+                }
+                .disabled(model.isRunning(job))
             }
-            .disabled(model.isRunning(job))
-            Button {
-                Task { await model.togglePause(job) }
-            } label: {
-                Label(job.isPaused ? "Resume" : "Pause", systemImage: job.isPaused ? "play.fill" : "pause.fill")
+            if !job.isCompleted {
+                Button {
+                    Task { await model.togglePause(job) }
+                } label: {
+                    Label(job.isPaused ? "Resume" : "Pause", systemImage: job.isPaused ? "play.fill" : "pause.fill")
+                }
             }
             Button {
                 editor = makeEditor(.edit(job))
@@ -173,6 +231,16 @@ extension View {
     func cronEditorSheet(_ editor: Binding<CronEditorModel?>) -> some View {
         sheet(item: editor) { model in
             CronEditorView(model: model)
+        }
+    }
+}
+
+extension CronJob.Phase {
+    var title: String {
+        switch self {
+        case .active: "Active"
+        case .paused: "Paused"
+        case .completed: "Completed"
         }
     }
 }

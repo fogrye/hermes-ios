@@ -46,7 +46,7 @@ class KeyboardUITests: LiveUITestCase {
         app.buttons["Done"].tap()
 
         app.typeKey("k", modifierFlags: .command)
-        let search = app.searchFields.firstMatch
+        let search = app.textFields["Search sessions"]
         XCTAssertTrue(search.waitForExistence(timeout: 10), "⌘K opens the search field")
     }
 }

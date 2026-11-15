@@ -631,3 +631,70 @@ final class ChatListViewModel {
         (error as? AuthError) == .sessionExpired
     }
 }
+
+/// The chips above the Chats list. Waiting and running come from live status the view reads (`AwaitingInput`), so the
+/// filter is a pure function of the rows and two predicates.
+nonisolated enum ChatFilter: String, CaseIterable, Sendable {
+    case all, waiting, running, unread
+
+    var title: String {
+        switch self {
+        case .all: "All"
+        case .waiting: "Waiting"
+        case .running: "Running"
+        case .unread: "Unread"
+        }
+    }
+
+    func includes(_ row: SessionSummary, isWaiting: Bool, isRunning: Bool) -> Bool {
+        switch self {
+        case .all: true
+        case .waiting: isWaiting
+        case .running: isRunning
+        case .unread: row.unread
+        }
+    }
+
+    /// `rows` the filter keeps, in their order.
+    func apply(
+        to rows: [SessionSummary], waiting: (SessionSummary) -> Bool, running: (SessionSummary) -> Bool
+    ) -> [SessionSummary] {
+        self == .all ? rows : rows.filter { includes($0, isWaiting: waiting($0), isRunning: running($0)) }
+    }
+
+    /// `sections` with the rows the filter keeps; a section left empty goes, the others keep their order.
+    func apply(
+        to sections: [SessionSection], waiting: (SessionSummary) -> Bool, running: (SessionSummary) -> Bool
+    ) -> [SessionSection] {
+        guard self != .all else { return sections }
+        return sections.compactMap { section in
+            var kept = section
+            kept.sessions = apply(to: section.sessions, waiting: waiting, running: running)
+            return kept.sessions.isEmpty ? nil : kept
+        }
+    }
+}
+
+extension ChatListViewModel {
+    /// Where `query` occurs in `text`, as the search matches it but also ignoring diacritics (the marks drawn in a result).
+    nonisolated static func highlightRanges(in text: String, query: String) -> [Range<String.Index>] {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !needle.isEmpty else { return [] }
+        var ranges: [Range<String.Index>] = []
+        var from = text.startIndex
+        while from < text.endIndex,
+              let found = text.range(of: needle, options: [.caseInsensitive, .diacriticInsensitive], range: from..<text.endIndex) {
+            ranges.append(found)
+            from = found.upperBound
+        }
+        return ranges
+    }
+
+    /// "3 chats · 2 agents" over the rows the search shows, with " · searching…" while the agents' answers are on their way
+    /// (the merged search answers for all agents at once, so which agent is still out is not known).
+    nonisolated static func searchStatus(rows: [SessionSummary], searching: Bool) -> String {
+        let agents = Set(rows.map { ProfileScope.normalized($0.profile) ?? "" }).count
+        let text = "\(rows.count) \(rows.count == 1 ? "chat" : "chats") · \(agents) \(agents == 1 ? "agent" : "agents")"
+        return searching ? text + " · searching…" : text
+    }
+}

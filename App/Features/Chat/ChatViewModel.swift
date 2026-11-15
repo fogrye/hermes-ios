@@ -546,6 +546,10 @@ final class ChatViewModel {
         )
         if finishedSide.count != sideCardCount { sideCardCount = finishedSide.count }
         composer.isTurnRunning = transcript.isRunning
+        let awaitingRequest = !transcript.pendingRequests.isEmpty
+        if awaitingRequest != composer.isAwaitingRequest { composer.isAwaitingRequest = awaitingRequest }
+        let awaitingClarify = singleClarifyQuestion != nil
+        if awaitingClarify != composer.isAwaitingClarify { composer.isAwaitingClarify = awaitingClarify }
         if !composer.hasConversation {
             composer.hasConversation = transcript.items.contains { if case .user = $0 { true } else { false } }
         }

@@ -3,22 +3,37 @@ import SwiftUI
 /// "Chat deleted · Undo": a glass capsule at the bottom of a list screen for the length of an `UndoWindow`.
 struct UndoToast: View {
     let message: String
+    /// Fills the width it is given (Chats: left 20 to right 88), the label taking the room and Undo at the trailing end.
+    var stretch = false
     let undo: () -> Void
 
     var body: some View {
-        HStack(spacing: Theme.Spacing.m) {
+        HStack(spacing: 10) {
+            Image(systemName: message.localizedCaseInsensitiveContains("delete") ? "trash" : "archivebox")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(Theme.ink)
+                .accessibilityHidden(true)
             Text(message)
-                .font(.subheadline.weight(.medium))
+                .font(.system(.subheadline, weight: .medium))
+                .foregroundStyle(Theme.ink)
                 .fadeTruncation()
                 .lineLimit(1)
+                .frame(maxWidth: stretch ? .infinity : nil, alignment: .leading)
             Button("Undo", action: undo)
-                .font(.subheadline.weight(.semibold))
+                .font(.system(.subheadline, weight: .semibold))
                 .buttonStyle(.plain)
-                .foregroundStyle(Color.accentColor)
+                // Ink-filled capsule, label in the opposite tone (white in light mode).
+                .foregroundStyle(Color(.systemBackground))
+                .padding(.horizontal, 14)
+                .frame(height: 36)
+                .background(Theme.ink, in: .capsule)
+                .contentShape(.capsule)
                 .accessibilityIdentifier("undo.toast.undo")
         }
-        .padding(.horizontal, Theme.Spacing.l)
-        .padding(.vertical, Theme.Spacing.m)
+        .padding(.leading, 18)
+        .padding(.trailing, 6)
+        .frame(maxWidth: stretch ? .infinity : nil)
+        .frame(height: 48)
         .glassEffect(.regular, in: .capsule)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("undo.toast")
@@ -29,16 +44,22 @@ private struct UndoToastModifier: ViewModifier {
     let window: UndoWindow
     /// Space kept free on each side (a floating button that shares the bottom edge).
     let sideClearance: CGFloat
+    /// Set when a floating button shares the bottom edge: the toast then sits on the leading side and stops this far from the
+    /// trailing edge.
+    let trailingClearance: CGFloat?
+    let bottomInset: CGFloat
 
     func body(content: Content) -> some View {
         content
             // An overlay: the list underneath keeps its size and position while the toast comes and goes.
             .overlay(alignment: .bottom) {
                 if let notice = window.notice {
-                    UndoToast(message: notice.message) { window.undo(notice.id) }
+                    UndoToast(message: notice.message, stretch: trailingClearance != nil) { window.undo(notice.id) }
                         .id(notice.id)
-                        .padding(.horizontal, sideClearance)
-                        .padding(.bottom, Theme.Spacing.s)
+                        .frame(maxWidth: .infinity, alignment: trailingClearance == nil ? .center : .leading)
+                        .padding(.leading, sideClearance)
+                        .padding(.trailing, trailingClearance ?? sideClearance)
+                        .padding(.bottom, bottomInset)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                         .onAppear { AccessibilityNotification.Announcement(notice.message).post() }
                 }
@@ -66,7 +87,16 @@ private struct UndoToastModifier: ViewModifier {
 extension View {
     /// Shows the open change of `window` as "message · Undo" at the bottom, and sends it when the app goes to the
     /// background or this screen disappears. `sideClearance` keeps the toast clear of a floating button.
-    func undoToast(_ window: UndoWindow, sideClearance: CGFloat = Theme.Spacing.l) -> some View {
-        modifier(UndoToastModifier(window: window, sideClearance: sideClearance))
+    /// With `trailingClearance` the toast is leading-aligned and keeps that distance from the trailing edge (Chats: the 56pt
+    /// new-chat button, 20pt in, plus a gap); `bottomInset` centres it on that button.
+    func undoToast(
+        _ window: UndoWindow,
+        sideClearance: CGFloat = Theme.Spacing.l,
+        trailingClearance: CGFloat? = nil,
+        bottomInset: CGFloat = Theme.Spacing.s
+    ) -> some View {
+        modifier(UndoToastModifier(
+            window: window, sideClearance: sideClearance, trailingClearance: trailingClearance, bottomInset: bottomInset
+        ))
     }
 }

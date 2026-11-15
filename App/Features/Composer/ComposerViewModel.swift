@@ -77,6 +77,7 @@ final class ComposerViewModel {
     ]
 
     static let reconnectingPlaceholder = "Reconnecting to Hermes…"
+    static let clarifyPlaceholder = "Or answer in your own words"
 
     // MARK: State
 
@@ -116,7 +117,17 @@ final class ComposerViewModel {
     var attachmentError: String?
 
     /// Mirrored from the chat: a turn is streaming.
-    var isTurnRunning = false
+    var isTurnRunning = false {
+        didSet {
+            if isTurnRunning != oldValue { turnStartedAt = isTurnRunning ? Date() : nil }
+        }
+    }
+    /// Mirrored from the chat, set only when it flips: an approval or a clarify question waits for the reader (the header says
+    /// "waiting for you"); `isAwaitingClarify` is the question alone (the field offers "Or answer in your own words").
+    var isAwaitingRequest = false
+    var isAwaitingClarify = false
+    /// When the running turn was first seen here (the "working 0:24" pill counts from it).
+    private(set) var turnStartedAt: Date?
     /// Mirrored from the chat: the gateway socket is down.
     var isReconnecting = false
     /// Mirrored from the chat: the transcript already holds a user message.
@@ -157,6 +168,8 @@ final class ComposerViewModel {
     /// Stable per chat: the two candidates are chosen once at init.
     var placeholder: String {
         if isReconnecting { return Self.reconnectingPlaceholder }
+        if isAwaitingClarify { return Self.clarifyPlaceholder }
+        if isTurnRunning { return "Steer Hermes" }
         return hasConversation ? followUpPlaceholder : newChatPlaceholder
     }
 

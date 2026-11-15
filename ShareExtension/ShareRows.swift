@@ -2,29 +2,41 @@ import HermesShare
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// A shared link: its title over its host. The row keeps its size while the share is read (both lines are always there,
-/// redacted until the answer arrives; a long title is cut, never wrapped).
+/// A shared link as a card: its tile, the title over its host in mono, and the selected text under them. The card keeps its
+/// size while the share is read (the lines are always there, redacted until the answer arrives; a long title is cut).
 struct LinkRow: View {
     let link: SharedLink?
     let isLoading: Bool
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(alignment: .top, spacing: 12) {
             Image(systemName: "link")
-                .font(.body.weight(.semibold))
-                .foregroundStyle(.tint)
-                .frame(width: 36, height: 36)
-                .background(.tint.opacity(0.12), in: .rect(cornerRadius: 9))
-            VStack(alignment: .leading, spacing: 2) {
+                .font(.system(size: 20, weight: .regular))
+                .foregroundStyle(.white)
+                .frame(width: 44, height: 44)
+                .background(Color(red: 0.067, green: 0.067, blue: 0.075), in: .rect(cornerRadius: 10))
+            VStack(alignment: .leading, spacing: 3) {
                 Text(title)
+                    .font(.system(.subheadline, weight: .semibold))
                     .lineLimit(1)
                 Text(host)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .font(.system(.caption2, design: .monospaced))
+                    .foregroundStyle(SharePalette.ink3)
                     .lineLimit(1)
+                if let selection = link?.selection, !selection.isEmpty {
+                    Text("\u{201C}\(selection)\u{201D}")
+                        .font(.footnote)
+                        .foregroundStyle(SharePalette.ink2)
+                        .lineLimit(2)
+                        .padding(.top, 4)
+                }
             }
             .redacted(reason: link == nil && isLoading ? .placeholder : [])
+            Spacer(minLength: 0)
         }
+        .padding(12)
+        .background(SharePalette.surface, in: .rect(cornerRadius: 16))
+        .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(SharePalette.hairline, lineWidth: 1) }
         .accessibilityElement(children: .combine)
     }
 
@@ -35,11 +47,11 @@ struct LinkRow: View {
 
     private var host: String {
         guard let link else { return isLoading ? "example.com" : "" }
-        return link.title == nil ? " " : ShareDraft.displayHost(of: link.url)
+        return ShareDraft.displayHost(of: link.url)
     }
 }
 
-/// A shared piece of text, its first three lines (the row always has room for three).
+/// A shared piece of text as a card, its first three lines (the card always has room for three).
 struct TextRow: View {
     let text: String?
     let isLoading: Bool
@@ -47,14 +59,19 @@ struct TextRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: "text.quote")
-                .font(.body.weight(.semibold))
-                .foregroundStyle(.tint)
-                .frame(width: 36, height: 36)
-                .background(.tint.opacity(0.12), in: .rect(cornerRadius: 9))
+                .font(.system(size: 20, weight: .regular))
+                .foregroundStyle(.white)
+                .frame(width: 44, height: 44)
+                .background(Color(red: 0.067, green: 0.067, blue: 0.075), in: .rect(cornerRadius: 10))
             Text(text ?? (isLoading ? "Loading the shared text from the other app" : "This text could not be read"))
+                .font(.subheadline)
                 .lineLimit(3, reservesSpace: true)
                 .redacted(reason: text == nil && isLoading ? .placeholder : [])
+            Spacer(minLength: 0)
         }
+        .padding(12)
+        .background(SharePalette.surface, in: .rect(cornerRadius: 16))
+        .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(SharePalette.hairline, lineWidth: 1) }
         .accessibilityElement(children: .combine)
     }
 }
@@ -93,7 +110,7 @@ struct AttachmentChips: View {
                     case let .loading(_, name): ChipFrame(caption: name ?? " ") { ProgressView() }
                     case let .ready(attachment): ReadyChip(model: model, attachment: attachment)
                     case let .failed(_, item): ChipFrame(caption: Self.reason(item)) {
-                        Image(systemName: "exclamationmark.triangle.fill").font(.title2).foregroundStyle(.orange)
+                        Image(systemName: "exclamationmark.triangle.fill").font(.title2).foregroundStyle(SharePalette.signal)
                     }
                     }
                 }
@@ -124,12 +141,12 @@ private struct ChipFrame<Content: View>: View {
         VStack(spacing: 4) {
             content
                 .frame(width: Self.side, height: Self.side)
-                .background(.quaternary, in: .rect(cornerRadius: 12))
+                .background(SharePalette.fill, in: .rect(cornerRadius: 12))
                 .clipShape(.rect(cornerRadius: 12))
-                .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.5) }
+                .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(SharePalette.hairline, lineWidth: 1) }
             Text(caption)
                 .font(.caption2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(SharePalette.ink3)
                 .lineLimit(1)
                 .frame(width: Self.side)
         }

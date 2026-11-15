@@ -37,8 +37,12 @@ struct TurnActionsRow: View, Equatable {
             }
             Spacer(minLength: 0)
         }
-        .foregroundStyle(.secondary)
+        .foregroundStyle(Theme.ink3)
+        .opacity(turn.isPending ? 0 : 1)
+        .animation(.easeOut(duration: 0.25), value: turn.isPending)
+        .allowsHitTesting(!turn.isPending)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chat.turn.actions")
+        .accessibilityHidden(turn.isPending)
     }
 }

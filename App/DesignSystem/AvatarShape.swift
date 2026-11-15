@@ -101,6 +101,8 @@ struct AvatarLook: Equatable {
     var seed: String
     /// The agent has a picture (loaded or still on its way): it is drawn alone in a rounded square.
     var hasPhoto: Bool
+    /// The primary profile, uncustomised: drawn as the Hermes mark instead of a shape.
+    var isHermes = false
 
     /// The violet Desktop gives the primary profile unless the user customised it.
     private static let primaryColor = Color(red: 0x8B / 255, green: 0x5C / 255, blue: 0xF6 / 255)
@@ -129,6 +131,7 @@ struct AvatarLook: Equatable {
         }
         color = snapshot.color.flatMap(Color.init(css:)) ?? (primary ? Self.primaryColor : nil)
         emoji = snapshot.emoji
+        isHermes = primary
     }
 }
 

@@ -50,27 +50,24 @@ struct RoomRowView: View {
         .onDisappear { shapes?.disappeared(row.id, size: dynamicTypeSize) }
     }
 
-    /// Up to three overlapping faces, then "+n", in a slot of one width so every row's text starts at the same x.
+    /// Two overlapping faces (30 pt in a 44 pt slot at the default size), the second ringed in the ground color.
     private var faces: some View {
-        let shown = Array(row.room.members.prefix(3))
-        return HStack(spacing: -faceSize * 0.35) {
+        let shown = Array(row.room.members.prefix(2))
+        let slot = Self.slotWidth(faceSize: faceSize)
+        let face = slot * 30 / 44
+        return ZStack {
             ForEach(Array(shown.enumerated()), id: \.element.id) { index, member in
-                MemberAvatar(member: member, resolver: resolver, size: faceSize)
-                    .overlay(Circle().stroke(Color(.systemBackground), lineWidth: 2))
-                    .zIndex(Double(shown.count - index))
-            }
-            if row.room.members.count > shown.count {
-                Text("+\(row.room.members.count - shown.count)")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.leading, faceSize * 0.45)
+                MemberAvatar(member: member, resolver: resolver, size: face)
+                    .padding(index == 0 ? 0 : 2.5)
+                    .background(index == 0 ? Color.clear : Theme.ground, in: Circle())
+                    .frame(width: slot, height: slot, alignment: index == 0 ? .topLeading : .bottomTrailing)
             }
         }
-        .frame(width: Self.slotWidth(faceSize: faceSize), alignment: .leading)
+        .frame(width: slot, height: slot)
     }
 
-    /// Three faces and the "+n" fit; the Bots list starts its dividers after it.
-    static func slotWidth(faceSize: CGFloat) -> CGFloat { faceSize * 3 }
+    /// The faces' slot; the Bots list starts its dividers after it.
+    static func slotWidth(faceSize: CGFloat) -> CGFloat { faceSize * 44 / 26 }
 
     /// The row's line counts: the ones it is pinned to while on screen, else those of what it holds now.
     private var shape: RoomRowShape {
@@ -92,12 +89,11 @@ struct RoomRowView: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
             HStack(spacing: Theme.Spacing.s) {
                 Text(row.room.name).font(.body.weight(.semibold)).fadeTruncation().lineLimit(isLargeText ? 3 : 1)
-                Text("\(row.memberCount) bots").font(.footnote).foregroundStyle(.secondary).fadeTruncation().lineLimit(1)
             }
             if let preview = row.preview {
                 Text(preview)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.ink2)
                     .fadeTruncation()
                     .lineLimit(shape.preview, reservesSpace: true)
                     .accessibilityIdentifier("room.preview")
@@ -114,7 +110,7 @@ struct RoomRowView: View {
     private var status: some View {
         VStack(alignment: isLargeText ? .leading : .trailing, spacing: Theme.Spacing.xs) {
             if let date = row.lastActivity {
-                Text(formatter.string(for: date, now: now)).font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+                Text(formatter.string(for: date, now: now)).font(Font.meta(.caption)).foregroundStyle(Theme.ink3)
             }
             if row.needsYou {
                 HStack(spacing: Theme.Spacing.xs) {

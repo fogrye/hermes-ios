@@ -52,8 +52,7 @@ struct BotRow: View {
                         pin
                     }
                     VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                        Text(bot.title).font(.body.weight(.semibold))
-                        Text(handle).font(.subheadline).foregroundStyle(.secondary)
+                        Text(bot.title).font(.body.weight(.semibold)).foregroundStyle(Theme.ink)
                         lines(shape)
                     }
                 }
@@ -64,14 +63,9 @@ struct BotRow: View {
                         HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
                             Text(bot.title)
                                 .font(.body.weight(.semibold))
+                                .foregroundStyle(Theme.ink)
                                 .fadeTruncation()
                                 .lineLimit(1)
-                            Text(handle)
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                                .fadeTruncation()
-                                .lineLimit(1)
-                                .layoutPriority(-1)
                             Spacer(minLength: 0)
                             timeText
                             // A row without lines under the name carries its pin here: the pin never adds a line of its own.
@@ -94,16 +88,15 @@ struct BotRow: View {
         .onDisappear { shapes?.disappeared(bot.name, size: dynamicTypeSize) }
     }
 
-    private var handle: String { "@\(BotMentions.handle(of: bot))" }
-
     private var avatarView: some View {
         let look = AvatarLook(bot)
         return RowAvatar(
             badge: placeholder ? .placeholderAvatar : AgentBadge(
                 name: bot.title, image: avatar, color: look.color, shape: look.shape, emoji: look.emoji, seed: look.seed,
-                hasPhoto: look.hasPhoto
+                hasPhoto: look.hasPhoto, isHermes: look.isHermes
             ),
-            status: awaitingInput ? .needsInput : (isWorking ? .working : nil)
+            status: awaitingInput ? .needsInput : (isWorking ? .working : nil),
+            baseSize: 44
         )
     }
 
@@ -154,7 +147,7 @@ struct BotRow: View {
             if shape.description > 0 {
                 Text(description ?? " ")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.ink2)
                     .fadeTruncation()
                     .lineLimit(shape.description, reservesSpace: true)
             }
@@ -168,7 +161,7 @@ struct BotRow: View {
         if awaitingInput {
             Text("Waiting for your answer")
                 .font(.footnote.weight(.medium))
-                .foregroundStyle(.primary)
+                .foregroundStyle(Theme.ink)
                 .fadeTruncation()
                 .lineLimit(lines, reservesSpace: true)
                 .accessibilityIdentifier("bot.awaitingInput")
@@ -182,14 +175,14 @@ struct BotRow: View {
         } else if let preview {
             Text(preview)
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.ink2)
                 .fadeTruncation()
                 .lineLimit(lines, reservesSpace: true)
                 .accessibilityIdentifier("bot.preview")
         } else if description == nil, let model {
             Text(model)
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.ink2)
                 .fadeTruncation()
                 .lineLimit(lines, reservesSpace: true)
         } else {
@@ -202,9 +195,8 @@ struct BotRow: View {
     @ViewBuilder private var timeText: some View {
         if let lastActive = bot.lastActive {
             Text(formatter.string(for: lastActive, now: now))
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
+                .font(Font.meta(.caption))
+                .foregroundStyle(Theme.ink3)
                 .lineLimit(1)
         }
     }
@@ -213,11 +205,61 @@ struct BotRow: View {
         if bot.meta?.pinned == true {
             Image(systemName: "pin.fill")
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.ink3)
                 .rotationEffect(.degrees(35))
                 .accessibilityLabel("Pinned")
         }
     }
 
     private func nonEmpty(_ text: String) -> String? { text.isEmpty ? nil : text }
+}
+
+/// One pinned agent in the grid at the top of the Bots tab: a 64 pt avatar with its status badge and the name under it.
+/// Fixed sizes (the name is 13 pt at every text size), so the grid has its final height on the first frame.
+struct BotCell: View {
+    static let avatarSize: CGFloat = 64
+    /// Name line: 13 pt medium, one line (no Dynamic Type, so the cell never grows).
+    static let nameFont = Font.system(.footnote, weight: .medium)
+
+    var bot: BotProfile
+    var avatar: UIImage?
+    var awaitingInput = false
+    var isWorking = false
+    var placeholder = false
+
+    private var status: RowStatus? { awaitingInput ? .needsInput : (isWorking ? .working : nil) }
+
+    var body: some View {
+        let look = AvatarLook(bot)
+        VStack(spacing: Theme.Spacing.xs) {
+            AvatarView(
+                badge: placeholder ? .placeholderAvatar : AgentBadge(
+                    name: bot.title, image: avatar, color: look.color, shape: look.shape, emoji: look.emoji, seed: look.seed,
+                    hasPhoto: look.hasPhoto, isHermes: look.isHermes
+                ),
+                size: Self.avatarSize
+            )
+            .frame(width: Self.avatarSize, height: Self.avatarSize)
+            .overlay(alignment: .bottomTrailing) {
+                if let status {
+                    ZStack {
+                        Circle().fill(Color(.systemBackground)).frame(width: 19, height: 19)
+                        StatusDot(color: status.color, pulsing: status.pulsing, size: 14).frame(width: 14, height: 14)
+                    }
+                    .offset(x: 2, y: 2)
+                }
+            }
+            Text(bot.title)
+                .font(Self.nameFont)
+                .foregroundStyle(Theme.ink)
+                .fadeTruncation()
+                .lineLimit(1)
+                .frame(minHeight: 18)
+        }
+        .frame(maxWidth: .infinity)
+        .contentShape(.rect)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(bot.title + (awaitingInput ? ", waiting for your answer" : (isWorking ? ", working" : "")))
+        .accessibilityAddTraits(.isButton)
+    }
 }

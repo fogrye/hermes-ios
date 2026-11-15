@@ -15,9 +15,9 @@ struct ManageModelsView: View {
         let candidate = ModelVisibility.customCandidate(
             search: query, providers: filter.preferences.catalog(options.authenticatedProviders)
         )
-        List {
+        ModelCardScroll(query: $query, searchHeight: 40, searchRadius: 20) {
             ForEach(sections) { section in
-                Section {
+                GraphiteCard {
                     ProviderRow(section: section, filter: filter, options: options)
                     ForEach(section.rows) { row in
                         ManageRow(row: row, filter: filter, options: options)
@@ -25,25 +25,28 @@ struct ManageModelsView: View {
                 }
             }
             if let candidate {
-                Section("Add “\(candidate)” as a custom model") {
+                ModelCardGroup(title: "Add “\(candidate)” as a custom model") {
                     ForEach(options.authenticatedProviders) { provider in
-                        Button("Add to \(provider.name)") {
+                        Button {
                             filter.addCustom(provider: provider.slug, model: candidate, in: options)
                             query = ""
+                        } label: {
+                            Text("Add to \(provider.name)")
+                                .padding(.horizontal, 14).frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                                .contentShape(.rect)
                         }
+                        .buttonStyle(.plain)
                     }
                 }
             } else if sections.isEmpty {
-                ContentUnavailableView.search(text: query).listRowBackground(Color.clear)
+                ContentUnavailableView.search(text: query)
             }
         }
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search models")
-        .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Edit Models")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button("Reset to Defaults") { isConfirmingReset = true }
+                Button("Reset") { isConfirmingReset = true }
                     .accessibilityIdentifier("model.manage.reset")
             }
         }
@@ -66,13 +69,14 @@ private struct ProviderRow: View {
     var body: some View {
         HStack(spacing: Theme.Spacing.s) {
             VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                Text(section.title).font(.headline)
-                Text(section.summary).font(.caption).foregroundStyle(.secondary)
+                Text(section.title).font(.system(.body, weight: .semibold))
+                Text(section.summary).font(.system(.caption, design: .monospaced)).foregroundStyle(Theme.ink3)
             }
             Spacer(minLength: Theme.Spacing.s)
             Toggle("\(section.title) models", isOn: binding).labelsHidden()
         }
-        .frame(minHeight: 44)
+        .padding(.horizontal, 14)
+        .frame(minHeight: 58)
         .contentShape(.rect)
         .onTapGesture { binding.wrappedValue.toggle() }
         .accessibilityElement(children: .combine)
@@ -103,13 +107,18 @@ private struct ManageRow: View {
                 filter.toggleVisibility(provider: row.providerSlug, model: row.model, in: options)
             } label: {
                 HStack(spacing: Theme.Spacing.m) {
-                    Image(systemName: row.isVisible ? "checkmark.circle.fill" : "circle")
-                        .font(.title3)
-                        .foregroundStyle(row.isVisible ? Color.accentColor : Color.secondary)
-                        .frame(width: 28)
+                    ZStack {
+                        Circle().strokeBorder(row.isVisible ? Theme.ink : Theme.ink3, lineWidth: 1.5)
+                        if row.isVisible {
+                            Circle().fill(Theme.ink)
+                            Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.ground)
+                        }
+                    }
+                    .frame(width: 22, height: 22)
                     VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                        Text(row.title)
-                        Text(row.model).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                        Text(row.title).font(.body).foregroundStyle(row.isVisible ? Theme.ink : Theme.ink2)
+                        Text(row.model).font(.system(.caption, design: .monospaced)).foregroundStyle(Theme.ink3)
+                            .lineLimit(1).fadeMiddleTruncation()
                     }
                     Spacer(minLength: 0)
                 }
@@ -126,7 +135,7 @@ private struct ManageRow: View {
                 filter.toggleFavorite(provider: row.providerSlug, model: row.model)
             } label: {
                 Image(systemName: row.isFavorite ? "star.fill" : "star")
-                    .foregroundStyle(row.isFavorite ? Color.yellow : Color.secondary)
+                    .foregroundStyle(row.isFavorite ? Theme.ink : Theme.ink3)
                     .frame(width: 44, height: 44)
                     .contentShape(.rect)
             }
@@ -134,17 +143,10 @@ private struct ManageRow: View {
             .accessibilityLabel(row.isFavorite ? "Remove from Favorites" : "Add to Favorites")
             .accessibilityIdentifier("model.manage.star.\(row.model)")
         }
+        .padding(.leading, 14)
         .sensoryFeedback(.selection, trigger: row.isVisible)
         .sensoryFeedback(.selection, trigger: row.isFavorite)
-        .swipeActions(edge: .leading) {
-            Button {
-                filter.toggleFavorite(provider: row.providerSlug, model: row.model)
-            } label: {
-                Label(row.isFavorite ? "Unfavorite" : "Favorite", systemImage: row.isFavorite ? "star.slash" : "star")
-            }
-            .tint(.yellow)
-        }
-        .swipeActions(edge: .trailing) {
+        .contextMenu {
             if row.isCustom {
                 Button(role: .destructive) {
                     filter.removeCustom(provider: row.providerSlug, model: row.model)

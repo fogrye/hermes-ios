@@ -14,7 +14,7 @@ struct TurnLiveActivity: Widget {
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    TurnAvatar(state: context.state, size: 40)
+                    TurnAvatar(state: context.state, size: 34)
                         .padding(.leading, 4)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
@@ -28,7 +28,7 @@ struct TurnLiveActivity: Widget {
                     TurnBody(context: context, compact: true)
                 }
             } compactLeading: {
-                TurnAvatar(state: context.state, size: 22)
+                TurnAvatar(state: context.state, size: 22, showsStatus: true)
             } compactTrailing: {
                 TurnCompactTrailing(context: context)
             } minimal: {
@@ -50,18 +50,18 @@ struct TurnLockScreenView: View {
     let context: ActivityViewContext<TurnActivityAttributes>
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
-                TurnAvatar(state: context.state, size: 34)
-                TurnHeaderText(context: context, titleFont: .headline)
+                TurnAvatar(state: context.state, size: 36, showsStatus: true)
+                TurnHeaderText(context: context, titleFont: .system(.subheadline, weight: .semibold), subtitleFont: .footnote)
                 Spacer(minLength: 8)
                 TurnTrailing(context: context)
             }
             TurnBody(context: context, compact: false)
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .activityBackgroundTint(Color(.systemBackground).opacity(0.6))
+        .padding(.vertical, 12)
+        .activityBackgroundTint(WidgetPalette.surface.opacity(0.85))
     }
 }
 
@@ -70,8 +70,8 @@ struct TurnLockScreenView: View {
 extension TurnActivityAttributes.ContentState.Phase {
     var tint: Color {
         switch self {
-        case .thinking, .tool, .writing: .blue
-        case .approval, .clarify: .yellow
+        case .thinking, .tool, .writing: WidgetPalette.working
+        case .approval, .clarify: WidgetPalette.needsInput
         case .done: .green
         case .failed: .red
         case .stopped: .gray
@@ -84,8 +84,29 @@ extension TurnActivityAttributes.ContentState.Phase {
 struct TurnAvatar: View {
     let state: TurnActivityAttributes.ContentState
     let size: CGFloat
+    /// The phase's dot on the avatar's corner (yellow while it waits for you, blue while it works).
+    var showsStatus = false
 
     var body: some View {
+        avatar
+            .overlay(alignment: .bottomTrailing) {
+                if showsStatus, !state.phase.isFinished {
+                    // Lock Screen: 13 pt dot ringed in the card's gray; island's 22 pt avatar: 9 pt, ringed in black.
+                    let small = size < 30
+                    Circle()
+                        .fill(state.phase.tint)
+                        .frame(width: small ? 9 : 13, height: small ? 9 : 13)
+                        .overlay {
+                            Circle().strokeBorder(
+                                small ? Color.black : Color(red: 0.165, green: 0.165, blue: 0.18), lineWidth: small ? 1.5 : 2.5
+                            )
+                        }
+                        .offset(x: 2, y: 2)
+                }
+            }
+    }
+
+    private var avatar: some View {
         Group {
             if let image = Self.image(named: state.avatarFile) {
                 Image(uiImage: image)
@@ -93,10 +114,10 @@ struct TurnAvatar: View {
                     .scaledToFit()
             } else {
                 ZStack {
-                    Color.indigo
+                    WidgetPalette.fill
                     Text(state.agentName.first.map { String($0).uppercased() } ?? "H")
                         .font(.system(size: size * 0.44, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.primary)
                 }
                 .clipShape(Circle())
             }
@@ -115,6 +136,7 @@ struct TurnAvatar: View {
 struct TurnHeaderText: View {
     let context: ActivityViewContext<TurnActivityAttributes>
     let titleFont: Font
+    var subtitleFont: Font = .caption
 
     var body: some View {
         let state = context.state
@@ -123,16 +145,19 @@ struct TurnHeaderText: View {
                 .font(titleFont)
                 .lineLimit(1)
             if let request = state.request {
-                Text(Self.waitingLine(state, request))
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.orange)
-                    // The flagged reason can be long ("… world/other-writable permissions"): two lines, not "world/ot…".
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    if state.phase.needsInput { Circle().fill(WidgetPalette.needsInput).frame(width: 7, height: 7) }
+                    Text(Self.waitingLine(state, request))
+                        .font(subtitleFont.weight(.regular))
+                        .foregroundStyle(Color.primary.opacity(0.72))
+                        // Two lines at most for a long step.
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             } else {
                 Text(state.agentName)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(subtitleFont)
+                    .foregroundStyle(Color.primary.opacity(0.72))
                     .lineLimit(1)
             }
         }
@@ -142,7 +167,6 @@ struct TurnHeaderText: View {
     private static func waitingLine(
         _ state: TurnActivityAttributes.ContentState, _ request: TurnActivityAttributes.ContentState.Request
     ) -> String {
-        if let reason = request.reason, state.phase == .approval { return "\(state.step) · \(reason)" }
         return state.step
     }
 }
@@ -160,8 +184,8 @@ struct TurnTrailing: View {
                 .labelStyle(.titleAndIcon)
         } else {
             TurnTimer(startedAt: context.attributes.startedAt)
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(state.phase.needsInput ? Color.orange : Color.primary)
+                .font(.system(.footnote, design: .monospaced))
+                .foregroundStyle(Color.primary.opacity(0.72))
         }
     }
 
@@ -195,7 +219,7 @@ struct TurnBody: View {
                 if let notice = state.notice {
                     Text(notice)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(WidgetPalette.ink2)
                         .lineLimit(1)
                 }
             } else {
@@ -203,7 +227,7 @@ struct TurnBody: View {
                 if state.phase.isFinished, let excerpt = state.excerpt {
                     Text(excerpt)
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(WidgetPalette.ink2)
                         .lineLimit(compact ? 1 : 2)
                 }
             }
@@ -215,10 +239,14 @@ struct TurnBody: View {
 /// "Running echo hi", a note ("Allowed once · continuing") or the stale warning.
 struct TurnStatusLine: View {
     let context: ActivityViewContext<TurnActivityAttributes>
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let state = context.state
         let stale = context.isStale && !state.phase.isFinished
+        // The board's working step is blue text (#8FB0FF on the dark card); waiting phases keep primary ink.
+        let blue = scheme == .dark ? Color(red: 0.561, green: 0.69, blue: 1) : WidgetPalette.working
+        let step: Color = state.phase.needsInput ? .primary : blue
         let text = state.notice ?? (stale ? "Updates paused. Open Hermes to refresh." : state.step)
         HStack(spacing: 6) {
             Image(systemName: state.symbol)
@@ -226,7 +254,7 @@ struct TurnStatusLine: View {
                 .frame(width: 22)
             Text(text)
                 .font(.subheadline)
-                .foregroundStyle(state.notice != nil || stale ? Color.secondary : Color.primary)
+                .foregroundStyle(state.notice != nil || stale ? WidgetPalette.ink2 : step)
                 .lineLimit(1)
         }
         .accessibilityElement(children: .combine)
@@ -240,45 +268,72 @@ struct TurnRequestBlock: View {
     let compact: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(request.text)
-                .font(phase == .approval ? .system(.caption2, design: .monospaced) : .footnote)
-                .lineLimit(phase == .approval ? 2 : 3)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 5)
+        VStack(alignment: .leading, spacing: compact ? 6 : 10) {
+            commandText
+                .padding(.horizontal, 12)
+                .padding(.vertical, compact ? 4 : 10)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+                .background(Color.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 12))
             if phase == .approval, request.canAnswerHere {
-                HStack(spacing: 10) {
+                HStack(spacing: 8) {
                     Button(intent: DenyApprovalIntent(
                         requestID: request.id, runtimeID: request.runtimeID,
                         storedSessionID: request.storedSessionID, profile: request.profile
                     )) {
-                        pill("Deny", symbol: "xmark", color: .red)
+                        pill("Deny", height: compact ? 36 : 42, fill: Color.white.opacity(0.16), label: .white)
                     }
                     Button(intent: AllowApprovalOnceIntent(
                         requestID: request.id, runtimeID: request.runtimeID,
                         storedSessionID: request.storedSessionID, profile: request.profile
                     )) {
-                        pill("Allow Once", symbol: "checkmark", color: .green)
+                        pill(
+                            "Allow Once", height: compact ? 36 : 42,
+                            fill: Color(red: 1, green: 0.749, blue: 0.122), label: Color(red: 0.1, green: 0.075, blue: 0)
+                        )
                     }
                 }
                 .buttonStyle(.plain)
             } else {
                 Label(phase == .approval ? "Open Hermes to answer" : "Tap to answer in Hermes", systemImage: "arrow.up.forward.app")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(WidgetPalette.ink2)
             }
         }
     }
 
-    private func pill(_ title: String, symbol: String, color: Color) -> some View {
-        Label(title, systemImage: symbol)
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(.white)
+    /// An approval's one-line command runs past the edge and fades out there (never "…"); a question wraps to three lines.
+    /// The widget cannot use the app's `fadeTruncation`, so the fade is a trailing mask over the clipped, unwrapped line.
+    @ViewBuilder private var commandText: some View {
+        if phase == .approval {
+            // The sizer gives the box its height and the card's width; the real line overflows from the leading edge.
+            Text(verbatim: " ")
+                .font(.system(.caption, design: .monospaced))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(alignment: .leading) {
+                    Text(request.text)
+                        .font(.system(.caption, design: .monospaced))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+                .clipped()
+                .mask(
+                    HStack(spacing: 0) {
+                        Color.black
+                        LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 28)
+                    }
+                )
+        } else {
+            Text(request.text).font(.footnote).lineLimit(3)
+        }
+    }
+
+    private func pill(_ title: String, height: CGFloat, fill: Color, label: Color) -> some View {
+        Text(title)
+            .font(.system(.subheadline, weight: .semibold))
+            .foregroundStyle(label)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
-            .background(color, in: Capsule())
+            .frame(height: height)
+            .background(fill, in: Capsule())
     }
 }
 
@@ -289,13 +344,17 @@ struct TurnCompactTrailing: View {
 
     var body: some View {
         let state = context.state
-        if state.phase.isFinished || state.phase.needsInput {
+        if state.phase.isFinished {
             Image(systemName: state.symbol)
                 .foregroundStyle(state.phase.tint)
         } else {
+            // The board's compact island: the timer in the phase's color (yellow while it waits for you).
             TurnTimer(startedAt: context.attributes.startedAt)
-                .font(.caption.weight(.semibold))
+                .font(.system(.caption, design: .monospaced).weight(.semibold))
+                .foregroundStyle(state.phase.needsInput ? state.phase.tint : Color.primary)
                 .frame(maxWidth: 44)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
         }
     }
 }

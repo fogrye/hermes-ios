@@ -15,24 +15,41 @@ struct NoticeRow: View, Equatable {
     var body: some View {
         switch notice.kind {
         case .error:
-            VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-                Label {
-                    Text(notice.message).textSelection(.enabled)
-                } icon: {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
+            HStack(spacing: Theme.Spacing.m) {
+                Image(systemName: "exclamationmark.circle")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Theme.danger)
+                    .frame(width: 32, height: 32)
+                    .background(Theme.errorTint, in: Circle())
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Turn stopped")
+                        .font(.system(.subheadline, weight: .semibold))
+                        .foregroundStyle(Theme.ink)
+                    Text(notice.message)
+                        .font(.footnote)
+                        .foregroundStyle(Theme.ink2)
+                        .textSelection(.enabled)
                 }
-                .font(.subheadline)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 if canRetry {
-                    Button("Retry", systemImage: "arrow.clockwise", action: onRetry)
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .tint(.red)
-                        .accessibilityIdentifier("chat.error.retry")
+                    Button(action: onRetry) {
+                        Text("Retry")
+                            .font(.system(.subheadline, weight: .semibold))
+                            .foregroundStyle(Theme.ground)
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 36)
+                            .background(Theme.ink, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("chat.error.retry")
                 }
             }
-            .padding(Theme.Spacing.m)
+            .padding(.vertical, Theme.Spacing.m)
+            .padding(.leading, 14)
+            .padding(.trailing, Theme.Spacing.m)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.errorTint, in: RoundedRectangle(cornerRadius: Theme.Radius.medium, style: .continuous))
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1))
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("chat.notice.error")
         case .interrupted:
@@ -68,12 +85,12 @@ struct StatusLine: View {
                 TimelineView(.periodic(from: startedAt, by: 1)) { context in
                     Text(ChatFormat.elapsed(context.date.timeIntervalSince(startedAt)))
                         .monospacedDigit()
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(Theme.ink3)
                 }
             }
         }
         .font(.subheadline)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(Theme.ink2)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(text)

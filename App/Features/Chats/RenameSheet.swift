@@ -18,17 +18,33 @@ struct RenameSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    TextField(SessionSummary.untitledTitle, text: $title)
-                        .focused($isFocused)
-                        .submitLabel(.done)
-                        .onSubmit(save)
-                        .accessibilityIdentifier("rename.field")
-                } footer: {
-                    Text("Leave empty to clear.")
+            VStack(alignment: .leading, spacing: 6) {
+                GraphiteCard {
+                    HStack(spacing: 8) {
+                        TextField(SessionSummary.untitledTitle, text: $title)
+                            .font(.body)
+                            .focused($isFocused)
+                            .submitLabel(.done)
+                            .onSubmit(save)
+                            .accessibilityIdentifier("rename.field")
+                        if !title.isEmpty {
+                            Button { title = "" } label: {
+                                Image(systemName: "xmark.circle.fill").font(.system(size: 18))
+                                    .foregroundStyle(Theme.segmentSelected, Theme.ink3)
+                                    .frame(width: 36, height: 36).contentShape(.rect)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Clear")
+                        }
+                    }
+                    .padding(.leading, 14).padding(.trailing, 8)
+                    .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
                 }
+                Text("Leave empty to clear. Hermes then names the chat from its first message.")
+                    .font(.footnote).lineSpacing(1).foregroundStyle(Theme.ink3).padding(.horizontal, 4)
+                Spacer(minLength: 0)
             }
+            .padding(.horizontal, 12).padding(.top, 4)
             .navigationTitle("Rename session")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -36,13 +52,14 @@ struct RenameSheet: View {
                     Button("Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", action: save)
+                    GraphiteSheetAction(title: "Save", action: save)
                         .accessibilityIdentifier("rename.save")
                 }
             }
             .onAppear { isFocused = true }
         }
-        .presentationDetents([.medium])
+        .tint(Theme.ink)
+        .presentationDetents([.height(236)])
     }
 
     private func save() {

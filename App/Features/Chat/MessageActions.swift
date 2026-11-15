@@ -7,7 +7,7 @@ struct MessageActionGlyph: View {
 
     var body: some View {
         Image(systemName: symbol)
-            .font(.system(size: 15))
+            .font(.system(size: 17))
             .contentTransition(.symbolEffect(.replace))
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
@@ -20,10 +20,27 @@ struct MessageActionButton: View {
     let label: String
     let identifier: String
     var isEnabled = true
+    /// A pill with this title instead of the bare glyph (the row under the user's bubble).
+    var pill: String?
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) { MessageActionGlyph(symbol: symbol) }
+        Button(action: action) {
+            if let pill {
+                HStack(spacing: 6) {
+                    Image(systemName: symbol).font(.system(size: 14)).contentTransition(.symbolEffect(.replace))
+                    Text(pill).font(.system(.footnote, weight: .medium))
+                }
+                .foregroundStyle(Theme.ink)
+                .padding(.horizontal, Theme.Spacing.m)
+                .frame(minHeight: 34)
+                .background(Theme.fill, in: Capsule())
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            } else {
+                MessageActionGlyph(symbol: symbol)
+            }
+        }
             .buttonStyle(.plain)
             .disabled(!isEnabled)
             .opacity(isEnabled ? 1 : 0.4)
@@ -36,11 +53,15 @@ struct MessageActionButton: View {
 struct MessageCopyButton: View {
     let text: () -> String
     let identifier: String
+    var pill: String?
 
     @State private var copied = false
 
     var body: some View {
-        MessageActionButton(symbol: copied ? "checkmark" : "doc.on.doc", label: copied ? "Copied" : "Copy", identifier: identifier) {
+        MessageActionButton(
+            symbol: copied ? "checkmark" : "doc.on.doc", label: copied ? "Copied" : "Copy", identifier: identifier,
+            pill: pill.map { _ in copied ? "Copied" : "Copy" }
+        ) {
             UIPasteboard.general.string = text()
             copied = true
             Task {
@@ -55,9 +76,10 @@ struct MessageCopyButton: View {
 struct MessageShareButton: View {
     let text: () -> String
     let identifier: String
+    var pill: String?
 
     var body: some View {
-        MessageActionButton(symbol: "square.and.arrow.up", label: "Share", identifier: identifier) {
+        MessageActionButton(symbol: "square.and.arrow.up", label: "Share", identifier: identifier, pill: pill) {
             guard let top = InAppBrowser.topViewController() else { return }
             let controller = UIActivityViewController(activityItems: [text()], applicationActivities: nil)
             controller.popoverPresentationController?.sourceView = top.view
@@ -74,14 +96,14 @@ struct UserMessageActionsRow: View {
     let onEdit: () -> Void
 
     var body: some View {
-        HStack(spacing: 0) {
-            MessageCopyButton(text: { text }, identifier: "chat.message.copy")
+        HStack(spacing: 6) {
+            MessageCopyButton(text: { text }, identifier: "chat.message.copy", pill: "Copy")
             MessageActionButton(
-                symbol: "pencil", label: "Edit & Resend", identifier: "chat.message.edit", isEnabled: canEdit, action: onEdit
+                symbol: "pencil", label: "Edit & Resend", identifier: "chat.message.edit", isEnabled: canEdit, pill: "Edit & Resend",
+                action: onEdit
             )
-            MessageShareButton(text: { text }, identifier: "chat.message.share")
+            MessageShareButton(text: { text }, identifier: "chat.message.share", pill: "Share")
         }
-        .foregroundStyle(.secondary)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chat.message.actions")
     }

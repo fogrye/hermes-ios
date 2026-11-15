@@ -83,13 +83,9 @@ nonisolated struct ExtraShortcut: Identifiable {
     var id: String { chord + title }
 
     static let composer: [Self] = [
-        Self(chord: "↩", title: "Send (or new line, see Settings → Chat → Return key)"),
+        Self(chord: "↩", title: "Send (or new line, see Settings › Return Key)"),
         Self(chord: "⇧↩", title: "New line"),
-        Self(chord: "↑", title: "Recall the last message you sent (empty message field)"),
-        Self(chord: "↑ ↓", title: "Choose a suggestion"),
-        Self(chord: "⇥", title: "Accept the suggestion"),
-        Self(chord: "⎋", title: "Dismiss suggestions, cancel an edit, close the chat"),
-        Self(chord: "⌘C", title: "Copy the selected text of a message"),
+        Self(chord: "↑", title: "Recall the last message you sent"),
     ]
 }
 
@@ -158,29 +154,40 @@ struct KeyboardCommands: Commands {
     }
 }
 
-/// ⌘/ : every shortcut, grouped.
+/// ⌘/ : every shortcut, grouped, each chord on a keycap.
 struct ShortcutListView: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
-            List {
-                ForEach(AppShortcut.Group.allCases) { group in
-                    Section(group.rawValue) {
-                        ForEach(AppShortcut.allCases.filter { $0.group == group }) { shortcut in
-                            row(shortcut.chord, shortcut.title)
+            ScrollView {
+                VStack(spacing: 20) {
+                    ForEach(AppShortcut.Group.allCases.filter { $0 != .app }) { group in
+                        GraphiteGroup(title: group.rawValue) {
+                            ForEach(AppShortcut.allCases.filter { $0.group == group }) { shortcut in
+                                row(shortcut.chord, shortcut.title)
+                            }
                         }
                     }
+                    GraphiteGroup(title: "Message field") {
+                        ForEach(ExtraShortcut.composer) { row($0.chord, $0.title) }
+                    }
                 }
-                Section("Message field") {
-                    ForEach(ExtraShortcut.composer) { row($0.chord, $0.title) }
-                }
+                .frame(maxWidth: Theme.Layout.columnWidth)
+                .padding(.horizontal, Theme.Spacing.l)
+                .padding(.top, Theme.Spacing.xs)
+                .padding(.bottom, Theme.Spacing.xl)
+                .frame(maxWidth: .infinity)
             }
+            .background(Theme.ground)
             .navigationTitle("Keyboard Shortcuts")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+                    Button(role: .confirm) { dismiss() } label: { Label("Done", systemImage: "checkmark") }
+                        .tint(Theme.ink)
+                        .keyboardShortcut(.cancelAction)
+                        .accessibilityIdentifier("shortcuts.done")
                 }
             }
         }
@@ -188,11 +195,33 @@ struct ShortcutListView: View {
     }
 
     private func row(_ chord: String, _ title: String) -> some View {
-        LabeledContent {
-            Text(chord).font(.body.monospaced()).foregroundStyle(.secondary)
-        } label: {
-            Text(title)
+        HStack(spacing: 12) {
+            Text(title).font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
+            Keycap(chord: chord)
         }
+        .padding(.horizontal, 14).padding(.vertical, 6)
+        .frame(maxWidth: .infinity, minHeight: 44)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// A chord on a key: SF Mono 13, fill, hairline border with a thicker bottom edge, 7pt corners.
+private struct Keycap: View {
+    let chord: String
+
+    var body: some View {
+        Text(chord)
+            .font(Font.meta(.footnote))
+            .foregroundStyle(Theme.ink)
+            .padding(.horizontal, 8).padding(.vertical, 2)
+            .background {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 7).fill(Theme.hairline).offset(y: 1)
+                    RoundedRectangle(cornerRadius: 7).fill(Theme.fill)
+                }
+            }
+            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Theme.hairline, lineWidth: 1))
+            .padding(.bottom, 1)
+            .fixedSize()
     }
 }

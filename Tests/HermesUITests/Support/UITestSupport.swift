@@ -122,23 +122,17 @@ extension XCUIApplication {
         descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", prefix))
     }
 
-    /// The Chats search field. The list hides it under the large title until it is pulled down (like Mail and Messages),
-    /// so this pulls the list down until the field can be tapped.
+    /// The Chats search field: opened with the magnifier in the bar (the custom glass field replaces the bar).
     func revealChatSearch(file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
-        let list = element("chats.list")
-        XCTAssertTrue(list.waitForExistence(timeout: 20), "chat list missing", file: file, line: line)
-        let search = searchFields["Search sessions"]
-        let plain = textFields["Search sessions"]
-        for _ in 0..<5 {
-            if search.isHittable { return search }
-            if plain.isHittable { return plain }
-            list.swipeDown()
-            _ = search.waitForExistence(timeout: 1)
+        XCTAssertTrue(element("chats.list").waitForExistence(timeout: 20), "chat list missing", file: file, line: line)
+        let field = textFields["Search sessions"]
+        if !field.isHittable {
+            let magnifier = buttons["chats.search"]
+            XCTAssertTrue(magnifier.waitForExistence(timeout: 5), "the search magnifier is missing", file: file, line: line)
+            magnifier.tap()
         }
-        XCTAssertTrue(
-            search.isHittable || plain.isHittable, "pulling the chat list down did not reveal the search field", file: file, line: line
-        )
-        return search.exists ? search : plain
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "the search field did not open", file: file, line: line)
+        return field
     }
 
     /// A main tab (`chats`, `bots`, `settings`) by its accessibility identifier: works for the iPhone tab bar at the

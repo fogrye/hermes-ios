@@ -138,6 +138,9 @@ struct ProjectDetailView: View {
             actionsSection(ref, isDefault: isDefault)
         }
         .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(Theme.ground)
+        .listRowBackground(Theme.surface)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Edit") { editor = ProjectEditorRequest(kind: .edit(ref)) }
@@ -151,18 +154,18 @@ struct ProjectDetailView: View {
             ProjectAvatar(color: project.color, glyph: project.icon, isGit: projects.isGit(project), size: 56)
             VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                 HStack {
-                    Text(project.name).font(.title3.weight(.semibold)).lineLimit(3)
+                    Text(project.name).font(.title3.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(3)
                     if isDefault { DefaultTag() }
                 }
                 if let description = project.description, !description.isEmpty {
-                    Text(description).font(.subheadline).foregroundStyle(.secondary)
+                    Text(description).font(.subheadline).foregroundStyle(Theme.ink2)
                 }
                 if project.archived {
-                    Label("Archived", systemImage: "archivebox").font(.footnote).foregroundStyle(.secondary)
+                    Label("Archived", systemImage: "archivebox").font(.footnote).foregroundStyle(Theme.ink2)
                 }
             }
         }
-        .foregroundStyle(.primary)
+        .foregroundStyle(Theme.ink)
         .textCase(nil)
         .padding(.bottom, Theme.Spacing.s)
     }
@@ -184,7 +187,7 @@ struct ProjectDetailView: View {
                     .rowDivider(isLast: chat.key == recent.last?.key)
                 }
             } header: {
-                Text("Recent")
+                Text("Recent").font(.footnote.weight(.semibold)).foregroundStyle(Theme.ink2).textCase(nil)
             }
         }
     }
@@ -193,28 +196,28 @@ struct ProjectDetailView: View {
         let primary = project.workingDirectory.map(ProjectPath.key)
         return Section {
             if project.folders.isEmpty {
-                Text("No folders. Edit the project to add one.").foregroundStyle(.secondary)
+                Text("No folders. Edit the project to add one.").foregroundStyle(Theme.ink2)
             }
             ForEach(project.folders) { folder in
                 HStack(spacing: Theme.Spacing.m) {
-                    Image(systemName: "folder").foregroundStyle(.secondary).frame(width: 28)
+                    Image(systemName: "folder").foregroundStyle(Theme.ink2).frame(width: 28)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(folder.displayName).lineLimit(1)
+                        Text(folder.displayName).font(.body.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
                         Text(folder.path)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .font(Font.meta(.caption))
+                            .foregroundStyle(Theme.ink3)
                             .lineLimit(1)
-                            .truncationMode(.middle)
+                            .truncationMode(.head).fadeTruncation()
                     }
                     Spacer(minLength: 0)
-                    if ProjectPath.key(folder.path) == primary { Text("Primary").font(.caption).foregroundStyle(.secondary) }
+                    if ProjectPath.key(folder.path) == primary { Text("Primary").font(Font.meta(.caption)).foregroundStyle(Theme.ink3) }
                 }
                 .contextMenu {
                     Button("Copy Path", systemImage: "doc.on.doc") { UIPasteboard.general.string = folder.path }
                 }
             }
         } header: {
-            Text("Folders")
+            Text("Folders").font(.footnote.weight(.semibold)).foregroundStyle(Theme.ink2).textCase(nil)
         }
     }
 
@@ -252,16 +255,16 @@ struct ProjectDetailView: View {
         return Section {
             ForEach(rows) { row in
                 HStack(spacing: Theme.Spacing.m) {
-                    Image(systemName: "arrow.triangle.branch").foregroundStyle(.secondary).frame(width: 28)
+                    Image(systemName: "arrow.triangle.branch").foregroundStyle(Theme.ink2).frame(width: 28)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(row.title).lineLimit(1)
+                        Text(row.title).font(Font.meta(.callout).weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
                         Text(row.isMain ? "Main checkout" : ProjectPath.lastComponent(row.path))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .font(Font.meta(.caption))
+                            .foregroundStyle(Theme.ink3)
                             .lineLimit(1)
                     }
                     Spacer(minLength: 0)
-                    if row.worktree?.locked == true { Image(systemName: "lock.fill").font(.caption).foregroundStyle(.secondary) }
+                    if row.worktree?.locked == true { Image(systemName: "lock.fill").font(.caption).foregroundStyle(Theme.ink3) }
                 }
                 .swipeActions(edge: .trailing) {
                     if row.canRemove, let worktree = row.worktree {
@@ -286,7 +289,7 @@ struct ProjectDetailView: View {
                     .accessibilityIdentifier("project.worktree.new")
             }
         } header: {
-            Text("Worktrees")
+            Text("Worktrees").font(.footnote.weight(.semibold)).foregroundStyle(Theme.ink2).textCase(nil)
         }
     }
 

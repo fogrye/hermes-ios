@@ -1,16 +1,20 @@
 import HermesCore
 import SwiftUI
 
-/// "Approval needed" — warning-tinted card with the command and the offered choices.
+/// "<Agent> wants to run" — warning-tinted card with the command and the offered choices.
 struct ApprovalCard: View, Equatable {
     let request: ApprovalRequest
     let isAnswering: Bool
+    /// "<Agent> wants to run" (Hermes for the default agent).
+    var title = Self.defaultTitle
     let onAnswer: (ApprovalChoice) -> Void
+
+    nonisolated static let defaultTitle = "Hermes wants to run"
 
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.request == rhs.request && lhs.isAnswering == rhs.isAnswering
+        lhs.request == rhs.request && lhs.isAnswering == rhs.isAnswering && lhs.title == rhs.title
     }
 
     private var choices: [ApprovalChoice] {
@@ -22,21 +26,44 @@ struct ApprovalCard: View, Equatable {
     /// choices in one row (a column of four full-size buttons is 200 pt by itself), so the answer is always in view.
     private var isCompact: Bool { verticalSizeClass == .compact }
 
+    /// A plugin's `approve` directive reaches the app as a synthetic command "<tool> (plugin approval rule)" with no
+    /// `tool_name`: the tag names that tool and the card has no command block (the description says what is asked).
+    private var pluginTool: String? {
+        let suffix = "> (plugin approval rule)"
+        guard request.toolName?.isEmpty != false, request.command.hasPrefix("<"), request.command.hasSuffix(suffix)
+        else { return nil }
+        return String(request.command.dropFirst().dropLast(suffix.count))
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: isCompact ? Theme.Spacing.s : Theme.Spacing.m) {
-            Label("Approval needed", systemImage: "exclamationmark.shield.fill")
-                .font(.headline)
-                .foregroundStyle(.orange)
-            if !request.description.isEmpty {
-                Text(request.description).font(.subheadline)
+            HStack(spacing: Theme.Spacing.s) {
+                Label {
+                    Text(title)
+                } icon: {
+                    Circle().fill(Theme.needsInput).frame(width: 10, height: 10)
+                }
+                .font(.system(.subheadline, weight: .semibold))
+                .foregroundStyle(Theme.ink)
+                Spacer(minLength: 0)
+                // Dangerous-command approvals carry `command` and no `tool_name`: they come from the terminal tool.
+                if let tool = pluginTool ?? request.toolName.flatMap({ $0.isEmpty ? nil : $0 })
+                    ?? (request.command.isEmpty ? nil : "terminal") {
+                    Text(tool).font(Font.meta(.caption)).foregroundStyle(Theme.ink3).lineLimit(1)
+                }
             }
-            if !request.command.isEmpty {
+            if !request.command.isEmpty, pluginTool == nil {
                 Text(request.command)
-                    .font(.system(.footnote, design: .monospaced))
+                    .font(Font.meta(.footnote))
+                    .foregroundStyle(CommandColors.text)
                     .textSelection(.enabled)
-                    .padding(Theme.Spacing.m - 2)
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 11)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
+                    .background(CommandColors.block, in: RoundedRectangle(cornerRadius: Theme.Radius.medium, style: .continuous))
+            }
+            if !request.description.isEmpty {
+                Text(request.description).font(.footnote).foregroundStyle(Theme.ink2)
             }
             choiceButtons
                 .disabled(isAnswering)
@@ -44,40 +71,47 @@ struct ApprovalCard: View, Equatable {
         }
         .padding(isCompact ? Theme.Spacing.m : Theme.Spacing.l)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.warningTint, in: RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous))
+        .modifier(CardChrome())
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chat.approval")
     }
 
-    /// A column of full-width buttons; on a phone on its side one row when the titles fit side by side, the column when
-    /// they do not (a large type size).
+    /// Deny and Allow Once as two equal capsules in one row (Allow Once on the trailing side), the other answers behind a
+    /// small "More options" menu under them. Nothing the server offers is dropped.
     @ViewBuilder private var choiceButtons: some View {
-        if isCompact {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: Theme.Spacing.s) { buttons }
-                VStack(spacing: Theme.Spacing.s) { buttons }
+        VStack(spacing: isCompact ? Theme.Spacing.xs : Theme.Spacing.s) {
+            HStack(spacing: Theme.Spacing.s) {
+                ForEach([ApprovalChoice.deny, .once].filter(choices.contains), id: \.self) { choice in
+                    Button { onAnswer(choice) } label: {
+                        Text(Self.title(of: choice)).lineLimit(2).multilineTextAlignment(.center).frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(CapsuleChoiceStyle(primary: choice == .once, compact: isCompact))
+                    .accessibilityIdentifier("approval.\(choice.rawValue)")
+                }
             }
-        } else {
-            VStack(spacing: Theme.Spacing.s) { buttons }
-        }
-    }
-
-    @ViewBuilder private var buttons: some View {
-        ForEach(choices, id: \.self) { choice in
-            Button { onAnswer(choice) } label: {
-                Text(Self.title(of: choice)).lineLimit(isCompact ? 1 : nil).frame(maxWidth: .infinity)
+            let more = [ApprovalChoice.session, .always].filter(choices.contains)
+            if !more.isEmpty {
+                Menu {
+                    ForEach(more, id: \.self) { choice in
+                        Button(Self.title(of: choice)) { onAnswer(choice) }
+                            .accessibilityIdentifier("approval.\(choice.rawValue)")
+                    }
+                } label: {
+                    Label("More options", systemImage: "chevron.down")
+                        .labelStyle(MoreOptionsLabelStyle())
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(Theme.signalInk)
+                        .frame(minHeight: isCompact ? 24 : 32)
+                        .contentShape(.rect)
+                }
+                .accessibilityIdentifier("approval.more")
             }
-            .buttonStyle(.bordered)
-            .buttonBorderShape(.roundedRectangle(radius: Theme.Radius.small + 2))
-            .controlSize(isCompact ? .regular : .large)
-            .tint(choice == .deny ? .red : (choice == .once ? .accentColor : .secondary))
-            .accessibilityIdentifier("approval.\(choice.rawValue)")
         }
     }
 
     nonisolated static func title(of choice: ApprovalChoice) -> String {
         switch choice {
-        case .once: "Allow once"
+        case .once: "Allow Once"
         case .session: "Allow for session"
         case .always: "Always allow"
         case .deny: "Deny"
@@ -89,7 +123,11 @@ struct ApprovalCard: View, Equatable {
 struct ClarifyCard: View, Equatable {
     let request: ClarifyRequest
     let isAnswering: Bool
+    /// "Hermes has a question", or the agent's name for a chat of another agent.
+    var title = Self.defaultTitle
     let onAnswer: ([String: String]?) -> Void
+
+    nonisolated static let defaultTitle = "Hermes has a question"
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.request == rhs.request && lhs.isAnswering == rhs.isAnswering
@@ -106,36 +144,44 @@ struct ClarifyCard: View, Equatable {
 
     var body: some View {
         VStack(alignment: .leading, spacing: isCompact ? Theme.Spacing.s : Theme.Spacing.l) {
-            Label("Hermes has a question", systemImage: "questionmark.bubble.fill")
-                .font(.headline)
-                .foregroundStyle(.tint)
+            Label {
+                Text(title)
+            } icon: {
+                Circle().fill(Theme.needsInput).frame(width: 10, height: 10)
+            }
+            .font(.system(.subheadline, weight: .semibold))
+            .foregroundStyle(Theme.ink)
             ForEach(request.questions) { question in
                 VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-                    Text(question.question).font(.subheadline.weight(.medium))
-                    if question.choices.isEmpty {
+                    Text(question.question).font(.system(.body, weight: .medium))
+                    if !question.choices.isEmpty { choices(of: question) }
+                    // Choices and a field of the reader's own words, together (the server takes a typed answer either way). On a
+                    // phone on its side the field is left out beside choices (no room for it above the keyboard): the composer
+                    // below takes the words ("Or answer in your own words").
+                    if question.choices.isEmpty || !isCompact {
                         TextField("Your answer", text: binding(for: question.id), axis: .vertical)
-                            .textFieldStyle(.roundedBorder)
                             .lineLimit(1...4)
-                    } else {
-                        choices(of: question)
+                            .padding(.horizontal, Theme.Spacing.m)
+                            .frame(minHeight: isCompact ? 40 : 44)
+                            .background(Theme.ground, in: RoundedRectangle(cornerRadius: Theme.Radius.medium, style: .continuous))
+                            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.hairline) }
                     }
                 }
             }
             HStack(spacing: Theme.Spacing.s) {
-                Button("Skip") { onAnswer(nil) }
-                    .buttonStyle(.bordered)
+                Button { onAnswer(nil) } label: { Text("Skip").frame(maxWidth: .infinity) }
+                    .buttonStyle(CapsuleChoiceStyle(primary: false, compact: isCompact))
                     .accessibilityIdentifier("clarify.skip")
-                Button("Submit") { onAnswer(answers) }
-                    .buttonStyle(.borderedProminent)
+                Button { onAnswer(answers) } label: { Text("Submit").frame(maxWidth: .infinity) }
+                    .buttonStyle(CapsuleChoiceStyle(primary: true, compact: isCompact))
                     .disabled(answers.isEmpty)
                     .accessibilityIdentifier("clarify.submit")
             }
-            .controlSize(isCompact ? .regular : .large)
             .disabled(isAnswering)
         }
         .padding(isCompact ? Theme.Spacing.m : Theme.Spacing.l)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous))
+        .modifier(CardChrome())
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chat.clarify")
     }
@@ -160,26 +206,30 @@ struct ClarifyCard: View, Equatable {
     }
 
     private func binding(for id: String) -> Binding<String> {
-        Binding(get: { typed[id, default: ""] }, set: { typed[id] = $0 })
+        Binding(get: { typed[id, default: ""] }, set: {
+            typed[id] = $0
+            if !$0.isEmpty { selected[id] = [] }
+        })
     }
 
     private func choiceButton(_ question: ClarifyQuestion, _ choice: String) -> some View {
         let isSelected = selected[question.id, default: []].contains(choice)
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         return Button {
             toggle(choice, in: question)
         } label: {
-            HStack {
+            HStack(spacing: Theme.Spacing.m) {
                 Image(systemName: Self.symbol(selected: isSelected, multi: question.multiSelect))
-                    .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
-                Text(choice).foregroundStyle(.primary)
+                    .foregroundStyle(isSelected ? Theme.ink : Theme.ink3)
+                Text(choice).font(.subheadline).foregroundStyle(Theme.ink).multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, Theme.Spacing.m - 2)
-            .padding(.vertical, isCompact ? Theme.Spacing.s : Theme.Spacing.m - 2)
-            .background(
-                .quaternary.opacity(isSelected ? 0.9 : 0.5),
-                in: RoundedRectangle(cornerRadius: Theme.Radius.small + 2, style: .continuous)
-            )
+            .padding(.horizontal, Theme.Spacing.m)
+            .padding(.vertical, isCompact ? Theme.Spacing.s : 10)
+            .frame(minHeight: isCompact ? 40 : 48)
+            .background(isSelected ? Theme.fill : Color.clear, in: shape)
+            .overlay(shape.strokeBorder(isSelected ? Theme.ink : Theme.hairline, lineWidth: 1))
+            .contentShape(shape)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -195,6 +245,7 @@ struct ClarifyCard: View, Equatable {
     }
 
     private func toggle(_ choice: String, in question: ClarifyQuestion) {
+        typed[question.id] = ""
         if question.multiSelect {
             if !selected[question.id, default: []].insert(choice).inserted { selected[question.id]?.remove(choice) }
         } else {
@@ -206,14 +257,73 @@ struct ClarifyCard: View, Equatable {
     private var answers: [String: String] {
         var result: [String: String] = [:]
         for question in request.questions {
-            if question.choices.isEmpty {
-                let text = typed[question.id, default: ""].trimmingCharacters(in: .whitespacesAndNewlines)
-                if !text.isEmpty { result[question.id] = text }
-            } else {
-                let picked = question.choices.filter { selected[question.id, default: []].contains($0) }
-                if !picked.isEmpty { result[question.id] = picked.joined(separator: ", ") }
+            let text = typed[question.id, default: ""].trimmingCharacters(in: .whitespacesAndNewlines)
+            let picked = question.choices.filter { selected[question.id, default: []].contains($0) }
+            if !text.isEmpty {
+                result[question.id] = text
+            } else if !picked.isEmpty {
+                result[question.id] = picked.joined(separator: ", ")
             }
         }
         return result
+    }
+}
+
+/// The card chrome of the approval and clarify cards: surface, hairline border, 20 pt radius, soft shadow.
+private struct CardChrome: ViewModifier {
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        content
+            .background(Theme.surface, in: shape)
+            .overlay(shape.strokeBorder(Theme.hairline, lineWidth: 1))
+            .shadow(color: .black.opacity(0.07), radius: 16, y: 6)
+    }
+}
+
+/// Capsule answer button, at least 44 pt tall: the primary one is the amber signal with a dark label, the rest are quiet fills.
+private struct CapsuleChoiceStyle: ButtonStyle {
+    let primary: Bool
+    let compact: Bool
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.body.weight(.semibold))
+            .padding(.horizontal, Theme.Spacing.l)
+            .frame(minHeight: 44)
+            .background(primary ? Theme.signal : Theme.fill, in: Capsule())
+            .modifier(LabelColor(primary: primary))
+            .opacity(configuration.isPressed ? 0.7 : (isEnabled ? 1 : 0.4))
+            .contentShape(Capsule())
+    }
+}
+
+private struct LabelColor: ViewModifier {
+    let primary: Bool
+    func body(content: Content) -> some View {
+        if primary { content.onAccentLabel() } else { content.foregroundStyle(Theme.ink) }
+    }
+}
+
+/// The dark mono block behind a command (Theme has no token for it): #111113 / #1C1C1F with #F2F2F3 text.
+private enum CommandColors {
+    static let text = Color(red: 0xF2 / 255, green: 0xF2 / 255, blue: 0xF3 / 255)
+    static var block: Color { Color(uiColor: blockUI) }
+    nonisolated private static var blockUI: UIColor {
+        UIColor { traits in
+            traits.userInterfaceStyle == .dark
+                ? UIColor(red: 0x1C / 255, green: 0x1C / 255, blue: 0x1F / 255, alpha: 1)
+                : UIColor(red: 0x11 / 255, green: 0x11 / 255, blue: 0x13 / 255, alpha: 1)
+        }
+    }
+}
+
+/// "More options ⌄": the text first, the chevron after it.
+private struct MoreOptionsLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 4) {
+            configuration.title
+            configuration.icon.font(.caption2.weight(.semibold))
+        }
     }
 }

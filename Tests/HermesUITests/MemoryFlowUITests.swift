@@ -57,6 +57,7 @@ class MemoryFlowUITests: LiveUITestCase {
 
     private func openMemory() {
         app.selectTab("settings")
+        if app.element("settings.agents").waitForExistence(timeout: 10) { app.element("settings.agents").tap() }
         let row = app.element("agent.row.default")
         XCTAssertTrue(row.waitForExistence(timeout: 15), "Hermes is missing from Settings")
         row.tap()

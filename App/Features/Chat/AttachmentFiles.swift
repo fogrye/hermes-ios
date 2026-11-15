@@ -60,7 +60,7 @@ struct FileAttachmentChip: View {
                     Text(attachment.name)
                         .font(.subheadline.weight(.medium))
                         .lineLimit(1)
-                        .truncationMode(.middle)
+                        .fadeMiddleTruncation()
                     Text("\(kind.label) · Tap to preview")
                         .font(.caption)
                         .foregroundStyle(.secondary)

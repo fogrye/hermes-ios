@@ -52,6 +52,37 @@ final class CronEditorModel {
         case .create: values = CronEditorValues()
         case let .edit(job): values = CronEditorValues(job: job)
         }
+        // The editor offers Daily / Weekdays / Weekly / Custom: any other preset is edited as its expression.
+        if ![.daily, .weekdays, .weekly, .custom].contains(values.schedule.frequency) {
+            values.schedule = CronScheduleDraft(frequency: .custom, custom: values.schedule.expression)
+        }
+    }
+
+    /// The agent the job belongs to (the default one for a job of no agent).
+    var selectedAgent: BotProfile? {
+        agents.first { $0.name == values.profile } ?? agents.first(where: \.isDefault)
+    }
+
+    /// "Mon 08:30": the next time a Daily / Weekdays / Weekly schedule runs; `nil` for an expression this does not read.
+    func nextRunText(now: Date = Date(), calendar: Calendar = .current) -> String? {
+        let schedule = values.schedule
+        let days: Set<Int>
+        switch schedule.frequency {
+        case .daily: days = Set(1...7)
+        case .weekdays: days = Set(2...6)
+        case .weekly: days = [2]
+        default: return nil
+        }
+        let start = calendar.startOfDay(for: now)
+        for offset in 0...8 {
+            guard let day = calendar.date(byAdding: .day, value: offset, to: start),
+                  let run = calendar.date(bySettingHour: schedule.hour, minute: schedule.minute, second: 0, of: day),
+                  run > now, days.contains(calendar.component(.weekday, from: run))
+            else { continue }
+            let name = calendar.shortWeekdaySymbols[calendar.component(.weekday, from: run) - 1]
+            return "\(name) " + String(format: "%02d:%02d", schedule.hour, schedule.minute)
+        }
+        return nil
     }
 
     // MARK: Derived
@@ -78,7 +109,7 @@ final class CronEditorModel {
     }
 
     var modelTitle: String {
-        values.model.map { ModelDisplayName.displayName($0.model) } ?? "Default (global model)"
+        values.model.map { ModelDisplayName.displayName($0.model) } ?? "Server default"
     }
 
     /// The schedule in words, once it has a plain reading.

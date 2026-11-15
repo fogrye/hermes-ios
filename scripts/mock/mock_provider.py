@@ -49,6 +49,8 @@ Second paragraph follows here with another bunch of words so that the reply is c
 
 Final paragraph. 1. One 2. Two 3. Three.
 """
+REASONING = ["The user wants the command run. ", "I should check what it prints first, ", "so I will call the terminal ",
+             "tool with a plain echo, then report the output back to them."]
 HUGE = "\n\n".join("Paragraph %d: " % i + "the quick brown fox jumps over the lazy dog. " * 6 for i in range(1, 40))
 DIFF = """Here is the change.
 
@@ -144,6 +146,7 @@ def write_fixtures():
     frames = [[(1 if (x // 8 + y // 8 + shift) % 2 == 0 else 2) for y in range(48) for x in range(48)] for shift in range(4)]
     put("anim.gif", _gif(frames))
     put("doc.pdf", _pdf(["Landscape audit document", "Page one of one.", "The quick brown fox jumps over the lazy dog."]))
+    put("approval-marker.txt", "marker\n")
     put("code.py", "def rotate(phone):\n    return phone.landscape\n\n\nclass Phone:\n    landscape = True\n")
 
 
@@ -152,10 +155,28 @@ def write_fixtures():
 def scenario(u):
     """keyword -> (tool steps, final text); a step is (tool name, arguments)."""
     n = next(COUNTER)
+    if "hold" in u:   # a turn that never ends on its own (one chunk, then silence until the app stops it)
+        return [], LONG
+    if "endfence" in u:   # the reply ends in a fenced code block (no prose after it)
+        return [], "Here is the helper you asked about, with a short intro that streams slowly so the cursor shows on the prose before the block arrives.\n\n```python\ndef rotate(phone):\n    return phone.landscape\n\n\nclass Phone:\n    landscape = True\n```"
+    if "endtable" in u:   # the reply ends in a table
+        return [], "Here is the comparison, introduced in prose first so the cursor has a paragraph to follow.\n\n| Name | Value |\n| --- | --- |\n| alpha | 1 |\n| beta | 2 |\n| gamma | 3 |"
     if "clarify" in u and "typed" in u:   # an open-ended question (no choices): the card has a text field
         return [("clarify", {"questions": [{"question": "What should the landscape page be called?"}]})], "Thanks, noted."
     if "clarify" in u:
         return [("clarify", {"questions": [{"question": "Which colour should the landscape be?", "choices": ["Red", "Green", "Blue"]}]})], "Thanks, noted."
+    if "thinkcard" in u:   # reasoning_content deltas, then one tool call: the app joins both rows into one card
+        return [("terminal", {"command": "echo reasoned-then-ran"})], "Done, I thought first and then ran it."
+    if "failtool" in u:   # a terminal call that exits 1: the tool row is the failed one
+        return [("terminal", {"command": "ls /nonexistent-audit-dir"})], "The listing failed."
+    if "canvas" in u:   # a fenced html block: the artifacts list classes it as a canvas
+        return [], "Here is a canvas.\n\n```html\n" + PAGE + "\n```"
+    if "toolapprove" in u:   # a plugin asks for approval of read_file (a tool-named card, no command)
+        return [("read_file", {"path": S + "/approval-marker.txt"})], "Done, the file was read."
+    if "approve" in u and "docker" in u and "long" in u:   # a command far wider than the Lock Screen card (it must fade, not "…")
+        return [("terminal", {"command": "docker run --rm --network host -v /srv/data:/data -e MODE=production registry.example.com/hermes/worker:latest --verbose"})], "Done."
+    if "approve" in u and "docker" in u:   # a flagged command the Lock Screen may answer (container lifecycle)
+        return [("terminal", {"command": "docker restart web"})], "Done."
     if "approve" in u:
         return [("terminal", {"command": "rm -rf %s/never" % S})], "Done."
     if "again" in u and "page" in u:   # writes over a file that already exists: write_file refuses it
@@ -223,11 +244,14 @@ class Handler(BaseHTTPRequestHandler):
         print("request: tools_done=%d stream=%s user=%r roles=%s last=%r" % (
             tools_done, bool(req.get("stream")), u[:90], [m.get("role") for m in req.get("messages", [])],
             json.dumps(req.get("messages", [])[-1])[:300] if req.get("messages") else ""), flush=True)
+        if "boom" in u and tools_done == 0:   # the provider fails: the turn stops with an error card
+            self._json({"error": {"message": "The provider timed out after 120 s.", "type": "invalid_request_error"}}, 400)
+            return
         steps, final = scenario(u) if tools_done == 0 else (None, None)
         if steps is not None:
             self.server.last = (steps, final)
         steps, final = self.server.last
-        delay = 0.6 if "slow" in u else 0.05
+        delay = 900 if "hold" in u else 0.6 if "slow" in u else 0.05
         step = steps[tools_done] if tools_done < len(steps) else None
         text = "" if step else final
         if not req.get("stream"):
@@ -246,6 +270,10 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.flush()
 
         send({"role": "assistant", "content": ""})
+        if "thinkcard" in u and tools_done == 0:   # a thinking model's stream: `reasoning_content` before the call
+            for piece in REASONING:
+                send({"reasoning_content": piece})
+                time.sleep(0.15)
         if step:
             send({"tool_calls": [{"index": 0, "id": "call_%d" % tools_done, "type": "function",
                                   "function": {"name": step[0], "arguments": json.dumps(step[1])}}]})

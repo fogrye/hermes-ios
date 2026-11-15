@@ -56,6 +56,7 @@ struct ArtifactDetailView: View {
                 ContentUnavailableView("Artifact Not Found", systemImage: "square.stack.3d.up.slash")
             }
         }
+        .background(Theme.ground)
         .navigationBarTitleDisplayMode(.inline)
         .navigationTitle(artifact?.title ?? "")
         .toolbar {
@@ -152,7 +153,7 @@ struct ArtifactDetailView: View {
             if let note {
                 Label(note, systemImage: "exclamationmark.triangle")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.ink2)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(Theme.Spacing.m)
                     .background(Theme.warningTint)
@@ -241,14 +242,14 @@ private struct ArtifactHeader: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
             Text(artifact.detailLine(turn: nil, state: state))
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+                .font(Font.meta(.footnote))
+                .foregroundStyle(Theme.ink3)
                 .lineLimit(1)
                 .fadeTruncation()
             second
-                .font(.caption)
+                .font(Font.meta(.caption))
                 .lineLimit(1)
-                .truncationMode(.middle)
+                .fadeMiddleTruncation()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Theme.Spacing.l)
@@ -262,9 +263,9 @@ private struct ArtifactHeader: View {
             Label(note, systemImage: "exclamationmark.triangle")
                 .foregroundStyle(.orange)
         } else if let path = artifact.path ?? artifact.url {
-            Text(path).foregroundStyle(.tertiary)
+            Text(path).foregroundStyle(Theme.ink3)
         } else if let title = turns[artifact.first.turn]?.title, !title.isEmpty {
-            Text("For “\(title)”").foregroundStyle(.tertiary)
+            Text("For “\(title)”").foregroundStyle(Theme.ink3)
         } else {
             Text(" ")
         }
@@ -289,8 +290,8 @@ private struct ArtifactChangesView: View {
                             Spacer()
                             if let diff = event.diff {
                                 Text("+\(diff.added) −\(diff.removed)")
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(.secondary)
+                                    .font(Font.meta(.caption))
+                                    .foregroundStyle(Theme.ink3)
                             }
                         }
                         CodeBlockView(code: event.diff?.text ?? "", language: "diff", style: .message)
@@ -489,10 +490,10 @@ private struct ArtifactFileCard: View {
                     .font(.headline)
                     .multilineTextAlignment(.center)
                     .lineLimit(3)
-                    .truncationMode(.middle)
+                    .fadeMiddleTruncation()
                 Text(entry.detailText)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(Font.meta(.subheadline))
+                    .foregroundStyle(Theme.ink3)
             }
             VStack(spacing: Theme.Spacing.s) {
                 Button { Task { await operations.share(artifact, state: state) } } label: {

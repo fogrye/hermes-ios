@@ -5,6 +5,10 @@ struct AgentRoute: Hashable {
     let name: String
 }
 
+/// Navigation value of Settings → Agents. A value, not a destination closure: a value link inside a screen that a closure
+/// link pushed did not push (the agent row's tap was swallowed), so the whole stack navigates by value.
+struct AgentsListRoute: Hashable {}
+
 /// Why the New Agent sheet is open: a fresh agent, or a copy of `cloneFrom`.
 struct NewAgentSeed: Identifiable {
     let id = UUID()
@@ -34,8 +38,9 @@ extension View {
     /// Registers `AgentRoute` navigation for the enclosing stack.
     func agentDestinations(session: AppSession) -> some View {
         navigationDestination(for: AgentRoute.self) { route in
-            AgentPageView(model: session.agentPage(named: route.name))
+            AgentPageView(model: session.agentPage(named: route.name), memory: session.memoryModel(for: route.name))
         }
+        .navigationDestination(for: AgentsListRoute.self) { _ in AgentsListView(bots: session.bots) }
         .memoryDestinations(session: session)
     }
 }

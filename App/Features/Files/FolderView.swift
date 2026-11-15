@@ -34,10 +34,7 @@ struct FolderView: View {
             .navigationBarTitleDisplayMode(.inline)
             .safeAreaInset(edge: .top, spacing: 0) { pathBar }
             .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
-            .searchable(
-                text: $model.query, placement: isCompact ? .toolbar : .navigationBarDrawer(displayMode: .always),
-                prompt: "Filter this folder"
-            )
+            .searchable(text: $model.query, placement: .toolbar, prompt: "Filter this folder")
             .searchToolbarBehavior(isCompact ? .minimize : .automatic)
             .toolbar { toolbar }
             .task { await model.revalidate() }
@@ -90,16 +87,17 @@ struct FolderView: View {
                     }
                     .listRowInsets(rowInsets)
                     .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
                 }
             } else if visible.isEmpty {
                 Section { emptyState.listRowBackground(Color.clear).listRowSeparator(.hidden) }
             } else {
                 ForEach(visible) { entry in row(entry) }
-                footer(count: visible.count)
-                    .listRowSeparator(.hidden)
             }
         }
         .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(Theme.ground)
     }
 
     private func row(_ entry: FileEntry) -> some View {
@@ -111,18 +109,11 @@ struct FolderView: View {
         .accessibilityIdentifier(entry.isDirectory ? "files.row.folder" : "files.row.file")
         .accessibilityLabel(entry.name)
         .listRowInsets(rowInsets)
+        .listRowBackground(Color.clear)
     }
 
     /// A phone on its side: rows hug their two lines, so a screen of them is six or seven, not four.
-    private var rowInsets: EdgeInsets? { isCompact ? FileRowView.compactInsets : nil }
-
-    private func footer(count: Int) -> some View {
-        Text(count == 1 ? "1 item" : "\(count) items")
-            .font(.footnote)
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity)
-            .accessibilityIdentifier("files.count")
-    }
+    private var rowInsets: EdgeInsets { isCompact ? FileRowView.compactInsets : FileRowView.insets }
 
     @ViewBuilder private var emptyState: some View {
         if model.isFiltering {
@@ -136,11 +127,12 @@ struct FolderView: View {
                 Button("Show Hidden Items") { store?.preferences.showsHidden = true }
             }
         } else {
-            ContentUnavailableView {
-                Label("Empty Folder", systemImage: "folder")
-            } description: {
-                Text("Nothing here yet. Use + to upload files or make a folder.")
-            }
+            EmptyStateView(
+                symbol: "folder", title: "Empty folder",
+                message: "Nothing here yet. Upload files or make a folder.",
+                primary: .init(title: "Upload", identifier: "files.empty.upload") { showsFileImporter = true },
+                secondary: .init(title: "New Folder…", identifier: "files.empty.folder") { model.beginNewFolder() }
+            )
             .accessibilityIdentifier("files.empty")
         }
     }
@@ -174,20 +166,23 @@ struct FolderView: View {
     @ViewBuilder private var bottomBar: some View {
         VStack(spacing: 0) {
             uploadBar
-            if session?.picksMention == true {
-                Button {
-                    session?.mention(folder: model.path)
-                } label: {
-                    Label("Mention This Folder", systemImage: "at")
-                        .font(.body.weight(.semibold))
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.glass)
-                .padding(.horizontal, Theme.Spacing.l)
-                .padding(.vertical, Theme.Spacing.s)
-                .accessibilityIdentifier("files.mention.folder")
-            }
         }
+    }
+
+    /// The folder's name over "N items" in mono (a placeholder line of the same height until the folder is listed).
+    private var titleView: some View {
+        VStack(spacing: 1) {
+            Text(model.title)
+                .font(.system(.body, weight: .semibold))
+                .lineLimit(1)
+                .fadeMiddleTruncation()
+            let count = model.visibleEntries.count
+            Text(model.hasLoaded ? (count == 1 ? "1 item" : "\(count) items") : " ")
+                .font(.system(.caption2, design: .monospaced))
+                .foregroundStyle(Theme.ink3)
+                .accessibilityIdentifier("files.count")
+        }
+        .accessibilityElement(children: .combine)
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
@@ -201,8 +196,13 @@ struct FolderView: View {
             ToolbarItem(placement: .principal) {
                 PathBar(path: model.path, top: store.policy.topFolder, isInline: true) { session?.navigator.go(to: $0) }
             }
+        } else {
+            ToolbarItem(placement: .principal) { titleView }
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
+            if let store {
+                SortMenu(preferences: store.preferences)
+            }
             Menu {
                 Button("New Folder…", systemImage: "folder.badge.plus") { model.beginNewFolder() }
                     .accessibilityIdentifier("files.new.folder")
@@ -220,8 +220,20 @@ struct FolderView: View {
             }
             .accessibilityLabel("Add")
             .accessibilityIdentifier("files.add")
-            if let store {
-                SortMenu(preferences: store.preferences)
+        }
+        if !isCompact {
+            DefaultToolbarItem(kind: .search, placement: .bottomBar)
+        }
+        if session?.canMention == true {
+            ToolbarSpacer(.fixed, placement: .bottomBar)
+            ToolbarItem(placement: .bottomBar) {
+                Button {
+                    session?.mention(folder: model.path)
+                } label: {
+                    Image(systemName: "at")
+                }
+                .accessibilityLabel("Mention this folder in chat")
+                .accessibilityIdentifier("files.mention.folder")
             }
         }
         if isCompact {
@@ -276,7 +288,7 @@ private struct SortMenu: View {
             }
             .accessibilityIdentifier("files.hidden")
         } label: {
-            Image(systemName: "arrow.up.arrow.down")
+            Image(systemName: "line.3.horizontal.decrease")
         }
         .accessibilityLabel("Sort and filter")
         .accessibilityIdentifier("files.sort")

@@ -26,6 +26,12 @@ struct BotsView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// The faces of a group chat row (`RoomRowView`) at the current text size.
     @ScaledMetric(relativeTo: .body) private var roomFaceSize: CGFloat = 26
+    @ScaledMetric(relativeTo: .body) private var botAvatarScale: CGFloat = 1
+
+    /// Where a bot row's divider starts: after its 44 pt avatar and the gap.
+    private var botTextInset: CGFloat {
+        dynamicTypeSize.isAccessibilitySize ? 0 : RowAvatar.size(base: 44, scale: botAvatarScale) + Theme.Spacing.m
+    }
 
     /// Where a group chat row's text starts, for its divider: after the faces slot.
     private var roomTextInset: CGFloat {
@@ -47,6 +53,7 @@ struct BotsView: View {
 
     var body: some View {
         content
+            .background(Theme.ground)
             .animation(.easeOut(duration: 0.2), value: stateKey)
             .connectionStatusTitle("Bots")
             .navigationBarTitleDisplayMode(.large)
@@ -64,20 +71,24 @@ struct BotsView: View {
             .overlay(alignment: .bottom) { undoBanner }
             .animation(.snappy, value: model.deletedSection)
             .toolbar {
-                ToolbarItem(placement: .primaryAction) {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    if rooms?.capabilitiesAvailable == true {
+                        Button { newRoom() } label: { Image(systemName: "person.2.badge.plus") }
+                            .accessibilityLabel("New Group Chat")
+                            .accessibilityIdentifier("bots.new.room")
+                    }
+                    // Tap: a new agent. Long press: the rest (a section).
                     Menu {
                         Button { newAgent() } label: { Label("New Agent", systemImage: "person.badge.plus") }
                             .accessibilityIdentifier("bots.new.agent")
                         Button { present(.create(filing: nil)) } label: { Label("New Section", systemImage: "folder.badge.plus") }
                             .accessibilityIdentifier("bots.new.section")
-                        if rooms?.capabilitiesAvailable == true {
-                            Button { newRoom() } label: { Label("New Group Chat", systemImage: "person.3") }
-                                .accessibilityIdentifier("bots.new.room")
-                        }
                     } label: {
                         Image(systemName: "plus")
+                    } primaryAction: {
+                        newAgent()
                     }
-                    .accessibilityLabel("New")
+                    .accessibilityLabel("New Agent")
                     .accessibilityIdentifier("bots.new")
                 }
             }
@@ -136,27 +147,38 @@ struct BotsView: View {
         let blocks = loading ? model.placeholderBlocks(source) : model.blocks
         let hidden = loading ? BotsViewModel.hidden(source) : model.hiddenBots
         let sectioned = !model.sections.sections.isEmpty
-        let first = loading ? blocks.lazy.flatMap(\.bots).first?.id : nil
+        // The pinned agents leave their sections for the grid at the top.
+        let pinned = BotSections.sorted(blocks.flatMap(\.bots).filter { $0.meta?.pinned ?? false })
+        let unpinned = blocks.map { BotSectionBlock(section: $0.section, bots: $0.bots.filter { !($0.meta?.pinned ?? false) }) }
+        let first = loading ? (pinned.isEmpty ? unpinned.lazy.flatMap(\.bots).first?.id : nil) : nil
+        // A section whose agents are all pinned is not empty: it shows no "No agents here" hint.
+        let allPinned = Set(blocks.filter { !$0.bots.isEmpty && $0.bots.allSatisfy { $0.meta?.pinned ?? false } }.map(\.id))
         return List {
-            roomsSection
-            ForEach(blocks) { block in
+            pinnedSection(pinned, loading: loading)
+            ForEach(unpinned) { block in
                 if sectioned {
                     if block.section != nil || !block.bots.isEmpty {
                         Section {
                             if !model.sections.isCollapsed(block.id) {
-                                rows(of: block, loading: loading, first: first)
+                                rows(of: block, loading: loading, first: first, allPinned: allPinned.contains(block.id))
                             }
                         } header: {
                             header(of: block)
                         }
                     }
                 } else {
-                    Section { rows(of: block, loading: loading, first: first) }
+                    Section {
+                        rows(of: block, loading: loading, first: first, allPinned: allPinned.contains(block.id))
+                    } header: {
+                        Text("Agents").font(.footnote.weight(.semibold)).foregroundStyle(Theme.ink2).textCase(nil)
+                    }
                 }
             }
+            roomsSection
             hiddenSection(hidden, loading: loading)
         }
         .listStyle(.plain)
+        .scrollContentBackground(.hidden)
         .refreshable { await model.pullToRefresh() }
         .animation(.snappy, value: blocks.flatMap { [$0.id] + $0.bots.map(\.name) })
         .animation(.snappy, value: model.sections.collapsed)
@@ -177,21 +199,55 @@ struct BotsView: View {
                     .rowDivider(isLast: row.id == rooms.rooms.last?.id, leadingInset: roomTextInset)
                 }
             } header: {
-                Text("Group Chats")
+                Text("Group Chats").font(.footnote.weight(.semibold)).foregroundStyle(Theme.ink2).textCase(nil)
             }
         }
     }
 
-    @ViewBuilder private func rows(of block: BotSectionBlock, loading: Bool, first: String?) -> some View {
-        if block.bots.isEmpty, block.section != nil {
+    /// The pinned agents as a grid of 64 pt avatars: as many 80 pt+ columns as fit (four on a phone held upright).
+    @ViewBuilder private func pinnedSection(_ pinned: [BotProfile], loading: Bool) -> some View {
+        if !pinned.isEmpty {
+            Section {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 80), spacing: Theme.Spacing.s)], spacing: Theme.Spacing.m) {
+                    ForEach(pinned) { bot in
+                        if loading {
+                            BotCell(bot: bot, placeholder: true)
+                        } else {
+                            NavigationLink(value: ChatTarget.bot(bot)) {
+                                BotCell(
+                                    bot: bot, avatar: model.avatar(for: bot),
+                                    awaitingInput: bot.canonicalSession.map { awaitingInput?.isAwaiting($0.id) ?? false } ?? false,
+                                    isWorking: isWorking(bot)
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .navigationLinkIndicatorVisibility(.hidden)
+                            .accessibilityIdentifier("bot.row.\(bot.name)")
+                            .contextMenu { menu(for: bot) }
+                        }
+                    }
+                }
+                .padding(.vertical, Theme.Spacing.s)
+                .modifier(PinnedGridPlaceholder(loading: loading))
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 0, leading: Theme.Spacing.m, bottom: 0, trailing: Theme.Spacing.m))
+                .listRowSeparator(.hidden)
+            } header: {
+                Text("Pinned").font(.footnote.weight(.semibold)).foregroundStyle(Theme.ink2).textCase(nil)
+            }
+        }
+    }
+
+    @ViewBuilder private func rows(of block: BotSectionBlock, loading: Bool, first: String?, allPinned: Bool) -> some View {
+        if block.bots.isEmpty, block.section != nil, !allPinned {
             Text("No agents here. Use “Move to Section” on an agent.")
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.ink2)
                 .accessibilityIdentifier("bots.section.empty")
                 .listRowSeparator(.hidden)
         }
         ForEach(block.bots) { bot in
-            row(bot, loading: loading, first: first).rowDivider(isLast: bot.id == block.bots.last?.id)
+            row(bot, loading: loading, first: first).rowDivider(isLast: bot.id == block.bots.last?.id, leadingInset: botTextInset)
         }
     }
 
@@ -222,7 +278,7 @@ struct BotsView: View {
             Button { setPinned(bot, !pinned) } label: {
                 pinned ? Label("Unpin", systemImage: "pin.slash") : Label("Pin", systemImage: "pin")
             }
-            .tint(.orange)
+            .tint(Theme.ink)
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             let hidden = bot.meta?.hidden ?? false
@@ -287,10 +343,13 @@ struct BotsView: View {
                         .rotationEffect(.degrees(collapsed ? 0 : 90))
                     Text(block.section?.name ?? "Unassigned")
                     Text("\(block.bots.count)")
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(Theme.ink3)
                         .monospacedDigit()
                     Spacer(minLength: 0)
                 }
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Theme.ink2)
+                .textCase(nil)
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
@@ -304,6 +363,7 @@ struct BotsView: View {
             if let section = block.section {
                 Menu { sectionMenu(section) } label: {
                     Image(systemName: "ellipsis")
+                        .foregroundStyle(Theme.ink2)
                         .frame(width: 44, height: 32)
                         .contentShape(.rect)
                 }
@@ -332,7 +392,7 @@ struct BotsView: View {
                 if model.showsHidden {
                     ForEach(hidden) { bot in
                         row(bot, loading: loading, first: nil, dimmed: true)
-                            .rowDivider(isLast: bot.id == hidden.last?.id)
+                            .rowDivider(isLast: bot.id == hidden.last?.id, leadingInset: botTextInset)
                     }
                 }
             } header: {
@@ -344,9 +404,12 @@ struct BotsView: View {
                             .font(.caption2.weight(.bold))
                             .rotationEffect(.degrees(model.showsHidden ? 90 : 0))
                         Text("Hidden")
-                        Text("\(hidden.count)").foregroundStyle(.secondary).monospacedDigit()
+                        Text("\(hidden.count)").foregroundStyle(Theme.ink3).monospacedDigit()
                         Spacer(minLength: 0)
                     }
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.ink2)
+                    .textCase(nil)
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
@@ -396,5 +459,18 @@ struct BotsView: View {
         case nil: break
         }
         sectionDialog = nil
+    }
+}
+
+/// The loading grid is redacted and inert, as the rows are; the live grid is left alone.
+private struct PinnedGridPlaceholder: ViewModifier {
+    var loading: Bool
+
+    func body(content: Content) -> some View {
+        if loading {
+            content.placeholderRow(label: "Loading bots", identifier: "bots.skeleton")
+        } else {
+            content
+        }
     }
 }

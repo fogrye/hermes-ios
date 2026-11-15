@@ -38,8 +38,10 @@ struct NewAgentView: View {
                             .foregroundStyle(.red)
                             .accessibilityIdentifier("newAgent.error")
                     }
+                    .graphiteCard()
                 }
             }
+            .graphiteForm()
             .navigationTitle(model.cloneFrom == nil ? "New Agent" : "Duplicate Agent")
             .navigationBarTitleDisplayMode(.inline)
             .scrollDismissesKeyboard(.interactively)
@@ -58,8 +60,13 @@ struct NewAgentView: View {
                     if model.isCreating {
                         ProgressView()
                     } else {
-                        Button("Create") { Task { await create() } }
-                            .disabled(!model.canCreate)
+                        // The ink capsule of the sheet-button rule; its label stays readable while Create is disabled.
+                        Button { Task { await create() } } label: {
+                            Text("Create").font(.body.weight(.semibold)).foregroundStyle(model.canCreate ? Theme.ground : Theme.ink3)
+                        }
+                        .buttonStyle(.glassProminent)
+                        .tint(Theme.ink)
+                        .disabled(!model.canCreate)
                             .accessibilityIdentifier("newAgent.create")
                     }
                 }
@@ -106,7 +113,16 @@ struct NewAgentView: View {
     private var lookSection: some View {
         Section {
             VStack(spacing: Theme.Spacing.m) {
-                preview
+                VStack(spacing: Theme.Spacing.xs) {
+                    preview
+                        .padding(.bottom, Theme.Spacing.xs)
+                    Text(model.title.nonEmpty ?? model.name.nonEmpty ?? "New agent")
+                        .font(.system(.headline, weight: .semibold))
+                        .foregroundStyle(Theme.ink)
+                        .fadeTruncation()
+                        .lineLimit(1)
+                    Text("@" + (model.handle.nonEmpty ?? "handle")).font(Font.meta(.caption)).foregroundStyle(Theme.ink2)
+                }
                 shapePicker
                 swatches
                 TextField("Emoji (optional)", text: $model.emoji)
@@ -131,6 +147,7 @@ struct NewAgentView: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, Theme.Spacing.xs)
         }
+        .graphiteCard()
     }
 
     private var previewName: String { model.title.nonEmpty ?? model.name.nonEmpty ?? "?" }
@@ -138,7 +155,7 @@ struct NewAgentView: View {
     private var preview: some View {
         AvatarView(
             name: previewName, image: previewImage,
-            color: model.colorHex.flatMap(Color.init(css:)), size: 72,
+            color: model.colorHex.flatMap(Color.init(css:)), size: 84,
             shape: model.shape ?? AvatarShape.defaultShape(for: model.name), emoji: model.emoji.nonEmpty, seed: model.name,
             hasPhoto: model.photo != nil
         )
@@ -201,27 +218,34 @@ struct NewAgentView: View {
         .accessibilityIdentifier("newAgent.color.\(hex ?? "auto")")
     }
 
+    /// Handle, Name and "For" in one card, each with its 92 pt label (as the board lays them out).
     private var identitySection: some View {
         Section {
-            TextField("Name (optional)", text: $model.title)
-                .focused($focus, equals: .title)
-                .onChange(of: model.title) { model.titleChanged() }
-                .accessibilityIdentifier("newAgent.title")
             HStack(spacing: 2) {
-                Text("@").foregroundStyle(.secondary)
+                fieldLabel("Handle")
+                Text("@").font(Font.meta(.body)).foregroundStyle(Theme.ink3)
                 TextField("handle", text: $model.handle)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
+                    .font(Font.meta(.body))
                     .focused($focus, equals: .handle)
                     .onChange(of: model.handle) { if focus == .handle { model.handleChanged() } }
                     .accessibilityIdentifier("newAgent.handle")
             }
-            TextField("What is it for?", text: $model.details, axis: .vertical)
-                .lineLimit(1...4)
-                .focused($focus, equals: .details)
-                .accessibilityIdentifier("newAgent.description")
-        } header: {
-            Text("Agent")
+            HStack {
+                fieldLabel("Name")
+                TextField("Optional", text: $model.title)
+                    .focused($focus, equals: .title)
+                    .onChange(of: model.title) { model.titleChanged() }
+                    .accessibilityIdentifier("newAgent.title")
+            }
+            HStack(alignment: .top) {
+                fieldLabel("For")
+                TextField("What is it for?", text: $model.details, axis: .vertical)
+                    .lineLimit(1...4)
+                    .focused($focus, equals: .details)
+                    .accessibilityIdentifier("newAgent.description")
+            }
         } footer: {
             if let message = model.handleMessage {
                 Text(message).foregroundStyle(.red).accessibilityIdentifier("newAgent.handleProblem")
@@ -229,11 +253,16 @@ struct NewAgentView: View {
                 Text("Lowercase letters, digits, - and _.")
             }
         }
+        .graphiteCard()
+    }
+
+    private func fieldLabel(_ text: String) -> some View {
+        Text(text).foregroundStyle(Theme.ink2).frame(width: 92, alignment: .leading)
     }
 
     private var advancedSection: some View {
         Section {
-            DisclosureGroup("Advanced options", isExpanded: $showsAdvanced) {
+            DisclosureGroup(isExpanded: $showsAdvanced) {
                 Picker("Start from", selection: $model.cloneFrom) {
                     Text("Fresh").tag(String?.none)
                     ForEach(model.sources) { bot in
@@ -245,7 +274,7 @@ struct NewAgentView: View {
                 Button { isPickingModel = true } label: {
                     LabeledContent("Model") {
                         Text(model.model.map { ModelDisplayName.displayName($0.model) } ?? "Same as Hermes")
-                            .foregroundStyle(.secondary)
+                            .graphiteMeta(.body)
                     }
                 }
                 .foregroundStyle(.primary)
@@ -255,7 +284,7 @@ struct NewAgentView: View {
                 }
 
                 VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                    Text("Instructions").font(.subheadline).foregroundStyle(.secondary)
+                    Text("Instructions").font(.subheadline).foregroundStyle(Theme.ink2)
                     TextField("How should it behave?", text: $model.instructions, axis: .vertical)
                         .lineLimit(3...8)
                         .focused($focus, equals: .instructions)
@@ -266,8 +295,15 @@ struct NewAgentView: View {
                     .accessibilityIdentifier("newAgent.noSkills")
                 Toggle("Copy API keys", isOn: $model.copyAPIKeys)
                     .accessibilityIdentifier("newAgent.copyKeys")
+            } label: {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Advanced")
+                    Text("start from · model · instructions · skills").font(Font.meta(.caption)).foregroundStyle(Theme.ink3)
+                        .fadeTruncation().lineLimit(1)
+                }
             }
             .accessibilityIdentifier("newAgent.advanced")
         }
+        .graphiteCard()
     }
 }

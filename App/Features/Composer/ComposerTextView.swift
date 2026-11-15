@@ -259,7 +259,7 @@ private enum ComposerHighlightStyle {
 
     static let attributes: [NSAttributedString.Key: Any] = [
         .composerHighlight: true,
-        .foregroundColor: UIColor { $0.userInterfaceStyle == .dark ? darkText : lightText },
+        .foregroundColor: Theme.dynamicUI(light: lightText, dark: darkText),
         .backgroundColor: UIColor.tintColor.withAlphaComponent(0.18),
     ]
 }

@@ -55,15 +55,9 @@ struct CSVGridStyle {
     // MARK: Colors (all opaque: the pinned row and column hide what scrolls under them)
 
     static let bodyBackground = UIColor.systemBackground
-    static let stripeBackground = UIColor { traits in
-        traits.userInterfaceStyle == .dark ? UIColor(white: 0.085, alpha: 1) : UIColor(white: 0.965, alpha: 1)
-    }
-    static let headerBackground = UIColor { traits in
-        traits.userInterfaceStyle == .dark ? UIColor(white: 0.17, alpha: 1) : UIColor(white: 0.925, alpha: 1)
-    }
-    static let highlight = UIColor { traits in
-        traits.userInterfaceStyle == .dark ? UIColor(white: 0.26, alpha: 1) : UIColor(white: 0.85, alpha: 1)
-    }
+    static let stripeBackground = Theme.dynamicUI(light: UIColor(white: 0.965, alpha: 1), dark: UIColor(white: 0.085, alpha: 1))
+    static let headerBackground = Theme.dynamicUI(light: UIColor(white: 0.925, alpha: 1), dark: UIColor(white: 0.17, alpha: 1))
+    static let highlight = Theme.dynamicUI(light: UIColor(white: 0.85, alpha: 1), dark: UIColor(white: 0.26, alpha: 1))
 }
 
 /// Where every column and row of a table goes for one width and type size. Measured from the cells that make a column wide

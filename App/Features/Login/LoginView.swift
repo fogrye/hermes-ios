@@ -46,9 +46,9 @@ struct LoginView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: isCompact ? Theme.Spacing.m : Theme.Spacing.xl) {
+            VStack(spacing: isCompact ? Theme.Spacing.m : 28) {
                 header
-                VStack(spacing: isCompact ? Theme.Spacing.m : Theme.Spacing.l) {
+                VStack(spacing: isCompact ? Theme.Spacing.m : 28) {
                     addressField.modifier(Tracked(landmark: .field(.url), probe: probe))
                     stageContent
                     if let message = model.errorMessage {
@@ -57,8 +57,8 @@ struct LoginView: View {
                 }
             }
             .frame(maxWidth: 520)
-            .padding(.horizontal, Theme.Spacing.xl)
-            .padding(.top, isCompact ? Theme.Spacing.m : Theme.Spacing.xxl)
+            .padding(.horizontal, 20)
+            .padding(.top, isCompact ? Theme.Spacing.m : 44)
             .padding(.bottom, isCompact ? Theme.Spacing.m : Theme.Spacing.xl)
             .frame(maxWidth: .infinity)
         }
@@ -194,14 +194,14 @@ struct LoginView: View {
     // MARK: Pieces
 
     private var background: some View {
-        ZStack(alignment: .top) {
-            Color(.systemGroupedBackground)
-            RadialGradient(
-                colors: [Color.accentColor.opacity(0.22), .clear],
-                center: .top,
-                startRadius: 0,
-                endRadius: 420
-            )
+        ZStack(alignment: .bottom) {
+            Theme.ground
+            if !isCompact {
+                Text("no telemetry · talks only to your server")
+                    .font(Font.meta(.caption)).foregroundStyle(Theme.ink3)
+                    .padding(.bottom, 40)
+                    .accessibilityHidden(true)
+            }
         }
         .ignoresSafeArea()
     }
@@ -211,35 +211,35 @@ struct LoginView: View {
             HStack(spacing: Theme.Spacing.m) {
                 Image(systemName: "bolt.fill")
                     .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(Theme.ink)
                     .frame(width: 44, height: 44)
                     .glassEffect(.regular, in: .rect(cornerRadius: 14))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Hermes")
-                        .font(.system(.title2, design: .rounded, weight: .bold))
-                    Text("Connect to existing Hermes")
+                        .font(.system(.title2, weight: .bold))
+                    Text("Connect to your Hermes dashboard")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.ink2)
                 }
             }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
         } else {
-            VStack(spacing: Theme.Spacing.m) {
+            VStack(spacing: 14) {
                 Image(systemName: "bolt.fill")
                     .font(.system(size: 34, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(Theme.ink)
                     .frame(width: 76, height: 76)
                     .glassEffect(.regular, in: .rect(cornerRadius: 24))
                     .accessibilityHidden(true)
                 Text("Hermes")
-                    .font(.system(.largeTitle, design: .rounded, weight: .bold))
-                Text("Connect to existing Hermes")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(.system(.title, weight: .bold))
+                    .tracking(-0.6)
+                Text("Connect to your Hermes dashboard")
+                    .font(.callout)
+                    .foregroundStyle(Theme.ink2)
             }
-            .padding(.bottom, Theme.Spacing.s)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
         }
@@ -248,8 +248,8 @@ struct LoginView: View {
     private var addressField: some View {
         VStack(alignment: .leading, spacing: isCompact ? Theme.Spacing.xs : Theme.Spacing.s) {
             Text("Gateway URL")
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(.secondary)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Theme.ink2)
                 .padding(.horizontal, Theme.Spacing.xs)
             TextField("https://gateway.example.com/hermes", text: $model.urlText)
                 .keyboardType(.URL)
@@ -259,9 +259,26 @@ struct LoginView: View {
                 .focused($focus, equals: .url)
                 .onSubmit { Task { await model.continueTapped() } }
                 .disabled(model.isBusy)
+                .font(Font.meta(.subheadline))
                 .field()
                 .accessibilityIdentifier("login.url")
+            if let line = gatewayLine {
+                HStack(spacing: 6) {
+                    Circle().fill(Color(red: 0.133, green: 0.627, blue: 0.42)).frame(width: 6, height: 6)
+                    Text(line).font(Font.meta(.caption)).foregroundStyle(Theme.ink2).lineLimit(1)
+                }
+                .padding(.horizontal, Theme.Spacing.xs)
+                .accessibilityElement(children: .combine)
+            }
         }
+    }
+
+    /// "password sign-in · hermes 0.22.3": what the gateway offers, once it has answered.
+    private var gatewayLine: String? {
+        guard case let .methods(discovery) = model.stage else { return nil }
+        let method = discovery.requiresSignIn ? "password sign-in" : "no sign-in needed"
+        guard !discovery.passwordProviders.isEmpty || !discovery.requiresSignIn else { return nil }
+        return discovery.status.version.map { "\(method) · hermes \($0)" } ?? method
     }
 
     @ViewBuilder private var stageContent: some View {
@@ -271,10 +288,9 @@ struct LoginView: View {
                 focus = nil
                 Task { await model.continueTapped() }
             } label: {
-                Text("Continue").frame(maxWidth: .infinity).onAccentLabel()
+                Text("Continue").frame(maxWidth: .infinity)
             }
-            .buttonStyle(.glassProminent)
-            .controlSize(isCompact ? .regular : .large)
+            .buttonStyle(.graphite(.signal, height: isCompact ? 44 : 52))
             .disabled(!model.canContinue)
             .accessibilityIdentifier("login.continue")
             .modifier(Tracked(landmark: .continueButton, probe: probe))
@@ -285,7 +301,7 @@ struct LoginView: View {
                 ProgressView()
                 Text("Detecting gateway authentication...")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.ink2)
                     .shimmering()
             }
             .frame(maxWidth: .infinity)
@@ -311,28 +327,28 @@ struct LoginView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             Text("Sign in to \(discovery.proxyLoginURL?.host ?? "the proxy") first, second factor included. Then Hermes continues with its own sign-in.")
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.ink2)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
             Button {
                 focus = nil
                 Task { await model.signInThroughProxy() }
             } label: {
-                busyLabel("Sign in to proxy", busy: model.activity == .proxy).onAccentLabel()
+                busyLabel("Sign in to proxy", busy: model.activity == .proxy)
             }
-            .buttonStyle(.glassProminent)
-            .controlSize(.large)
+            .buttonStyle(.graphite(.signal, height: 52))
             .disabled(model.isBusy)
             .accessibilityIdentifier("login.proxy")
         }
         .padding(Theme.Spacing.l)
-        .background(Theme.cardBackground, in: .rect(cornerRadius: Theme.Radius.large))
+        .background(Theme.surface, in: .rect(cornerRadius: Theme.Radius.large))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.large).strokeBorder(Theme.hairline))
     }
 
     private var proxySignedInNote: some View {
         Label("Signed in to the sign-in proxy", systemImage: "checkmark.shield")
             .font(.footnote)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Theme.ink2)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityIdentifier("login.proxySignedIn")
     }
@@ -358,47 +374,50 @@ struct LoginView: View {
         VStack(spacing: Theme.Spacing.m) {
             Text("This gateway doesn't require a sign-in.")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.ink2)
             Button {
                 Task { await model.connect() }
             } label: {
-                busyLabel("Connect", busy: model.activity == .connect).onAccentLabel()
+                busyLabel("Connect", busy: model.activity == .connect)
             }
-            .buttonStyle(.glassProminent)
-            .controlSize(.large)
+            .buttonStyle(.graphite(.signal, height: 52))
             .disabled(model.isBusy)
             .accessibilityIdentifier("login.connect")
         }
     }
 
     private func passwordSection(_ provider: AuthProviderInfo) -> some View {
-        VStack(spacing: isCompact ? Theme.Spacing.s : Theme.Spacing.m) {
-            TextField("Username", text: $model.username)
-                .textContentType(.username)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .submitLabel(.next)
-                .focused($focus, equals: .username)
-                .onSubmit { focus = .password }
-                .field()
-                .accessibilityIdentifier("login.username")
-                .modifier(Tracked(landmark: .field(.username), probe: probe))
-            SecureField("Password", text: $model.password)
-                .textContentType(.password)
-                .submitLabel(.go)
-                .focused($focus, equals: .password)
-                .onSubmit { Task { await model.signInWithPassword() } }
-                .field()
-                .accessibilityIdentifier("login.password")
-                .modifier(Tracked(landmark: .field(.password), probe: probe))
+        VStack(spacing: isCompact ? 12 : 28) {
+            VStack(spacing: 0) {
+                TextField("Username", text: $model.username)
+                    .textContentType(.username)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.next)
+                    .focused($focus, equals: .username)
+                    .onSubmit { focus = .password }
+                    .bareField()
+                    .accessibilityIdentifier("login.username")
+                    .modifier(Tracked(landmark: .field(.username), probe: probe))
+                Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.leading, 14)
+                SecureField("Password", text: $model.password)
+                    .textContentType(.password)
+                    .submitLabel(.go)
+                    .focused($focus, equals: .password)
+                    .onSubmit { Task { await model.signInWithPassword() } }
+                    .bareField()
+                    .accessibilityIdentifier("login.password")
+                    .modifier(Tracked(landmark: .field(.password), probe: probe))
+            }
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.hairline, lineWidth: 1))
             Button {
                 focus = nil
                 Task { await model.signInWithPassword() }
             } label: {
-                busyLabel("Sign in", busy: model.activity == .password).onAccentLabel()
+                busyLabel("Sign In", busy: model.activity == .password)
             }
-            .buttonStyle(.glassProminent)
-            .controlSize(isCompact ? .regular : .large)
+            .buttonStyle(.graphite(.signal, height: isCompact ? 44 : 52))
             .disabled(!model.canSignInWithPassword)
             .accessibilityIdentifier("login.signIn")
             .modifier(Tracked(landmark: .signIn, probe: probe))
@@ -408,9 +427,9 @@ struct LoginView: View {
 
     private var orDivider: some View {
         HStack(spacing: Theme.Spacing.m) {
-            Rectangle().fill(.separator).frame(height: 1)
-            Text("or").font(.footnote).foregroundStyle(.secondary)
-            Rectangle().fill(.separator).frame(height: 1)
+            Rectangle().fill(Theme.hairline).frame(height: 1)
+            Text("or").font(.footnote).foregroundStyle(Theme.ink3)
+            Rectangle().fill(Theme.hairline).frame(height: 1)
         }
         .accessibilityHidden(true)
     }
@@ -422,10 +441,12 @@ struct LoginView: View {
                     focus = nil
                     Task { await model.signInWithBrowser(provider: option.provider) }
                 } label: {
-                    busyLabel(option.title, busy: model.activity == .browser(provider: option.provider.name))
+                    busyLabel(
+                        option.provider.name == model.discovery?.passwordProviders.first?.name ? "Continue in Browser" : option.title,
+                        busy: model.activity == .browser(provider: option.provider.name)
+                    )
                 }
-                .buttonStyle(.glass)
-                .controlSize(.large)
+                .buttonStyle(.graphite(.fill, height: 52))
                 .disabled(model.isBusy)
                 .accessibilityIdentifier("login.browser.\(option.provider.name)")
             }
@@ -433,37 +454,44 @@ struct LoginView: View {
     }
 
     private var tokenSection: some View {
-        DisclosureGroup(isExpanded: $model.showsTokenEntry) {
-            VStack(spacing: Theme.Spacing.m) {
-                SecureField("Paste session token", text: $model.sessionToken)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .submitLabel(.go)
-                    .focused($focus, equals: .token)
-                    .onSubmit { Task { await model.signInWithToken() } }
-                    .field()
-                    .accessibilityIdentifier("login.tokenField")
-                    .modifier(Tracked(landmark: .field(.token), probe: probe))
-                Button {
-                    focus = nil
-                    Task { await model.signInWithToken() }
-                } label: {
-                    busyLabel("Sign in with token", busy: model.activity == .token)
-                }
-                .buttonStyle(.glass)
-                .controlSize(.large)
-                .disabled(!model.canSignInWithToken)
-                .accessibilityIdentifier("login.token")
-                .modifier(Tracked(landmark: .tokenSignIn, probe: probe))
+        VStack(spacing: Theme.Spacing.m) {
+            Button {
+                model.showsTokenEntry.toggle()
+            } label: {
+                Text("Use a session token")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Theme.signalInk)
+                    .padding(10)
+                    .contentShape(Rectangle())
             }
-            .padding(.top, Theme.Spacing.m)
-        } label: {
-            Text("Use a session token")
-                .font(.subheadline.weight(.medium))
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(model.showsTokenEntry ? .isSelected : [])
+            .accessibilityIdentifier("login.tokenToggle")
+            if model.showsTokenEntry {
+                VStack(spacing: Theme.Spacing.m) {
+                    SecureField("Paste session token", text: $model.sessionToken)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.go)
+                        .focused($focus, equals: .token)
+                        .onSubmit { Task { await model.signInWithToken() } }
+                        .field()
+                        .accessibilityIdentifier("login.tokenField")
+                        .modifier(Tracked(landmark: .field(.token), probe: probe))
+                    Button {
+                        focus = nil
+                        Task { await model.signInWithToken() }
+                    } label: {
+                        busyLabel("Sign in with token", busy: model.activity == .token)
+                    }
+                    .buttonStyle(.graphite(.fill, height: 52))
+                    .disabled(!model.canSignInWithToken)
+                    .accessibilityIdentifier("login.token")
+                    .modifier(Tracked(landmark: .tokenSignIn, probe: probe))
+                }
+                .transition(.opacity)
+            }
         }
-        .tint(.secondary)
-        .padding(isCompact ? Theme.Spacing.m : Theme.Spacing.l)
-        .background(Theme.cardBackground, in: .rect(cornerRadius: Theme.Radius.large))
     }
 
     private func busyLabel(_ title: String, busy: Bool) -> some View {
@@ -490,18 +518,32 @@ struct LoginView: View {
     }
 }
 
-/// The rounded text-field surface shared by every input on this screen; on a phone on its side its rows are shorter.
+/// The rounded text-field surface shared by the inputs on this screen (50pt tall, 14pt corners); on a phone on its side
+/// its rows are shorter.
 private struct FieldSurface: ViewModifier {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     func body(content: Content) -> some View {
         content
-            .padding(.horizontal, Theme.Spacing.l)
-            .padding(.vertical, verticalSizeClass == .compact ? Theme.Spacing.s + 2 : Theme.Spacing.m + 2)
-            .background(Theme.cardBackground, in: .rect(cornerRadius: Theme.Radius.medium))
+            .padding(.horizontal, 14)
+            .frame(minHeight: verticalSizeClass == .compact ? 42 : 50)
+            .background(Theme.surface, in: .rect(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.hairline, lineWidth: 1))
+    }
+}
+
+/// An input inside a card that draws the surface itself.
+private struct BareField: ViewModifier {
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 14)
+            .frame(minHeight: verticalSizeClass == .compact ? 42 : 50)
     }
 }
 
 private extension View {
     func field() -> some View { modifier(FieldSurface()) }
+    func bareField() -> some View { modifier(BareField()) }
 }

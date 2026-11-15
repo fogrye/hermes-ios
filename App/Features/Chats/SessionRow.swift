@@ -13,6 +13,8 @@ nonisolated struct AgentBadge: Equatable {
     var hasPhoto = false
     /// The agent was never seen: a neutral shape of the class its name gives it, with no initials, stands in.
     var placeholder = false
+    /// Hermes itself, uncustomised: drawn as the Hermes mark.
+    var isHermes = false
 }
 
 extension AgentBadge {
@@ -20,7 +22,9 @@ extension AgentBadge {
     /// when the default agent was never seen, so the avatar does not change look when the list arrives.
     @MainActor static var hermes: AgentBadge {
         let look = AvatarLook(BotProfile(name: "default", isDefault: true))
-        return AgentBadge(name: "Hermes", image: nil, color: look.color, shape: look.shape, emoji: look.emoji, seed: look.seed)
+        return AgentBadge(
+            name: "Hermes", image: nil, color: look.color, shape: look.shape, emoji: look.emoji, seed: look.seed, isHermes: look.isHermes
+        )
     }
 
     /// An agent that was never seen: no color, no initials, the shape Desktop would draw for its name.
@@ -32,7 +36,7 @@ extension AgentBadge {
         let look = AvatarLook(snapshot)
         self.init(
             name: snapshot.title, image: image, color: look.color, shape: look.shape, emoji: look.emoji, seed: look.seed,
-            hasPhoto: look.hasPhoto
+            hasPhoto: look.hasPhoto, isHermes: look.isHermes
         )
     }
 }
@@ -86,12 +90,17 @@ struct SessionRow: View, Equatable {
     /// Keeps the row's line counts while it is on screen, so a preview that arrives late changes text, not height. Without
     /// one (previews) the row is laid out for what it holds. Not part of equality (a reference).
     var shapes: RowShapes<SessionKey, SessionRowShape>?
+    /// The text of an active search: its matches in the title and the preview are marked.
+    var query: String?
+    /// The avatar's diameter at the default text size: 46 in the lists, 28 under a project header (the board's grouped rows).
+    var avatarBase: CGFloat = RowAvatar.defaultSize
     var formatter = RelativeTimeFormatter()
 
     /// Equal when what is drawn is equal: the session, its agent badge, its last message and its age text (`now` itself
     /// changes every tick).
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.session == rhs.session && lhs.agent == rhs.agent && lhs.age == rhs.age && lhs.awaitingInput == rhs.awaitingInput
+        lhs.session == rhs.session && lhs.agent == rhs.agent && lhs.age == rhs.age && lhs.query == rhs.query
+            && lhs.avatarBase == rhs.avatarBase && lhs.awaitingInput == rhs.awaitingInput
             && lhs.isWorking == rhs.isWorking
             && lhs.forkParentTitle == rhs.forkParentTitle && lhs.last == rhs.last && lhs.workspace == rhs.workspace
     }
@@ -197,7 +206,7 @@ struct SessionRow: View, Equatable {
     /// The width the second line has: the row beside the avatar, less the marks on its trailing edge.
     private var subtitleWidth: CGFloat {
         if isLargeText { return RowText.rowWidth }
-        let avatar = RowAvatar.size(base: RowAvatar.defaultSize, scale: avatarScale) + Theme.Spacing.m
+        let avatar = RowAvatar.size(base: avatarBase, scale: avatarScale) + Theme.Spacing.m
         var marksWidth: CGFloat = 0
         if hasMarks {
             marksWidth = Theme.Spacing.s + (session.pinned ? 12 : 0) + (session.unread ? markSize : 0)
@@ -207,22 +216,22 @@ struct SessionRow: View, Equatable {
     }
 
     private var avatar: some View {
-        RowAvatar(badge: agent, status: status, identifier: session.profile == nil ? "" : "chat.row.agent")
+        RowAvatar(badge: agent, status: status, baseSize: avatarBase, identifier: session.profile == nil ? "" : "chat.row.agent")
     }
 
     private var title: some View {
-        Text(ChatPreview.friendly(session.displayTitle))
-            .font(.body.weight(session.unread ? .bold : .semibold))
-            .foregroundStyle(session.title == nil ? .secondary : .primary)
+        Text(Self.highlighted(ChatPreview.friendly(session.displayTitle), query: query))
+            .font(.callout.weight(session.unread ? .bold : .semibold))
+            .tracking(-0.2)
+            .foregroundStyle(session.title == nil ? Theme.ink2 : Theme.ink)
             .fadeTruncation()
     }
 
     @ViewBuilder private var ageLine: some View {
         if let age {
             Text(age)
-                .font(.subheadline)
-                .foregroundStyle(session.unread ? .primary : .secondary)
-                .monospacedDigit()
+                .font(Font.meta(.caption))
+                .foregroundStyle(session.unread ? Theme.ink : Theme.ink3)
                 .lineLimit(1)
         }
     }
@@ -238,14 +247,14 @@ struct SessionRow: View, Equatable {
         if awaitingInput {
             Text("Waiting for your answer")
                 .font(.subheadline.weight(.medium))
-                .foregroundStyle(.primary)
+                .foregroundStyle(Theme.ink)
                 .fadeTruncation()
                 .lineLimit(lines, reservesSpace: true)
         } else {
             ZStack(alignment: .topLeading) {
                 previewText(preview)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.ink2)
                     .fadeTruncation()
                     .lineLimit(lines, reservesSpace: true)
                     .opacity(live == nil ? 1 : 0)
@@ -264,14 +273,38 @@ struct SessionRow: View, Equatable {
 
     private func previewText(_ preview: RowPreview?) -> Text {
         let mark = Text(Image(systemName: "arrow.triangle.branch")).font(.caption.weight(.semibold))
-        let who = Text(verbatim: "You: ").foregroundStyle(.primary)
-        let body = preview?.text ?? (isFork ? forkText : "")
+        let who = Text(verbatim: "You: ").foregroundStyle(Theme.ink)
+        let body = Text(Self.highlighted(preview?.text ?? (isFork ? forkText : ""), query: query))
         switch (isFork, preview?.fromUser == true) {
         case (true, true): return Text("\(mark) \(who)\(body)")
         case (true, false): return Text("\(mark) \(body)")
         case (false, true): return Text("\(who)\(body)")
-        case (false, false): return Text(verbatim: body)
+        case (false, false): return body
         }
+    }
+
+    /// `text` with the matches of `query` marked: a soft amber tint behind them, in dark ink (light) or pale amber (dark).
+    static func highlighted(_ text: String, query: String?) -> AttributedString {
+        var result = AttributedString(text)
+        guard let query else { return result }
+        for range in ChatListViewModel.highlightRanges(in: text, query: query) {
+            guard let marked = Range(range, in: result) else { continue }
+            result[marked].backgroundColor = Self.markFill
+            result[marked].foregroundColor = Self.markText
+        }
+        return result
+    }
+
+    private static var markFill: Color {
+        Theme.dynamic(
+            light: UIColor(red: 1, green: 0.945, blue: 0.78, alpha: 1), dark: UIColor(red: 1, green: 0.75, blue: 0.12, alpha: 0.25)
+        )
+    }
+
+    private static var markText: Color {
+        Theme.dynamic(
+            light: UIColor(red: 0.361, green: 0.235, blue: 0, alpha: 1), dark: UIColor(red: 1, green: 0.878, blue: 0.604, alpha: 1)
+        )
     }
 
     private var forkText: String {
@@ -285,7 +318,7 @@ struct SessionRow: View, Equatable {
             Image(systemName: ProjectAppearance.symbol(glyph: info.icon, isAuto: info.isAuto, isNoProject: false, isGit: info.isGit))
                 .foregroundStyle(ProjectAppearance.color(info.color))
             Text(Self.workspaceText(info))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.ink2)
                 .fadeTruncation()
                 .lineLimit(1)
         }
@@ -309,7 +342,7 @@ struct SessionRow: View, Equatable {
                 if session.pinned {
                     Image(systemName: "pin.fill")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.ink2)
                         .rotationEffect(.degrees(35))
                 }
                 if session.unread {

@@ -10,6 +10,7 @@ final class AgentPageUITests: LiveUITestCase {
         app.selectTab("settings")
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
 
+        if app.element("settings.agents").waitForExistence(timeout: 10) { app.element("settings.agents").tap() }
         let row = app.element("agent.row.default")
         XCTAssertTrue(row.waitForExistence(timeout: 15), "Hermes (Default) missing from Settings → Agents")
         XCTAssertTrue(row.label.contains("Hermes (Default)"), "the default agent is listed as Hermes (Default): \(row.label)")

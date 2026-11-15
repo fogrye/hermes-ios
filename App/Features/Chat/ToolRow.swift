@@ -29,6 +29,10 @@ struct ToolRow: View, Equatable {
     let tool: ToolActivity
     let isExpanded: Bool
     let onToggle: () -> Void
+    /// Inside a group's card the row has none of its own.
+    var carded = true
+    /// The half of a shared reasoning + tools card this row draws.
+    var join = CardJoin.none
 
     @State private var memo = ToolPayloadMemo()
     @ScaledMetric(relativeTo: .subheadline) private var glyphWidth: CGFloat = 18
@@ -41,7 +45,8 @@ struct ToolRow: View, Equatable {
     }
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.tool == rhs.tool && lhs.isExpanded == rhs.isExpanded
+        lhs.tool == rhs.tool && lhs.isExpanded == rhs.isExpanded && lhs.carded == rhs.carded
+            && lhs.join == rhs.join
     }
 
     var body: some View {
@@ -54,19 +59,20 @@ struct ToolRow: View, Equatable {
                 HStack(spacing: Theme.Spacing.s) {
                     glyph(description)
                         .frame(width: glyphWidth)
-                    Text(description.title)
+                    Self.titleText(description.title)
                         .lineLimit(1)
-                        .truncationMode(.middle)
-                        .foregroundStyle(tool.status == .failed ? Color.red : Color.secondary)
+                        .fadeMiddleTruncation()
+                        .foregroundStyle(tool.status == .failed ? Theme.danger : Theme.ink2)
                         .shimmering(tool.status == .running)
                     Spacer(minLength: Theme.Spacing.s)
                     trailing
                     Image(systemName: "chevron.right")
                         .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(Theme.ink3)
                         .rotationEffect(.degrees(isExpanded ? 90 : 0))
                 }
                 .font(.subheadline)
+                .frame(minHeight: 40)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -103,10 +109,10 @@ struct ToolRow: View, Equatable {
                             Label(Self.openTitle(target), systemImage: target.isFolder ? "folder" : "doc.text")
                                 .font(.caption.weight(.medium))
                                 .lineLimit(1)
-                                .truncationMode(.middle)
+                                .fadeMiddleTruncation()
                         }
                         .buttonStyle(.plain)
-                        .foregroundStyle(.tint)
+                        .foregroundStyle(Theme.ink)
                         .accessibilityIdentifier("chat.tool.open")
                     }
                     if let detail = description.detail, arguments == nil, files.isEmpty {
@@ -119,10 +125,19 @@ struct ToolRow: View, Equatable {
                     }
                 }
                 .padding(.leading, glyphWidth + Theme.Spacing.s)
+                .padding(.bottom, carded ? Theme.Spacing.m : 0)
                 .disclosureTransition()
             }
         }
+        .modifier(ToolCard(failed: tool.status == .failed, enabled: carded, join: join))
         .animation(.smooth(duration: 0.25), value: isExpanded)
+    }
+
+    /// "Ran" in sans, the command / tool name after it in mono.
+    private static func titleText(_ title: String) -> Text {
+        guard let space = title.firstIndex(of: " ") else { return Text(title).font(.subheadline) }
+        let verb = title[..<space], rest = title[title.index(after: space)...]
+        return Text("\(Text(verb + " ").font(.subheadline))\(Text(rest).font(Font.meta(.footnote)))")
     }
 
     /// "Open retry.py", "Open src/".
@@ -137,9 +152,9 @@ struct ToolRow: View, Equatable {
         case .running:
             ProgressView().controlSize(.small).tint(Theme.working)
         case .failed:
-            Image(systemName: "exclamationmark.circle").foregroundStyle(.red)
+            Image(systemName: "xmark").font(.footnote.weight(.bold)).foregroundStyle(Theme.danger)
         case .succeeded:
-            Image(systemName: description.symbol).foregroundStyle(.secondary)
+            Image(systemName: description.symbol).foregroundStyle(Theme.ink3)
         }
     }
 
@@ -149,14 +164,14 @@ struct ToolRow: View, Equatable {
             TimelineView(.periodic(from: start, by: 1)) { context in
                 Text(ChatFormat.elapsed(context.date.timeIntervalSince(start)))
                     .monospacedDigit()
-                    .font(.footnote)
-                    .foregroundStyle(.tertiary)
+                    .font(Font.meta(.footnote))
+                    .foregroundStyle(Theme.ink3)
             }
         } else if let duration = tool.duration {
             Text(ChatFormat.toolDuration(duration))
                 .monospacedDigit()
-                .font(.footnote)
-                .foregroundStyle(.tertiary)
+                .font(Font.meta(.footnote))
+                .foregroundStyle(Theme.ink3)
         }
     }
 }
@@ -179,7 +194,7 @@ struct PayloadSection: View {
                 ScrollView { payloadText }
             }
             .frame(maxHeight: Self.maxHeight)
-            .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
+            .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
         }
     }
 
@@ -199,10 +214,11 @@ struct ToolGroupRow: View, Equatable {
     let tools: [ToolActivity]
     /// The expanded ids among the group's own id and its tools' ids.
     let expanded: Set<String>
+    var join = CardJoin.none
     let onToggle: (String) -> Void
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.rowID == rhs.rowID && lhs.tools == rhs.tools && lhs.expanded == rhs.expanded
+        lhs.rowID == rhs.rowID && lhs.tools == rhs.tools && lhs.expanded == rhs.expanded && lhs.join == rhs.join
     }
 
     @ScaledMetric(relativeTo: .subheadline) private var glyphWidth: CGFloat = 18
@@ -219,25 +235,27 @@ struct ToolGroupRow: View, Equatable {
                         if isRunning {
                             ProgressView().controlSize(.small).tint(Theme.working)
                         } else if failedCount > 0 {
-                            Image(systemName: "exclamationmark.circle").foregroundStyle(.red)
+                            Image(systemName: "xmark").font(.footnote.weight(.bold)).foregroundStyle(Theme.danger)
                         } else {
-                            Image(systemName: "wrench.and.screwdriver").foregroundStyle(.secondary)
+                            Image(systemName: "wrench.and.screwdriver").foregroundStyle(Theme.ink3)
                         }
                     }
                     .frame(width: glyphWidth)
                     Text(ToolPresentation.summarize(tools))
                         .fadeTruncation()
                         .lineLimit(2)
-                        .foregroundStyle(.secondary)
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.ink2)
                         .shimmering(isRunning)
                         .multilineTextAlignment(.leading)
                     Spacer(minLength: Theme.Spacing.s)
                     Image(systemName: "chevron.right")
                         .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(Theme.ink3)
                         .rotationEffect(.degrees(isExpanded ? 90 : 0))
                 }
                 .font(.subheadline)
+                .frame(minHeight: 40)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -248,14 +266,80 @@ struct ToolGroupRow: View, Equatable {
             if isExpanded {
                 VStack(alignment: .leading, spacing: Theme.Spacing.m) {
                     ForEach(tools) { tool in
-                        ToolRow(tool: tool, isExpanded: expanded.contains(tool.id), onToggle: { onToggle(tool.id) })
+                        ToolRow(tool: tool, isExpanded: expanded.contains(tool.id), onToggle: { onToggle(tool.id) }, carded: false)
                         .equatable()
                     }
                 }
                 .padding(.leading, glyphWidth + Theme.Spacing.s)
+                .padding(.bottom, Theme.Spacing.m)
                 .disclosureTransition()
             }
         }
+        .modifier(ToolCard(failed: failedCount > 0 && !isRunning, join: join))
         .animation(.smooth(duration: 0.25), value: isExpanded)
+    }
+}
+
+/// The card a tool row sits in: surface, hairline, 12 pt radius; a failed call has the red tint and its own border.
+/// `join` draws one half of the card shared with the reasoning row above (top: no bottom edge, bottom: square top corners and
+/// a 0.5 pt divider), so the two rows read as one card with no gap between them.
+struct ToolCard: ViewModifier {
+    let failed: Bool
+    var enabled = true
+    var join = CardJoin.none
+    @ViewBuilder func body(content: Content) -> some View {
+        if enabled { card(content) } else { content }
+    }
+
+    private func card(_ content: Content) -> some View {
+        let radius = Theme.Radius.medium
+        let shape = UnevenRoundedRectangle(
+            topLeadingRadius: join == .bottom ? 0 : radius, bottomLeadingRadius: join == .top ? 0 : radius,
+            bottomTrailingRadius: join == .top ? 0 : radius, topTrailingRadius: join == .bottom ? 0 : radius,
+            style: .continuous
+        )
+        let line = failed ? Theme.danger.opacity(0.25) : Theme.hairline
+        return content
+            .padding(.horizontal, Theme.Spacing.m)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(failed ? Theme.danger.opacity(0.07) : Theme.surface, in: shape)
+            .overlay {
+                if join == .none {
+                    shape.strokeBorder(line, lineWidth: 1)
+                } else {
+                    CardSides(radius: radius, top: join == .top).stroke(line, lineWidth: 1)
+                }
+            }
+            .overlay(alignment: .top) {
+                if join == .bottom { Rectangle().fill(Theme.hairline).frame(height: 0.5) }
+            }
+    }
+}
+
+/// The border of a half card: both sides and the outer end with its two corners; the edge that meets the other half is open.
+nonisolated private struct CardSides: Shape {
+    let radius: CGFloat
+    /// The top half (rounded top corners); else the bottom half.
+    let top: Bool
+
+    func path(in rect: CGRect) -> Path {
+        let r = rect.insetBy(dx: 0.5, dy: 0.5)
+        let sign: CGFloat = top ? 1 : -1
+        // Walk from the open end up the left side, over the outer end, down the right side (mirrored for the bottom half).
+        let outerY = top ? r.minY : r.maxY, openY = top ? r.maxY + 0.5 : r.minY - 0.5
+        func arc(_ path: inout Path, x: CGFloat, from: Double, to: Double) {
+            path.addArc(
+                center: CGPoint(x: x, y: outerY + sign * radius), radius: radius,
+                startAngle: .degrees(from), endAngle: .degrees(to), clockwise: !top
+            )
+        }
+        var path = Path()
+        path.move(to: CGPoint(x: r.minX, y: openY))
+        path.addLine(to: CGPoint(x: r.minX, y: outerY + sign * radius))
+        arc(&path, x: r.minX + radius, from: 180, to: top ? 270 : 90)
+        path.addLine(to: CGPoint(x: r.maxX - radius, y: outerY))
+        arc(&path, x: r.maxX - radius, from: top ? 270 : 90, to: 0)
+        path.addLine(to: CGPoint(x: r.maxX, y: openY))
+        return path
     }
 }

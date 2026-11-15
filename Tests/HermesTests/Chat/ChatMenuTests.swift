@@ -93,12 +93,12 @@ struct ChatMenuTests {
     @Test("a Chats row offers six verbs at most, in the chat menu's words, Delete last")
     func chatsRow() {
         let menu = SessionRowMenu(isPinned: false, isUnread: false, canMove: true)
-        #expect(menu.entries == [.pin(isPinned: false), .markUnread(isUnread: false), .rename, .moveToProject, .archive, .delete])
-        #expect(menu.entries.map(\.title) == ["Pin", "Mark as Unread", "Rename…", "Move to Project…", "Archive", "Delete"])
+        #expect(menu.entries == [.pin(isPinned: false), .rename, .moveToProject, .markUnread(isUnread: false), .archive, .delete])
+        #expect(menu.entries.map(\.title) == ["Pin", "Rename…", "Move to Project…", "Mark as Unread", "Archive", "Delete"])
 
         let read = SessionRowMenu(isPinned: true, isUnread: true, canMove: false)
-        #expect(read.entries == [.pin(isPinned: true), .markUnread(isUnread: true), .rename, .archive, .delete])
-        #expect(read.entries.map(\.title) == ["Unpin", "Mark as Read", "Rename…", "Archive", "Delete"])
+        #expect(read.entries == [.pin(isPinned: true), .rename, .markUnread(isUnread: true), .archive, .delete])
+        #expect(read.entries.map(\.title) == ["Unpin", "Rename…", "Mark as Read", "Archive", "Delete"])
         #expect(read.entries.last?.isDestructive == true)
     }
 

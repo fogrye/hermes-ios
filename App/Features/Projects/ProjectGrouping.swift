@@ -12,6 +12,8 @@ nonisolated struct ProjectHeader: Hashable, Sendable {
     var isGit: Bool
     /// The folder a chat started here runs in (the project's primary folder).
     var path: String?
+    /// The git branches and worktrees the project has (0 for a plain folder).
+    var branchCount: Int
 
     init(_ node: ProjectTreeNode) {
         id = node.id
@@ -22,6 +24,7 @@ nonisolated struct ProjectHeader: Hashable, Sendable {
         isNoProject = node.isNoProject
         isGit = node.isGit
         path = node.path
+        branchCount = node.lanes.count { $0.isGit && !$0.isKanban }
     }
 
     /// A stored project (not an auto-discovered repo, not Home).

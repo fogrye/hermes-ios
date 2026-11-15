@@ -108,7 +108,7 @@ final class LiveActivityIdentityResolver {
         let scope = profile ?? "default"
         let signature = [
             scope, name, snapshot?.color ?? "", snapshot?.shape ?? "", snapshot?.emoji ?? "", snapshot?.custom == true ? "custom" : "",
-            look?.hasPhoto == true ? "photo" : "", image.map { "\(ObjectIdentifier($0).hashValue)" } ?? "",
+            look?.hasPhoto == true ? "photo" : "", look?.isHermes == true ? "mark" : "", image.map { "\(ObjectIdentifier($0).hashValue)" } ?? "",
         ].joined(separator: "|")
         if let cached = avatarFiles[signature] { return cached }
         let fileName = "avatar.\(scope).\(UInt(bitPattern: signature.hashValue)).png"

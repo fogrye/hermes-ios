@@ -18,8 +18,8 @@ import SwiftUI
 /// its glyphs past the frame); every line is clipped to its own bounds, and one that overflows them by more than a space
 /// fades at the edge it overflows.
 ///
-/// Not for middle truncation (`.truncationMode(.middle)`, file names and model ids keep their ending): there the
-/// ellipsis stays.
+/// Middle truncation (`View.fadeMiddleTruncation()`, file names and model ids keep their ending) fades too: the ellipsis
+/// is left out, the text before the gap fades out where it is cut and the text after it fades in, over the same length.
 nonisolated enum FadeTruncation {
     /// How the end of a cut-off line fades.
     nonisolated struct Span: Equatable {
@@ -69,6 +69,34 @@ nonisolated enum FadeTruncation {
         return right >= left
             ? Span(opaqueX: lineMaxX - fade, clearX: lineMaxX)
             : Span(opaqueX: lineMinX + fade, clearX: lineMinX)
+    }
+
+    /// The fades either side of the gap `Text` cut out of the middle of a line: the left text fades out at its right end, the
+    /// right text fades in from its left end, each over `length` or the width of the text, whichever is less. `nil` when
+    /// either side has no text.
+    static func gapSpans(
+        leftMinX: CGFloat, leftMaxX: CGFloat, rightMinX: CGFloat, rightMaxX: CGFloat, length: CGFloat
+    ) -> (left: Span, right: Span)? {
+        guard leftMaxX > leftMinX, rightMaxX > rightMinX, length > 0 else { return nil }
+        let leftFade = min(length, leftMaxX - leftMinX)
+        let rightFade = min(length, rightMaxX - rightMinX)
+        return (
+            Span(opaqueX: leftMaxX - leftFade, clearX: leftMaxX),
+            Span(opaqueX: rightMinX + rightFade, clearX: rightMinX)
+        )
+    }
+
+    /// The position of the ellipsis `Text` put into the middle of a line, from each run's lowest and highest character
+    /// index (`nil` for a run without characters). The ellipsis takes the index where the text was cut, and the text after
+    /// it continues further on, so it is the last run before a jump in the indices. `nil` when the indices have no jump
+    /// (the line is not cut in the middle).
+    static func positionOfMiddleEllipsis(in ranges: [(min: Int, max: Int)?]) -> Int? {
+        let ordered = ranges.enumerated().compactMap { position, range in range.map { (position, $0) } }
+            .sorted { $0.1.min < $1.1.min }
+        for (before, after) in zip(ordered, ordered.dropFirst()) where after.1.min > before.1.max + 1 {
+            return before.0
+        }
+        return nil
     }
 
     /// The position of the greatest element of `keys`, skipping `nil`s; `nil` when none is left. The ellipsis `Text`
@@ -144,6 +172,16 @@ nonisolated struct FadeTruncationRenderer: TextRenderer {
     /// The last line of a text `Text` cut off: its ellipsis is left out and the end of the text fades out where it was.
     private func drawCutOff(_ line: Text.Layout.Line, in ctx: inout GraphicsContext) {
         let runs = Array(line)
+        let base = runs.compactMap { $0.characterIndices.min() }.min()
+        if let base, let gap = FadeTruncation.positionOfMiddleEllipsis(
+            in: runs.map { run in
+                guard let low = run.characterIndices.min(), let high = run.characterIndices.max() else { return nil }
+                return (base.distance(to: low), base.distance(to: high))
+            }
+        ) {
+            drawMiddleCut(runs, ellipsis: gap, line: line, in: &ctx)
+            return
+        }
         guard let position = FadeTruncation.positionOfGreatest(in: runs.map { $0.characterIndices.max() }) else {
             drawWhole(line, in: &ctx)
             return
@@ -161,6 +199,27 @@ nonisolated struct FadeTruncationRenderer: TextRenderer {
             return
         }
         fade(visible, by: span, in: text, clip: nil, ctx: &ctx)
+    }
+
+    /// A line `Text` cut in the middle: the ellipsis is left out, the text before the gap fades out where it is cut and the
+    /// text after it fades in.
+    private func drawMiddleCut(_ runs: [Text.Layout.Run], ellipsis position: Int, line: Text.Layout.Line, in ctx: inout GraphicsContext) {
+        let mid = runs[position].typographicBounds.rect.midX
+        let visible = runs.enumerated().filter { $0.offset != position }.map(\.element)
+        let left = visible.filter { $0.typographicBounds.rect.midX < mid }
+        let right = visible.filter { $0.typographicBounds.rect.midX >= mid }
+        func bounds(_ group: [Text.Layout.Run]) -> CGRect? {
+            group.dropFirst().reduce(group.first?.typographicBounds.rect) { $0?.union($1.typographicBounds.rect) }
+        }
+        guard let leftBounds = bounds(left), let rightBounds = bounds(right), let spans = FadeTruncation.gapSpans(
+            leftMinX: leftBounds.minX, leftMaxX: leftBounds.maxX, rightMinX: rightBounds.minX, rightMaxX: rightBounds.maxX,
+            length: FadeTruncation.length(forLineHeight: line.typographicBounds.rect.height)
+        ) else {
+            for run in visible { ctx.draw(run) }
+            return
+        }
+        fade(left, by: spans.left, in: leftBounds, clip: nil, ctx: &ctx)
+        fade(right, by: spans.right, in: rightBounds, clip: nil, ctx: &ctx)
     }
 
     /// `runs` with the end of the text erased along `span`.
@@ -186,5 +245,11 @@ extension View {
     /// `Text` (with any styling modifiers) below this modifier; give it its `lineLimit` as before.
     func fadeTruncation() -> some View {
         textRenderer(FadeTruncationRenderer())
+    }
+
+    /// `.fadeMiddleTruncation()` that fades both sides of the gap instead of showing "…": the start fades out where it is
+    /// cut and the end fades in after the gap.
+    func fadeMiddleTruncation() -> some View {
+        truncationMode(.middle).fadeTruncation()
     }
 }

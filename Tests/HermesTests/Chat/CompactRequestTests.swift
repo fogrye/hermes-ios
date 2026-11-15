@@ -39,25 +39,17 @@ struct CompactRequestTests {
             .environment(\.verticalSizeClass, sizeClass)
     }
 
-    @Test("on its side the approval card puts its four answers in one row and is a strip, not a column of buttons")
+    @Test("on its side the approval card is a strip: Deny and Allow Once in one row, the rest behind More options")
     func approvalCardIsShortOnItsSide() throws {
         let upright = try height(card(.regular), width: 390)
         let sideways = try height(card(.compact), width: 760)
-        #expect(upright > 300, "upright: \(upright)")
-        #expect(sideways < 200, "on its side: \(sideways)")
+        #expect(sideways < upright, "upright: \(upright), on its side: \(sideways)")
+        #expect(sideways < 215, "on its side: \(sideways)")
 
-        // The row is what saves the height: with one answer offered the two layouts differ by the padding only.
-        let single = try height(card(.compact, choices: [.once]), width: 760)
-        #expect(abs(sideways - single) < 8, "four answers: \(sideways), one: \(single)")
-    }
-
-    @Test("the answers fall back to a column when the row does not fit")
-    func approvalCardFallsBackToAColumn() throws {
-        let wide = try height(card(.compact), width: 760)
-        // A phone that narrow does not exist on its side; the point is that nothing is cut off when the titles are wider
-        // than the row (a large type size): the card grows into a column instead of truncating.
-        let narrow = try height(card(.compact), width: 330)
-        #expect(narrow > wide + 80, "narrow: \(narrow), wide: \(wide)")
+        // The two answers share a row in both layouts: only the "More options" line separates four offered from two.
+        let two = try height(card(.compact, choices: [.once, .deny]), width: 760)
+        #expect(sideways - two < 50, "four answers: \(sideways), two: \(two)")
+        #expect(sideways > two, "four answers: \(sideways), two: \(two)")
     }
 
     // MARK: Composer

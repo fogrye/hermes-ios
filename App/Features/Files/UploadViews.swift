@@ -15,7 +15,7 @@ struct UploadBar: View {
             if !active.isEmpty { activeRow(active) }
             if let first = failed.first { failedRow(first, count: failed.count) }
         }
-        .background(.bar)
+        .background(Theme.surface)
         .animation(.smooth(duration: 0.25), value: jobs.map(\.state))
         .accessibilityIdentifier("files.uploads")
     }
@@ -33,10 +33,10 @@ struct UploadBar: View {
                 Text(title(active, running: running))
                     .font(.subheadline.weight(.medium))
                     .lineLimit(1)
-                    .truncationMode(.middle)
+                    .fadeMiddleTruncation()
                 Text(subtitle(active, progress: progress))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(Font.meta(.caption))
+                    .foregroundStyle(Theme.ink3)
                     .lineLimit(1)
             }
             Spacer(minLength: Theme.Spacing.s)
@@ -74,10 +74,10 @@ struct UploadBar: View {
                 Text(count == 1 ? "Couldn't upload \(job.name)" : "\(count) uploads failed")
                     .font(.subheadline.weight(.medium))
                     .lineLimit(1)
-                    .truncationMode(.middle)
+                    .fadeMiddleTruncation()
                 Text(reason)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(Font.meta(.caption))
+                    .foregroundStyle(Theme.ink3)
                     .lineLimit(2)
             }
             Spacer(minLength: Theme.Spacing.s)

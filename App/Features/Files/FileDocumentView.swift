@@ -25,7 +25,7 @@ struct FileDocumentView: View {
                     ForEach(lines.chunks) { chunk in
                         HStack(alignment: .top, spacing: Theme.Spacing.m) {
                             Text(chunk.numbers)
-                                .foregroundStyle(.tertiary)
+                                .foregroundStyle(Theme.ink3)
                                 .multilineTextAlignment(.trailing)
                                 .frame(minWidth: CGFloat(lines.digits) * 8, alignment: .trailing)
                                 .accessibilityHidden(true)
@@ -67,13 +67,13 @@ struct FileTruncationNote: View {
     var body: some View {
         HStack(spacing: Theme.Spacing.m) {
             Image(systemName: "scissors")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.ink3)
             Text(
                 "Showing the first \(Self.size(FileText.previewLimit)) of \(Self.size(document.byteSize)). "
                     + "Download the file to read the rest."
             )
             .font(.footnote)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Theme.ink3)
             Spacer(minLength: Theme.Spacing.s)
             Button("Share", action: share)
                 .font(.footnote.weight(.semibold))
@@ -81,7 +81,7 @@ struct FileTruncationNote: View {
         }
         .padding(.horizontal, Theme.Spacing.l)
         .padding(.vertical, Theme.Spacing.m)
-        .background(.bar)
+        .background(Theme.surface)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("files.truncated")
     }

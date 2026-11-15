@@ -15,9 +15,12 @@ enum AgentPalette {
 /// size and are replaced in place.
 struct AgentPageView: View {
     @Bindable var model: AgentPageViewModel
+    /// The agent's memory, for the usage bars (nil: empty bars).
+    var memory: MemoryViewModel?
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.newAgent) private var newAgent
+    @Environment(\.openChat) private var openChat
     @FocusState private var focus: Field?
     @State private var titleDraft = ""
     @State private var descriptionDraft = ""
@@ -25,32 +28,50 @@ struct AgentPageView: View {
     @State private var emojiDraft = ""
     @State private var isNamingSection = false
     @State private var newSectionName = ""
+    @State private var showsDetails = false
 
     private enum Field: Hashable { case title, description, emoji }
 
     var body: some View {
         Form {
             header
-            modelSection
             behaviorSection
+            memorySection
+            inBotsSection
             lookSection
             duplicateSection
             if !model.isDefault { deleteSection }
         }
+        .graphiteForm()
         .navigationTitle(model.title)
         .navigationBarTitleDisplayMode(.inline)
         .task {
             syncDrafts()
-            await model.revalidate()
+            async let page: Void = model.revalidate()
+            async let usage: Void = memory?.revalidate() ?? ()
+            _ = await (page, usage)
         }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button { showsDetails = true } label: { Label("Edit Details", systemImage: "pencil") }
+                        .accessibilityIdentifier("agent.editDetails")
+                    Button { newAgent(cloneFrom: model.name) } label: { Label("Duplicate Agent", systemImage: "plus.square.on.square") }
+                } label: {
+                    Image(systemName: "ellipsis")
+                }
+                .accessibilityLabel("Agent options")
+                .accessibilityIdentifier("agent.options")
+            }
+        }
+        .sheet(isPresented: $showsDetails) { detailsSheet }
         .refreshable { await model.load() }
         .animation(.easeOut(duration: 0.2), value: model.hasLoaded)
         .toast($model.toast)
         .onChange(of: model.bot) { syncDrafts() }
         .onChange(of: focus) { old, _ in
             switch old {
-            case .title: Task { await model.commitTitle(titleDraft) }
-            case .description: Task { await model.commitDescription(descriptionDraft) }
+            case .title, .description: break
             case .emoji: Task { await model.setEmoji(emojiDraft) }
             case nil: break
             }
@@ -115,51 +136,178 @@ struct AgentPageView: View {
 
     // MARK: Header
 
-    private var header: some View {
+    /// The hero: avatar with its status, name, "@handle · status", the description, and the two ways into a chat.
+    @ViewBuilder private var header: some View {
         Section {
-            HStack {
-                Spacer()
-                AvatarView(name: model.title, image: model.avatar, look: model.look, size: 80)
-                Spacer()
+            VStack(spacing: Theme.Spacing.s + 2) {
+                AvatarView(name: model.title, image: model.avatar, look: model.look, size: 84)
+                    .overlay(alignment: .bottomTrailing) {
+                        if model.bot?.isWorking == true {
+                            ZStack {
+                                Circle().fill(Theme.ground).frame(width: 22, height: 22)
+                                StatusDot(color: Theme.working, pulsing: true, size: 15).frame(width: 15, height: 15)
+                            }
+                            .offset(x: 3, y: 3)
+                        }
+                    }
+                VStack(spacing: Theme.Spacing.xxs) {
+                    Text(model.title)
+                        .font(.system(.title, weight: .bold))
+                        .foregroundStyle(Theme.ink)
+                        .multilineTextAlignment(.center)
+                        .accessibilityIdentifier("agent.hero.title")
+                    Text("\(model.handle) · \(model.bot?.isWorking == true ? "working" : "idle")").graphiteMeta(.footnote)
+                }
+                if !model.agentDescription.isEmpty {
+                    Text(model.agentDescription)
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.ink2)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 300)
+                }
+                HStack(spacing: Theme.Spacing.s) {
+                    Button { openChat(.newChat(profile: model.name)) } label: {
+                        heroButton(fill: Theme.ink, label: Color(.systemBackground)) {
+                            Label("New chat", systemImage: "square.and.pencil")
+                        }
+                    }
+                    .accessibilityIdentifier("agent.newChat")
+                    if let bot = model.bot {
+                        Button { openChat(.bot(bot)) } label: {
+                            heroButton(fill: Theme.fill, label: Theme.ink) { Text("Bot Chat") }
+                        }
+                        .accessibilityIdentifier("agent.botChat")
+                    } else {
+                        heroButton(fill: Theme.fill, label: Theme.ink) { Text("Bot Chat") }.opacity(0.4)
+                    }
+                }
+                // Borderless: two buttons in one form row each fire on their own (plain fired both on any tap).
+                .buttonStyle(.borderless)
+                .padding(.top, Theme.Spacing.xs)
             }
+            .frame(maxWidth: .infinity)
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
             .listRowInsets(EdgeInsets())
             .padding(.vertical, Theme.Spacing.m)
-            LabeledContent("Name") {
-                TextField(model.isDefault ? "Hermes" : model.name, text: $titleDraft)
-                    .multilineTextAlignment(.trailing)
-                    .focused($focus, equals: .title)
-                    .submitLabel(.done)
-                    .onSubmit { focus = nil }
-                    .accessibilityIdentifier("agent.title")
+        }
+    }
+
+    private func heroButton<Content: View>(fill: Color, label: Color, @ViewBuilder _ content: () -> Content) -> some View {
+        content()
+            .font(.body.weight(.semibold))
+            .foregroundStyle(label)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(fill, in: Capsule())
+            .contentShape(Capsule())
+    }
+
+    /// Name and description, edited from the "…" menu (the handle is the profile name and does not change). Cancel drops the
+    /// edit, Save stores it.
+    private var detailsSheet: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 0) {
+                    AvatarView(name: model.title, image: model.avatar, look: model.look, size: 72)
+                        .padding(.top, 6).padding(.bottom, 18)
+                    VStack(alignment: .leading, spacing: 6) {
+                        GraphiteCard {
+                            HStack(spacing: 12) {
+                                Text("Name").font(.callout).frame(width: 92, alignment: .leading)
+                                TextField(model.isDefault ? "Hermes" : model.name, text: $titleDraft)
+                                    .font(.callout)
+                                    .multilineTextAlignment(.trailing)
+                                    .focused($focus, equals: .title)
+                                    .submitLabel(.done)
+                                    .onSubmit { focus = nil }
+                                    .accessibilityIdentifier("agent.title")
+                            }
+                            .padding(.horizontal, 14).frame(minHeight: 50)
+                            HStack(spacing: 12) {
+                                Text("Handle").font(.callout).frame(width: 92, alignment: .leading)
+                                Text(model.handle).font(.system(.footnote, design: .monospaced)).foregroundStyle(Theme.ink3)
+                                    .frame(maxWidth: .infinity, alignment: .trailing)
+                                    .textSelection(.enabled)
+                            }
+                            .padding(.horizontal, 14).frame(minHeight: 50)
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("Description").font(.footnote).foregroundStyle(Theme.ink2)
+                                TextField("What is this agent for?", text: $descriptionDraft, axis: .vertical)
+                                    .font(.callout)
+                                    .lineSpacing(3)
+                                    .lineLimit(3...6)
+                                    .focused($focus, equals: .description)
+                                    .accessibilityIdentifier("agent.description")
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 14)
+                        }
+                        Text("The handle is the agent\u{2019}s profile name on Hermes and stays the same. "
+                             + "Mention it with @ in group chats.")
+                            .font(.footnote).foregroundStyle(Theme.ink3).padding(.horizontal, 4)
+                    }
+                    .padding(.horizontal, 16)
+                }
             }
-            LabeledContent("Handle") {
-                Text(model.handle).foregroundStyle(.secondary).textSelection(.enabled)
+            .scrollDismissesKeyboard(.interactively)
+            .background(Theme.ground)
+            .navigationTitle("Details")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { focus = nil; showsDetails = false }.accessibilityIdentifier("agent.details.cancel")
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        let (title, description) = (titleDraft, descriptionDraft)
+                        focus = nil
+                        showsDetails = false
+                        Task {
+                            await model.commitTitle(title)
+                            await model.commitDescription(description)
+                        }
+                    }
+                    .graphiteSaveCapsule()
+                    .accessibilityIdentifier("agent.details.save")
+                }
             }
-            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                Text("Description").font(.footnote).foregroundStyle(.secondary)
-                TextField("What is this agent for?", text: $descriptionDraft, axis: .vertical)
-                    .lineLimit(1...5)
-                    .focused($focus, equals: .description)
-                    .accessibilityIdentifier("agent.description")
+        }
+        .presentationDetents([.large])
+        // A swipe down or Cancel drops the edit.
+        .onDisappear { resetDetailsDrafts() }
+    }
+
+    private func resetDetailsDrafts() {
+        titleDraft = model.bot?.meta?.title ?? ""
+        descriptionDraft = model.agentDescription
+    }
+
+    // MARK: Behavior
+
+    /// A tappable row of a card: label, a value (mono for technical ones), the chevron.
+    private func linkRow(_ title: String, _ text: String?, mono: Bool, placeholder: String) -> some View {
+        HStack(spacing: Theme.Spacing.s) {
+            Text(title).layoutPriority(1)
+            Spacer(minLength: Theme.Spacing.s)
+            if let text {
+                Text(text).font(mono ? Font.meta(.footnote) : .subheadline).foregroundStyle(Theme.ink2).fadeTruncation().lineLimit(1)
+            } else if model.hasLoaded {
+                Text("—").foregroundStyle(Theme.ink2)
+            } else {
+                Text(placeholder).font(mono ? Font.meta(.footnote) : .subheadline).redacted(reason: .placeholder)
             }
         }
     }
 
-    // MARK: Model
-
-    private var modelSection: some View {
+    private var behaviorSection: some View {
         Section {
             Button { model.isPickingModel = true } label: {
-                LabeledContent("Model") {
-                    HStack(spacing: Theme.Spacing.xs) {
-                        value(model.modelTitle, placeholder: "model name")
-                        if model.isSavingModel {
-                            ProgressView().controlSize(.small)
-                        } else {
-                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-                        }
+                HStack(spacing: Theme.Spacing.s) {
+                    linkRow("Model", model.modelTitle, mono: true, placeholder: "model name")
+                    if model.isSavingModel {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        chevron
                     }
                 }
                 .contentShape(Rectangle())
@@ -167,77 +315,109 @@ struct AgentPageView: View {
             .buttonStyle(.plain)
             .disabled(model.isSavingModel)
             .accessibilityIdentifier("agent.model")
-            row("Provider", model.modelProvider, placeholder: "provider")
-            row("Context length", model.contextLength, placeholder: "1,000,000 tokens")
             if model.supportsReasoning { reasoningRow }
-        } header: {
-            Text("Model")
-        } footer: {
-            Text("Used for new chats with this agent.")
-        }
-    }
-
-    @ViewBuilder private var reasoningRow: some View {
-        if let level = model.reasoning {
-            Picker("Reasoning", selection: Binding(get: { level }, set: { effort in Task { await model.setReasoning(effort) } })) {
-                ForEach(model.reasoningLevels, id: \.self) { Text($0.title).tag($0) }
-            }
-            .accessibilityIdentifier("agent.reasoning")
-        } else {
-            LabeledContent("Reasoning") {
-                if model.hasLoaded { Text("—").foregroundStyle(.secondary) } else { Text("Medium").redacted(reason: .placeholder) }
-            }
-        }
-    }
-
-    // MARK: Instructions, skills, tools
-
-    private var behaviorSection: some View {
-        Section("Behavior") {
             NavigationLink {
                 InstructionsEditorHost(page: model)
             } label: {
-                VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                    Text("Instructions")
-                    if let preview = model.instructionsPreview {
-                        Text(preview).font(.subheadline).foregroundStyle(.secondary).fadeTruncation().lineLimit(1)
-                    } else if model.hasLoaded {
-                        Text("None").font(.subheadline).foregroundStyle(.secondary)
-                    } else {
-                        Text("You are Hermes Agent").font(.subheadline).redacted(reason: .placeholder)
-                    }
-                }
+                linkRow("Instructions", "SOUL.md", mono: true, placeholder: "SOUL.md")
             }
             .accessibilityIdentifier("agent.instructions")
-            NavigationLink(value: MemoryRoute(name: model.name)) {
-                Text("Memory")
-            }
-            .accessibilityIdentifier("agent.memory")
             NavigationLink {
                 AgentSkillsView(model: model)
             } label: {
-                LabeledContent("Skills") { count(model.enabledSkillCount, of: model.skills?.count, placeholder: "12 of 43 on") }
+                linkRow(
+                    "Skills", model.enabledSkillCount.flatMap { on in model.skills.map { "\(on) of \($0.count) on" } }, mono: false,
+                    placeholder: "12 of 43 on"
+                )
             }
             .accessibilityIdentifier("agent.skills")
             NavigationLink {
                 AgentToolsView(model: model)
             } label: {
-                LabeledContent("Tools") { count(model.enabledToolsetCount, of: model.toolsets?.count, placeholder: "12 of 19 on") }
+                linkRow("Tools", toolsSummary, mono: true, placeholder: "web · files · terminal")
             }
             .accessibilityIdentifier("agent.tools")
+        } header: {
+            GraphiteHeader("Behavior")
+        } footer: {
+            Text("Used for new chats with this agent.")
+        }
+        .graphiteCard()
+    }
+
+    private var chevron: some View {
+        Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundStyle(Color(.tertiaryLabel))
+    }
+
+    /// "web · files · terminal": the enabled toolsets, as many as the row has room for (it fades the rest).
+    private var toolsSummary: String? {
+        model.toolsets.map { sets in
+            let names = sets.filter(\.enabled).map(\.name)
+            return names.isEmpty ? "none" : names.joined(separator: " · ")
         }
     }
 
-    @ViewBuilder private func count(_ on: Int?, of total: Int?, placeholder: String) -> some View {
-        if let on, let total {
-            Text("\(on) of \(total) on")
-        } else if model.hasLoaded {
-            Text("—").foregroundStyle(.secondary)
+    @ViewBuilder private var reasoningRow: some View {
+        if let level = model.reasoning {
+            Menu {
+                ForEach(model.reasoningLevels, id: \.self) { effort in
+                    Button { Task { await model.setReasoning(effort) } } label: {
+                        if effort == level { Label(effort.title, systemImage: "checkmark") } else { Text(effort.title) }
+                    }
+                }
+            } label: {
+                HStack(spacing: Theme.Spacing.s) {
+                    Text("Reasoning").foregroundStyle(Theme.ink)
+                    Spacer(minLength: Theme.Spacing.s)
+                    Text(level.title).font(.subheadline).foregroundStyle(Theme.ink2)
+                    chevron
+                }
+                .contentShape(Rectangle())
+            }
+            .tint(Theme.ink)
+            .accessibilityIdentifier("agent.reasoning")
         } else {
-            Text(placeholder).redacted(reason: .placeholder)
+            LabeledContent("Reasoning") {
+                if model.hasLoaded { Text("—").foregroundStyle(Theme.ink2) } else { Text("Medium").redacted(reason: .placeholder) }
+            }
         }
     }
 
+    // MARK: Memory
+
+    private var memorySection: some View {
+        Section {
+            NavigationLink(value: MemoryRoute(name: model.name)) {
+                VStack(spacing: Theme.Spacing.m) {
+                    ForEach(MemoryFile.allCases) { file in
+                        let usage = memory?.usage(of: file) ?? MemoryUsage(used: 0, limit: file.defaultCharacterLimit)
+                        VStack(spacing: Theme.Spacing.xs + 2) {
+                            HStack {
+                                Text(file.title)
+                                Spacer()
+                                Text("\(usage.used.formatted()) / \(usage.limit.formatted())").graphiteMeta(.caption)
+                            }
+                            Capsule().fill(Theme.fill).frame(height: 6)
+                                .overlay(alignment: .leading) {
+                                    GeometryReader { proxy in
+                                        Capsule().fill(Theme.ink).frame(width: proxy.size.width * usage.fraction)
+                                    }
+                                }
+                        }
+                    }
+                }
+                .padding(.vertical, Theme.Spacing.xs)
+            }
+            .accessibilityIdentifier("agent.memory")
+        } header: {
+            GraphiteHeader("Memory")
+        }
+        .graphiteCard()
+    }
+
+}
+
+extension AgentPageView {
     // MARK: Look
 
     private var lookSection: some View {
@@ -269,16 +449,27 @@ struct AgentPageView: View {
                     .disabled(model.isUpdatingAvatar)
                     .accessibilityIdentifier("agent.photo.remove")
             }
-            sectionMenu
+        } header: {
+            GraphiteHeader("Look")
+        }
+        .graphiteCard()
+    }
+
+    private var inBotsSection: some View {
+        Section {
             Toggle("Pinned", isOn: Binding(get: { model.isPinned }, set: { value in Task { await model.setPinned(value) } }))
+                .tint(Theme.ink)
                 .accessibilityIdentifier("agent.pinned")
             Toggle("Hidden", isOn: Binding(get: { model.isHidden }, set: { value in Task { await model.setHidden(value) } }))
+                .tint(Theme.ink)
                 .accessibilityIdentifier("agent.hidden")
+            sectionMenu
         } header: {
-            Text("In Bots")
+            GraphiteHeader("In Bots")
         } footer: {
             Text("Hidden agents leave the Bots tab but stay here.")
         }
+        .graphiteCard()
     }
 
     /// The shapes an agent can take (Desktop's, plus a generated face), drawn in its own color.
@@ -328,7 +519,7 @@ struct AgentPageView: View {
                     Text(model.section?.name ?? "None")
                     Image(systemName: "chevron.up.chevron.down").font(.caption)
                 }
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.ink2)
             }
             .contentShape(.rect)
         }
@@ -377,6 +568,7 @@ struct AgentPageView: View {
         } footer: {
             Text("Copies this agent's settings, skills, instructions and memory.")
         }
+        .graphiteCard()
     }
 
     private var deleteSection: some View {
@@ -386,6 +578,7 @@ struct AgentPageView: View {
                 .disabled(model.isDeleting)
                 .accessibilityIdentifier("agent.delete")
         }
+        .graphiteCard()
     }
 
     // MARK: Helpers
@@ -414,11 +607,11 @@ struct AgentPageView: View {
 
     @ViewBuilder private func value(_ text: String?, placeholder: String) -> some View {
         if let text {
-            Text(text)
+            Text(text).graphiteMeta()
         } else if model.hasLoaded {
-            Text("—").foregroundStyle(.secondary)
+            Text("—").foregroundStyle(Theme.ink2)
         } else {
-            Text(placeholder).redacted(reason: .placeholder)
+            Text(placeholder).graphiteMeta().redacted(reason: .placeholder)
         }
     }
 }

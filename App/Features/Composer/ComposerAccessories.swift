@@ -21,7 +21,8 @@ struct ComposerActions {
 
 // MARK: - Suggestions
 
-/// The native suggestion list above the composer: slash commands and skills, their arguments, `@` references.
+/// The suggestion list in the composer's own glass block, above the field: slash commands and skills, their arguments, `@`
+/// references. It draws no glass of its own.
 struct SuggestionList: View {
     let items: [ComposerSuggestion]
     /// The row the arrow keys are on; Tab and Return take it.
@@ -65,15 +66,6 @@ struct SuggestionList: View {
                     // Not lazy: the layout above needs the whole content's height, and a list is at most a few dozen rows.
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(groups, id: \.title) { group in
-                            if groups.count > 1, !compact {
-                                Text(group.title)
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.secondary)
-                                    .textCase(.uppercase)
-                                    .padding(.horizontal, Theme.Spacing.l)
-                                    .padding(.top, Theme.Spacing.s)
-                                    .padding(.bottom, Theme.Spacing.xs)
-                            }
                             ForEach(group.items) { item in
                                 SuggestionRow(item: item, isHighlighted: item.id == highlighted, isCompact: compact) { onPick(item) }
                                     .id(item.id)
@@ -88,8 +80,6 @@ struct SuggestionList: View {
                 if let id { proxy.scrollTo(id) }
             }
         }
-        .clipShape(.rect(cornerRadius: 22, style: .continuous))
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Suggestions")
         .accessibilityIdentifier("composer.suggestions")
@@ -109,9 +99,11 @@ struct MeasuredSuggestionList: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     /// Only a phone on its side (compact height) sizes the list by the room; upright it is capped at its own height.
+    /// `fieldBlock` is the field's part of the glass block (the list is inside the block now); what the block adds around
+    /// it is its vertical padding (two `xxs` on its side), the gap between list and field, and the bottom padding.
     private var room: CGFloat? {
         guard verticalSizeClass == .compact, let height = screen?.value else { return nil }
-        return height - (fieldBlock.value ?? 0) - Theme.Spacing.s - Theme.Spacing.xs
+        return height - (fieldBlock.value ?? 0) - 2 * Theme.Spacing.xxs - Theme.Spacing.s - 0.5 - Theme.Spacing.xs
     }
 
     var body: some View {
@@ -166,8 +158,14 @@ private struct SuggestionRow: View {
                 }
             }
         } else {
-            VStack(alignment: .leading, spacing: 2) {
-                titleLine(showsHint: true)
+            HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.m) {
+                Text(item.title)
+                    .font(.system(.footnote, design: .monospaced, weight: .medium))
+                    .foregroundStyle(Theme.ink)
+                    .fadeTruncation()
+                    .lineLimit(1)
+                    .frame(minWidth: 74, alignment: .leading)
+                    .layoutPriority(1)
                 summary
             }
         }
@@ -176,15 +174,15 @@ private struct SuggestionRow: View {
     private func titleLine(showsHint: Bool) -> some View {
         HStack(spacing: Theme.Spacing.s) {
             Text(item.title)
-                .font(.system(.subheadline, design: .monospaced).weight(.semibold))
-                .foregroundStyle(.primary)
+                .font(Font.meta(.subheadline).weight(.semibold))
+                .foregroundStyle(Theme.ink)
                 .fadeTruncation()
                 .lineLimit(1)
                 .layoutPriority(1)
             if showsHint, let hint = item.usageHint {
                 Text(hint)
-                    .font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(.tertiary)
+                    .font(Font.meta(.caption))
+                    .foregroundStyle(Theme.ink3)
                     .fadeTruncation()
                     .lineLimit(1)
                     .layoutPriority(1)
@@ -195,10 +193,10 @@ private struct SuggestionRow: View {
     @ViewBuilder private var summary: some View {
         if !item.summary.isEmpty {
             Text(item.summary)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(.footnote)
+                .foregroundStyle(Theme.ink2)
                 .fadeTruncation()
-                .lineLimit(isCompact ? 1 : 2)
+                .lineLimit(1)
                 .multilineTextAlignment(.leading)
         }
     }
@@ -206,18 +204,22 @@ private struct SuggestionRow: View {
     var body: some View {
         Button(action: action) {
             HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.m) {
-                Image(systemName: Self.symbol(for: item.kind))
-                    .font(.footnote)
-                    .foregroundStyle(item.kind == .skill ? Color.accentColor : .secondary)
-                    .frame(width: 20)
+                if item.kind != .command {
+                    Image(systemName: Self.symbol(for: item.kind))
+                        .font(.footnote)
+                        .foregroundStyle(Theme.ink3)
+                        .frame(width: 20)
+                }
                 texts
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, Theme.Spacing.l)
-            .padding(.vertical, isCompact ? Theme.Spacing.xs : Theme.Spacing.s)
+            .padding(.horizontal, 10)
+            .frame(minHeight: isCompact ? nil : 38)
+            .padding(.vertical, isCompact ? Theme.Spacing.xs : 0)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(.rect)
-            .background(isHighlighted ? Color.accentColor.opacity(0.18) : .clear)
+            .background(isHighlighted ? Theme.ink.opacity(0.06) : .clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .padding(.horizontal, Theme.Spacing.xs)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(item.summary.isEmpty ? item.title : "\(item.title), \(item.summary)")
@@ -248,6 +250,8 @@ struct QueueStrip: View {
     /// The full list (the title and every row), for the popover that stands in for the strip: no glass of its own and the
     /// regular-height layout wherever the window is.
     var listsAll = false
+    /// The composer's glass container: the strip's glass morphs out of / into the composer's through it.
+    var glassNamespace: Namespace.ID?
 
     private static let visibleRows = 3
     @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -255,7 +259,7 @@ struct QueueStrip: View {
     var body: some View {
         let queue = controls.queue
         let isCompact = verticalSizeClass == .compact && !listsAll
-        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+        VStack(alignment: .leading, spacing: isCompact ? Theme.Spacing.xs : 0) {
             if isCompact {
                 // A phone on its side: one line (the count, then the first message), so the strip never outgrows the room
                 // the keyboard leaves above the field.
@@ -274,42 +278,61 @@ struct QueueStrip: View {
                 HStack(spacing: Theme.Spacing.s) {
                     titleLabel(queue.count, short: false)
                     Spacer(minLength: 0)
-                    if controls.isQueuePaused { resumeButton }
+                    if controls.isQueuePaused {
+                        resumeButton
+                    } else {
+                        Text("sent in order when the turn ends")
+                            .font(.system(.caption2, design: .monospaced))
+                            .foregroundStyle(Theme.ink3)
+                            .fadeTruncation()
+                            .lineLimit(1)
+                    }
                 }
-                ForEach(queue.prefix(Self.visibleRows)) { message in
+                .frame(minHeight: 30)
+                .padding(.horizontal, Theme.Spacing.s)
+                ForEach(Array(queue.prefix(Self.visibleRows).enumerated()), id: \.element.id) { index, message in
+                    Divider().overlay(Theme.ink.opacity(0.08))
                     QueueRow(
-                        message: message, canSendNow: !isTurnRunning || message.attachments.isEmpty, actions: actions
+                        message: message, number: index + 1,
+                        canSendNow: !isTurnRunning || message.attachments.isEmpty, actions: actions
                     )
                 }
                 if queue.count > Self.visibleRows {
                     Text("+\(queue.count - Self.visibleRows) more")
                         .font(.caption)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(Theme.ink3)
+                        .padding(.horizontal, Theme.Spacing.s)
                 }
             }
         }
-        .padding(.horizontal, Theme.Spacing.m)
-        .padding(.vertical, isCompact ? Theme.Spacing.xs : Theme.Spacing.s)
+        .padding(.horizontal, isCompact ? Theme.Spacing.m : 6)
+        .padding(.vertical, isCompact ? Theme.Spacing.xs : 6)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .modifier(StripBackground(isShown: !listsAll))
+        .modifier(StripBackground(isShown: !listsAll, namespace: glassNamespace))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("composer.queue")
     }
 
+    @ViewBuilder
     private func titleLabel(_ count: Int, short: Bool) -> some View {
-        Label(
-            short ? "\(count)" : (controls.isQueuePaused ? "\(count) Queued — paused" : "\(count) Queued"),
-            systemImage: "clock"
-        )
-        .font(.caption.weight(.semibold))
-        .foregroundStyle(.secondary)
-        .accessibilityLabel(controls.isQueuePaused ? "\(count) Queued — paused" : "\(count) Queued")
+        let text = controls.isQueuePaused ? "\(count) Queued — paused" : "\(count) Queued"
+        Group {
+            if short {
+                Label("\(count)", systemImage: "clock")
+            } else {
+                Text(text)
+            }
+        }
+        .font(.system(.footnote, weight: .semibold))
+        .foregroundStyle(Theme.ink)
+        .accessibilityLabel(text)
         .accessibilityIdentifier("composer.queue.title")
     }
 
     private var resumeButton: some View {
         Button("Resume", action: actions.resumeQueue)
             .font(.caption.weight(.semibold))
+            .foregroundStyle(Theme.ink)
             .accessibilityIdentifier("composer.queue.resume")
     }
 }
@@ -317,11 +340,18 @@ struct QueueStrip: View {
 /// The queue strip's glass, left out where the list stands in a popover (which has a surface of its own).
 private struct StripBackground: ViewModifier {
     let isShown: Bool
+    var namespace: Namespace.ID?
 
     @ViewBuilder
     func body(content: Content) -> some View {
         if isShown {
-            content.glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            if let namespace {
+                content
+                    .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .glassEffectID("composer.queue", in: namespace)
+            } else {
+                content.glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            }
         } else {
             content
         }
@@ -330,6 +360,8 @@ private struct StripBackground: ViewModifier {
 
 private struct QueueRow: View {
     let message: QueuedMessage
+    /// The row's place in the queue (1-based); nil in the one-line layout on its side.
+    var number: Int?
     let canSendNow: Bool
     let actions: ComposerActions
 
@@ -340,36 +372,58 @@ private struct QueueRow: View {
 
     var body: some View {
         HStack(spacing: Theme.Spacing.s) {
+            if let number {
+                Text("\(number)")
+                    .font(.system(.caption2, design: .monospaced, weight: .medium))
+                    .foregroundStyle(Theme.ink3)
+            }
             Text(label)
                 .font(.subheadline)
+                .foregroundStyle(Theme.ink)
                 .fadeTruncation()
-                .lineLimit(2)
+                .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if !message.attachments.isEmpty {
                 Label("\(message.attachments.count)", systemImage: "paperclip")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.ink2)
                     .labelStyle(.titleAndIcon)
             }
             if canSendNow {
-                iconButton("paperplane", "Send now", id: "sendNow") { actions.sendQueuedNow(message.id) }
+                Button { actions.sendQueuedNow(message.id) } label: {
+                    Text("Send now")
+                        .font(.system(.caption, weight: .semibold))
+                        .foregroundStyle(Theme.ground)
+                        .padding(.horizontal, 10)
+                        .frame(minHeight: 30)
+                        .background(Theme.ink, in: Capsule())
+                        .frame(minHeight: 44)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Send now")
+                .accessibilityIdentifier("composer.queue.sendNow")
             }
-            iconButton("pencil", "Edit queued message", id: "edit") { actions.editQueued(message.id) }
-            iconButton("xmark.circle.fill", "Delete queued message", id: "delete") { actions.deleteQueued(message.id) }
+            Menu {
+                Button("Edit", systemImage: "pencil") { actions.editQueued(message.id) }
+                    .accessibilityIdentifier("composer.queue.edit")
+                Button("Delete", systemImage: "trash", role: .destructive) { actions.deleteQueued(message.id) }
+                    .accessibilityIdentifier("composer.queue.delete")
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.ink)
+                    .frame(width: 30, height: 30)
+                    .background(Theme.ink.opacity(0.06), in: Circle())
+                    .frame(width: 44, height: 44)
+                    .contentShape(.rect)
+            }
+            .accessibilityLabel("More for this queued message")
+            .accessibilityIdentifier("composer.queue.more")
         }
-    }
-
-    private func iconButton(_ symbol: String, _ label: String, id: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(.secondary)
-                .frame(width: 32, height: 32)
-                .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
-        .accessibilityIdentifier("composer.queue.\(id)")
+        .padding(.leading, number == nil ? 0 : Theme.Spacing.s)
+        .padding(.trailing, number == nil ? 0 : Theme.Spacing.xs)
+        .frame(height: number == nil ? nil : 46)
     }
 }
 
@@ -383,7 +437,7 @@ struct EditingBanner: View {
     var body: some View {
         HStack(spacing: Theme.Spacing.s) {
             Image(systemName: "pencil")
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(Theme.ink)
             VStack(alignment: .leading, spacing: 0) {
                 Text("Editing message").font(.subheadline.weight(.semibold))
                 Text(detail).font(.caption).foregroundStyle(.secondary)
@@ -429,7 +483,7 @@ struct SideTaskStrip: View {
             ForEach(tasks) { task in
                 HStack(spacing: Theme.Spacing.s) {
                     ProgressView().controlSize(.mini).tint(Theme.working)
-                    Image(systemName: task.kind.symbol).font(.caption).foregroundStyle(task.kind.tint)
+                    Image(systemName: task.kind.symbol).font(.caption).foregroundStyle(Theme.ink2)
                     Text(task.prompt)
                         .font(.footnote)
                         .fadeTruncation()
@@ -462,8 +516,8 @@ private extension SideTaskKind {
 
     var tint: Color {
         switch self {
-        case .aside: .indigo
-        case .background: .teal
+        case .aside: Theme.ink2
+        case .background: Theme.ink2
         }
     }
 }

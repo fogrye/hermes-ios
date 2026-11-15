@@ -212,7 +212,7 @@ private struct PreviewLinkCard: View {
                     Text(url.host.map { $0 + (url.port.map { ":\($0)" } ?? "") } ?? url.absoluteString)
                         .font(.subheadline.weight(.medium))
                         .lineLimit(1)
-                        .truncationMode(.middle)
+                        .fadeMiddleTruncation()
                     Text(detail)
                         .font(.caption)
                         .foregroundStyle(.secondary)

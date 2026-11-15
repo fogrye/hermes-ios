@@ -8,20 +8,26 @@ struct GoalPill: View {
 
     var body: some View {
         Button(action: onTap) {
-            HStack(spacing: Theme.Spacing.s) {
-                Image(systemName: Self.symbol(of: goal)).font(.footnote.weight(.semibold)).foregroundStyle(Self.tint(of: goal))
-                Text(goal.title).font(.footnote.weight(.medium)).fadeTruncation().lineLimit(1)
-                Spacer(minLength: Theme.Spacing.xs)
-                Text(Self.progress(of: goal)).font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+            HStack(spacing: 7) {
+                Image(systemName: Self.symbol(of: goal)).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.working)
+                Text("Goal · \(Text(goal.title).fontWeight(.semibold))")
+                    .font(.system(.footnote, weight: .medium))
+                    .foregroundStyle(Theme.ink)
+                    .fadeTruncation()
+                    .lineLimit(1)
+                Text(Self.progress(of: goal)).font(Font.meta(.caption2)).foregroundStyle(Theme.working)
             }
-            .padding(.horizontal, Theme.Spacing.m)
-            .frame(minHeight: 36)
-            .background(.regularMaterial, in: Capsule())
+            .padding(.leading, 10)
+            .padding(.trailing, Theme.Spacing.m)
+            .frame(minHeight: 32)
+            .background(Theme.fill, in: Capsule())
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .frame(maxWidth: .infinity)
         .padding(.horizontal, Theme.Spacing.m)
-        .padding(.vertical, Theme.Spacing.xs)
+        .padding(.top, Theme.Spacing.s)
+        .padding(.bottom, Theme.Spacing.xs)
         .accessibilityLabel("Goal, \(Self.statusWord(of: goal)): \(goal.title)")
         .accessibilityHint("Shows the goal")
         .accessibilityIdentifier("chat.goal.pill")
@@ -36,12 +42,12 @@ struct GoalPill: View {
         }
     }
 
-    nonisolated static func tint(of goal: SessionGoal) -> Color {
+    static func tint(of goal: SessionGoal) -> Color {
         switch goal.status {
-        case .active: .accentColor
-        case .paused: .orange
-        case .done: .green
-        case .other: .secondary
+        case .active: Theme.ink
+        case .paused: Theme.ink2
+        case .done: Theme.ink
+        case .other: Theme.ink2
         }
     }
 
@@ -55,7 +61,7 @@ struct GoalPill: View {
     }
 
     nonisolated static func progress(of goal: SessionGoal) -> String {
-        goal.maxTurns > 0 ? "\(goal.turnsUsed)/\(goal.maxTurns)" : "\(goal.turnsUsed)"
+        "turn \(goal.turnsUsed)"
     }
 }
 
@@ -117,7 +123,7 @@ struct GoalSheet: View {
                 .foregroundStyle(.primary)
                 .accessibilityIdentifier("chat.goal.title")
             LabeledContent("Status", value: GoalPill.statusWord(of: goal).capitalized)
-            LabeledContent("Turns", value: GoalPill.progress(of: goal))
+            LabeledContent("Turns", value: goal.maxTurns > 0 ? "\(goal.turnsUsed)/\(goal.maxTurns)" : "\(goal.turnsUsed)")
             if let reason = goal.pausedReason { LabeledContent("Paused", value: reason) }
             if let wait = goal.waitReason { LabeledContent("Waiting on", value: wait) }
         }

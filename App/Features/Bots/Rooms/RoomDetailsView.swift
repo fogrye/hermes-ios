@@ -20,6 +20,8 @@ struct RoomDetailsView: View {
         RoomContext(purpose: purpose, notes: notes, routing: routing, leadMemberID: leadMemberID.isEmpty ? nil : leadMemberID)
     }
 
+    private static let grouping = IntegerFormatStyle<Int>.number.locale(Locale(identifier: "en_US"))
+
     private var notesBytes: Int { draftContext.notesByteCount }
 
     private var isDirty: Bool {
@@ -32,21 +34,25 @@ struct RoomDetailsView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                nameSection
-                membersSection
-                purposeSection
-                routingSection
-                disbandSection
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    nameSection
+                    membersSection
+                    purposeSection
+                    routingSection
+                    disbandSection
+                }
+                .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 16)
             }
+            .background(Theme.ground)
             .navigationTitle("Group Chat")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { dismiss() }.accessibilityIdentifier("room.details.done")
+                    Button("Cancel") { dismiss() }.accessibilityIdentifier("room.details.done")
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { Task { await save() } }
+                    GraphiteSheetAction(title: "Save") { Task { await save() } }
                         .disabled(!isDirty || isSaving || notesBytes > RoomContext.maxNotesBytes)
                         .accessibilityIdentifier("room.details.save")
                 }
@@ -68,6 +74,7 @@ struct RoomDetailsView: View {
                 Text("Its messages are deleted for everyone. The bots keep their own chats.")
             }
         }
+        .tint(Theme.ink)
         .presentationDetents([.large])
         .accessibilityIdentifier("room.details.sheet")
     }
@@ -91,97 +98,138 @@ struct RoomDetailsView: View {
     // MARK: Sections
 
     private var nameSection: some View {
-        Section {
+        GraphiteCard {
             Button {
                 newName = model.title
                 showsRename = true
             } label: {
-                LabeledContent("Name", value: model.title)
+                GraphiteRow(title: "Name") {
+                    GraphiteValue(text: model.title).lineLimit(1)
+                    GraphiteChevron()
+                }
             }
-            .foregroundStyle(.primary)
+            .buttonStyle(.plain)
             .accessibilityIdentifier("room.details.rename")
         }
     }
 
     private var membersSection: some View {
-        Section("Members") {
+        GraphiteGroup(title: "Members") {
             ForEach(model.memberStatuses) { status in
-                HStack(spacing: Theme.Spacing.m) {
-                    MemberAvatar(member: status.member, resolver: model.resolver, size: 36)
-                    VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                        Text(model.title(for: status.member)).font(.body)
-                        Text("@\(status.member.handle)").font(.footnote).foregroundStyle(.secondary)
+                HStack(spacing: 12) {
+                    MemberAvatar(member: status.member, resolver: model.resolver, size: 32)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(model.title(for: status.member)).font(.callout).foregroundStyle(Theme.ink).lineLimit(1).fadeTruncation()
+                        Text(handle(status.member)).font(Font.meta(.caption)).foregroundStyle(Theme.ink3).lineLimit(1).fadeTruncation()
                     }
-                    Spacer(minLength: 0)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     memberBadge(status)
                 }
+                .padding(.horizontal, 14).padding(.vertical, 8)
+                .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("room.member.\(status.member.handle)")
             }
         }
     }
 
+    /// `@handle`, and `@handle · lead` for the member that answers when nobody is named.
+    private func handle(_ member: RoomMember) -> String {
+        let isLead = routing == .lead && !leadMemberID.isEmpty && member.memberID == leadMemberID
+        return "@\(member.handle)" + (isLead ? " · lead" : "")
+    }
+
     @ViewBuilder
     private func memberBadge(_ status: RoomMemberStatus) -> some View {
         switch status.kind {
         case .working:
-            HStack(spacing: Theme.Spacing.xs) {
-                StatusDot(color: Theme.working, pulsing: true, size: 7)
-                Text("Working").font(.caption).foregroundStyle(.secondary)
-            }
+            badge("Working", dot: Theme.working, text: Theme.ink2)
         case .queued:
-            Text("Waiting").font(.caption).foregroundStyle(.secondary)
+            badge("Waiting", dot: Theme.checkRing, text: Theme.ink3)
         case .failed:
-            Label("Failed", systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(.red)
+            badge("Failed", dot: Theme.dangerInk, text: Theme.dangerInk)
         case .idle:
             EmptyView()
         }
     }
 
+    private func badge(_ word: String, dot: Color, text: Color) -> some View {
+        HStack(spacing: 6) {
+            Circle().fill(dot).frame(width: 6, height: 6)
+            Text(word).font(.caption).foregroundStyle(text)
+        }
+    }
+
     private var purposeSection: some View {
-        Section {
-            TextField("What is this group for?", text: $purpose, axis: .vertical)
-                .lineLimit(1...4)
-                .accessibilityIdentifier("room.details.purpose")
-            TextField("Notes every member reads", text: $notes, axis: .vertical)
-                .lineLimit(2...8)
-                .accessibilityIdentifier("room.details.notes")
-        } header: {
-            Text("Purpose and Notes")
-        } footer: {
-            Text("Sent with every member's turn. \(notesBytes) of \(RoomContext.maxNotesBytes) bytes.")
-                .foregroundStyle(notesBytes > RoomContext.maxNotesBytes ? Color.red : Color.secondary)
+        VStack(alignment: .leading, spacing: 6) {
+            GraphiteHeader("Purpose and Notes").padding(.horizontal, 4)
+            GraphiteCard {
+                TextField("What is this group for?", text: $purpose, axis: .vertical)
+                    .lineLimit(2...4)
+                    .font(.callout).padding(.horizontal, 14).padding(.vertical, 12)
+                    .accessibilityIdentifier("room.details.purpose")
+                TextField("Notes every member reads", text: $notes, axis: .vertical)
+                    .lineLimit(2...8)
+                    .font(.callout).padding(.horizontal, 14).padding(.vertical, 12)
+                    .accessibilityIdentifier("room.details.notes")
+            }
+            Text("Sent with every member’s turn. \(Text("\(notesBytes.formatted(Self.grouping)) of \(RoomContext.maxNotesBytes.formatted(Self.grouping))").font(Font.meta(.caption))) bytes.")
+                .font(.footnote).lineSpacing(1)
+                .foregroundStyle(notesBytes > RoomContext.maxNotesBytes ? Theme.dangerInk : Theme.ink3)
+                .padding(.horizontal, 4)
         }
     }
 
     private var routingSection: some View {
-        Section {
-            Picker("Who answers", selection: $routing) {
-                Text("Everyone").tag(RoomRouting.everyone)
-                Text("The lead").tag(RoomRouting.lead)
-                Text("Pick automatically").tag(RoomRouting.auto)
+        GraphiteCard {
+            Menu {
+                Picker("Who answers", selection: $routing) {
+                    Text("Everyone").tag(RoomRouting.everyone)
+                    Text("The lead").tag(RoomRouting.lead)
+                    Text("Pick automatically").tag(RoomRouting.auto)
+                }
+            } label: {
+                popUpRow("Who answers", value: routingTitle)
             }
             .accessibilityIdentifier("room.details.routing")
             if routing == .lead {
-                Picker("Lead", selection: $leadMemberID) {
-                    Text("Choose…").tag("")
-                    ForEach(model.members) { member in
-                        Text(model.title(for: member)).tag(member.memberID)
+                Menu {
+                    Picker("Lead", selection: $leadMemberID) {
+                        Text("Choose…").tag("")
+                        ForEach(model.members) { member in
+                            Text(model.title(for: member)).tag(member.memberID)
+                        }
                     }
+                } label: {
+                    popUpRow("Lead", value: model.members.first { $0.memberID == leadMemberID }.map(model.title(for:)) ?? "Choose…")
                 }
                 .accessibilityIdentifier("room.details.lead")
             }
-        } header: {
-            Text("A Message That Names Nobody")
-        } footer: {
-            Text("Mentioning a member always reaches that member. @all reaches everyone.")
+        }
+    }
+
+    private var routingTitle: String {
+        switch routing {
+        case .everyone: "Everyone"
+        case .lead: "The lead"
+        case .auto: "Pick automatically"
+        }
+    }
+
+    private func popUpRow(_ title: String, value: String) -> some View {
+        GraphiteRow(title: title) {
+            GraphiteValue(text: value).lineLimit(1)
+            Image(systemName: "chevron.up.chevron.down").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.chevron)
         }
     }
 
     private var disbandSection: some View {
-        Section {
-            Button("Disband Group Chat", role: .destructive) { confirmsDisband = true }
-                .accessibilityIdentifier("room.details.disband")
+        GraphiteCard {
+            Button { confirmsDisband = true } label: {
+                GraphiteRow(title: "Disband Group Chat", titleColor: Theme.dangerInk) { EmptyView() }
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("room.details.disband")
         }
     }
 }

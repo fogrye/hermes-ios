@@ -48,15 +48,15 @@ struct ProjectsView: View {
         let archived = manager.entries(archived: true)
         return List {
             if active.isEmpty, archived.isEmpty, didLoad {
-                ContentUnavailableView {
-                    Label("No Projects", systemImage: "folder")
-                } description: {
-                    Text("A project is a folder on the Hermes host that chats run in.")
-                } actions: {
-                    Button("New Project") { editor = ProjectEditorRequest(kind: .new(ProjectDraft())) }
-                        .accessibilityIdentifier("projects.empty.new")
-                }
+                EmptyStateView(
+                    symbol: "folder", title: "No Projects",
+                    message: "A project is a folder on the Hermes host that chats run in.",
+                    primary: .init(title: "New Project", identifier: "projects.empty.new") {
+                        editor = ProjectEditorRequest(kind: .new(ProjectDraft()))
+                    }
+                )
                 .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
             }
             if active.isEmpty, archived.isEmpty, !didLoad {
                 Section {
@@ -64,8 +64,9 @@ struct ProjectsView: View {
                         ProjectRowLabel(name: sample.name, subtitle: sample.detail, isGit: true)
                     }
                 } header: {
-                    Text("Projects")
+                    Text("Projects").font(.footnote.weight(.semibold)).foregroundStyle(Theme.ink2).textCase(nil)
                 }
+                .listRowBackground(Theme.surface)
                 .redacted(reason: .placeholder)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -74,18 +75,22 @@ struct ProjectsView: View {
                 Section {
                     ForEach(active) { entry in row(entry) }
                 } header: {
-                    Text("Projects")
+                    Text("Projects").font(.footnote.weight(.semibold)).foregroundStyle(Theme.ink2).textCase(nil)
                 }
+                .listRowBackground(Theme.surface)
             }
             if !archived.isEmpty {
                 Section {
                     ForEach(archived) { entry in row(entry) }
                 } header: {
-                    Text("Archived")
+                    Text("Archived").font(.footnote.weight(.semibold)).foregroundStyle(Theme.ink2).textCase(nil)
                 }
+                .listRowBackground(Theme.surface)
             }
         }
         .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(Theme.ground)
         .navigationTitle("Projects")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbar }
@@ -161,7 +166,7 @@ struct ProjectsView: View {
             Button(project.archived ? "Restore" : "Archive", systemImage: project.archived ? "arrow.uturn.backward" : "archivebox") {
                 Task { await manager.setArchived(entry.ref, archived: !project.archived) }
             }
-            .tint(.indigo)
+            .tint(.gray)
         }
         .contextMenu {
             if !project.archived {
@@ -206,8 +211,8 @@ private struct ProjectRowLabel: View {
         HStack(spacing: Theme.Spacing.m) {
             ProjectAvatar(color: color, glyph: glyph, isGit: isGit, size: 36)
             VStack(alignment: .leading, spacing: 2) {
-                Text(name).foregroundStyle(.primary).lineLimit(2)
-                Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(name).font(.body.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(2)
+                Text(subtitle).font(.subheadline).foregroundStyle(Theme.ink2).lineLimit(1)
             }
             Spacer(minLength: 0)
             if isDefault { DefaultTag() }

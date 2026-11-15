@@ -298,6 +298,8 @@ public struct CronRun: Hashable, Sendable, Identifiable {
     public var endReason: String?
     public var schedulerOwned: Bool
     public var executionID: String?
+    /// The job's ledger outcome for this run, when the session list can't tell (the server ends a failed run's session as `cron_complete`).
+    public var ledgerStatus: CronRunStatus?
 
     public var id: String { session.id }
     /// Script-only and ledger-only rows have no transcript to open.
@@ -329,6 +331,7 @@ public struct CronRun: Hashable, Sendable, Identifiable {
     }
 
     public var status: CronRunStatus {
+        if let ledgerStatus { return ledgerStatus }
         if let status = titleParts?.status { return status }
         if endedAt == nil { return session.isActive || schedulerOwned ? .running : .unknown }
         switch endReason {
@@ -339,6 +342,23 @@ public struct CronRun: Hashable, Sendable, Identifiable {
     }
 
     public var isRunning: Bool { status == .running }
+
+    /// The same run with the job's own last outcome when this is that run (ledger id, else the same start within a minute).
+    public func reconciled(with job: CronJob) -> Self {
+        guard status == .completed, let last = job.lastStatus, last == .error || last == .cancelled else { return self }
+        let sameRun: Bool
+        if let executionID, let latest = job.latestExecution?.id {
+            sameRun = executionID == latest
+        } else if let started = startedAt, let lastRun = job.lastRunAt {
+            sameRun = abs(started.timeIntervalSince(lastRun)) < 60
+        } else {
+            sameRun = false
+        }
+        guard sameRun else { return self }
+        var run = self
+        run.ledgerStatus = last == .error ? .failed : .cancelled
+        return run
+    }
 
     /// The row's title without the status prefix.
     public var title: String? { titleParts?.rest ?? session.title }

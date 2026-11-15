@@ -11,7 +11,7 @@ struct PathBar: View {
     var isInline = false
     let go: (String) -> Void
 
-    @ScaledMetric(relativeTo: .subheadline) private var stripHeight = 36
+    @ScaledMetric(relativeTo: .subheadline) private var stripHeight = 40
     @ScaledMetric(relativeTo: .subheadline) private var inlineHeight = 30
 
     private var height: CGFloat { isInline ? inlineHeight : stripHeight }
@@ -23,19 +23,20 @@ struct PathBar: View {
                 HStack(spacing: Theme.Spacing.xs) {
                     ForEach(Array(crumbs.enumerated()), id: \.element.id) { index, crumb in
                         if index > 0 {
-                            Image(systemName: "chevron.right")
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(.tertiary)
+                            Text("/")
+                                .font(Font.meta(.caption))
+                                .foregroundStyle(Theme.ink3)
                                 .accessibilityHidden(true)
                         }
                         let isLast = index == crumbs.count - 1
                         Button { go(crumb.path) } label: {
                             Text(crumb.name)
-                                .font(.subheadline.weight(isLast ? .semibold : .regular))
-                                .foregroundStyle(isLast ? Color.primary : Color.secondary)
+                                .font(Font.meta(.caption))
+                                .foregroundStyle(isLast ? Theme.ink : Theme.ink2)
                                 .lineLimit(1)
-                                .padding(.horizontal, Theme.Spacing.xs)
+                                .padding(.horizontal, isLast ? Theme.Spacing.s : 6)
                                 .padding(.vertical, Theme.Spacing.xs)
+                                .background(isLast ? Theme.userBubble : Color.clear, in: RoundedRectangle(cornerRadius: 6))
                         }
                         .buttonStyle(.plain)
                         .disabled(isLast)
@@ -46,10 +47,18 @@ struct PathBar: View {
                 .padding(.horizontal, Theme.Spacing.l)
             }
             .frame(height: height)
+            // Crumbs scrolled under the leading margin fade out instead of being cut; the margin is empty otherwise.
+            .mask {
+                HStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: Theme.Spacing.l)
+                    Color.black
+                }
+            }
             .onAppear { proxy.scrollTo(crumbs.last?.id, anchor: .trailing) }
             .onChange(of: path) { proxy.scrollTo(crumbs.last?.id, anchor: .trailing) }
         }
-        .background(isInline ? AnyShapeStyle(Color.clear) : AnyShapeStyle(.bar))
+        .background(isInline ? Color.clear : Theme.ground)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("files.pathBar")
     }

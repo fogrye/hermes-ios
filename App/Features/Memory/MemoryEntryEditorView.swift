@@ -33,7 +33,7 @@ struct MemoryEntryEditorView: View {
                 .accessibilityIdentifier("memory.editor.text")
             footer
         }
-        .background(Color(.systemBackground))
+        .background(Theme.ground)
         .navigationTitle(model.file.title)
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
@@ -60,21 +60,18 @@ struct MemoryEntryEditorView: View {
             Button("Keep Editing", role: .cancel) {}
         }
         .alert(
-            model.conflict?.theirs == nil ? "Memory removed" : "Memory changed elsewhere",
-            isPresented: Binding(get: { model.conflict != nil }, set: { if !$0 { model.conflict = nil } })
+            "Memory removed",
+            isPresented: Binding(get: { model.conflict != nil && model.conflict?.theirs == nil }, set: { if !$0 { model.conflict = nil } })
         ) {
-            if model.conflict?.theirs != nil {
-                Button("Keep Mine") { Task { if await model.keepMine() { dismiss() } } }
-                    .accessibilityIdentifier("memory.editor.keepMine")
-                Button("Use Theirs", role: .destructive) { model.adoptTheirs() }
-                    .accessibilityIdentifier("memory.editor.useTheirs")
-                Button("Cancel", role: .cancel) {}
-            } else {
-                Button("Copy My Text") { UIPasteboard.general.string = model.text }
-                Button("Close", role: .cancel) { dismiss() }
-            }
+            Button("Copy My Text") { UIPasteboard.general.string = model.text }
+            Button("Close", role: .cancel) { dismiss() }
         } message: {
             Text(conflictMessage)
+        }
+        .sheet(
+            isPresented: Binding(get: { model.conflict?.theirs != nil }, set: { if !$0 { model.conflict = nil } })
+        ) {
+            conflictSheet
         }
         .alert(
             "Memory not saved",
@@ -87,6 +84,54 @@ struct MemoryEntryEditorView: View {
         .accessibilityIdentifier("memory.editor")
     }
 
+    /// "This note changed elsewhere": the two versions as cards, Keep Mine / Use Theirs, Copy My Text.
+    private var conflictSheet: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.m + 2) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                Text("This note changed elsewhere").font(.system(.headline, weight: .semibold))
+                Text(conflictMessage).font(.subheadline).foregroundStyle(Theme.ink2)
+            }
+            VStack(spacing: Theme.Spacing.s) {
+                versionCard("YOURS", model.text, selected: true)
+                versionCard("THEIRS", model.conflict?.theirs?.text ?? "", selected: false)
+            }
+            Spacer(minLength: 0)
+            HStack(spacing: Theme.Spacing.s) {
+                Button("Keep Mine") { Task { if await model.keepMine() { dismiss() } } }
+                    .buttonStyle(.graphite(.ink))
+                    .accessibilityIdentifier("memory.editor.keepMine")
+                Button("Use Theirs") { model.adoptTheirs() }
+                    .buttonStyle(.graphite(.fill))
+                    .accessibilityIdentifier("memory.editor.useTheirs")
+            }
+            Button("Copy My Text") { UIPasteboard.general.string = model.text }
+                .font(.subheadline.weight(.medium))
+                .tint(Theme.signalInk)
+                .frame(maxWidth: .infinity)
+        }
+        .padding(.horizontal, Theme.Spacing.l)
+        .padding(.top, Theme.Spacing.xl)
+        .padding(.bottom, Theme.Spacing.l)
+        .background(Theme.ground)
+        .presentationDetents([.height(440), .large])
+        .presentationDragIndicator(.visible)
+    }
+
+    private func versionCard(_ title: String, _ text: String, selected: Bool) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs + 2) {
+            Text(title).font(Font.meta(.caption2)).foregroundStyle(Theme.ink2)
+            Text(text).font(.subheadline).lineLimit(5).fadeTruncation()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, Theme.Spacing.m + 2)
+        .padding(.vertical, Theme.Spacing.m)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(selected ? Theme.ink : Theme.hairline, lineWidth: selected ? 1.5 : 1)
+        )
+    }
+
     private var footer: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             if let problem = model.problem, model.hasChanges || model.isOverBudget {
@@ -96,8 +141,8 @@ struct MemoryEntryEditorView: View {
                     .accessibilityIdentifier("memory.editor.problem")
             }
             Text("\(model.projectedUsage.used.formatted()) of \(model.projectedUsage.limit.formatted()) characters of \(model.file.fileName)")
-                .font(.footnote)
-                .foregroundStyle(model.isOverBudget ? .red : .secondary)
+                .font(Font.meta(.footnote))
+                .foregroundStyle(model.isOverBudget ? AnyShapeStyle(Color.red) : AnyShapeStyle(Theme.ink3))
                 .accessibilityIdentifier("memory.editor.count")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -106,10 +151,9 @@ struct MemoryEntryEditorView: View {
     }
 
     private var conflictMessage: String {
-        guard let theirs = model.conflict?.theirs else {
+        guard model.conflict?.theirs != nil else {
             return "\(agentTitle) no longer has this memory. It was deleted or rewritten elsewhere. Your text was not saved."
         }
-        let preview = theirs.text.count > 280 ? String(theirs.text.prefix(280)) + "…" : theirs.text
-        return "It was changed since you opened it. Hermes now has:\n\n\(preview)\n\nKeep your version or use this one?"
+        return "\(agentTitle) updated it while you were editing. Pick which version to keep."
     }
 }

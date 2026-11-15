@@ -35,26 +35,32 @@ struct DestinationPicker: View {
     var body: some View {
         List {
             if !agents.isEmpty {
-                Section("New chat with") {
+                Section {
                     ForEach(agents) { agent in row(.newChat(agent)) }
-                }
+                } header: { SectionTitle("New chat with") }
+                .listRowBackground(SharePalette.surface)
             }
             if !botChats.isEmpty {
-                Section("Bot Chats") {
+                Section {
                     ForEach(botChats) { agent in row(.botChat(agent)) }
-                }
+                } header: { SectionTitle("Bot Chats") }
+                .listRowBackground(SharePalette.surface)
             }
             if !groupChats.isEmpty {
-                Section("Group Chats") {
+                Section {
                     ForEach(groupChats) { room in row(.room(room)) }
-                }
+                } header: { SectionTitle("Group Chats") }
+                .listRowBackground(SharePalette.surface)
             }
             if !chats.isEmpty {
-                Section("Recent chats") {
+                Section {
                     ForEach(chats) { chat in row(.chat(chat)) }
-                }
+                } header: { SectionTitle("Recent chats") }
+                .listRowBackground(SharePalette.surface)
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(SharePalette.ground)
         .overlay {
             if agents.isEmpty, botChats.isEmpty, groupChats.isEmpty, chats.isEmpty { ContentUnavailableView.search(text: query) }
         }
@@ -72,7 +78,7 @@ struct DestinationPicker: View {
                 DestinationLabel(choice: choice, container: model.container, showsNewChatTitle: false)
                 Spacer(minLength: 8)
                 if model.destination == choice {
-                    Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(.tint)
+                    Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(SharePalette.ink)
                 }
             }
             .contentShape(.rect)
@@ -101,7 +107,7 @@ struct DestinationLabel: View {
                 Text(showsNewChatTitle ? choice.title : rowTitle)
                     .lineLimit(1)
                 if let subtitle = rowSubtitle {
-                    Text(subtitle).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                    Text(subtitle).font(.footnote).foregroundStyle(SharePalette.ink2).lineLimit(1)
                 }
             }
         }
@@ -136,9 +142,9 @@ struct AgentAvatar: View {
             } else {
                 Text(String(name.first(where: \.isLetter) ?? "H").uppercased())
                     .font(.system(size: size * 0.47, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(SharePalette.ink)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color.accentColor.gradient, in: .circle)
+                    .background(SharePalette.fill, in: .circle)
             }
         }
         .frame(width: size, height: size)
@@ -160,7 +166,7 @@ struct GroupAvatar: View {
         ZStack(alignment: .topLeading) {
             ForEach(Array(faces.enumerated()), id: \.offset) { index, member in
                 AgentAvatar(file: member.avatarFile, name: member.title, container: container, size: layout.size)
-                    .overlay { if index > 0 { Circle().stroke(Color(.secondarySystemGroupedBackground), lineWidth: 1.5) } }
+                    .overlay { if index > 0 { Circle().stroke(SharePalette.surface, lineWidth: 1.5) } }
                     .offset(layout.offsets[index])
             }
         }

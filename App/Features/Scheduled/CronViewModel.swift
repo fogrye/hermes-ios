@@ -342,8 +342,9 @@ final class CronViewModel {
             runHistories[id] = history
         }
         do {
-            let runs = try await cron.cronRuns(jobID: id, profile: profile, limit: configuration.runsLimit)
+            var runs = try await cron.cronRuns(jobID: id, profile: profile, limit: configuration.runsLimit)
             guard ticket == runTickets[id], !deleted.contains(id) else { return }
+            if let job = job(id: id) { runs = runs.map { $0.reconciled(with: job) } }
             runHistories[id] = RunHistory(runs: runs, loaded: true, signature: job(id: id).map(Self.signature))
         } catch {
             if (error as? AuthError) == .sessionExpired || ticket != runTickets[id] { return }

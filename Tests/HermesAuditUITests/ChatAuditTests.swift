@@ -56,7 +56,7 @@ final class ChatAuditTests: AuditCase {
     }
 
     func testChatSheets() throws {
-        expect("chat-context-sheet", "chat-menu", "chat-model-picker", "chat-reasoning-menu")
+        expect("chat-context-sheet", "chat-menu", "chat-model-picker")
         launch()
         openChat("long answer")
         inBothOrientations {
@@ -78,10 +78,6 @@ final class ChatAuditTests: AuditCase {
             XCTAssertTrue(element("model.picker").waitForExistence(timeout: 8), "the model picker did not open")
             snap("chat-model-picker")
             closeSheet()
-
-            tap(element("composer.reasoning"), "the reasoning pill")
-            snap("chat-reasoning-menu")
-            tapAway()
         }
     }
 
@@ -117,6 +113,65 @@ final class ChatAuditTests: AuditCase {
         }
     }
 
+    /// Board states of the composer that no other test shoots: empty, typing, a voice note, the queue strip expanded.
+    func testComposerStates() throws {
+        expect("composer-empty", "composer-typing", "composer-recording", "composer-queue-strip", "composer-steer-field")
+        launch()
+        inBothOrientations {
+            startNewChat()
+            dragKeyboardAway()
+            pause(0.5)
+            snap("composer-empty")
+            let composer = element("composer.text")
+            composer.tap()
+            composer.typeText("Summarize why this morning's backup run failed and propose a fix")
+            pause(0.8)
+            snap("composer-typing")
+            composer.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 70))
+            dragKeyboardAway()
+            if tapIfPresent(app.buttons["composer.dictate"], timeout: 3) {
+                // The microphone prompt is the system's: it is answered here, never shot over the bar.
+                let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"].firstMatch
+                if allow.waitForExistence(timeout: 3) { allow.tap() }
+                pause(1.5)
+                snap("composer-recording")
+                tapIfPresent(app.buttons["composer.record.cancel"], timeout: 2)
+                pause(0.6)
+            } else {
+                defect("the dictate button is missing in the empty composer")
+            }
+            // A turn that runs: the field says "Steer Hermes", two messages wait in the queue strip.
+            // "hold" never ends by itself (the mock streams one chunk and waits), so a loaded machine cannot finish
+            // the turn before the queue taps; the guard restarts it if something ended it anyway.
+            send("hold the line please")
+            XCTAssertTrue(
+                element("chat.status").waitForExistence(timeout: 30) || element("chat.message.assistant").waitForExistence(timeout: 30)
+            )
+            pause(2)
+            dragKeyboardAway()
+            for text in ["then update the changelog entry", "and open a draft PR against main"] {
+                if !app.buttons["composer.stop"].exists {
+                    send("hold the line again")
+                    XCTAssertTrue(app.buttons["composer.stop"].waitForExistence(timeout: 30), "no running turn to queue behind")
+                    dragKeyboardAway()
+                }
+                composer.tap()
+                composer.typeText(text)
+                tap(app.buttons["composer.addToQueue"], "the add to queue button", timeout: 5)
+                pause(0.6)
+            }
+            dragKeyboardAway()
+            pause(0.6)
+            snap("composer-queue-strip")
+            composer.tap()
+            pause(0.8)
+            snap("composer-steer-field")
+            dragKeyboardAway()
+            tapIfPresent(app.buttons["composer.stop"], timeout: 2)
+            pause(2)
+        }
+    }
+
     func testToolRows() throws {
         expect("chat-tool-row", "chat-tool-expanded", "chat-patch-tools")
         launch()
@@ -139,6 +194,53 @@ final class ChatAuditTests: AuditCase {
             jumpToEnd()
             snap("chat-patch-tools")
         }
+    }
+
+    /// A reply that thinks (`reasoning_content`) and then calls a tool: the two rows are one joined card.
+    func testReasoningToolsCard() throws {
+        expect("reasoning-tools-card", "reasoning-tools-expanded")
+        launch()
+        startNewChat()
+        send("thinkcard please")
+        waitForReply(timeout: 90)
+        inBothOrientations {
+            dragKeyboardAway()
+            jumpToEnd()
+            snap("reasoning-tools-card")
+            let reasoning = element("chat.reasoning.toggle")
+            if tapIfPresent(reasoning) {
+                snap("reasoning-tools-expanded")
+                tapIfPresent(reasoning)
+            } else {
+                defect("no chat.reasoning row")
+            }
+        }
+    }
+
+    /// The streaming cursor takes no layout space: the last block is as tall in its last streaming frame as when the reply is done.
+    func testStreamingCursorHeight() throws {
+        expect("cursor-streaming", "cursor-finished")
+        launch()
+        startNewChat()
+        send("slow long answer please")
+        dragKeyboardAway()
+        let last = app.descendants(matching: .any).matching(identifier: "chat.message.assistant").element(boundBy: 0)
+        XCTAssertTrue(last.waitForExistence(timeout: 30))
+        var heights: [CGFloat] = []
+        var shot = false
+        while !element("chat.turn.actions").exists, heights.count < 400 {
+            let blocks = app.descendants(matching: .any).matching(identifier: "chat.message.assistant").allElementsBoundByIndex
+            if let tail = blocks.last { heights.append(tail.frame.height) }
+            if !shot, heights.count > 6 { snap("cursor-streaming"); shot = true }
+            pause(0.1)
+        }
+        let streaming = heights.last ?? 0
+        pause(1.5)
+        let all = app.descendants(matching: .any).matching(identifier: "chat.message.assistant").allElementsBoundByIndex
+        let finished = all.last?.frame.height ?? -1
+        snap("cursor-finished")
+        defect("cursor heights: streaming \(streaming), finished \(finished), samples \(heights.suffix(5))")
+        XCTAssertEqual(streaming, finished, accuracy: 0.5, "the last block changed height when streaming ended")
     }
 
     func testApproval() throws {
@@ -167,6 +269,22 @@ final class ChatAuditTests: AuditCase {
             dragKeyboardAway()
         }
         tapIfPresent(app.buttons["approval.deny"], timeout: 5)
+        waitForReply(timeout: 90)
+    }
+
+    /// A plugin's `approve` directive: the card names the tool (no command block) and Allow Once lets it run.
+    func testToolApproval() throws {
+        expect("toolapproval-card")
+        launch()
+        startNewChat()
+        send("toolapprove please")
+        XCTAssertTrue(element("chat.approval").waitForExistence(timeout: 60), "the tool approval card did not appear")
+        inBothOrientations {
+            dragKeyboardAway()
+            pause(0.6)
+            snap("toolapproval-card")
+        }
+        tapIfPresent(app.buttons["approval.once"], timeout: 5)
         waitForReply(timeout: 90)
     }
 
@@ -253,6 +371,97 @@ final class ChatAuditTests: AuditCase {
         }
     }
 
+    // MARK: Board states (failed tool, fork banner, error card, message and link actions, goal)
+
+    /// A tool call that fails, then "Branch in new chat" from its reply: the failed row and the fork banner.
+    func testFailedToolAndFork() throws {
+        expect("board-failed-tool", "board-fork-banner")
+        launch()
+        startNewChat()
+        send("failtool please")
+        waitForReply(timeout: 90)
+        inBothOrientations {
+            dragKeyboardAway()
+            tapIfPresent(element("chat.tool"), timeout: 2)
+            snap("board-failed-tool")
+        }
+        tap(element("chat.turn.branch"), "the branch button")
+        XCTAssertTrue(element("chat.fork").waitForExistence(timeout: 20), "the branched chat has no fork banner")
+        inBothOrientations {
+            dragKeyboardAway()
+            snap("board-fork-banner")
+        }
+    }
+
+    /// The provider fails: the turn stops with the error card and its Retry.
+    func testErrorCard() throws {
+        expect("board-error-card")
+        launch()
+        startNewChat()
+        send("boom please")
+        XCTAssertTrue(element("chat.notice.error").waitForExistence(timeout: 150), "the error card did not appear")
+        inBothOrientations {
+            dragKeyboardAway()
+            snap("board-error-card")
+        }
+    }
+
+    /// Tap on the user's bubble (its action pills), long press on a link (its menu).
+    func testMessageAndLinkActions() throws {
+        expect("board-message-actions", "board-link-menu")
+        launch()
+        openChat("link please")
+        inBothOrientations {
+            let bubble = app.elements(withIdentifierPrefix: "chat.message.user").firstMatch
+            let text = bubble.staticTexts.firstMatch
+            if text.waitForExistence(timeout: 6) {
+                text.tap()
+                pause(0.6)
+            }
+            let opened = element("chat.message.actions").waitForExistence(timeout: 4)
+            snap("board-message-actions")
+            XCTAssertTrue(opened, "the message actions did not open")
+            if text.exists { text.tap() }
+            pause(0.5)
+            // "See [the docs](…) and …": the first words of the reply's first line are the link.
+            let reply = app.elements(withIdentifierPrefix: "chat.message.assistant").firstMatch
+            if reply.waitForExistence(timeout: 4) {
+                let link = app.links.firstMatch
+                let target = link.exists ? link.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                    : reply.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.28))
+                target.press(forDuration: 1.2)
+                pause(0.8)
+            }
+            snap("board-link-menu")
+            tapAway()
+        }
+    }
+
+    /// Sets a goal from the menu: the goal capsule under the bar, and the menu with the goal set.
+    func testGoal() throws {
+        expect("board-goal-pill", "board-goal-menu")
+        launch()
+        openChat("short hello")
+        if !element("chat.goal.pill").waitForExistence(timeout: 3) {
+            chatMenu("goal")
+            let field = element("chat.goal.field")
+            XCTAssertTrue(field.waitForExistence(timeout: 6), "the goal sheet has no field")
+            field.tap()
+            field.typeText("publish the 0.22 post")
+            tap(element("chat.goal.set"), "Set Goal")
+            pause(2)
+            closeSheet()
+        }
+        inBothOrientations {
+            let pill = element("chat.goal.pill").waitForExistence(timeout: 8)
+            snap("board-goal-pill")
+            XCTAssertTrue(pill, "no goal capsule")
+            tap(element("chat.menu"), "the chat options button")
+            snap("board-goal-menu")
+            tapAway()
+        }
+    }
+
     /// The element is wholly above the keyboard (the field the reader types in must not be covered).
     func assertAboveKeyboard(_ element: XCUIElement, _ what: String) {
         let keyboard = app.keyboards.firstMatch
@@ -262,5 +471,85 @@ final class ChatAuditTests: AuditCase {
         if element.frame.maxY > keyboard.frame.minY + 0.5 {
             defect("\(what) is covered by the keyboard: field \(element.frame) keyboard \(keyboard.frame)")
         }
+    }
+}
+
+extension ChatAuditTests {
+    /// A photo from the simulator's library in the attachment strip, above the typed text.
+    func testComposerAttachments() throws {
+        expect("composer-attachments")
+        launch()
+        startNewChat()
+        dragKeyboardAway()
+        tap(element("composer.attach"), "the attach button")
+        tap(app.buttons["Photo Library"], "Photo Library")
+        // The picker is out of process: its photos are not in the accessibility tree, so the shot is by position.
+        let window = app.windows.firstMatch
+        pause(3)
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.46)).tap()
+        pause(1.5)
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.905, dy: 0.153)).tap()
+        XCTAssertTrue(element("composer.attachments").waitForExistence(timeout: 20), "no attachment chip appeared")
+        element("composer.text").tap()
+        element("composer.text").typeText("What changed between these?")
+        pause(1)
+        inBothOrientations {
+            snap("composer-attachments")
+        }
+    }
+
+    /// A document attached through the system Files picker: the chip with a type badge and the size (the file is seeded into
+    /// "On My iPhone" before the run).
+    func testComposerFileAttachment() throws {
+        expect("composer-file-attachment")
+        launch()
+        startNewChat()
+        dragKeyboardAway()
+        tap(element("composer.attach"), "the attach button")
+        tap(app.buttons["Choose File"], "Choose File")
+        pause(3)
+        let spec = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'spec'")).firstMatch
+        if !spec.waitForExistence(timeout: 8) {
+            for label in ["On My iPhone", "Browse"] where app.buttons[label].exists || app.staticTexts[label].exists {
+                (app.buttons[label].exists ? app.buttons[label] : app.staticTexts[label]).tap()
+                pause(1.5)
+            }
+        }
+        XCTAssertTrue(spec.waitForExistence(timeout: 10), "spec.pdf is not in the picker: \(app.debugDescription.prefix(1500))")
+        spec.tap()
+        pause(1.5)
+        // The picker allows several files, so the tap only selects: "Open" (out of process, so by position) attaches it.
+        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.866, dy: 0.1145)).tap()
+        XCTAssertTrue(element("composer.attachments").waitForExistence(timeout: 20), "no attachment chip appeared")
+        element("composer.text").tap()
+        element("composer.text").typeText("What changed between these?")
+        pause(1)
+        inBothOrientations {
+            snap("composer-file-attachment")
+        }
+    }
+
+    /// Five messages waiting behind a running turn: the queue strip shows three and "+2 more".
+    func testQueueOverflow() throws {
+        expect("composer-queue-overflow")
+        launch()
+        startNewChat()
+        send("hold the line please")
+        XCTAssertTrue(app.buttons["composer.stop"].waitForExistence(timeout: 30), "no running turn to queue behind")
+        pause(2)
+        dragKeyboardAway()
+        let composer = element("composer.text")
+        for number in 1...5 {
+            composer.tap()
+            composer.typeText("queued message number \(number)")
+            tap(app.buttons["composer.addToQueue"], "the add to queue button", timeout: 5)
+            pause(0.6)
+        }
+        dragKeyboardAway()
+        pause(0.6)
+        inBothOrientations {
+            snap("composer-queue-overflow")
+        }
+        tapIfPresent(app.buttons["composer.stop"], timeout: 2)
     }
 }

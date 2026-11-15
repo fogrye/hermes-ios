@@ -114,7 +114,14 @@ nonisolated enum ChatRow: Identifiable, Hashable {
             case var .assistant(message):
                 message.id = aliases[message.id] ?? message.id
                 rows.append(.assistant(message))
-                if let turn = turns[item.id], turn.isLast || revealedTurns.contains(turn.id) { rows.append(.turn(turn)) }
+                if let turn = turns[item.id], turn.isLast || revealedTurns.contains(turn.id) {
+                    rows.append(.turn(turn))
+                } else if isRunning, message.isStreaming, !message.text.allSatisfy(\.isWhitespace) {
+                    // Same id as the row the finished turn gets (see `TurnActionsCache`), so finishing swaps it in place.
+                    var turn = TurnActions(id: "turn-\(aliases[item.id] ?? item.id)", itemID: item.id, rowID: nil, isLast: true)
+                    turn.isPending = true
+                    rows.append(.turn(turn))
+                }
             case let .notice(notice): rows.append(.notice(notice))
             case .tool: break
             }

@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Shared look: system semantic colors plus the Hermes amber accent (the `AccentColor` asset, tuned per appearance).
-enum Theme {
+nonisolated enum Theme {
     enum Spacing {
         nonisolated static let xxs: CGFloat = 2
         nonisolated static let xs: CGFloat = 4
@@ -21,22 +21,75 @@ enum Theme {
     enum Radius {
         nonisolated static let small: CGFloat = 8
         nonisolated static let medium: CGFloat = 12
-        nonisolated static let large: CGFloat = 16
-        nonisolated static let bubble: CGFloat = 18
+        nonisolated static let large: CGFloat = 20
+        nonisolated static let bubble: CGFloat = 20
     }
 
-    /// Tinted surface behind the user's own messages.
-    static var userBubble: Color { Color.accentColor.opacity(0.16) }
+    // Graphite & Signal: neutral surfaces, ink for everything tinted, and one amber signal for the primary action only.
+
+    /// The amber signal (the `AccentColor` asset): only the fill of the primary action, always with `onAccentLabel()`.
+    static var signal: Color { Color(uiColor: UIColor(named: "AccentColor") ?? .systemOrange) }
+    /// Amber as text or an icon (links, the selected tab): darker in light mode so it passes 4.5:1 on the ground.
+    static var signalInk: Color { dynamic(light: 0x8A5A00, dark: 0xFFC94D) }
+    /// The tint of everything that is not the primary action: toolbar buttons, menus, toggles, chips.
+    static var ink: Color { dynamic(light: 0x111113, dark: 0xF2F2F3) }
+    /// Secondary text (previews, labels) and tertiary metadata (times, model ids).
+    static var ink2: Color { dynamic(light: 0x55555C, dark: 0xA3A3AB) }
+    static var ink3: Color { dynamic(light: 0x6E6E75, dark: 0x8B8B93) }
+    /// Screen background, cards and controls on it, quiet fills (chips, secondary buttons) and dividers.
+    static var ground: Color { dynamic(light: 0xFAFAF9, dark: 0x0B0B0C) }
+    static var surface: Color { dynamic(light: 0xFFFFFF, dark: 0x151517) }
+    static var fill: Color { dynamic(light: 0xF1F1EF, dark: 0x1C1C1F) }
+    static var hairline: Color { dynamic(light: 0xE6E6E3, dark: 0x2A2A2F) }
+
+    /// Neutral surface behind the user's own messages (amber is kept for actions).
+    static var userBubble: Color { dynamic(light: 0xEDEDEA, dark: 0x232327) }
     /// Card surface on grouped backgrounds.
     static var cardBackground: Color { Color(.secondarySystemGroupedBackground) }
     static var warningTint: Color { Color.orange.opacity(0.14) }
     static var errorTint: Color { Color.red.opacity(0.12) }
     /// An agent is doing something (running turn, working bot, running job): blue dots everywhere.
-    static var working: Color { .blue }
-    /// Hermes waits for the user's input (approval / clarify answer): yellow dots everywhere.
-    static var needsInput: Color { .yellow }
+    static var working: Color { dynamic(light: 0x2563EB, dark: 0x5B8CFF) }
+    /// Hermes waits for the user's input (approval / clarify answer): yellow dots everywhere, lighter than the signal amber.
+    static var needsInput: Color { dynamic(light: 0xFFD60A, dark: 0xFFD60A) }
+    /// The "waiting for you" words: the yellow of `needsInput` in dark, a legible dark gold on light.
+    static var waitingInk: Color { dynamic(light: 0x8A6A00, dark: 0xFFD60A) }
     /// Unread chats: a neutral dot, so it never reads as "working" (blue) or "needs input" (yellow).
     static var unread: Color { Color(.systemGray) }
+    /// Destructive actions (swipe Delete): #C4281C.
+    static var danger: Color { dynamic(light: 0xC4281C, dark: 0xFF5A4F) }
+
+    /// One colour per appearance, `0xRRGGBB`. Nonisolated: UIKit and SwiftUI's renderer resolve dynamic colours off the
+    /// main thread, so the provider closure must not inherit the main actor (it would trap there).
+    /// Every light/dark colour in the app goes through these: a `UIColor { traits in … }` written inside main-actor code
+    /// inherits the main actor and traps when the renderer resolves it on another thread.
+    nonisolated static func dynamic(light: UInt32, dark: UInt32) -> Color {
+        dynamic(light: UIColor(rgb: light), dark: UIColor(rgb: dark))
+    }
+
+    nonisolated static func dynamic(light: UIColor, dark: UIColor) -> Color {
+        Color(uiColor: dynamicUI(light: light, dark: dark))
+    }
+
+    nonisolated static func dynamicUI(light: UIColor, dark: UIColor) -> UIColor {
+        UIColor { $0.userInterfaceStyle == .dark ? dark : light }
+    }
+}
+
+extension UIColor {
+    /// `0xRRGGBB`, opaque.
+    nonisolated convenience init(rgb: UInt32) {
+        self.init(
+            red: CGFloat((rgb >> 16) & 0xFF) / 255, green: CGFloat((rgb >> 8) & 0xFF) / 255, blue: CGFloat(rgb & 0xFF) / 255, alpha: 1
+        )
+    }
+}
+
+extension Font {
+    /// Agent and tool metadata (times, model ids, tool names, paths): SF Mono that follows Dynamic Type.
+    static func meta(_ style: Font.TextStyle = .caption) -> Font {
+        .system(style, design: .monospaced)
+    }
 }
 
 extension Color {
@@ -108,7 +161,7 @@ private struct RowDivider: ViewModifier {
                 Color.clear.overlay(alignment: .bottom) {
                     if !isLast {
                         Rectangle()
-                            .fill(Color(.separator))
+                            .fill(Theme.hairline)
                             .frame(height: 1 / displayScale)
                             .padding(.leading, margin + dividerInset)
                             .padding(.trailing, margin)

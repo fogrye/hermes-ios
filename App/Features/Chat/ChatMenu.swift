@@ -137,8 +137,9 @@ nonisolated struct SessionRowMenu: Equatable {
     let entries: [ChatMenuEntry]
 
     init(isPinned: Bool, isUnread: Bool, canMove: Bool) {
-        var entries: [ChatMenuEntry] = [.pin(isPinned: isPinned), .markUnread(isUnread: isUnread), .rename]
+        var entries: [ChatMenuEntry] = [.pin(isPinned: isPinned), .rename]
         if canMove { entries.append(.moveToProject) }
+        entries.append(.markUnread(isUnread: isUnread))
         entries.append(.archive)
         entries.append(.delete)
         self.entries = entries

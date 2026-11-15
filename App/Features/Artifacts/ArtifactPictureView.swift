@@ -27,14 +27,14 @@ struct ArtifactPictureView: View {
 
     var body: some View {
         ZStack {
-            Color(.secondarySystemBackground)
+            Theme.surface
             switch load.phase {
             case .loading:
                 VStack(spacing: Theme.Spacing.m) {
                     ProgressView()
                     Text("Loading picture…")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.ink3)
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("artifacts.detail.picture.loading")

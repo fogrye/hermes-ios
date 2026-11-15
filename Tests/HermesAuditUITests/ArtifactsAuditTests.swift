@@ -267,4 +267,120 @@ final class ArtifactsAuditTests: AuditCase {
             pause(4)
         }
     }
+
+    // MARK: Design-board screens (the artifacts grid, an empty folder, the share extension, the Lock Screen activity)
+
+    private func closeArtifacts() {
+        if !tapIfPresent(app.buttons["artifacts.done"], timeout: 3) { closeSheet() }
+        pause(0.9)
+    }
+
+    /// A new chat that made a page, a patched file, a picture and a table, over four turns: the artifacts grid with every kind of
+    /// card, then the newest turn's list with the "more from earlier turns" footer.
+    func testArtifactsGrid() throws {
+        expect("artifacts-grid", "artifacts-turn")
+        launch()
+        startNewChat()
+        for prompt in ["page please", "patch please", "image please", "csv please"] {
+            send(prompt)
+            pause(14)
+        }
+        inBothOrientations {
+            dragKeyboardAway()
+            jumpToEnd()
+            chatMenu("artifacts")
+            XCTAssertTrue(element("artifacts.sheet").waitForExistence(timeout: 10), "the artifacts sheet did not open")
+            pause(3.0)
+            snap("artifacts-grid")
+            closeArtifacts()
+            let turn = app.buttons.matching(NSPredicate(format: "identifier == 'chat.turn.artifacts'")).firstMatch
+            if tapIfPresent(turn, timeout: 4) {
+                pause(3.0)
+                snap("artifacts-turn")
+                closeArtifacts()
+            } else {
+                defect("no turn artifacts button found; the turn shot repeats the grid")
+                snap("artifacts-turn")
+            }
+        }
+    }
+
+    /// A new chat with a fenced html block: the artifacts grid under the Canvases chip.
+    func testArtifactsCanvases() throws {
+        expect("artifacts-canvases", "artifacts-canvases-chat")
+        launch()
+        startNewChat()
+        send("canvas please")
+        pause(14)
+        inBothOrientations {
+            dragKeyboardAway()
+            jumpToEnd()
+            snap("artifacts-canvases-chat")
+            chatMenu("artifacts")
+            XCTAssertTrue(element("artifacts.sheet").waitForExistence(timeout: 10), "the artifacts sheet did not open")
+            pause(2.0)
+            tap(app.buttons["artifacts.filter.canvases"].firstMatch, "the Canvases chip")
+            pause(2.0)
+            snap("artifacts-canvases")
+            closeArtifacts()
+        }
+    }
+
+    /// A folder made on the spot and left empty: the empty panel under the path bar.
+    func testFilesEmpty() throws {
+        expect("files-empty")
+        launch()
+        openChat("csv table")
+        inBothOrientations {
+            chatMenu("files")
+            XCTAssertTrue(element("files.sheet").waitForExistence(timeout: 10), "the files sheet did not open")
+            pause(1.5)
+            tap(element("files.add"), "the add button")
+            tap(app.buttons["files.new.folder"].firstMatch, "New Folder", timeout: 4)
+            let field = app.alerts.textFields.firstMatch
+            XCTAssertTrue(field.waitForExistence(timeout: 4), "the new folder alert has no field")
+            field.typeText("exports-\(Int(Date().timeIntervalSince1970) % 100_000)")
+            tap(app.alerts.buttons["Create"].firstMatch, "Create")
+            pause(2.5)
+            snap("files-empty")
+            // The new folder is a pushed page (no Done there): back to the root, then close.
+            tapIfPresent(app.navigationBars.buttons.element(boundBy: 0), timeout: 2)
+            closeSheet()
+        }
+    }
+
+    /// The system share sheet of the link chat, then Hermes in it (the extension), when the sheet offers it.
+    func testShareExtension() throws {
+        launch()
+        openChat("Audit link")
+        rotate(landscape: false)
+        jumpToEnd()
+        tap(element("chat.turn.share"), "the share button")
+        pause(2.5)
+        let hermes = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Hermes'")).firstMatch
+        if tapIfPresent(hermes, timeout: 5) {
+            pause(3.5)
+        } else {
+            defect("Hermes is not offered in the share sheet's app row")
+        }
+        snap("share-extension")
+    }
+
+    /// An approval waits, the phone locks: the Live Activity on the Lock Screen.
+    func testLiveActivityLock() throws {
+        launch()
+        startNewChat()
+        send("approve docker long please")
+        XCTAssertTrue(element("chat.approval").waitForExistence(timeout: 60), "the approval card did not appear")
+        XCUIDevice.shared.press(.home)
+        pause(4)
+        XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton"))
+        pause(4)
+        // The first activity asks "Allow Live Activities?" on the Lock Screen: allow, so the card is whole.
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allow = springboard.buttons.matching(NSPredicate(format: "label IN {'Allow', 'Always Allow'}")).firstMatch
+        if allow.waitForExistence(timeout: 3) { allow.tap() }
+        pause(3)
+        snap("liveactivity-lock")
+    }
 }

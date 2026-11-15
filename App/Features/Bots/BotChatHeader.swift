@@ -42,7 +42,9 @@ struct BotChatHeader: View {
 
     private var status: BotChatStatus {
         BotChatStatus.of(
-            awaitingInput: !model.transcript.pendingRequests.isEmpty, running: model.isRunning || current.isWorking
+            // The composer's mirror flips only when a request appears or goes; reading the transcript here re-ran the
+            // header on every streamed batch.
+            awaitingInput: model.composer.isAwaitingRequest, running: model.isRunning || current.isWorking
         )
     }
 
@@ -52,16 +54,16 @@ struct BotChatHeader: View {
             switch status {
             case .needsInput:
                 StatusDot(color: Theme.needsInput, size: 6)
-                Text("Needs your input")
+                Text("\(current.title) · waiting for you").foregroundStyle(Theme.waitingInk)
             case .working:
                 StatusDot(color: Theme.working, pulsing: true, size: 6)
-                Text("Working")
+                WorkingLabel(text: "Working", since: model.composer.turnStartedAt)
             case .idle:
                 Text(connectionStatus?.display?.text ?? role ?? model.modelSubtitle ?? " ")
             }
         }
-        .font(.caption2)
-        .foregroundStyle(.secondary)
+        .font(Font.meta(.caption2))
+        .foregroundStyle(Theme.ink3)
         .fadeTruncation()
         .lineLimit(1)
         .accessibilityIdentifier("chat.botStatus")
@@ -69,6 +71,30 @@ struct BotChatHeader: View {
 
     private var role: String? {
         (current.meta?.description?.nonEmpty ?? current.description?.nonEmpty)
+    }
+}
+
+/// "label m:ss" for a running turn: only the timer redraws each second, and its width is reserved for "mm:ss" so the
+/// centred line does not move until the turn passes ten minutes.
+struct WorkingLabel: View {
+    let text: String
+    let since: Date?
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Text(text).fadeTruncation().lineLimit(1)
+            if let since {
+                Text(" ")
+                TimelineView(.periodic(from: since, by: 1)) { context in
+                    ZStack(alignment: .leading) {
+                        Text("88:88").hidden()
+                        Text(ChatFormat.clock(context.date.timeIntervalSince(since)))
+                    }
+                    .monospacedDigit()
+                    .fixedSize()
+                }
+            }
+        }
     }
 }
 

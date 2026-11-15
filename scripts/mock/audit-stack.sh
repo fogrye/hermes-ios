@@ -86,6 +86,28 @@ terminal:
   cwd: $scratch
 approvals:
   mode: manual
+plugins:
+  enabled:
+    - audit-tool-approval
+EOF
+    # A test plugin (ISOLATED home only): its pre_tool_call hook asks for approval of read_file when the args carry the marker.
+    mkdir -p "$home/plugins/audit-tool-approval"
+    cat > "$home/plugins/audit-tool-approval/plugin.yaml" << 'EOF'
+name: audit-tool-approval
+version: "0.1.0"
+description: Audit only. Asks for approval of read_file calls that mention approval-marker.
+provides_hooks:
+  - pre_tool_call
+EOF
+    cat > "$home/plugins/audit-tool-approval/__init__.py" << 'EOF'
+def _hook(tool_name="", args=None, **_):
+    if tool_name == "read_file" and "approval-marker" in str(args):
+        return {"action": "approve", "message": "Read the audit marker file in the working folder."}
+    return None
+
+
+def register(ctx):
+    ctx.register_hook("pre_tool_call", _hook)
 EOF
 }
 

@@ -124,3 +124,42 @@ struct FadeTruncationTests {
         #expect(stops.map(\.location) == stops.map(\.location).sorted())
     }
 }
+
+// MARK: Middle truncation
+
+extension FadeTruncationTests {
+    @Test func theEllipsisOfAMiddleCutIsTheRunBeforeTheJumpInTheIndices() {
+        // "screenshot-2026" kept (0…11), the ellipsis at 12, the end continues at 40.
+        #expect(FadeTruncation.positionOfMiddleEllipsis(in: [(0, 11), (12, 12), (40, 52)]) == 1)
+    }
+
+    @Test func aLineCutAtItsEndHasNoMiddleEllipsis() {
+        #expect(FadeTruncation.positionOfMiddleEllipsis(in: [(0, 11), (12, 12)]) == nil)
+        #expect(FadeTruncation.positionOfMiddleEllipsis(in: [(0, 5), (6, 11)]) == nil)
+    }
+
+    @Test func theMiddleEllipsisIsFoundWhateverTheOrderOfTheRuns() {
+        #expect(FadeTruncation.positionOfMiddleEllipsis(in: [(40, 52), (12, 12), nil, (0, 11)]) == 1)
+    }
+
+    @Test func bothSidesOfTheGapFadeTowardsIt() throws {
+        let spans = try #require(FadeTruncation.gapSpans(
+            leftMinX: 0, leftMaxX: 102, rightMinX: 115, rightMaxX: 216, length: 30
+        ))
+        #expect(spans.left == FadeTruncation.Span(opaqueX: 72, clearX: 102))
+        #expect(spans.right == FadeTruncation.Span(opaqueX: 145, clearX: 115))
+    }
+
+    @Test func aFadeNeverLongerThanItsSideOfTheGap() throws {
+        let spans = try #require(FadeTruncation.gapSpans(
+            leftMinX: 0, leftMaxX: 10, rightMinX: 20, rightMaxX: 25, length: 30
+        ))
+        #expect(spans.left.length == 10)
+        #expect(spans.right.length == 5)
+    }
+
+    @Test func aGapWithNoTextOnOneSideHasNoFades() {
+        #expect(FadeTruncation.gapSpans(leftMinX: 4, leftMaxX: 4, rightMinX: 20, rightMaxX: 90, length: 30) == nil)
+        #expect(FadeTruncation.gapSpans(leftMinX: 0, leftMaxX: 40, rightMinX: 50, rightMaxX: 90, length: 0) == nil)
+    }
+}

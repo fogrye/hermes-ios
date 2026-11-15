@@ -659,3 +659,24 @@ extension ChatListViewModelTests {
         #expect(h.model.sections(now: testNow.addingTimeInterval(24 * 3_600)).map(\.title) == ["Yesterday"])
     }
 }
+
+struct SearchHighlightTests {
+    private func marked(_ text: String, _ query: String) -> [String] {
+        ChatListViewModel.highlightRanges(in: text, query: query).map { String(text[$0]) }
+    }
+
+    @Test func marksEveryMatchIgnoringCaseAndDiacritics() {
+        #expect(marked("Café cafe CAFÉ", "cafe") == ["Café", "cafe", "CAFÉ"])
+        #expect(marked("Plan the trip", "  TRIP ") == ["trip"])
+        #expect(marked("nothing", "zzz").isEmpty)
+        #expect(marked("anything", "  ").isEmpty)
+    }
+
+    @Test func statusCountsChatsAndAgents() {
+        var other = makeSession("2")
+        other.profile = "research"
+        let rows = [makeSession("1"), other]
+        #expect(ChatListViewModel.searchStatus(rows: rows, searching: false) == "2 chats · 2 agents")
+        #expect(ChatListViewModel.searchStatus(rows: [rows[0]], searching: true) == "1 chat · 1 agent · searching…")
+    }
+}

@@ -18,6 +18,13 @@ extension ChatViewModel {
             Task { await runCommand(line) }
             return
         }
+        // A single open question waits and the composer says "Or answer in your own words": the draft is the answer.
+        if composer.attachments.isEmpty, composer.isSendEnabled, let (request, question) = singleClarifyQuestion,
+           let content = composer.takeContent() {
+            composer.haptics.send()
+            answer(request, answers: [question.id: content.text])
+            return
+        }
         if transcript.isRunning {
             sendWhileBusy()
             return
@@ -27,6 +34,14 @@ extension ChatViewModel {
         // Typing a message after Stop continues the queue behind it.
         controls.isQueuePaused = false
         show(OutgoingMessage(localID: Self.newLocalID(), text: content.text, attachments: content.attachments))
+    }
+
+    /// The pending clarify request with exactly one question, if any.
+    var singleClarifyQuestion: (ClarifyRequest, ClarifyQuestion)? {
+        for case let .clarify(request) in transcript.pendingRequests where request.questions.count == 1 {
+            return (request, request.questions[0])
+        }
+        return nil
     }
 
     /// The message shows at once as the newest user row (the view jumps to the end and follows it); delivery follows in

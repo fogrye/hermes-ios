@@ -74,17 +74,23 @@ struct WorkspaceSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                Section { header }
-                if !model.rows.isEmpty {
-                    Section { ForEach(model.rows) { row($0) } }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    header
+                    if !model.rows.isEmpty {
+                        GraphiteCard(radius: 18) { ForEach(model.rows) { row($0) } }
+                    }
+                    if !model.recent.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            GraphiteHeader("Recent in \(model.title)").padding(.horizontal, 4)
+                            GraphiteCard(radius: 18) { ForEach(model.recent) { row($0) } }
+                        }
+                    }
+                    if let move = model.moveRow {
+                        GraphiteCard(radius: 18) { row(move) }
+                    }
                 }
-                if !model.recent.isEmpty {
-                    Section("Recent in \(model.title)") { ForEach(model.recent) { row($0) } }
-                }
-                if let move = model.moveRow {
-                    Section { row(move) }
-                }
+                .padding(.horizontal, 12).padding(.bottom, 16)
             }
             .navigationTitle("Workspace")
             .navigationBarTitleDisplayMode(.inline)
@@ -95,59 +101,56 @@ struct WorkspaceSheet: View {
                 }
             }
         }
+        .tint(Theme.ink)
         .presentationDetents([.medium, .large])
         .accessibilityIdentifier("workspace.sheet")
     }
 
     private var header: some View {
-        HStack(alignment: .center, spacing: Theme.Spacing.m) {
-            if let info {
-                ProjectAvatar(color: info.color, glyph: info.icon, isAuto: info.isAuto, isGit: info.isGit, size: 44)
-            } else {
-                Image(systemName: "folder")
-                    .font(.title3)
-                    .foregroundStyle(.secondary)
-                    .frame(width: 44, height: 44)
-                    .background(.quaternary, in: Circle())
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(model.title).font(.system(.title3, weight: .semibold)).foregroundStyle(Theme.ink).lineLimit(1).fadeTruncation()
+                Spacer(minLength: 0)
+                Text(model.subtitle).font(.footnote).foregroundStyle(Theme.ink2).lineLimit(1)
             }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(model.title).font(.title3.weight(.semibold)).lineLimit(1)
-                Text(model.subtitle).font(.subheadline).foregroundStyle(.secondary)
-                if let branch = model.branch {
-                    Label(branch, systemImage: "arrow.triangle.branch")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+            if let branch = model.branch {
+                Label {
+                    Text(branch).font(Font.meta(.caption)).foregroundStyle(Theme.ink).lineLimit(1).fadeTruncation()
+                } icon: {
+                    Image(systemName: "arrow.triangle.branch").font(.system(size: 13)).foregroundStyle(Theme.ink2)
                 }
-                if let folder = model.folder {
-                    Text(folder)
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.tertiary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .padding(.top, 2)
-                }
+                .labelStyle(GraphiteInlineLabel(spacing: 6))
+            }
+            if let folder = model.folder {
+                GraphitePath(path: folder)
             }
         }
-        .padding(.vertical, Theme.Spacing.xs)
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Theme.hairline, lineWidth: 1))
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("workspace.header")
     }
 
     private func row(_ row: WorkspaceSheetModel.Row) -> some View {
         Button { choose(row.action) } label: {
-            HStack(spacing: Theme.Spacing.m) {
+            HStack(spacing: 12) {
                 Image(systemName: row.symbol)
-                    .foregroundStyle(.tint)
-                    .frame(width: 24)
+                    .font(.system(size: 17))
+                    .foregroundStyle(Theme.ink2)
+                    .frame(width: 22)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(row.title).foregroundStyle(.primary).lineLimit(1)
+                    Text(row.title).font(.callout).foregroundStyle(Theme.ink).lineLimit(1).fadeTruncation()
                     if let subtitle = row.subtitle {
-                        Text(subtitle).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                        Text(subtitle).font(.footnote).foregroundStyle(Theme.ink2).lineLimit(1)
                     }
                 }
-                Spacer(minLength: 0)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if row.leadsOn { GraphiteChevron() }
             }
+            .padding(.horizontal, 14).padding(.vertical, 6)
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -164,6 +167,16 @@ struct WorkspaceSheet: View {
         case .newChat: "workspace.newChat"
         case .move: "workspace.move"
         case .copyPath: "workspace.copyPath"
+        }
+    }
+}
+
+private extension WorkspaceSheetModel.Row {
+    /// Rows that open a screen show a chevron; New Chat Here and Copy Path act in place.
+    var leadsOn: Bool {
+        switch action {
+        case .newChat, .copyPath: false
+        default: true
         }
     }
 }

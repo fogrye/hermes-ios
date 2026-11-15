@@ -5,13 +5,13 @@ struct RecordingBar: View {
     let model: ComposerViewModel
 
     var body: some View {
-        HStack(spacing: Theme.Spacing.s) {
+        HStack(spacing: Theme.Spacing.m) {
             Button(action: model.cancelDictation) {
                 Image(systemName: "xmark")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(.primary)
-                    .frame(width: 36, height: 36)
-                    .background(.quaternary, in: Circle())
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(Theme.ink)
+                    .frame(width: 40, height: 40)
+                    .background(Theme.fill, in: Circle())
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
@@ -19,24 +19,24 @@ struct RecordingBar: View {
             .accessibilityLabel("Cancel recording")
             .accessibilityIdentifier("composer.record.cancel")
 
-            PulsingDot(color: .red)
-
-            LevelMeter(level: model.level)
-                .frame(height: 30)
-                .accessibilityHidden(true)
+            PulsingDot(color: Theme.danger)
 
             Text(ChatFormat.clock(model.elapsed))
-                .font(.subheadline.monospacedDigit())
-                .foregroundStyle(.secondary)
+                .font(.system(.subheadline, design: .monospaced, weight: .medium))
+                .foregroundStyle(Theme.ink)
                 .accessibilityLabel("Recording, \(Int(model.elapsed)) seconds")
                 .accessibilityIdentifier("composer.record.elapsed")
+
+            LevelMeter(level: model.level)
+                .frame(height: 40)
+                .accessibilityHidden(true)
 
             Button(action: model.finishDictation) {
                 Image(systemName: "checkmark")
                     .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(Color.black.opacity(0.85))
-                    .frame(width: 36, height: 36)
-                    .background(Color.accentColor, in: Circle())
+                    .foregroundStyle(Theme.ground)
+                    .frame(width: 40, height: 40)
+                    .background(Theme.ink, in: Circle())
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
@@ -44,7 +44,7 @@ struct RecordingBar: View {
             .accessibilityLabel("Finish recording")
             .accessibilityIdentifier("composer.record.done")
         }
-        .frame(minHeight: 44)
+        .frame(minHeight: 88)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("composer.recording")
     }
@@ -61,7 +61,7 @@ struct TranscribingBar: View {
                     .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(.primary)
                     .frame(width: 36, height: 36)
-                    .background(.quaternary, in: Circle())
+                    .background(Theme.fill, in: Circle())
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
@@ -102,7 +102,7 @@ struct LevelMeter: View {
             HStack(alignment: .center, spacing: 3) {
                 ForEach(shown.indices, id: \.self) { index in
                     Capsule()
-                        .fill(Color.accentColor.opacity(0.35 + 0.65 * Double(index) / Double(max(1, shown.count - 1))))
+                        .fill(Theme.ink)
                         .frame(width: 3, height: max(3, CGFloat(shown[index]) * proxy.size.height))
                 }
             }

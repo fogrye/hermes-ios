@@ -17,45 +17,64 @@ struct ChatListView: View {
     /// Ages and date sections are recomputed every minute (and on midnight rollover) by `minuteClock`.
     @State var now = Date() // swiftlint:disable:this private_swiftui_state - read by the grouped rows in ChatListView+Projects
     @State private var isSearching = false
+    @FocusState private var searchFocused: Bool
+    /// The idle list's scroll offset, kept while search shows its own results, and put back on close (the reader's place).
+    @State private var scroll = ScrollPosition()
+    /// The idle list's (offset, top inset), taken when search opens; put back once the bar's inset is back too.
+    @State private var idleScroll: CGPoint?
+    @State private var scrollNow = CGPoint.zero
+    /// The chip above the rows.
+    @State private var filter = ChatFilter.all
+    /// A project chip ("infra/") that is on: the tree node whose chats the list keeps. Exclusive with the status chips.
+    @State private var projectFilter: String?
+    /// 0...1, in steps of 1/20, as the header row's "Chats" scrolls under the bar: the big title fades out while the bar's own
+    /// fades in and slides up (`TitleCollapse`), following the finger. Read only by those two small views, not by this body.
+    @State private var titleProgress: CGFloat = 0
     /// The line counts of the rows on screen: a row keeps its height while it is visible.
     @State private var shapes = RowShapes<SessionKey, SessionRowShape>()
     @Environment(\.awaitingInput) var awaitingInput
     @Environment(\.chatPreviews) var previews
     @Environment(\.runningTools) var runningTools
     @Environment(\.openProject) var openProject
-    @Environment(\.verticalSizeClass) private var verticalSizeClass
-
-    /// A phone on its side: too little height for a button floating over the rows, so the new-chat button is in the bar.
-    private var isCompact: Bool { verticalSizeClass == .compact }
+    @Environment(\.connectionStatus) private var connectionStatus
 
     var body: some View {
         content
+            .background(Theme.ground)
+            .overlay(alignment: .bottomTrailing) { if !isSearching { newChatButton } }
+            // Opening and closing search swaps the whole list content at once: no cross-fade (two lists would draw on top of each other).
+            .transaction(value: isSearching) { $0.animation = nil }
             .animation(.easeOut(duration: 0.2), value: stateKey)
             .animation(.default, value: projects.grouping)
-            .connectionStatusTitle("Chats")
-            // `.automatic`: the field is tucked under the large title and comes down with a pull (`.always` left the title
-            // collapsed on every cold launch). The list, loading state included, is one scroll view for the life of the
-            // screen, so the bar lays the title, the field and the view-options menu out once: the field no longer drops in when
-            // the rows arrive (it did when the skeleton was a list of its own and the bar met a second scroll view).
-            .searchable(
-                text: $model.searchText, isPresented: $isSearching, placement: .navigationBarDrawer(displayMode: .automatic),
-                prompt: "Search sessions"
-            )
-            .onChange(of: model.searchRequests) { isSearching = true }
-            .toolbar {
-                projectsButton
-                groupingMenu
-                if isCompact { newChatToolbarItem }
+            // The title stays "Chats" whatever the connection does. It is drawn by `titleHeader`, the first row of the list,
+            // because the connection sits on its baseline, on the right, which no system title offers; the bar's inline "Chats"
+            // (the principal item) fades in once that row has scrolled under the bar, as the system's does. The navigation
+            // title itself stays "Chats" (back buttons, VoiceOver).
+            .navigationTitle("Chats")
+            .navigationBarTitleDisplayMode(.inline)
+            .onChange(of: model.searchRequests) { openSearch() }
+            // Open, search is its own screen (the Search board): no navigation bar, no tab bar, the field row directly under the
+            // status bar (custom glass, not `.searchable`, whose minimized field cannot be closed).
+            .toolbar(isSearching ? .hidden : .automatic, for: .navigationBar)
+            .toolbar(isSearching ? .hidden : .automatic, for: .tabBar)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if isSearching {
+                    ChatSearchBar(text: $model.searchText, focused: $searchFocused, close: closeSearch)
+                }
             }
-            .overlay(alignment: .bottomTrailing) { if !isCompact { newChatButton } }
-            .contentMargins(.bottom, isCompact ? 0 : 72, for: .scrollContent)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    InlineTitle(progress: $titleProgress)
+                }
+                trailingButtons
+            }
             .task { await model.revalidate() }
             .task { await projects.revalidate() }
             .minuteClock($now)
             .toast($model.toast)
             .toast($projects.toast)
-            // Where the new-chat button floats at the trailing edge, the toast stays clear of it.
-            .undoToast(model.undoWindow, sideClearance: isCompact ? Theme.Spacing.l : 72)
+            // Leading side, clear of the 56pt new-chat button (20pt in): its right edge is 88pt from the screen edge, centred on the button.
+            .undoToast(model.undoWindow, sideClearance: 20, trailingClearance: 88, bottomInset: 18)
             .sheet(item: $renaming) { session in
                 RenameSheet(session: session) { title in
                     Task { await model.rename(session, to: title) }
@@ -82,26 +101,16 @@ struct ChatListView: View {
 
     // MARK: Toolbar
 
-    /// The Projects screen (stored projects, New Project, repositories on the host). Withdrawn on a host without projects.
-    @ToolbarContentBuilder private var projectsButton: some ToolbarContent {
-        if projects.isSupported {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { openProject(.projects) } label: {
-                    Image(systemName: "folder")
-                }
-                .accessibilityLabel("Projects")
-                .accessibilityIdentifier("chats.projects")
-            }
-        }
-    }
-
-    /// "Group By → Date | Project": a view-options menu in the bar (as Files and Mail do) instead of a control under it, so
-    /// the list never reserves a row for it. It is there from the first frame on every host with projects (`isSupported`,
-    /// kept from the last launch), loading state included, so it never appears late.
-    @ToolbarContentBuilder private var groupingMenu: some ToolbarContent {
-        if projects.isSupported {
-            ToolbarItem(placement: .topBarTrailing) {
+    /// The folder is a toggle: on, the list is grouped by project (the Projects board), off, by date; a tap switches it in
+    /// place (kept per server, as the old Group By was). A long press offers the Projects screen (the projects, New Project,
+    /// repositories on the host) and the grouping by name. Withdrawn on a host without projects.
+    @ToolbarContentBuilder private var trailingButtons: some ToolbarContent {
+        // One glass group: the folder toggle and the magnifier.
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            if projects.isSupported {
                 Menu {
+                    Button("Projects…", systemImage: "folder.badge.gearshape") { openProject(.projects) }
+                        .accessibilityIdentifier("chats.projectsScreen")
                     Section("Group By") {
                         Picker("Group By", selection: $projects.grouping) {
                             Text("Date").tag(ChatGrouping.date)
@@ -112,35 +121,77 @@ struct ChatListView: View {
                         .pickerStyle(.inline)
                     }
                 } label: {
-                    Image(systemName: "line.3.horizontal.decrease")
+                    Image(systemName: projects.grouping == .project ? "folder.fill" : "folder")
+                } primaryAction: {
+                    projects.grouping = projects.grouping == .project ? .date : .project
                 }
-                .accessibilityLabel("View Options")
-                .accessibilityIdentifier("chats.group")
+                .accessibilityLabel("Projects")
+                .accessibilityAddTraits(projects.grouping == .project ? .isSelected : [])
+                .accessibilityIdentifier("chats.projects")
+            }
+            if !isSearching {
+                Button { openSearch() } label: { Image(systemName: "magnifyingglass") }
+                    .accessibilityLabel("Search chats")
+                    .accessibilityIdentifier("chats.search")
             }
         }
     }
 
-    /// The new-chat button in the bar (a phone on its side), where it covers no row.
-    @ToolbarContentBuilder private var newChatToolbarItem: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
-            newChatMenu { Image(systemName: "square.and.pencil") }
-        }
+    private func openSearch() {
+        if !isSearching { idleScroll = scrollNow }
+        isSearching = true
+        titleProgress = 0
+        searchFocused = true
     }
 
-    /// A floating glass button above the tab bar, within thumb reach. A tap starts a chat (in the agent's default project,
-    /// when it has one); a long press offers every agent and "Run In…". The overlay lives in the safe area, so it moves
-    /// with the minimizing tab bar.
+    /// × clears the text, puts the keyboard away and returns to the idle list.
+    private func closeSearch() {
+        model.searchText = ""
+        searchFocused = false
+        isSearching = false
+        // The rows come back with estimated heights: keep putting the offset back while they settle.
+        Task { try? await Task.sleep(for: .milliseconds(500)); idleScroll = nil }
+    }
+
+    /// The new-chat button: a 56pt glass circle floating above the tab bar at the trailing edge. A tap starts a chat (in the
+    /// agent's default project, when it has one); a long press offers every agent and "New Chat in…".
     private var newChatButton: some View {
         newChatMenu {
             Image(systemName: "square.and.pencil")
-                .font(.title2.weight(.semibold))
+                .font(.system(size: 22, weight: .regular))
+                .foregroundStyle(Theme.ink)
                 .frame(width: 56, height: 56)
-                .contentShape(.circle)
+                .glassEffect(.regular.interactive(), in: .circle)
         }
-        .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .circle)
-        .padding(.trailing, Theme.Spacing.l)
-        .padding(.bottom, Theme.Spacing.s)
+        .padding(.trailing, 20)
+        .padding(.bottom, 14)
+    }
+
+    // MARK: Title
+
+    /// The server (green dot) when connected, "connecting…" with a spinner while the socket is not (after the grace delay
+    /// `ConnectionStatus` keeps, so a quick connect shows nothing). Present from the first frame.
+    private var titleStatus: ChatTitleStatus? {
+        if let shown = connectionStatus?.display {
+            return shown == .connecting ? .connecting : .text(shown.text.lowercased())
+        }
+        return projects.serverHost.map { .server(host: $0, connected: connectionStatus?.state == .connected) }
+    }
+
+    /// "Chats" (34pt bold) with the connection on its baseline, trailing: the board's title row. The same height in every
+    /// state, so nothing moves when the connection changes.
+    private var titleHeader: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
+            Text("Chats")
+                .font(.system(.largeTitle, weight: .bold))
+                .tracking(-0.8)
+                .foregroundStyle(Theme.ink)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+            titleStatus?.label.font(Font.meta(.caption)).lineLimit(1)
+        }
+        .padding(.horizontal, Theme.Spacing.l)
+        .frame(minHeight: 41)
     }
 
     private func newChatMenu<Label: View>(@ViewBuilder label: () -> Label) -> some View {
@@ -181,7 +232,104 @@ struct ChatListView: View {
         if case .failed = model.loadState, !model.hasRows { return 1 }
         if model.hasRows, !bots.firstPaintReleased, !bots.avatarsReady(forProfiles: model.sessions.map(\.profile)) { return 0 }
         if model.hasRows, groupsByProject, projects.tree == nil, projects.loadState == .idle || projects.loadState == .loading { return 0 }
-        return model.isEmpty ? 2 : 3
+        return model.isEmpty || ((filter != .all || projectFilter != nil) && filteredSessions(model.visibleSessions).isEmpty) ? 2 : 3
+    }
+
+    // MARK: Filter
+
+    private func isWaiting(_ session: SessionSummary) -> Bool { awaitingInput?.isAwaiting(session.id) ?? false }
+
+    private func isRunning(_ session: SessionSummary) -> Bool {
+        awaitingInput?.isWorking(session.id, serverActive: session.isActive) ?? session.isActive
+    }
+
+    private func inProject(_ session: SessionSummary) -> Bool {
+        projectFilter == nil || projects.index?.nodeID(for: session) == projectFilter
+    }
+
+    private func filteredSessions(_ rows: [SessionSummary]) -> [SessionSummary] {
+        let kept = filter.apply(to: rows, waiting: isWaiting, running: isRunning)
+        return projectFilter == nil ? kept : kept.filter(inProject)
+    }
+
+    private func filteredSections(_ sections: [SessionSection]) -> [SessionSection] {
+        let kept = filter.apply(to: sections, waiting: isWaiting, running: isRunning)
+        guard projectFilter != nil else { return kept }
+        return kept.compactMap { section in
+            var section = section
+            section.sessions = section.sessions.filter(inProject)
+            return section.sessions.isEmpty ? nil : section
+        }
+    }
+
+    /// The project chips after the status chips: the projects that have chats, as "infra/" in mono.
+    private var projectChips: [ProjectHeader] {
+        (projects.tree?.projects ?? []).filter { !$0.isNoProject && $0.sessionCount > 0 }.map(ProjectHeader.init)
+    }
+
+    /// "All, Waiting 2, Running 1, then the projects": a row of chips with the same height from the first frame on; counts change in
+    /// place. Only chats the list has loaded are counted.
+    private var filterChips: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+            titleHeader.modifier(TitleFade(progress: $titleProgress))
+            chipRow
+        }
+    }
+
+    /// The status chips; Unread is a filter of the model but not a chip on the board.
+    private static let chips: [ChatFilter] = [.all, .waiting, .running]
+
+    private var chipRow: some View {
+        let rows = model.sessions
+        return ScrollView(.horizontal) {
+            HStack(spacing: Theme.Spacing.s) {
+                ForEach(Self.chips, id: \.self) { chip in
+                    let count = switch chip {
+                    case .waiting: rows.count(where: isWaiting)
+                    case .running: rows.count(where: isRunning)
+                    default: 0
+                    }
+                    let isOn = filter == chip && projectFilter == nil
+                    Button {
+                        filter = chip
+                        projectFilter = nil
+                    } label: {
+                        HStack(spacing: Theme.Spacing.xs + 2) {
+                            if count > 0 { Circle().fill(chip == .waiting ? Theme.needsInput : Theme.working).frame(width: 8, height: 8) }
+                            Text(count > 0 ? "\(chip.title) \(count)" : chip.title)
+                        }
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(isOn ? Color(.systemBackground) : Theme.ink)
+                            .padding(.horizontal, Theme.Spacing.m)
+                            .padding(.vertical, Theme.Spacing.s)
+                            .background(isOn ? Theme.ink : Theme.fill, in: .capsule)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(isOn ? .isSelected : [])
+                    .accessibilityIdentifier("chats.filter.\(chip.rawValue)")
+                }
+                ForEach(projectChips, id: \.id) { project in
+                    let isOn = projectFilter == project.id
+                    Button {
+                        projectFilter = isOn ? nil : project.id
+                        filter = .all
+                    } label: {
+                        Text("\(project.label)/")
+                            .font(Font.meta(.footnote).weight(.medium))
+                            .foregroundStyle(isOn ? Color(.systemBackground) : Theme.ink)
+                            .padding(.horizontal, Theme.Spacing.m)
+                            .padding(.vertical, Theme.Spacing.s)
+                            .background(isOn ? Theme.ink : Theme.fill, in: .capsule)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(isOn ? .isSelected : [])
+                    .accessibilityIdentifier("chats.filter.project.\(project.id)")
+                }
+            }
+            .padding(.horizontal, Theme.Spacing.l)
+        }
+        .scrollIndicators(.hidden)
+        .accessibilityIdentifier("chats.filters")
     }
 
     /// The loading state is the list itself with the last launch's rows (`placeholderRows`), so the list, its scroll view and
@@ -189,16 +337,22 @@ struct ChatListView: View {
     @ViewBuilder private var content: some View {
         switch stateKey {
         case 1:
-            ContentUnavailableView {
-                Label("Couldn't load sessions", systemImage: "wifi.exclamationmark")
-            } description: {
-                Text("Check your connection and try again.")
-            } actions: {
-                Button("Try again") { Task { await model.refresh() } }
+            // The title row stays: "Chats" is the screen's only title (the bar's inline one shows only once the row scrolled away).
+            VStack(alignment: .leading, spacing: 0) {
+                if !isSearching { titleHeader.modifier(TitleFade(progress: $titleProgress)).padding(.vertical, Theme.Spacing.s) }
+                EmptyStateView(
+                    symbol: "wifi.exclamationmark", title: "Couldn't load sessions", message: "Check your connection and try again.",
+                    primary: .init(title: "Try again", identifier: "chats.retry") { Task { await model.refresh() } }
+                )
+                .frame(maxHeight: .infinity)
             }
             .transition(.opacity)
         case 2:
-            emptyState.transition(.opacity)
+            VStack(spacing: 0) {
+                if !isSearching { filterChips.padding(.vertical, Theme.Spacing.s) }
+                emptyState
+            }
+            .transition(.opacity)
         default:
             list.transition(.opacity)
         }
@@ -215,11 +369,12 @@ struct ChatListView: View {
         } else {
             // A scroll container is required for pull-to-refresh to work on an empty state.
             ScrollView {
-                ContentUnavailableView {
-                    Label("No sessions yet.", systemImage: "bubble.left.and.bubble.right")
-                } actions: {
-                    NavigationLink("New session", value: projects.newChatTarget(profile: nil))
-                }
+                EmptyStateView(
+                    symbol: "bubble.left", title: "No chats yet",
+                    message: "Start one with Hermes, or long-press the compose button to pick another agent.",
+                    primary: .init(title: "New Chat", identifier: "chats.emptyNew") { open(projects.newChatTarget(profile: nil)) },
+                    mark: AnyView(AvatarView(badge: bots.avatarBadge(forProfile: nil), size: 56))
+                )
                 .containerRelativeFrame(.vertical)
             }
             .refreshable { await model.refresh() }
@@ -232,14 +387,23 @@ struct ChatListView: View {
     /// last launch listed, in the same list (`Placeholder`).
     @ViewBuilder private var list: some View {
         let placeholder = stateKey == 0 ? Placeholder(model.placeholderRows(now: now)) : nil
-        let layout = groupsByProject
+        let layout = (groupsByProject
             ? placeholder.map({ projects.layout(rows: $0.rows, pinned: $0.rows.filter(\.pinned)) })
-                ?? projects.layout(rows: model.sessions, pinned: model.pinnedRows)
-            : nil
-        let sections = layout == nil ? placeholder.map { model.placeholderSections($0.rows, now: now) } ?? model.sections(now: now) : []
+                ?? projects.layout(rows: filteredSessions(model.sessions), pinned: filteredSessions(model.pinnedRows))
+            : nil).map(scoped)
+        let sections = layout == nil
+            ? placeholder.map { model.placeholderSections($0.rows, now: now) } ?? filteredSections(model.sections(now: now)) : []
         // One list, one scroll view, for both groupings: switching the grouping from the view-options menu changes its rows
         // only, so the navigation bar's title and search field stay where they are (two lists made the bar re-lay out).
         List {
+            // While the search field is open the board shows only the field, the status line and the results.
+            if !isSearching {
+                filterChips
+                    .listRowInsets(.init(top: Theme.Spacing.xs, leading: 0, bottom: Theme.Spacing.s, trailing: 0))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+            }
+            if model.isSearching, placeholder == nil { searchStatusLine }
             if let layout {
                 projectRows(layout, placeholder: placeholder)
             } else {
@@ -247,14 +411,64 @@ struct ChatListView: View {
             }
         }
         .listStyle(.plain)
+        .environment(\.defaultMinListHeaderHeight, 0)
+        .environment(\.defaultMinListRowHeight, 1)
+        .listSectionSpacing(0)
+        .scrollContentBackground(.hidden)
+        .scrollPosition($scroll)
+        .onScrollGeometryChange(for: CGPoint.self) { CGPoint(x: $0.contentOffset.y, y: $0.contentInsets.top) } action: { _, now in
+            if !isSearching { scrollNow = now }
+            // Closed again: put the reader's place back (the distance from the top of the rows), whatever inset the bars have
+            // right now; it runs again when the bars' inset changes, until `closeSearch` lets go of it.
+            if !isSearching, let idle = idleScroll {
+                let target = idle.x + idle.y - now.y
+                // A new list starts at the top (a scroll position cannot go under the bars' inset), so only a place below it is put back.
+                if target > 0, abs(now.x - target) > 1 { scroll.scrollTo(y: target) }
+            }
+        }
+        // Not while the results are up: their scroll offset would leave the bar's title showing (and fading out) on close.
+        .onScrollGeometryChange(for: CGFloat.self) {
+            // The big title (41pt row, 4pt in) is gone under the bar at 44pt of scroll; it fades over the 24pt before that.
+            (min(max(($0.contentOffset.y + $0.contentInsets.top - 20) / 24, 0), 1) * 20).rounded() / 20
+        } action: { _, progress in
+            if !isSearching { titleProgress = progress }
+        }
+        .scrollDismissesKeyboard(.interactively)
+        // Rows scrolling up under the search field fade out like under a system bar (no washed-out band with a hard edge).
+        .scrollEdgeEffectStyle(.soft, for: .top)
         .refreshable { await refreshAll() }
+        // Inside the animation below (an animation modifier overrides a transaction set outside it): open/close search is a cut.
+        .transaction(value: isSearching) { $0.animation = nil }
         // Changes whenever rows are inserted, removed, moved between sections or re-pinned, so those animate.
         .animation(
             .snappy,
             value: layout.map(layoutKey) ?? sections.flatMap { section in section.sessions.map { "\(section.key):\($0.key.storageKey)" } }
         )
+        // Search and the idle list are two lists (a new scroll view starts at the top, not where the results were scrolled to).
+        .id(isSearching)
         .tracksListWidth()
         .accessibilityIdentifier("chats.list")
+    }
+
+    /// The grouped layout with only the chosen project chip's section (the sections carry the tree's own preview rows, which
+    /// the row filters do not reach).
+    private func scoped(_ layout: ProjectLayout) -> ProjectLayout {
+        guard let id = projectFilter else { return layout }
+        return ProjectLayout(pinned: layout.pinned.filter(inProject), sections: layout.sections.filter { $0.id == id })
+    }
+
+    /// "3 chats · 2 agents" above the results of a search; present from the search's first frame, so the rows never move.
+    private var searchStatusLine: some View {
+        Text(ChatListViewModel.searchStatus(rows: filteredSessions(model.visibleSessions), searching: model.isSearchingServer))
+            .font(Font.meta(.caption))
+            .foregroundStyle(Theme.ink2)
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, Theme.Spacing.l)
+            .listRowInsets(.init(top: Theme.Spacing.m, leading: 0, bottom: Theme.Spacing.xs, trailing: 0))
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
+            .accessibilityIdentifier("chats.searchStatus")
     }
 
     /// The date-grouped rows; their ages and the date sections follow `now`.
@@ -269,10 +483,18 @@ struct ChatListView: View {
                         forkParentTitle: forkTitles[session.key]
                     )
                         .rowDivider(isLast: session.key == section.sessions.last?.key)
+                        .listRowInsets(.vertical, Theme.Spacing.xs)
                 }
             } header: {
-                Text(section.title)
-                    .accessibilityIdentifier("chats.section.\(section.key.identifier)")
+                // Search results are one flat list under the status line (the Search board): no sticky date headers.
+                if !isSearching {
+                    Text(section.title)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.ink2)
+                        .textCase(nil)
+                        .padding(.top, Theme.Spacing.m)
+                        .accessibilityIdentifier("chats.section.\(section.key.identifier)")
+                }
             }
         }
         if model.isLoadingMore {
@@ -297,16 +519,18 @@ struct ChatListView: View {
     /// message, the project chip), redacted and inert, so its height is that of the live row that replaces it in place.
     /// Loading rows keep no line counts (`shapes`): the live row works its own out when it appears.
     @ViewBuilder func chatRow(
-        _ session: SessionSummary, placeholder: Placeholder?, loadsMore: Bool, forkParentTitle: String?
+        _ session: SessionSummary, placeholder: Placeholder?, loadsMore: Bool, forkParentTitle: String?, grouped: Bool = false
     ) -> some View {
         if let placeholder {
             SessionRow(
                 session: session, now: now, agent: .placeholderAvatar, forkParentTitle: forkParentTitle,
-                last: previews?.preview(for: session.key), workspace: groupsByProject ? nil : projects.workspaceInfo(for: session)
+                last: previews?.preview(for: session.key), workspace: groupsByProject ? nil : projects.workspaceInfo(for: session),
+                avatarBase: grouped ? Self.groupedAvatar : RowAvatar.defaultSize
             )
+            .padding(.leading, grouped ? Self.groupedIndent : 0)
             .placeholderRow(label: session.key == placeholder.rows.first?.key ? "Loading sessions" : nil, identifier: "chats.skeleton")
         } else {
-            row(for: session, now: now, loadsMore: loadsMore, forkParentTitle: forkParentTitle)
+            row(for: session, now: now, loadsMore: loadsMore, forkParentTitle: forkParentTitle, grouped: grouped)
         }
     }
 
@@ -317,16 +541,21 @@ struct ChatListView: View {
         _ = await (chats, tree)
     }
 
-    func row(for session: SessionSummary, now: Date, loadsMore: Bool, forkParentTitle: String?) -> some View {
+    /// A chat under a project header (the board's grouped rows): 28pt avatars, the text column 52pt in from the margin.
+    static let groupedAvatar: CGFloat = 28
+    static let groupedIndent: CGFloat = 36
+
+    func row(for session: SessionSummary, now: Date, loadsMore: Bool, forkParentTitle: String?, grouped: Bool = false) -> some View {
         SessionListRow(
             session: session, now: now, agent: bots.avatarBadge(forProfile: session.profile),
             awaitingInput: awaitingInput?.isAwaiting(session.id) ?? false,
             isWorking: awaitingInput?.isWorking(session.id, serverActive: session.isActive) ?? session.isActive,
             forkParentTitle: forkParentTitle,
             last: previews?.preview(for: session.key),
+            query: model.isSearching ? model.searchText : nil,
             workspace: groupsByProject ? nil : projects.workspaceInfo(for: session),
             tools: runningTools, shapes: shapes, loadsMore: loadsMore,
-            canMove: projects.isSupported,
+            canMove: projects.isSupported, grouped: grouped,
             model: model, renaming: $renaming, moving: $moving
         )
         .equatable()
@@ -360,6 +589,8 @@ struct SessionListRow: View, Equatable {
     let forkParentTitle: String?
     /// The last message of the chat when its transcript is cached.
     let last: ChatPreview?
+    /// The text of an active search, whose matches the row marks.
+    var query: String?
     /// The project and branch the chat runs in (the date-grouped list only), drawn under the preview.
     let workspace: ChatWorkspaceInfo?
     /// What running turns do (the live line): a stable reference, read by the row only while the chat is active.
@@ -370,6 +601,8 @@ struct SessionListRow: View, Equatable {
     let loadsMore: Bool
     /// The host has projects: the row offers "Move to Project…".
     let canMove: Bool
+    /// The row is under a project header: smaller avatar, indented.
+    var grouped = false
     let model: ChatListViewModel
     @Binding var renaming: SessionSummary?
     @Binding var moving: SessionSummary?
@@ -377,11 +610,12 @@ struct SessionListRow: View, Equatable {
     /// Compares what `SessionRow` draws without building one: its initializer is main-actor isolated (it reads the
     /// environment), and equality runs off the main actor.
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.loadsMore == rhs.loadsMore && lhs.canMove == rhs.canMove
+        lhs.loadsMore == rhs.loadsMore && lhs.canMove == rhs.canMove && lhs.grouped == rhs.grouped
             && lhs.session == rhs.session && lhs.agent == rhs.agent
             && SessionRow.age(of: lhs.session, now: lhs.now) == SessionRow.age(of: rhs.session, now: rhs.now)
             && lhs.awaitingInput == rhs.awaitingInput && lhs.isWorking == rhs.isWorking
             && lhs.forkParentTitle == rhs.forkParentTitle && lhs.last == rhs.last && lhs.workspace == rhs.workspace
+            && lhs.query == rhs.query
     }
 
     var body: some View {
@@ -389,8 +623,10 @@ struct SessionListRow: View, Equatable {
             SessionRow(
                 session: session, now: now, agent: agent, awaitingInput: awaitingInput, isWorking: isWorking,
                 forkParentTitle: forkParentTitle, last: last, workspace: workspace,
-                tools: tools, shapes: shapes
+                tools: tools, shapes: shapes, query: query,
+                avatarBase: grouped ? ChatListView.groupedAvatar : RowAvatar.defaultSize
             )
+            .padding(.leading, grouped ? ChatListView.groupedIndent : 0)
         }
         // Content lists have no disclosure chevron (Messages, Mail): the row is the control.
         .navigationLinkIndicatorVisibility(.hidden)
@@ -402,13 +638,13 @@ struct SessionListRow: View, Equatable {
             } label: {
                 Label(session.pinned ? "Unpin" : "Pin", systemImage: session.pinned ? "pin.slash" : "pin")
             }
-            .tint(.orange)
+            .tint(Theme.ink)
             Button {
                 Task { await model.setUnread(!session.unread, for: session) }
             } label: {
                 Label(session.unread ? "Read" : "Unread", systemImage: session.unread ? "envelope.open" : "envelope.badge")
             }
-            .tint(.blue)
+            .tint(Theme.ink2)
         }
         // Full swipe runs the first action, Delete: the row goes once, and "Chat deleted · Undo" offers it back.
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
@@ -417,19 +653,20 @@ struct SessionListRow: View, Equatable {
             } label: {
                 Label("Delete", systemImage: "trash")
             }
+            .tint(Theme.danger)
             Button {
                 model.archive(session)
             } label: {
                 Label("Archive", systemImage: "archivebox")
             }
-            .tint(.indigo)
+            .tint(Theme.ink2)
             if canMove {
                 Button {
                     moving = session
                 } label: {
                     Label("Move", systemImage: ChatMenuEntry.moveToProject.symbol)
                 }
-                .tint(.teal)
+                .tint(Theme.ink2)
             }
         }
         .contextMenu {
@@ -471,4 +708,22 @@ extension SessionSectionKey {
         case .earlier: "earlier"
         }
     }
+}
+
+/// The bar's inline "Chats": opacity and a small slide follow the scroll (`progress`), reversed on the way down.
+private struct InlineTitle: View {
+    @Binding var progress: CGFloat
+
+    var body: some View {
+        Text("Chats").font(.headline).opacity(progress).offset(y: (1 - progress) * 5)
+            .accessibilityHidden(true)
+    }
+}
+
+/// The header row's big title (and the connection beside it) fades out as it reaches the bar: gone (at 0.7 of the range)
+/// before the bar's own title is fully in.
+private struct TitleFade: ViewModifier {
+    @Binding var progress: CGFloat
+
+    func body(content: Content) -> some View { content.opacity(max(0, 1 - progress / 0.7)) }
 }

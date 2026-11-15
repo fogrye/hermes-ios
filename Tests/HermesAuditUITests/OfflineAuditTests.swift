@@ -80,7 +80,7 @@ final class OfflineAuditTests: AuditCase {
             closeSheet()
             popToRoot("chats.list")
             scrollToTop()
-            tap(element("chats.projects"), "the projects button")
+            openProjectsScreen()
             pause(3.0)
             snap("offline-projects")
             popToRoot("chats.list")

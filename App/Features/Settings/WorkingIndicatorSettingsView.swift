@@ -10,45 +10,55 @@ struct WorkingIndicatorSettingsView: View {
     @State private var started = Date()
 
     var body: some View {
-        List {
-            Section {
-                StatusLine(text: StatusLabel.thinking, startedAt: started, indicator: preferences.workingIndicator)
-                    .padding(.vertical, Theme.Spacing.xs)
-                    .accessibilityIdentifier("settings.workingIndicator.preview")
-            } header: {
-                Text("Preview")
-            }
-
-            Section {
-                ForEach(WorkingIndicatorStyle.allCases) { style in
-                    Button {
-                        preferences.workingIndicator = style
-                    } label: {
-                        HStack(spacing: Theme.Spacing.m) {
-                            VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                                Text(style.title).foregroundStyle(.primary)
-                                Text(style.detail).font(.footnote).foregroundStyle(.secondary)
-                            }
-                            Spacer(minLength: Theme.Spacing.m)
-                            WorkingIndicatorGlyph(style: style).foregroundStyle(.secondary)
-                            Image(systemName: "checkmark")
-                                .font(.body.weight(.semibold))
-                                .foregroundStyle(Color.accentColor)
-                                .opacity(preferences.workingIndicator == style ? 1 : 0)
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(preferences.workingIndicator == style ? .isSelected : [])
-                    .accessibilityIdentifier("settings.workingIndicator.\(style.rawValue)")
+        ScrollView {
+            VStack(spacing: 20) {
+                GraphiteGroup(title: "Preview") {
+                    StatusLine(text: StatusLabel.thinking, startedAt: started, indicator: preferences.workingIndicator)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 50)
+                        .accessibilityIdentifier("settings.workingIndicator.preview")
                 }
-            } footer: {
-                Text(
-                    "Shown before \"Thinking\" while Hermes works. These are the styles of the Hermes CLI's /indicator command; "
-                        + "the choice is for this iPhone only."
-                )
+                GraphiteGroup(
+                    footer: "Shown before \u{201C}Thinking\u{201D} while Hermes works. These are the styles of the Hermes CLI\u{2019}s "
+                        + "/indicator command; the choice is for this iPhone only."
+                ) {
+                    ForEach(WorkingIndicatorStyle.allCases) { style in
+                        Button {
+                            preferences.workingIndicator = style
+                        } label: {
+                            HStack(spacing: 12) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(style.title).font(.callout).foregroundStyle(Theme.ink)
+                                    Text(style.detail).font(.footnote).foregroundStyle(Theme.ink2)
+                                        .multilineTextAlignment(.leading)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                WorkingIndicatorGlyph(style: style)
+                                    .font(.system(.subheadline, design: .monospaced))
+                                    .foregroundStyle(Theme.ink2)
+                                    .frame(minWidth: 52, alignment: .trailing)
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 16, weight: .bold))
+                                    .foregroundStyle(Theme.ink)
+                                    .opacity(preferences.workingIndicator == style ? 1 : 0)
+                            }
+                            .padding(.horizontal, 14).padding(.vertical, 10)
+                            .frame(maxWidth: .infinity, minHeight: 64)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(preferences.workingIndicator == style ? .isSelected : [])
+                        .accessibilityIdentifier("settings.workingIndicator.\(style.rawValue)")
+                    }
+                }
             }
+            .frame(maxWidth: Theme.Layout.columnWidth)
+            .padding(.horizontal, Theme.Spacing.l)
+            .padding(.top, Theme.Spacing.l)
+            .padding(.bottom, Theme.Spacing.xl)
+            .frame(maxWidth: .infinity)
         }
+        .background(Theme.ground)
         .navigationTitle("Working Indicator")
         .navigationBarTitleDisplayMode(.inline)
     }

@@ -6,7 +6,7 @@ struct ToastBanner: View {
     var body: some View {
         Label(message.text, systemImage: message.style == .error ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
             .font(.subheadline.weight(.medium))
-            .foregroundStyle(message.style == .error ? Color.red : Color.primary)
+            .foregroundStyle(message.style == .error ? Color.red : Theme.ink)
             .labelStyle(.titleAndIcon)
             .fadeTruncation()
             .lineLimit(3)

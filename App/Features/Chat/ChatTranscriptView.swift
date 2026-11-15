@@ -17,6 +17,7 @@ struct ChatTranscriptView: View {
     @Environment(\.markdownFiles) private var markdownFiles
     @Environment(\.chatFiles) private var chatFiles
     @Environment(\.canvasResolver) private var canvasResolver
+    @Environment(\.botsDirectory) private var botsDirectory
     /// What the collection reports back: the jump button's state. A reference type that drives only the button.
     @State private var scroll = TranscriptScrollState()
 
@@ -122,7 +123,9 @@ struct ChatTranscriptView: View {
             .ignoresSafeArea()
         }
         .overlay {
-            if rows.isEmpty, model.phase == .ready { EmptyChat(isBot: isBot) }
+            if rows.isEmpty, model.phase == .ready {
+                EmptyChat(isBot: isBot, profile: model.target.profile, startsInDefaultProject: startsInDefaultProject)
+            }
         }
     }
 
@@ -147,8 +150,29 @@ struct ChatTranscriptView: View {
             showArtifacts: { [weak model] in model?.showArtifacts(turn: $0) },
             retrySide: { [weak model] in model?.retrySideTask(id: $0) },
             answerClarify: { [weak model] in model?.answer($0, answers: $1) },
-            images: model.images
+            images: model.images,
+            clarifyTitle: clarifyTitle,
+            approvalTitle: "\(agentName ?? "Hermes") wants to run"
         )
+    }
+
+    /// "<Agent> has a question" for a chat of an agent that is not the default one and is known now (the roster, or what
+    /// the last launch cached); today's title otherwise, so it never flips later.
+    private var clarifyTitle: String {
+        agentName.map { "\($0) has a question" } ?? ClarifyCard.defaultTitle
+    }
+
+    /// The chat's agent when it is not the default one and is known now; nil otherwise.
+    private var agentName: String? {
+        guard let scope = model.target.profile, let title = botsDirectory?.lookSnapshot(forProfile: scope)?.title, !title.isEmpty
+        else { return nil }
+        return title
+    }
+
+    /// A new chat without a chosen project runs in the agent's default one.
+    private var startsInDefaultProject: Bool {
+        if case let .newChat(_, _, workspace) = model.target { return workspace == nil }
+        return false
     }
 
     private var isBot: Bool {

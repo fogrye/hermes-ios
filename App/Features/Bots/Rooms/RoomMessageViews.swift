@@ -8,7 +8,7 @@ func mentionHighlighted(_ text: String) -> AttributedString {
         guard let lower = AttributedString.Index(range.lowerBound, within: attributed),
               let upper = AttributedString.Index(range.upperBound, within: attributed)
         else { continue }
-        attributed[lower..<upper].foregroundColor = .accentColor
+        attributed[lower..<upper].foregroundColor = Theme.signalInk
         attributed[lower..<upper].font = .body.weight(.semibold)
     }
     return attributed
@@ -43,16 +43,21 @@ struct RoomUserBubble: View {
     var onDiscard: () -> Void = {}
     var onReplyInThread: (() -> Void)?
 
+    private static let bubbleShape = UnevenRoundedRectangle(
+        topLeadingRadius: 20, bottomLeadingRadius: 20, bottomTrailingRadius: 6, topTrailingRadius: 20, style: .continuous
+    )
+
     var body: some View {
         VStack(alignment: .trailing, spacing: Theme.Spacing.xs) {
             ForEach(files) { file in
                 Label(file.name, systemImage: file.isImage ? "photo" : "doc.fill")
                     .font(.subheadline)
+                    .foregroundStyle(Theme.ink)
                     .lineLimit(1)
-                    .truncationMode(.middle)
+                    .fadeMiddleTruncation()
                     .padding(.horizontal, Theme.Spacing.m)
                     .padding(.vertical, Theme.Spacing.s)
-                    .background(.quaternary, in: RoundedRectangle(cornerRadius: Theme.Radius.medium, style: .continuous))
+                    .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.Radius.medium, style: .continuous))
                     .opacity(phase == nil ? 1 : 0.65)
                     .accessibilityIdentifier("room.message.file")
             }
@@ -60,7 +65,7 @@ struct RoomUserBubble: View {
                 Text(mentionHighlighted(text))
                     .padding(.horizontal, Theme.Spacing.m + 2)
                     .padding(.vertical, Theme.Spacing.s + 2)
-                    .background(Theme.userBubble, in: RoundedRectangle(cornerRadius: Theme.Radius.bubble, style: .continuous))
+                    .background(Theme.userBubble, in: Self.bubbleShape)
                     .opacity(phase == nil ? 1 : 0.65)
                     .contextMenu {
                         Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = text }
@@ -96,7 +101,7 @@ struct RoomUserBubble: View {
         case nil:
             EmptyView()
         case .sending:
-            Text("Sending…").font(.caption2).foregroundStyle(.secondary)
+            Text("Sending…").font(Font.meta(.caption2)).foregroundStyle(Theme.ink3)
         case .uncertain:
             failureFooter("Not confirmed. It may have been sent.")
         case let .failed(reason):
@@ -129,7 +134,7 @@ struct RoomMemberBubble: View {
     var onReplyTo: (() -> Void)?
     var onReplyInThread: (() -> Void)?
 
-    @ScaledMetric(relativeTo: .body) private var avatarSize: CGFloat = 32
+    @ScaledMetric(relativeTo: .body) private var avatarSize: CGFloat = 28
 
     var body: some View {
         HStack(alignment: .top, spacing: Theme.Spacing.s + 2) {
@@ -140,9 +145,9 @@ struct RoomMemberBubble: View {
             }
             VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                 HStack(spacing: Theme.Spacing.s) {
-                    Text(title).font(.subheadline.weight(.semibold))
+                    Text(title).font(.system(.footnote, weight: .semibold)).foregroundStyle(Theme.ink)
                     if let date {
-                        Text(date, format: .dateTime.hour().minute()).font(.caption2).foregroundStyle(.secondary)
+                        Text(date, format: .dateTime.hour().minute()).font(Font.meta(.caption2)).foregroundStyle(Theme.ink3)
                     }
                 }
                 MarkdownText(text: text)
@@ -172,7 +177,7 @@ struct RoomNoticeRow: View {
     var body: some View {
         Label(text, systemImage: isProblem ? "exclamationmark.triangle.fill" : "info.circle")
             .font(.footnote)
-            .foregroundStyle(isProblem ? Color.red : Color.secondary)
+            .foregroundStyle(isProblem ? Color.red : Theme.ink2)
             .labelStyle(.titleAndIcon)
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
@@ -194,9 +199,9 @@ struct RoomTypingRow: View {
     var body: some View {
         HStack(spacing: Theme.Spacing.s) {
             MemberAvatar(member: status.member, resolver: resolver, size: avatarSize)
-            Text("\(title) \(activity)").font(.footnote).foregroundStyle(.secondary)
+            Text("\(title) \(activity)").font(.footnote).foregroundStyle(Theme.working)
             if case let .working(_, since?) = status.kind {
-                Text(since, style: .timer).font(.footnote.monospacedDigit()).foregroundStyle(.tertiary)
+                Text(since, style: .timer).font(Font.meta(.footnote)).foregroundStyle(Theme.ink3)
             }
             ProgressView().controlSize(.mini).tint(Theme.working)
             Spacer(minLength: 0)
@@ -216,15 +221,19 @@ struct RoomApprovalCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-            Label("\(title) needs your approval", systemImage: "exclamationmark.shield.fill")
+            Label {
+                Text("\(title) needs your approval")
+            } icon: {
+                Circle().fill(Theme.needsInput).frame(width: 10, height: 10)
+            }
                 .font(.headline)
-                .foregroundStyle(.orange)
+                .foregroundStyle(Theme.ink)
             if let description = action.approval?.description, !description.isEmpty {
                 Text(description).font(.subheadline)
             }
             if let command = action.approval?.command, !command.isEmpty {
                 Text(command)
-                    .font(.system(.footnote, design: .monospaced))
+                    .font(Font.meta(.footnote))
                     .textSelection(.enabled)
                     .padding(Theme.Spacing.m - 2)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -233,14 +242,14 @@ struct RoomApprovalCard: View {
             if !action.allowsApprovingOnce {
                 Text("This request shows nothing that could be reviewed, so it can only be denied.")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.ink2)
             }
-            VStack(spacing: Theme.Spacing.s) {
-                if action.allowsApprovingOnce {
-                    button(.once, title: "Allow once")
-                }
+            HStack(spacing: Theme.Spacing.s) {
                 if action.allowsDenying {
                     button(.deny, title: "Deny")
+                }
+                if action.allowsApprovingOnce {
+                    button(.once, title: "Allow Once")
                 }
             }
             .disabled(isAnswering)
@@ -248,17 +257,15 @@ struct RoomApprovalCard: View {
         }
         .padding(Theme.Spacing.l)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.warningTint, in: RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous))
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous).strokeBorder(Theme.hairline))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("room.approval")
     }
 
     private func button(_ choice: RoomApprovalChoice, title: String) -> some View {
         Button { onAnswer(choice) } label: { Text(title).frame(maxWidth: .infinity) }
-            .buttonStyle(.bordered)
-            .buttonBorderShape(.roundedRectangle(radius: Theme.Radius.small + 2))
-            .controlSize(.large)
-            .tint(choice == .deny ? .red : .accentColor)
+            .buttonStyle(RoomChoiceStyle(primary: choice == .once))
             .accessibilityIdentifier("room.approval.\(choice == .once ? "allow" : "deny")")
     }
 }
@@ -275,12 +282,13 @@ struct RoomRetryCard: View {
                 .font(.subheadline)
             Spacer(minLength: 0)
             Button("Retry", action: onRetry)
-                .buttonStyle(.bordered)
+                .buttonStyle(RoomChoiceStyle(primary: false))
                 .disabled(isAnswering)
                 .accessibilityIdentifier("room.retry")
         }
         .padding(Theme.Spacing.m)
-        .background(Theme.warningTint, in: RoundedRectangle(cornerRadius: Theme.Radius.medium, style: .continuous))
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.medium, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.medium, style: .continuous).strokeBorder(Theme.hairline))
     }
 }
 
@@ -295,20 +303,43 @@ struct RoomPausedCard: View {
             Label(text, systemImage: "pause.circle.fill").font(.subheadline.weight(.medium))
             Text("Continue lets the members go on for one more round of messages.")
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.ink2)
             Button(action: onContinue) {
                 Text("Continue").frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
-            .onAccentLabel()
-            .controlSize(.large)
+            .buttonStyle(RoomChoiceStyle(primary: true))
             .disabled(isContinuing)
             .accessibilityIdentifier("room.continue")
         }
         .padding(Theme.Spacing.l)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous))
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous).strokeBorder(Theme.hairline))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("room.paused")
+    }
+}
+
+/// The chat approval card's answer button: the primary one amber with a dark label, the rest quiet fills (44pt capsules).
+private struct RoomChoiceStyle: ButtonStyle {
+    let primary: Bool
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.body.weight(.semibold))
+            .padding(.horizontal, Theme.Spacing.l)
+            .frame(minHeight: 44)
+            .background(primary ? Theme.signal : Theme.fill, in: Capsule())
+            .modifier(RoomLabelColor(primary: primary))
+            .opacity(configuration.isPressed ? 0.7 : (isEnabled ? 1 : 0.4))
+            .contentShape(Capsule())
+    }
+}
+
+private struct RoomLabelColor: ViewModifier {
+    let primary: Bool
+    func body(content: Content) -> some View {
+        if primary { content.onAccentLabel() } else { content.foregroundStyle(Theme.ink) }
     }
 }

@@ -6,8 +6,8 @@ struct HermesApp: App {
     @State private var model: AppModel? = LaunchOptions.current.isHostingUnitTests ? nil : LiveComposition.makeAppModel()
 
     /// `Color.accentColor` resolves to system blue where SwiftUI hands a tint to UIKit (the context menus of iOS 26 drew
-    /// their icons blue); the asset's own colour does not.
-    private static let accent = Color(uiColor: UIColor(named: "AccentColor") ?? .tintColor)
+    /// their icons blue); an explicit UIColor does not. The app tint is ink; amber is only a primary-action fill.
+    private static let accent = Color(uiColor: .label)
 
     var body: some Scene {
         WindowGroup {

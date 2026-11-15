@@ -14,10 +14,11 @@ extension MemoryProviderStatus.Readiness {
 
     var color: Color {
         switch self {
-        case .ready: .green
-        case .needsConfig: .orange
-        case .unavailable, .missing: .red
-        case .unknown: .secondary
+        case .ready: Color(red: 0.247, green: 0.725, blue: 0.314)
+        case .needsConfig: Color(red: 1, green: 0.749, blue: 0.122)
+        case .unavailable: .red
+        case .missing: Color(red: 0.353, green: 0.353, blue: 0.384)
+        case .unknown: Theme.ink3
         }
     }
 }
@@ -26,48 +27,59 @@ extension MemoryProviderStatus.Readiness {
 struct MemoryProvidersView: View {
     @Bindable var model: MemoryViewModel
 
-    var body: some View {
-        List {
-            Section {
-                Button {
-                    Task { await model.selectProvider("") }
-                } label: {
-                    HStack {
-                        VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                            Text("Built-in only").foregroundStyle(.primary)
-                            Text("MEMORY.md and USER.md, nothing else").font(.subheadline).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        if (model.status?.active ?? model.settings?.provider ?? "").isEmpty {
-                            Image(systemName: "checkmark").foregroundStyle(Color.accentColor).fontWeight(.semibold)
-                        }
-                    }
-                }
-                .disabled(model.isSelectingProvider)
-                .accessibilityIdentifier("memory.provider.builtin")
-            }
+    private var builtInActive: Bool { (model.status?.active ?? model.settings?.provider ?? "").isEmpty }
 
-            Section {
-                if let providers = model.status?.providers, !providers.isEmpty {
-                    ForEach(providers) { provider in
-                        NavigationLink {
-                            MemoryProviderHost(model: model, provider: provider)
-                        } label: {
-                            providerRow(provider)
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                GraphiteCard {
+                    Button {
+                        Task { await model.selectProvider("") }
+                    } label: {
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Built-in only").font(.callout).foregroundStyle(Theme.ink)
+                                Text("MEMORY.md and USER.md, nothing else")
+                                    .font(.system(.caption, design: .monospaced)).foregroundStyle(Theme.ink3)
+                            }
+                            Spacer(minLength: 0)
+                            if builtInActive { check }
                         }
-                        .accessibilityIdentifier("memory.provider.\(provider.name)")
+                        .padding(.horizontal, 14).padding(.vertical, 10)
+                        .frame(maxWidth: .infinity, minHeight: 62, alignment: .leading)
+                        .contentShape(Rectangle())
                     }
-                } else if model.status == nil {
-                    ProgressView().frame(maxWidth: .infinity)
-                } else {
-                    Text("This Hermes host has no memory providers.").foregroundStyle(.secondary)
+                    .buttonStyle(.plain)
+                    .disabled(model.isSelectingProvider)
+                    .accessibilityIdentifier("memory.provider.builtin")
                 }
-            } header: {
-                Text("Providers")
-            } footer: {
-                Text("Providers add to the built-in files, never replace them.")
+                VStack(alignment: .leading, spacing: 6) {
+                    GraphiteHeader("On top of built-in").padding(.horizontal, 4)
+                    GraphiteCard {
+                        if let providers = model.status?.providers, !providers.isEmpty {
+                            ForEach(providers) { provider in
+                                NavigationLink {
+                                    MemoryProviderHost(model: model, provider: provider)
+                                } label: {
+                                    providerRow(provider)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("memory.provider.\(provider.name)")
+                            }
+                        } else if model.status == nil {
+                            ProgressView().frame(maxWidth: .infinity, minHeight: 58)
+                        } else {
+                            Text("This Hermes host has no memory providers.").font(.callout).foregroundStyle(Theme.ink2)
+                                .padding(14)
+                        }
+                    }
+                    Text("Providers add to the built-in files, never replace them.")
+                        .font(.footnote).foregroundStyle(Theme.ink3).padding(.horizontal, 4)
+                }
             }
+            .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 24)
         }
+        .background(Theme.ground)
         .navigationTitle("Memory Provider")
         .navigationBarTitleDisplayMode(.inline)
         .task { await model.reloadProviderState() }
@@ -75,21 +87,30 @@ struct MemoryProvidersView: View {
         .accessibilityIdentifier("memory.providers")
     }
 
+    private var check: some View {
+        Image(systemName: "checkmark").font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.ink)
+            .accessibilityLabel("In use")
+    }
+
     private func providerRow(_ provider: MemoryProviderStatus) -> some View {
-        HStack {
-            VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(provider.name)
-                HStack(spacing: Theme.Spacing.xs) {
-                    Circle().fill(provider.readiness.color).frame(width: 7, height: 7)
-                    Text(provider.readiness.title).font(.subheadline).foregroundStyle(.secondary)
+                    .font(Font.meta(.subheadline))
+                    .foregroundStyle(provider.readiness == .missing ? Theme.ink3 : Theme.ink)
+                    .fadeMiddleTruncation().lineLimit(1)
+                HStack(spacing: 6) {
+                    Circle().fill(provider.readiness.color).frame(width: 6, height: 6)
+                    Text(provider.readiness.title).font(.footnote).foregroundStyle(Theme.ink2)
                 }
             }
-            Spacer()
-            if model.status?.active == provider.name {
-                Image(systemName: "checkmark").foregroundStyle(Color.accentColor).fontWeight(.semibold)
-                    .accessibilityLabel("In use")
-            }
+            Spacer(minLength: 0)
+            if model.status?.active == provider.name { check }
+            GraphiteChevron()
         }
+        .padding(.horizontal, 14).padding(.vertical, 8)
+        .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 }
@@ -136,25 +157,30 @@ struct MemoryProviderView: View {
                 }
                 if !model.provider.requiredEnvironment.isEmpty, model.provider.readiness == .needsConfig {
                     Text("Needs \(model.provider.requiredEnvironment.joined(separator: ", ")).")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(Theme.ink2)
                 }
             }
+            .graphiteCard()
 
             switch model.loadState {
             case .idle, .loading:
-                Section { ProgressView().frame(maxWidth: .infinity) }
+                Section { ProgressView().frame(maxWidth: .infinity) }.graphiteCard()
             case .failed(let message):
                 Section {
                     Text(message).foregroundStyle(.secondary)
                     Button("Try Again") { Task { await model.load() } }
                 }
+                .graphiteCard()
             case .loaded:
                 if !model.visibleFields.isEmpty {
-                    Section("Settings") {
+                    Section {
                         ForEach(model.visibleFields) { field in
                             MemoryProviderFieldRow(field: field, text: binding(for: field))
                         }
+                    } header: {
+                        GraphiteHeader("Settings")
                     }
+                    .graphiteCard()
                 }
             }
 
@@ -177,8 +203,10 @@ struct MemoryProviderView: View {
                     Text(error).foregroundStyle(.red).accessibilityIdentifier("memory.provider.error")
                 }
             }
+            .graphiteCard()
             .disabled(model.isSaving)
         }
+        .graphiteForm()
         .navigationTitle(model.title)
         .navigationBarTitleDisplayMode(.inline)
         .task { await model.load() }
@@ -203,7 +231,7 @@ private struct MemoryProviderFieldRow: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             control
             if !field.description.isEmpty {
-                Text(field.description).font(.footnote).foregroundStyle(.secondary)
+                Text(field.description).font(.footnote).foregroundStyle(Theme.ink2)
             }
         }
         .accessibilityIdentifier("memory.field.\(field.key)")

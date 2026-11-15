@@ -55,6 +55,8 @@ struct AvatarView: View {
     var hasPhoto = false
     /// The agent is not known yet: a neutral shape without initials stands in until it is.
     var placeholder = false
+    /// Hermes itself, uncustomised: the Hermes mark instead of a shape and initials.
+    var isHermes = false
 
     init(
         name: String,
@@ -65,7 +67,8 @@ struct AvatarView: View {
         emoji: String? = nil,
         seed: String = "",
         hasPhoto: Bool = false,
-        placeholder: Bool = false
+        placeholder: Bool = false,
+        isHermes: Bool = false
     ) {
         self.name = name
         self.image = image
@@ -76,19 +79,20 @@ struct AvatarView: View {
         self.seed = seed
         self.hasPhoto = hasPhoto
         self.placeholder = placeholder
+        self.isHermes = isHermes
     }
 
     init(name: String, image: UIImage?, look: AvatarLook, size: CGFloat = 44) {
         self.init(
             name: name, image: image, color: look.color, size: size, shape: look.shape, emoji: look.emoji, seed: look.seed,
-            hasPhoto: look.hasPhoto
+            hasPhoto: look.hasPhoto, isHermes: look.isHermes
         )
     }
 
     init(badge: AgentBadge, size: CGFloat) {
         self.init(
             name: badge.name, image: badge.image, color: badge.color, size: size, shape: badge.shape, emoji: badge.emoji,
-            seed: badge.seed, hasPhoto: badge.hasPhoto, placeholder: badge.placeholder
+            seed: badge.seed, hasPhoto: badge.hasPhoto, placeholder: badge.placeholder, isHermes: badge.isHermes
         )
     }
 
@@ -113,12 +117,13 @@ struct AvatarView: View {
         var picture: ObjectIdentifier?
         var showsPhoto: Bool
         var placeholder: Bool
+        var isHermes: Bool
     }
 
     private var identity: Identity {
         Identity(
             name: name, shape: shape, color: color, emoji: emoji, seed: seed, picture: image.map(ObjectIdentifier.init),
-            showsPhoto: showsPhoto, placeholder: placeholder
+            showsPhoto: showsPhoto, placeholder: placeholder, isHermes: isHermes
         )
     }
 
@@ -129,7 +134,9 @@ struct AvatarView: View {
             .accessibilityHidden(true)
     }
 
-    private var drawing: some View {
+    private var drawing: some View { flatDrawing }
+
+    private var flatDrawing: some View {
         ZStack {
             if let image {
                 Image(uiImage: image)

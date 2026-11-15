@@ -5,13 +5,15 @@ import SwiftUI
 struct ReasoningRow: View, Equatable {
     let block: ReasoningBlock
     let isExpanded: Bool
+    /// The top half of the card it shares with the tool row below.
+    var join = CardJoin.none
     let onToggle: () -> Void
 
     /// Height of the live preview (about six lines of the small reasoning type).
     private static let previewHeight: CGFloat = 112
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.block == rhs.block && lhs.isExpanded == rhs.isExpanded
+        lhs.block == rhs.block && lhs.isExpanded == rhs.isExpanded && lhs.join == rhs.join
     }
 
     private var showsPreview: Bool { block.isStreaming && !isExpanded }
@@ -32,6 +34,7 @@ struct ReasoningRow: View, Equatable {
                 }
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
+                .frame(minHeight: 40)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -48,11 +51,13 @@ struct ReasoningRow: View, Equatable {
                     }
                 }
                 .padding(.leading, Theme.Spacing.l + Theme.Spacing.xs)
+                .padding(.bottom, Theme.Spacing.m)
                 // The live preview leaves when the reasoning ends, not by a tap: the answer below takes its place at
                 // once (a row animates its own content, not the rows around it), so it must not fade out under it.
                 .disclosureTransition(animatesRemoval: !(block.isStreaming && !isExpanded))
             }
         }
+        .modifier(ToolCard(failed: false, join: join))
         .animation(.smooth(duration: 0.25), value: showsBody)
     }
 

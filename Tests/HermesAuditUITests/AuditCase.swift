@@ -179,9 +179,9 @@ class AuditCase: XCTestCase {
         pause(0.7)
     }
 
-    /// Leaves the chat list's search (the field's Close button: the system labels it "Close" now, "Cancel" before).
+    /// Leaves the chat list's search (the field row's own close circle).
     func closeSearch() {
-        for label in ["Close", "Cancel"] where tapIfPresent(app.navigationBars.buttons[label].firstMatch, timeout: 1.5) { break }
+        _ = tapIfPresent(app.buttons["chats.searchClose"], timeout: 3)
         pause(0.8)
     }
 

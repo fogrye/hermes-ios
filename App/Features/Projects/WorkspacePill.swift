@@ -25,9 +25,9 @@ struct WorkspacePill: View {
 
     /// Extra hit height above and below the pill (44pt in all); the row's layout gives it back.
     private static let hitInset: CGFloat = 7
-    /// A long project or branch name is cut after this many characters; the model pill keeps its room.
-    private static let nameLimit = 18
-    private static let branchLimit = 16
+    /// A long project or branch name fades out at this width; the model pill keeps its room.
+    private static let nameWidth: CGFloat = 130
+    private static let branchWidth: CGFloat = 110
 
     var body: some View {
         let info = workspace.state.info
@@ -35,21 +35,21 @@ struct WorkspacePill: View {
             HStack(spacing: Theme.Spacing.xs) {
                 if let info {
                     ProjectAvatar(color: info.color, glyph: info.icon, isAuto: info.isAuto, isGit: info.isGit, size: 18)
-                    Text(Self.clipped(info.name, Self.nameLimit)).lineLimit(1)
+                    Text(info.name).lineLimit(1).fadeTruncation().frame(maxWidth: Self.nameWidth, alignment: .leading)
                     if let branch = info.branch {
-                        Image(systemName: "arrow.triangle.branch").font(.system(size: 10, weight: .semibold)).opacity(0.7)
-                        Text(Self.clipped(branch, Self.branchLimit)).lineLimit(1).opacity(0.75).contentTransition(.opacity)
+                        Image(systemName: "arrow.triangle.branch").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.ink3)
+                        Text(branch).lineLimit(1).fadeTruncation().frame(maxWidth: Self.branchWidth, alignment: .leading)
+                            .foregroundStyle(Theme.ink2).contentTransition(.opacity)
                     }
                 } else {
                     Image(systemName: "folder").font(.system(size: 12))
                     Text("No project").lineLimit(1)
                 }
-                Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).opacity(0.6)
+                Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.ink3)
             }
             .pillStyle()
         }
         .buttonStyle(.plain)
-        .layoutPriority(1)
         .padding(.vertical, -Self.hitInset)
         .accessibilityLabel(accessibilityText(info))
         .accessibilityHint(workspace.isNewChat ? "Choose where this chat runs" : "Shows the workspace")

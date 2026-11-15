@@ -29,16 +29,22 @@ struct ComposerView: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     /// The suggestion the arrow keys are on (hardware keyboard); Tab and Return take it.
     @State private var highlightedSuggestion: ComposerSuggestion.ID?
-    /// The height of the glass block with the field (for the suggestion list's room). A holder: the block's height moves with
+    /// The height of the field part of the glass block, without the suggestion list (for that list's room). A holder: the block's height moves with
     /// every line the field grows by, and only an open suggestion list needs it.
     @State private var fieldBlock = MeasuredHeight()
     /// The queue's popover, which stands in for its strip while a phone on its side has the keyboard up.
     @State private var showsQueue = false
     @Environment(\.composerRoom) private var room
+    @Namespace private var glassNamespace
 
     private static let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
 
     var body: some View {
+        // The queue strip and the composer share one container so the strip morphs out of / into the composer's glass.
+        GlassEffectContainer(spacing: Theme.Spacing.m) { stack }
+    }
+
+    private var stack: some View {
         VStack(spacing: Theme.Spacing.s) {
             if let notice = model.notice {
                 NoticeBar(
@@ -63,44 +69,42 @@ struct ComposerView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             if !controls.queue.isEmpty, !collapsesQueue {
-                QueueStrip(controls: controls, isTurnRunning: model.isTurnRunning, actions: actions)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                QueueStrip(controls: controls, isTurnRunning: model.isTurnRunning, actions: actions, glassNamespace: glassNamespace)
+                    .transition(.opacity)
             }
             if let edit = controls.editing {
                 EditingBanner(target: edit, onCancel: actions.cancelEdit)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            if let suggestions = model.suggestions, suggestions.isVisible, model.dictationState == .idle {
-                MeasuredSuggestionList(
-                    items: suggestions.items, highlighted: highlightedSuggestion, screen: room, fieldBlock: fieldBlock, onPick: accept
-                )
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
+            // The suggestions grow upward from the field and share its glass.
             VStack(spacing: Theme.Spacing.s) {
-                if showsPills {
-                    HStack(spacing: Theme.Spacing.xs) {
-                        if let workspace, workspace.isVisible { WorkspacePill(workspace: workspace) }
-                        if let modelControls = model.modelControls {
-                            ModelPills(controls: modelControls, onOpenPicker: { showsModelPicker = true })
-                        } else {
-                            Spacer(minLength: 0)
-                        }
+                if let suggestions = model.suggestions, suggestions.isVisible, model.dictationState == .idle {
+                    VStack(spacing: 0) {
+                        MeasuredSuggestionList(
+                            items: suggestions.items, highlighted: highlightedSuggestion, screen: room, fieldBlock: fieldBlock,
+                            onPick: accept
+                        )
+                        Rectangle().fill(Theme.hairline).frame(height: 0.5).padding(.horizontal, Theme.Spacing.xs)
                     }
-                    .padding(.horizontal, Theme.Spacing.xs)
-                }
-                if !model.attachments.isEmpty || model.loadingAttachmentCount > 0 {
-                    AttachmentStrip(
-                        attachments: model.attachments, loadingCount: model.loadingAttachmentCount,
-                        onRemove: { model.removeAttachment(id: $0) }
-                    )
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
-                inputRow
+                VStack(spacing: Theme.Spacing.s) {
+                    if !model.attachments.isEmpty || model.loadingAttachmentCount > 0 {
+                        AttachmentStrip(
+                            attachments: model.attachments, loadingCount: model.loadingAttachmentCount,
+                            onRemove: { model.removeAttachment(id: $0) }
+                        )
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                    inputRow
+                }
+                // Measured without the list: the list's room is what is left around the field.
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fieldBlock.value = $0 }
             }
             .padding(.horizontal, isCompact ? Theme.Spacing.xs + 2 : Theme.Spacing.s)
             .padding(.vertical, isCompact ? Theme.Spacing.xxs : Theme.Spacing.s)
             .glassEffect(.regular, in: Self.shape)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fieldBlock.value = $0 }
+            .glassEffectID("composer.field", in: glassNamespace)
         }
         .padding(.horizontal, Theme.Spacing.m)
         .padding(.bottom, isCompact ? 0 : Theme.Spacing.xs)
@@ -192,7 +196,9 @@ struct ComposerView: View {
     /// The height of a control in the input row and its round glyph: a phone on its side with the keyboard up has
     /// the room for the field, not for 44 pt buttons (the field itself is 38 pt tall).
     private var controlHeight: CGFloat { isCompact ? 38 : 44 }
-    private var circleSize: CGFloat { isCompact ? 32 : 36 }
+    private var circleSize: CGFloat { isCompact ? 32 : 34 }
+    /// The primary button is the board's 38 pt circle (34 on its side).
+    private var primarySize: CGFloat { circleSize + 4 }
 
     /// A phone on its side that has little height for the transcript: the keyboard is up, or a card waits for its answer.
     private var isTight: Bool { isCompact && (isFocused || requestWaiting) }
@@ -202,24 +208,36 @@ struct ComposerView: View {
     /// and its list a popover.
     private var collapsesQueue: Bool { isTight }
 
-    /// The model and workspace pills sit above the field, except while the height is tight: the keyboard takes more than
-    /// half of the screen there, and what is left is for the field (and a suggestion list) and the transcript; a waiting
-    /// card needs the room more than the pills do.
+    /// The model and workspace pills sit in the controls row under the field (on its side, in the field's one row), except
+    /// while a card waits for its answer on a phone on its side: the card needs the room more than the pills do.
     private var showsPills: Bool {
-        guard model.dictationState == .idle, model.modelControls != nil || workspace?.isVisible == true else { return false }
-        return !isTight
+        guard model.dictationState == .idle else { return false }
+        guard model.modelControls != nil || workspace?.isVisible == true || model.isTurnRunning else { return false }
+        // On its side the pills share the one row with the field (the board's landscape composer shows the model pill).
+        return !(isCompact && requestWaiting)
     }
 
     @ViewBuilder
     private var inputRow: some View {
         switch model.dictationState {
         case .idle:
-            HStack(alignment: .bottom, spacing: Theme.Spacing.s) {
+            ComposerLayout(isTight: isCompact, showsPills: showsPills, controlsHeight: circleSize, spacing: Theme.Spacing.s) {
                 attachMenu
                 DraftField(model: model, isFocused: $isFocused, onKey: handleKey)
-                if collapsesQueue, !controls.queue.isEmpty { queueBadge }
-                if showsQueueButton { queueButton }
-                primaryButton
+                    .padding(.horizontal, isCompact ? 0 : Theme.Spacing.xs)
+                ComposerPillsRow(
+                    workspace: workspace, modelControls: model.modelControls, height: circleSize,
+                    workingSince: model.isTurnRunning ? model.turnStartedAt : nil,
+                    onOpenPicker: { showsModelPicker = true }
+                )
+                .opacity(showsPills ? 1 : 0)
+                .allowsHitTesting(showsPills)
+                .accessibilityHidden(!showsPills)
+                HStack(spacing: Theme.Spacing.s) {
+                    if collapsesQueue, !controls.queue.isEmpty { queueBadge }
+                    if showsQueueButton { queueButton }
+                    primaryButton
+                }
             }
             .transition(.opacity)
         case .recording:
@@ -246,9 +264,9 @@ struct ComposerView: View {
         } label: {
             Image(systemName: "plus")
                 .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(.primary)
+                .foregroundStyle(Theme.ink)
                 .frame(width: circleSize, height: circleSize)
-                .background(.quaternary, in: Circle())
+                .background(Theme.fill, in: Circle())
                 .frame(width: controlHeight, height: controlHeight)
                 .contentShape(Rectangle())
         }
@@ -284,10 +302,10 @@ struct ComposerView: View {
         Button { showsQueue.toggle() } label: {
             Label("\(controls.queue.count)", systemImage: "clock")
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.ink2)
                 .padding(.horizontal, Theme.Spacing.s)
                 .frame(height: circleSize)
-                .background(.quaternary, in: Capsule())
+                .background(Theme.fill, in: Capsule())
                 .frame(minWidth: controlHeight, minHeight: controlHeight)
                 .contentShape(Rectangle())
         }
@@ -306,12 +324,12 @@ struct ComposerView: View {
     /// While a turn runs, next to Send: always puts the message in the queue (Send follows the preference in Settings).
     private var queueButton: some View {
         Button(action: actions.queue) {
-            Image(systemName: "text.line.last.and.arrowtriangle.forward")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(.primary)
-                .frame(width: circleSize - 4, height: circleSize - 4)
-                .background(.quaternary, in: Circle())
-                .frame(width: controlHeight - 4, height: controlHeight)
+            Image(systemName: "text.badge.plus")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Theme.ink)
+                .frame(width: circleSize, height: circleSize)
+                .background(Theme.fill, in: Circle())
+                .frame(width: controlHeight, height: controlHeight)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -329,7 +347,7 @@ struct ComposerView: View {
             .font(.system(size: 17, weight: .semibold))
             .foregroundStyle(Self.glyphColor(for: action))
             .contentTransition(.symbolEffect(.replace))
-            .frame(width: circleSize, height: circleSize)
+            .frame(width: primarySize, height: primarySize)
             .background(background(for: action), in: Circle())
             .frame(width: controlHeight, height: controlHeight)
             .contentShape(Rectangle())
@@ -385,11 +403,11 @@ struct ComposerView: View {
     private func background(for action: ComposerViewModel.PrimaryAction) -> AnyShapeStyle {
         switch action {
         case .send:
-            AnyShapeStyle(Color.accentColor.opacity(model.isSendEnabled ? 1 : 0.4))
+            AnyShapeStyle(Theme.signal.opacity(model.isSendEnabled ? 1 : 0.4))
         case .stop:
-            AnyShapeStyle(Color.primary)
+            AnyShapeStyle(Theme.ink)
         case .dictate:
-            AnyShapeStyle(.quaternary)
+            AnyShapeStyle(Theme.ink)
         }
     }
 
@@ -397,9 +415,9 @@ struct ComposerView: View {
     /// button inverts with the appearance so the glyph never vanishes into its fill.
     private static func glyphColor(for action: ComposerViewModel.PrimaryAction) -> Color {
         switch action {
-        case .send: Color.black.opacity(0.85)
-        case .stop: Color(.systemBackground)
-        case .dictate: Color.primary
+        case .send: Color.black.opacity(0.88)
+        case .stop: Theme.ground
+        case .dictate: Theme.ground
         }
     }
 
@@ -465,7 +483,7 @@ private struct NoticeBar: View {
     var body: some View {
         HStack(spacing: Theme.Spacing.s) {
             Image(systemName: isInfo ? "info.circle.fill" : "exclamationmark.circle.fill")
-                .foregroundStyle(isInfo ? Color.secondary : Color.orange)
+                .foregroundStyle(isInfo ? Theme.ink2 : Color.red)
             Text(text).font(.footnote)
             Spacer(minLength: Theme.Spacing.xs)
             if offersSettings {

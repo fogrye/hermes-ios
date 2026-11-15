@@ -476,3 +476,28 @@ struct CronListTests {
         #expect(CronJobList.sections([job("a", "A")]).map(\.title) == ["Active"])
     }
 }
+
+@Suite("Cron run reconciliation")
+struct CronRunReconcileTests {
+    private func run(_ id: String, at start: Double, execution: String? = nil) -> CronRun {
+        let summary = SessionSummary(id: id, isActive: false, source: "cron", startedAt: Date(timeIntervalSince1970: start))
+        let ended = Date(timeIntervalSince1970: start + 2)
+        return CronRun(session: summary, endedAt: ended, endReason: "cron_complete", executionID: execution)
+    }
+
+    private func job(_ status: String, lastRun: Double, execution: String? = nil) -> CronJob {
+        CronJob(
+            id: "j", lastRunAt: Date(timeIntervalSince1970: lastRun), lastStatusText: status,
+            latestExecution: execution.map { CronExecution(id: $0, status: "failed") }
+        )
+    }
+
+    @Test func reconciles() {
+        let failed = job("error", lastRun: 1000, execution: "e2")
+        #expect(run("a", at: 1000, execution: "e2").reconciled(with: failed).status == .failed)
+        #expect(run("b", at: 1030).reconciled(with: job("error", lastRun: 1000)).status == .failed)
+        #expect(run("c", at: 400, execution: "e1").reconciled(with: failed).status == .completed)
+        let ok = job("ok", lastRun: 1000, execution: "e2")
+        #expect(run("d", at: 1000, execution: "e2").reconciled(with: ok).status == .completed)
+    }
+}

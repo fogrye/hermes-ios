@@ -27,7 +27,7 @@ struct TranscriptEnvironment: Equatable {
 extension View {
     func transcriptEnvironment(_ environment: TranscriptEnvironment) -> some View {
         self
-            .tint(Color.accentColor)
+            .tint(Theme.signalInk)
             .environment(\.openURL, environment.openURL)
             .environment(\.showToast, environment.showToast)
             .environment(\.markdownMedia, environment.markdownMedia)
@@ -68,7 +68,7 @@ struct TranscriptCellContent: View {
             if let actions {
                 ChatRowView(
                     row: row, expansion: expansion, isAnswering: isAnswering, offersRetry: offersRetry,
-                    animatesIn: animatesIn && fades, canRewind: canRewind, actions: actions
+                    animatesIn: animatesIn && fades, canRewind: canRewind, join: item.join, actions: actions
                 )
                 .equatable()
             }

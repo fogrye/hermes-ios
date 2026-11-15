@@ -85,6 +85,9 @@ struct ProjectAvatar: View {
     var isGit = false
     /// Diameter at the default text size.
     var size: CGFloat = 32
+    /// The boards' tile: a rounded square in the project's colour with a white glyph (the neutral fill and ink glyph when the
+    /// project has no colour), instead of the tinted soft disc.
+    var tile = false
 
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
 
@@ -92,11 +95,20 @@ struct ProjectAvatar: View {
 
     var body: some View {
         let tint = ProjectAppearance.color(color)
-        Image(systemName: ProjectAppearance.symbol(glyph: glyph, isAuto: isAuto, isNoProject: isNoProject, isGit: isGit))
+        let symbol = Image(systemName: ProjectAppearance.symbol(glyph: glyph, isAuto: isAuto, isNoProject: isNoProject, isGit: isGit))
             .font(.system(size: diameter * 0.46, weight: .semibold))
-            .foregroundStyle(tint)
             .frame(width: diameter, height: diameter)
-            .background(tint.opacity(0.16), in: .circle)
-            .accessibilityHidden(true)
+        if tile {
+            let coloured = color.flatMap { Color(css: $0) }
+            symbol
+                .foregroundStyle(coloured == nil ? Theme.ink : .white)
+                .background(coloured ?? Theme.fill, in: .rect(cornerRadius: diameter * 0.28))
+                .accessibilityHidden(true)
+        } else {
+            symbol
+                .foregroundStyle(tint)
+                .background(tint.opacity(0.16), in: .circle)
+                .accessibilityHidden(true)
+        }
     }
 }

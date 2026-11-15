@@ -14,6 +14,7 @@ struct MainTabView: View {
     @State private var chatsPath = NavigationPath()
     @State private var botsPath = NavigationPath()
     @State private var scheduledPath = NavigationPath()
+    @State private var settingsPath = NavigationPath()
     @State private var newAgentSeed: NewAgentSeed?
     @State private var newRoomModel: NewRoomViewModel?
     @State private var showsAgentPicker = false
@@ -25,6 +26,7 @@ struct MainTabView: View {
     @State private var chatsLedger = ChatStackLedger()
     @State private var botsLedger = ChatStackLedger()
     @State private var scheduledLedger = ChatStackLedger()
+    @State private var settingsLedger = ChatStackLedger()
 
     /// A bot's waiting Bot Chat is hidden from the Chats list: it badges the Bots tab, whose row marks it.
     private var badges: (chats: Int, bots: Int) {
@@ -37,11 +39,15 @@ struct MainTabView: View {
         TabView(selection: $selection) {
             Tab("Chats", systemImage: "bubble.left.and.bubble.right", value: AppTab.chats) {
                 NavigationStack(path: $chatsPath) {
-                    ChatListView(model: session.chatList, bots: session.bots, projects: session.projects, open: { chatsPath.append($0) })
+                    ChatListView(
+                        model: session.chatList, bots: session.bots, projects: session.projects,
+                        open: { chatsPath.append($0) }
+                    )
                         .chatDestinations(session: session)
                         .agentDestinations(session: session)
                 }
                 .environment(\.chatStack, chatsLedger)
+                .tint(Theme.ink)
             }
             .badge(badges.chats)
             .accessibilityIdentifier("tab.chats")
@@ -72,6 +78,7 @@ struct MainTabView: View {
                     }
                 }
                 .environment(\.chatStack, botsLedger)
+                .tint(Theme.ink)
             }
             .badge(badges.bots)
             .accessibilityIdentifier("tab.bots")
@@ -83,22 +90,29 @@ struct MainTabView: View {
                         .agentDestinations(session: session)
                 }
                 .environment(\.chatStack, scheduledLedger)
+                .tint(Theme.ink)
             }
             .accessibilityIdentifier("tab.scheduled")
 
             Tab("Settings", systemImage: "gearshape", value: AppTab.settings) {
-                NavigationStack {
+                NavigationStack(path: $settingsPath) {
                     SettingsView(model: session.settings, bots: session.bots, status: session.status)
                         .agentDestinations(session: session)
+                        .chatDestinations(session: session)
                 }
+                .environment(\.chatStack, settingsLedger)
+                .tint(Theme.ink)
             }
             .accessibilityIdentifier("tab.settings")
         }
         .tabBarMinimizeBehavior(.never)
+        // Selected tab item in signal ink; each tab's contents re-tint to ink above.
+        .tint(Theme.signalInk)
         .onAppear {
             chatsLedger.depthOfStack = { [$chatsPath] in $chatsPath.wrappedValue.count }
             botsLedger.depthOfStack = { [$botsPath] in $botsPath.wrappedValue.count }
             scheduledLedger.depthOfStack = { [$scheduledPath] in $scheduledPath.wrappedValue.count }
+            settingsLedger.depthOfStack = { [$settingsPath] in $settingsPath.wrappedValue.count }
             installShellKeys()
         }
         .onChange(of: scenePhase) { _, phase in
@@ -194,7 +208,7 @@ struct MainTabView: View {
         case .chats: apply(&chatsPath, chatsLedger)
         case .bots: apply(&botsPath, botsLedger)
         case .scheduled: apply(&scheduledPath, scheduledLedger)
-        case .settings: break
+        case .settings: apply(&settingsPath, settingsLedger)
         }
     }
 
@@ -204,7 +218,7 @@ struct MainTabView: View {
         case .chats: chatsPath.append(route)
         case .bots: botsPath.append(route)
         case .scheduled: scheduledPath.append(route)
-        case .settings: break
+        case .settings: settingsPath.append(route)
         }
     }
 
@@ -273,7 +287,7 @@ struct MainTabView: View {
         case .chats: chatsPath.append(AgentRoute(name: name))
         case .bots: botsPath.append(AgentRoute(name: name))
         case .scheduled: scheduledPath.append(AgentRoute(name: name))
-        case .settings: break
+        case .settings: settingsPath.append(AgentRoute(name: name))
         }
     }
 }

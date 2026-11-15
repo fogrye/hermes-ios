@@ -33,19 +33,14 @@ struct ModelPickerSheet: View {
                 .navigationTitle(mode == .defaultModel ? "Default model" : "Model")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        if let options = catalog.options(for: profile) {
-                            NavigationLink {
-                                ManageModelsView(options: options, filter: filter)
-                            } label: {
-                                Label("Edit Models", systemImage: "slider.horizontal.3")
-                            }
-                            .accessibilityIdentifier("model.manage")
-                        }
-                    }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { dismiss() }
-                            .accessibilityIdentifier("model.done")
+                        Button { dismiss() } label: {
+                            Image(systemName: "checkmark").font(.system(size: 16, weight: .bold))
+                        }
+                        .buttonStyle(.glassProminent)
+                        .tint(Theme.ink)
+                        .accessibilityLabel("Done")
+                        .accessibilityIdentifier("model.done")
                     }
                 }
         }
@@ -69,7 +64,7 @@ struct ModelPickerSheet: View {
                 Text("Hermes couldn't reach the model list on this gateway.")
             } actions: {
                 Button("Try again") { Task { await catalog.load(profile: profile, force: true) } }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.borderedProminent).tint(Theme.fill).foregroundStyle(Theme.ink)
             }
         } else {
             placeholder
@@ -79,20 +74,17 @@ struct ModelPickerSheet: View {
     /// The list until the catalog has arrived: the same sections and rows with sample models (redacted), the Thinking
     /// section and the search field where the real list has them.
     private var placeholder: some View {
-        List {
+        ModelCardScroll(query: $query, searchHeight: 42, searchRadius: 12) {
             if mode == .chat, let controls, controls.supportsReasoning || controls.supportsFast {
                 ThinkingSection(controls: controls)
             }
             ForEach(Self.sampleSections) { section in
-                Section {
+                ModelCardGroup(title: section.title) {
                     ForEach(section.rows) { ModelRow(row: $0) }
-                } header: {
-                    Text(section.title)
                 }
             }
             .redacted(reason: .placeholder)
         }
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search models")
         .scrollDisabled(true)
         .allowsHitTesting(false)
         .accessibilityIdentifier("model.loading")
@@ -116,6 +108,24 @@ struct ModelPickerSheet: View {
         )
     }
 
+    private func footerSection(_ options: ModelOptions) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.l) {
+            if isTurnRunning, mode == .chat {
+                Text("A model picked while Hermes is working applies from the next turn.")
+            }
+            Spacer(minLength: 0)
+            NavigationLink {
+                ManageModelsView(options: options, filter: filter)
+            } label: {
+                Text("Edit Models").font(.system(.footnote, weight: .medium)).foregroundStyle(Theme.signalInk)
+            }
+            .accessibilityIdentifier("model.manage")
+        }
+        .font(.footnote)
+        .foregroundStyle(Theme.ink3)
+        .padding(.horizontal, 4)
+    }
+
     private func list(_ options: ModelOptions) -> some View {
         let sections = ModelPickerContent.sections(
             options: options, current: current, query: query, preferences: filter.preferences
@@ -123,12 +133,12 @@ struct ModelPickerSheet: View {
         let customCandidate = ModelVisibility.customCandidate(
             search: query, providers: filter.preferences.catalog(options.authenticatedProviders)
         )
-        return List {
+        return ModelCardScroll(query: $query, searchHeight: 42, searchRadius: 12) {
             if mode == .chat, let controls, controls.supportsReasoning || controls.supportsFast {
                 ThinkingSection(controls: controls)
             }
             ForEach(sections) { section in
-                Section {
+                ModelCardGroup(title: section.title) {
                     ForEach(section.rows) { row in
                         Button {
                             onPick(row.selection)
@@ -137,14 +147,6 @@ struct ModelPickerSheet: View {
                             ModelRow(row: row)
                         }
                         .buttonStyle(.plain)
-                        .swipeActions(edge: .leading) {
-                            Button {
-                                filter.toggleFavorite(provider: row.providerSlug, model: row.model)
-                            } label: {
-                                Label(row.isFavorite ? "Unfavorite" : "Favorite", systemImage: row.isFavorite ? "star.slash" : "star")
-                            }
-                            .tint(.yellow)
-                        }
                         .contextMenu {
                             Button {
                                 filter.toggleFavorite(provider: row.providerSlug, model: row.model)
@@ -157,31 +159,28 @@ struct ModelPickerSheet: View {
                         }
                         .accessibilityIdentifier("model.row.\(row.providerSlug)/\(row.model)")
                     }
-                } header: {
-                    Text(section.title)
-                } footer: {
-                    if section.id == sections.last?.id, isTurnRunning, mode == .chat {
-                        Text("A model picked while Hermes is working applies from the next turn.")
-                    }
                 }
             }
+            footerSection(options)
             if let customCandidate {
-                Section("Use “\(customCandidate)” as a custom model") {
+                ModelCardGroup(title: "Use “\(customCandidate)” as a custom model") {
                     ForEach(options.authenticatedProviders) { provider in
-                        Button("With \(provider.name)") {
+                        Button {
                             filter.addCustom(provider: provider.slug, model: customCandidate, in: options)
                             onPick(ModelSelection(provider: provider.slug, model: customCandidate))
                             dismiss()
+                        } label: {
+                            Text("With \(provider.name)")
+                                .padding(.horizontal, 14).frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                                .contentShape(.rect)
                         }
+                        .buttonStyle(.plain)
                     }
                 }
             } else if sections.isEmpty {
                 ContentUnavailableView.search(text: query)
-                    .listRowBackground(Color.clear)
             }
         }
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search models")
-        .scrollDismissesKeyboard(.interactively)
     }
 }
 
@@ -189,26 +188,27 @@ private struct ModelRow: View {
     let row: ModelPickerRow
 
     var body: some View {
-        HStack(spacing: Theme.Spacing.m) {
-            VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                Text(row.displayTitle).font(.body).foregroundStyle(.primary)
-                Text(row.model).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-            }
+        HStack(spacing: 10) {
+            Text(row.displayTitle)
+                .font(.system(.subheadline, design: .monospaced, weight: row.isCurrent ? .semibold : .regular))
+                .foregroundStyle(Theme.ink)
+                .lineLimit(1)
+                .fadeMiddleTruncation()
+            Text(row.model)
+                .font(.footnote)
+                .foregroundStyle(Theme.ink3)
+                .lineLimit(1)
+                .fadeMiddleTruncation()
             Spacer(minLength: Theme.Spacing.s)
-            if row.capabilities.reasoning {
-                Image(systemName: "brain").foregroundStyle(.secondary).accessibilityLabel("Reasoning")
-            }
-            if row.capabilities.fast {
-                Image(systemName: "bolt.fill").foregroundStyle(.secondary).accessibilityLabel("Fast mode")
-            }
             Image(systemName: "checkmark")
                 .fontWeight(.semibold)
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(Theme.ink)
                 .opacity(row.isCurrent ? 1 : 0)
                 .accessibilityHidden(!row.isCurrent)
                 .accessibilityLabel("Current")
         }
-        .font(.footnote)
+        .padding(.horizontal, 14)
+        .frame(minHeight: 48)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(row.isCurrent ? .isSelected : [])
@@ -220,15 +220,20 @@ private struct ThinkingSection: View {
     let controls: ModelControls
 
     var body: some View {
-        Section("Thinking") {
+        ModelCardGroup(title: "Thinking") {
             if controls.supportsReasoning {
                 Picker("Reasoning", selection: Binding(
                     get: { controls.effectiveReasoning },
                     set: { level in Task { await controls.setReasoning(level) } }
                 )) {
-                    ForEach(controls.reasoningLevels, id: \.self) { Text($0.title).tag($0) }
+                    ForEach(controls.reasoningLevels, id: \.self) {
+                        Text(controls.reasoningLevels.count <= 4 ? $0.title : $0.shortLabel).tag($0)
+                    }
                 }
-                .pickerStyle(.menu)
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .tint(Theme.ink)
+                .padding(.horizontal, 14).padding(.vertical, 10)
                 .accessibilityIdentifier("model.reasoning")
             }
             if controls.supportsFast {
@@ -236,8 +241,80 @@ private struct ThinkingSection: View {
                     get: { controls.fast },
                     set: { enabled in Task { await controls.setFast(enabled) } }
                 ))
+                .padding(.horizontal, 14).frame(minHeight: 48)
                 .accessibilityIdentifier("model.fast")
             }
         }
     }
+}
+
+/// The 40 pt rounded fill search field of the model boards (the system search bar is not in the design).
+struct ModelSearchField: View {
+    @Binding var text: String
+    var height: CGFloat = 40
+    var radius: CGFloat = 20
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.s) {
+            Image(systemName: "magnifyingglass").font(.subheadline).foregroundStyle(Theme.ink2)
+            TextField("Search models", text: $text)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+                .accessibilityIdentifier("model.search")
+            if !text.isEmpty {
+                Button { text = "" } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.ink3).frame(width: 32, height: height).contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear")
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(height: height)
+        .background(Theme.userBubble, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+        .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 10)
+    }
+}
+
+/// A section: 13pt semibold header over a hairline-bordered card whose rows have full-width 0.5 pt separators.
+struct ModelCardGroup<Content: View>: View {
+    var title: String
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).sectionHeaderStyle().padding(.horizontal, 4)
+            GraphiteCard { content }
+        }
+    }
+}
+
+/// The model sheets' body: the search field pinned above a scroll of cards on the ground.
+struct ModelCardScroll<Content: View>: View {
+    @Binding var query: String
+    var searchHeight: CGFloat
+    var searchRadius: CGFloat
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 20) { content }
+                .padding(.horizontal, 16).padding(.bottom, 16)
+        }
+        .background(Theme.ground)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            ModelSearchField(text: $query, height: searchHeight, radius: searchRadius).background(Theme.ground)
+        }
+        .scrollDismissesKeyboard(.interactively)
+    }
+}
+
+extension View {
+    /// An inset-grouped list on the graphite ground with surface cards, hairline-bordered by the row separators.
+    /// 13pt semibold ink2 section header, not uppercase.
+    func sectionHeaderStyle() -> some View {
+        font(.system(.footnote, weight: .semibold)).foregroundStyle(Theme.ink2).textCase(nil)
+    }
+
 }

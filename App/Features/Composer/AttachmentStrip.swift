@@ -17,7 +17,7 @@ struct AttachmentStrip: View {
                 }
                 ForEach(0..<loadingCount, id: \.self) { _ in
                     RoundedRectangle(cornerRadius: Theme.Radius.medium, style: .continuous)
-                        .fill(.quaternary)
+                        .fill(Theme.fill)
                         .frame(width: 56, height: 56)
                         .overlay { ProgressView() }
                         .transition(.scale(scale: 0.7).combined(with: .opacity))
@@ -48,34 +48,47 @@ private struct AttachmentChip: View {
                     .frame(width: 56, height: 56)
                     .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.medium, style: .continuous))
             case .file:
-                HStack(spacing: Theme.Spacing.s) {
-                    Image(systemName: "doc.fill").foregroundStyle(.secondary)
+                HStack(spacing: 10) {
+                    Text(Self.badge(attachment.filename))
+                        .font(.system(size: 9, weight: .medium, design: .monospaced))
+                        .foregroundStyle(Theme.danger)
+                        .frame(width: 30, height: 36)
+                        .background(Theme.danger.opacity(0.14), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(attachment.filename).font(.footnote.weight(.medium)).lineLimit(1).truncationMode(.middle)
-                        Text(ChatFormat.fileSize(attachment.data.count)).font(.caption2).foregroundStyle(.secondary)
+                        Text(attachment.filename).font(.system(.footnote, weight: .medium)).lineLimit(1).fadeMiddleTruncation()
+                        Text(ChatFormat.fileSize(attachment.data.count))
+                            .font(.system(.caption2, design: .monospaced)).foregroundStyle(Theme.ink3)
                     }
                     .frame(maxWidth: 140, alignment: .leading)
                 }
-                .padding(.horizontal, Theme.Spacing.m)
+                .padding(.horizontal, 12)
                 .frame(height: 56)
-                .background(.quaternary, in: RoundedRectangle(cornerRadius: Theme.Radius.medium, style: .continuous))
+                .background(Theme.fill, in: RoundedRectangle(cornerRadius: Theme.Radius.medium, style: .continuous))
             }
         }
         .overlay(alignment: .topTrailing) {
             Button(action: onRemove) {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 20))
-                    .symbolRenderingMode(.palette)
-                    .foregroundStyle(.white, .black.opacity(0.65))
+                Image(systemName: "xmark")
+                    .font(.system(size: 8, weight: .heavy))
+                    .foregroundStyle(.white)
+                    .frame(width: 20, height: 20)
+                    .background(Color(red: 0.067, green: 0.067, blue: 0.075), in: Circle())
+                    .overlay(Circle().stroke(.white, lineWidth: 2))
                     .frame(width: 44, height: 44, alignment: .topTrailing)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .offset(x: 14, y: -14)
+            .offset(x: 4, y: -4)
             .accessibilityLabel("Remove \(attachment.filename)")
             .accessibilityIdentifier("composer.attachment.remove")
         }
         .padding(.trailing, 6)
+    }
+
+    /// The file type in the chip's badge ("PDF"); "FILE" for a name without an extension.
+    static func badge(_ filename: String) -> String {
+        let ext = (filename as NSString).pathExtension.uppercased()
+        return ext.isEmpty ? "FILE" : String(ext.prefix(4))
     }
 }
 
@@ -98,13 +111,13 @@ struct DataImage: View {
 
     var body: some View {
         ZStack {
-            Rectangle().fill(.quaternary)
+            Rectangle().fill(Theme.fill)
             if let animation {
                 PictureView(picture: animation)
             } else if let image {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
-                Image(systemName: "photo").foregroundStyle(.secondary)
+                Image(systemName: "photo").foregroundStyle(Theme.ink2)
             }
         }
         .task(id: id) {

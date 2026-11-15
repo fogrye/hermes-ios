@@ -1,4 +1,6 @@
 import HermesCore
+import HermesMedia
+import PhotosUI
 import SwiftUI
 
 /// A group chat: one transcript with the speaker's name and face, what the members do right now, and a composer that
@@ -26,12 +28,13 @@ struct RoomView: View {
                 transcript
             }
         }
+        .background(Theme.ground)
         .navigationTitle(model.title)
-        .navigationSubtitle(model.statusLine)
         .navigationBarTitleDisplayMode(.inline)
         .hidesTabBar()
         .hidesBarWhileTyping(composerFocused)
         .toolbar {
+            ToolbarItem(placement: .principal) { RoomHeader(model: model) }
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Details", systemImage: "info.circle") { showsDetails = true }
                     .disabled(model.isGone)
@@ -66,6 +69,7 @@ struct RoomView: View {
 private struct RoomComposer: View {
     @Bindable var model: RoomViewModel
     var focused: FocusState<Bool>.Binding
+    @State private var photoItems: [PhotosPickerItem] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
@@ -78,7 +82,7 @@ private struct RoomComposer: View {
                         .font(.footnote.weight(.medium))
                 }
                 .buttonStyle(.bordered)
-                .tint(.yellow)
+                .tint(Theme.needsInput)
                 .accessibilityIdentifier("room.needsYou")
             }
             if !model.mentionSuggestions.isEmpty {
@@ -88,7 +92,7 @@ private struct RoomComposer: View {
                 HStack(spacing: Theme.Spacing.s) {
                     Label("Replying in thread: \(target.excerpt)", systemImage: "arrowshape.turn.up.left")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.ink2)
                         .fadeTruncation()
                         .lineLimit(1)
                     Spacer(minLength: 0)
@@ -117,33 +121,43 @@ private struct RoomComposer: View {
                 .accessibilityIdentifier("room.attachmentError")
             }
             HStack(alignment: .bottom, spacing: Theme.Spacing.s) {
+                PhotosPicker(selection: $photoItems, maxSelectionCount: 4, matching: .images) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(Theme.ink)
+                        .frame(width: 34, height: 34)
+                        .background(Theme.fill, in: Circle())
+                }
+                .accessibilityLabel("Attach")
+                .accessibilityIdentifier("room.attach")
                 TextField("Message the group", text: $model.draft, axis: .vertical)
                     .lineLimit(1...6)
                     .focused(focused)
-                    .padding(.horizontal, Theme.Spacing.m)
                     .padding(.vertical, Theme.Spacing.s)
-                    .background(
-                        Color(.secondarySystemBackground),
-                        in: RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous)
-                    )
                     .accessibilityIdentifier("room.composer")
                 if model.canStop {
-                    Button("Stop", systemImage: "stop.circle.fill") { Task { await model.stopWork() } }
-                        .labelStyle(.iconOnly)
-                        .font(.title)
-                        .foregroundStyle(.red)
+                    Button("Stop", systemImage: "stop.fill") { Task { await model.stopWork() } }
+                        .buttonStyle(RoomRoundButtonStyle(fill: Theme.ink, label: Theme.ground))
                         .accessibilityIdentifier("room.stop")
                 }
-                Button("Send", systemImage: "arrow.up.circle.fill") { Task { await model.send() } }
-                    .labelStyle(.iconOnly)
-                    .font(.title)
+                Button("Send", systemImage: "arrow.up") { Task { await model.send() } }
+                    .buttonStyle(RoomRoundButtonStyle(fill: Theme.signal, label: Color.black.opacity(0.88)))
                     .disabled(!model.canSend)
                     .accessibilityIdentifier("room.send")
             }
+            .padding(Theme.Spacing.s)
+            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .onChange(of: photoItems) { _, items in
+                guard !items.isEmpty else { return }
+                photoItems = []
+                model.attach(inOrder: items.map { item in
+                    { @concurrent @Sendable in try await AttachmentLoader.load(item) }
+                })
+            }
             if model.canSend {
                 Text("To: \(model.audienceDescription)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(Font.meta(.caption))
+                    .foregroundStyle(Theme.ink3)
                     .accessibilityIdentifier("room.audience")
             }
         }
@@ -153,22 +167,98 @@ private struct RoomComposer: View {
     }
 
     private var suggestions: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Theme.Spacing.s) {
-                ForEach(model.mentionSuggestions) { member in
-                    Button { model.insertMention(member) } label: {
-                        HStack(spacing: Theme.Spacing.xs) {
-                            MemberAvatar(member: member, resolver: model.resolver, size: 22)
-                            Text("@\(member.handle)").font(.subheadline)
-                        }
+        // Hugs its chips (as the board shows); a long list scrolls inside the same glass.
+        ViewThatFits(in: .horizontal) {
+            chips.glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            ScrollView(.horizontal, showsIndicators: false) { chips }
+                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityIdentifier("room.mentions")
+    }
+
+    private var chips: some View {
+        HStack(spacing: Theme.Spacing.xs) {
+            ForEach(Array(model.mentionSuggestions.enumerated()), id: \.element.id) { index, member in
+                Button { model.insertMention(member) } label: {
+                    HStack(spacing: Theme.Spacing.xs + 2) {
+                        MemberAvatar(member: member, resolver: model.resolver, size: 20)
+                        Text(model.title(for: member)).font(.system(.footnote, weight: .medium))
                     }
-                    .buttonStyle(.bordered)
-                    .buttonBorderShape(.capsule)
-                    .accessibilityLabel("Mention \(model.title(for: member))")
-                    .accessibilityIdentifier("room.mention.\(member.handle)")
+                    .padding(.leading, Theme.Spacing.xs + 2)
+                    .padding(.trailing, Theme.Spacing.m)
+                    .padding(.vertical, Theme.Spacing.xs + 1)
+                    .background(index == 0 ? Color.primary.opacity(0.07) : Color.clear, in: Capsule())
                 }
+                .buttonStyle(.plain)
+                .foregroundStyle(Theme.ink)
+                .accessibilityLabel("Mention \(model.title(for: member))")
+                .accessibilityIdentifier("room.mention.\(member.handle)")
             }
         }
-        .accessibilityIdentifier("room.mentions")
+        .padding(Theme.Spacing.xs)
+    }
+}
+
+/// The composer's round button: Send is the amber signal with a dark arrow, Stop is ink.
+private struct RoomRoundButtonStyle: ButtonStyle {
+    let fill: Color
+    let label: Color
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .labelStyle(.iconOnly)
+            .font(.system(size: 15, weight: .bold))
+            .foregroundStyle(label)
+            .frame(width: 38, height: 38)
+            .background(fill, in: Circle())
+            .opacity(configuration.isPressed ? 0.7 : (isEnabled ? 1 : 0.4))
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Circle())
+    }
+}
+
+/// The group chat's title: the members' faces (three at most, then "+N"), the name, and one status line under it.
+/// The line is always laid out, so the title never moves when it changes.
+private struct RoomHeader: View {
+    let model: RoomViewModel
+
+    private static let face: CGFloat = 20
+
+    var body: some View {
+        let members = model.members
+        VStack(spacing: 0) {
+            HStack(spacing: Theme.Spacing.xs + 2) {
+                HStack(spacing: -5) {
+                    ForEach(Array(members.prefix(3))) { member in
+                        MemberAvatar(member: member, resolver: model.resolver, size: Self.face)
+                            .padding(2)
+                            .background(Theme.ground, in: Circle())
+                    }
+                    if members.count > 3 {
+                        Text("+\(members.count - 3)")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Theme.ink)
+                            .padding(.horizontal, Theme.Spacing.s)
+                            .frame(height: Self.face)
+                            .background(Theme.hairline, in: Capsule())
+                            .padding(2)
+                            .background(Theme.ground, in: Capsule())
+                    }
+                }
+                Text(model.title).font(.headline).fadeTruncation().lineLimit(1)
+            }
+            Text(model.statusLine)
+                .font(Font.meta(.caption2))
+                .foregroundStyle(model.workingMembers.isEmpty ? Theme.ink3 : Theme.working)
+                .fadeTruncation()
+                .lineLimit(1)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(model.title), \(model.statusLine)")
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier("room.title")
     }
 }

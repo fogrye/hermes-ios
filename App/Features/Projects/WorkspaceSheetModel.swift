@@ -86,12 +86,8 @@ struct WorkspaceSheetModel: Equatable {
         if canBrowseFiles {
             rows.append(Row(action: .files, title: "Files", subtitle: "Browse this folder", symbol: "folder"))
         }
-        if let storedProjectID {
-            rows.append(Row(action: .project(id: storedProjectID), title: "Project Page", subtitle: nil, symbol: "square.stack.3d.up"))
-        }
-        // A stored project's page already holds "All Chats" and the newest chats; only a detected repository (which has
-        // no page) lists its chats here.
-        if storedProjectID == nil, let node, !node.isNoProject {
+        // "Chats in X" (as the board has it) for every project and detected repository; a stored project's page follows it.
+        if let node, !node.isNoProject {
             let count = node.sessionCount
             rows.append(
                 Row(
@@ -99,6 +95,9 @@ struct WorkspaceSheetModel: Equatable {
                     subtitle: count == 1 ? "1 chat" : "\(count) chats", symbol: "bubble.left.and.bubble.right"
                 )
             )
+        }
+        if let storedProjectID {
+            rows.append(Row(action: .project(id: storedProjectID), title: "Project Page", subtitle: nil, symbol: "square.stack.3d.up"))
         }
         if info != nil, self.folder != nil {
             rows.append(Row(action: .newChat, title: "New Chat Here", subtitle: nil, symbol: "square.and.pencil"))

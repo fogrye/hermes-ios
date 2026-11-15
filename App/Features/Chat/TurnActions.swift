@@ -19,6 +19,9 @@ nonisolated struct TurnActions: Identifiable, Hashable {
     /// How many artifacts the turn made or was given (files, pictures, code, pages, attachments). Known in the row's first
     /// frame: it is derived with the row (only for the rows that show), not when the button is drawn.
     var artifactCount = 0
+    /// The turn's last bubble still streams: the row only holds its space (invisible, inert) so that finishing the reply
+    /// fades the icons in without moving the transcript.
+    var isPending = false
 
     /// The final bubble of every finished turn, keyed by its item id. `isRunning`: the newest turn is still going, so it
     /// has no row yet (and an earlier bubble of a running turn is never final). A bubble that streams or has no text has
