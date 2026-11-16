@@ -3,7 +3,7 @@ import Observation
 import SwiftUI
 
 /// What the gateway connection looks like to the user: nothing while it is fine (or only just starting), and a short
-/// status (the Chats title row's badge, a chat's subtitle) once it has been unhealthy for longer than `grace`. A connect that
+/// status (the Chats title row's badge, the Settings account card) once it has been unhealthy for longer than `grace`. A connect that
 /// finishes inside the grace delay never shows anything, so opening the app does not flash a "Connecting…" that is gone a
 /// moment later.
 @MainActor

@@ -14,7 +14,6 @@ struct BotChatHeader: View {
 
     @Environment(\.botsDirectory) private var directory
     @Environment(\.openAgent) private var openAgent
-    @Environment(\.connectionStatus) private var connectionStatus
 
     /// What the Bots list knows now (a rename or a new look shows at once); the pushed snapshot until it is loaded.
     private var current: BotProfile { directory?.bot(named: bot.name) ?? bot }
@@ -59,7 +58,7 @@ struct BotChatHeader: View {
                 StatusDot(color: Theme.working, pulsing: true, size: 6)
                 WorkingLabel(text: "Working", since: model.composer.turnStartedAt)
             case .idle:
-                Text(connectionStatus?.display?.text ?? role ?? model.modelSubtitle ?? " ")
+                Text(role ?? model.modelSubtitle ?? " ")
             }
         }
         .font(Font.meta(.caption2))

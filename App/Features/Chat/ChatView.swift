@@ -290,7 +290,6 @@ struct ChatView: View {
 /// model and the connection status, so a streamed batch (which changes none of them) does not re-evaluate the screen.
 private struct ChatToolbarTitle: View {
     let model: ChatViewModel
-    @Environment(\.connectionStatus) private var connectionStatus
     @Environment(\.botsDirectory) private var botsDirectory
     @Environment(\.projectsModel) private var projects
     @Environment(\.openChat) private var openChat
@@ -348,7 +347,7 @@ private struct ChatToolbarTitle: View {
 
     /// "agent · model · effort", or while a turn runs "agent · working" with a blue dot (the same one line, in place).
     @ViewBuilder private var subtitle: some View {
-        if model.composer.isAwaitingRequest, connectionStatus?.display == nil {
+        if model.composer.isAwaitingRequest {
             let agent = botsDirectory?.lookSnapshot(forProfile: model.target.profile)?.title ?? "Hermes"
             HStack(spacing: 5) {
                 Circle().fill(Theme.needsInput).frame(width: 6, height: 6)
@@ -356,7 +355,7 @@ private struct ChatToolbarTitle: View {
             }
             .font(Font.meta(.caption2))
             .foregroundStyle(Theme.waitingInk)
-        } else if model.isRunningMirror, connectionStatus?.display == nil {
+        } else if model.isRunningMirror {
             let agent = botsDirectory?.lookSnapshot(forProfile: model.target.profile)?.title ?? "Hermes"
             HStack(spacing: 5) {
                 Circle().fill(Theme.working).frame(width: 6, height: 6)
@@ -365,7 +364,7 @@ private struct ChatToolbarTitle: View {
             .font(Font.meta(.caption2))
             .foregroundStyle(Theme.working)
         } else {
-            Text(connectionStatus?.display?.text ?? detail ?? " ")
+            Text(detail ?? " ")
                 .font(Font.meta(.caption2))
                 .foregroundStyle(Theme.ink3)
                 .fadeTruncation()
@@ -397,7 +396,7 @@ private struct ChatToolbarTitle: View {
                             .font(.system(size: 10, weight: .bold))
                             .foregroundStyle(Theme.ink2)
                     }
-                    Text(connectionStatus?.display?.text ?? newChatDetail ?? " ")
+                    Text(newChatDetail ?? " ")
                         .font(Font.meta(.caption2))
                         .foregroundStyle(Theme.ink3)
                         .lineLimit(1)
