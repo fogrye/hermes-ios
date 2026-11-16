@@ -187,19 +187,35 @@ struct ModelPickerSheet: View {
 private struct ModelRow: View {
     let row: ModelPickerRow
 
+    private var title: some View {
+        Text(row.displayTitle)
+            .font(.system(.subheadline, design: .monospaced, weight: row.isCurrent ? .semibold : .regular))
+            .foregroundStyle(Theme.ink)
+            .lineLimit(1)
+            .fadeTruncation()
+    }
+
+    private var identifier: some View {
+        Text(row.model)
+            .font(.footnote)
+            .foregroundStyle(Theme.ink3)
+            .lineLimit(1)
+            .fadeTruncation()
+    }
+
     var body: some View {
         HStack(spacing: 10) {
-            Text(row.displayTitle)
-                .font(.system(.subheadline, design: .monospaced, weight: row.isCurrent ? .semibold : .regular))
-                .foregroundStyle(Theme.ink)
-                .lineLimit(1)
-                .fadeMiddleTruncation()
-            Text(row.model)
-                .font(.footnote)
-                .foregroundStyle(Theme.ink3)
-                .lineLimit(1)
-                .fadeMiddleTruncation()
-            Spacer(minLength: Theme.Spacing.s)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    title.fixedSize(horizontal: true, vertical: false).layoutPriority(1)
+                    identifier.fixedSize(horizontal: true, vertical: false)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    title
+                    identifier
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             Image(systemName: "checkmark")
                 .fontWeight(.semibold)
                 .foregroundStyle(Theme.ink)
@@ -222,19 +238,17 @@ private struct ThinkingSection: View {
     var body: some View {
         ModelCardGroup(title: "Thinking") {
             if controls.supportsReasoning {
-                Picker("Reasoning", selection: Binding(
-                    get: { controls.effectiveReasoning },
-                    set: { level in Task { await controls.setReasoning(level) } }
-                )) {
-                    ForEach(controls.reasoningLevels, id: \.self) {
-                        Text(controls.reasoningLevels.count <= 4 ? $0.title : $0.shortLabel).tag($0)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .tint(Theme.ink)
-                .padding(.horizontal, 14).padding(.vertical, 10)
-                .accessibilityIdentifier("model.reasoning")
+                let levels = controls.reasoningLevels
+                GraphiteSegmented(
+                    items: levels.map { (id: $0, title: levels.count <= 4 ? $0.title : $0.shortLabel) },
+                    selection: Binding(
+                        get: { controls.effectiveReasoning },
+                        set: { level in Task { await controls.setReasoning(level) } }
+                    ),
+                    fontSize: levels.count <= 4 ? 15 : 13,
+                    identifier: "model.reasoning"
+                )
+                .padding(.horizontal, 12).padding(.vertical, 10)
             }
             if controls.supportsFast {
                 Toggle("Fast mode", isOn: Binding(

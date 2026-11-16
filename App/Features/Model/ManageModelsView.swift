@@ -118,7 +118,7 @@ private struct ManageRow: View {
                     VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                         Text(row.title).font(.body).foregroundStyle(row.isVisible ? Theme.ink : Theme.ink2)
                         Text(row.model).font(.system(.caption, design: .monospaced)).foregroundStyle(Theme.ink3)
-                            .lineLimit(1).fadeMiddleTruncation()
+                            .lineLimit(1).fadeTruncation()
                     }
                     Spacer(minLength: 0)
                 }

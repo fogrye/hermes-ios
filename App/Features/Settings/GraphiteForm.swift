@@ -227,7 +227,8 @@ nonisolated extension Theme {
     }
 }
 
-/// The boards' segmented control: a `fill` track, the selected segment raised on it.
+/// The boards' segmented control: a `fill` track, the selected segment raised on it. The raised thumb is one shape that
+/// slides to the newly selected segment (as the system control does), not a fade between segments.
 struct GraphiteSegmented<ID: Hashable>: View {
     var items: [(id: ID, title: String)]
     @Binding var selection: ID
@@ -246,12 +247,6 @@ struct GraphiteSegmented<ID: Hashable>: View {
                         .foregroundStyle(selected ? Theme.ink : Theme.ink2)
                         .lineLimit(1).minimumScaleFactor(0.7)
                         .frame(maxWidth: .infinity, minHeight: 32)
-                        .background {
-                            if selected {
-                                RoundedRectangle(cornerRadius: thumbRadius).fill(Theme.segmentSelected)
-                                    .shadow(color: .black.opacity(0.12), radius: 1.5, y: 1)
-                            }
-                        }
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -259,9 +254,23 @@ struct GraphiteSegmented<ID: Hashable>: View {
                 .accessibilityIdentifier(identifier.isEmpty ? "" : "\(identifier).\(item.id)")
             }
         }
+        .background { thumbView }
         .padding(3)
         .background(Theme.fill, in: RoundedRectangle(cornerRadius: trackRadius))
-        .animation(.snappy(duration: 0.2), value: selection)
+        .animation(.snappy(duration: 0.25), value: selection)
+    }
+
+    /// One thumb behind the labels, offset to the selected segment so a change slides it (segments share the width equally).
+    private var thumbView: some View {
+        GeometryReader { geo in
+            if let index = items.firstIndex(where: { $0.id == selection }) {
+                let width = geo.size.width / CGFloat(items.count)
+                RoundedRectangle(cornerRadius: thumbRadius).fill(Theme.segmentSelected)
+                    .shadow(color: .black.opacity(0.12), radius: 1.5, y: 1)
+                    .frame(width: width, height: geo.size.height)
+                    .offset(x: width * CGFloat(index))
+            }
+        }
     }
 }
 
