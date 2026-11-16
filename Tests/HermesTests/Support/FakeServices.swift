@@ -81,6 +81,8 @@ final class FakeDashboard: DashboardServicing, ProxySessionRenewing {
         var proxyRenewals: [[ProxyCookie]] = []
         /// `close()` was called (the session ended).
         var isClosed = false
+        /// Runs when `me` fails with `sessionExpired`, as the live client's hook does.
+        var onSessionExpired: (@Sendable () -> Void)?
     }
 
     let state = Mutex(State())
@@ -128,7 +130,14 @@ final class FakeDashboard: DashboardServicing, ProxySessionRenewing {
     }
 
     func status() async throws -> ServerStatus { try record("status") { $0.statusResult } }
-    func me() async throws -> UserIdentity { try record("me") { $0.meResult } }
+    func me() async throws -> UserIdentity {
+        do {
+            return try record("me") { $0.meResult }
+        } catch AuthError.sessionExpired {
+            state.withLock { $0.onSessionExpired }?()
+            throw AuthError.sessionExpired
+        }
+    }
     func modelInfo(profile: String?) async throws -> ModelInfo { try record("modelInfo") { $0.modelInfoResult } }
 
     /// Like the live host (a free tier with one reasoning model, Anthropic with a fast-capable model) plus one provider

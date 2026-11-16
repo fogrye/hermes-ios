@@ -62,6 +62,8 @@ final class AppSession {
     private(set) var isSigningInToProxy = false
     /// Runs the proxy sign-in and hands the cookies to the dashboard client; installed by `AppModel`.
     @ObservationIgnored var proxySignIn: (@MainActor () async -> Void)?
+    /// A reconnect that `reconnect()` started is diagnosing the account (Settings disables its action meanwhile).
+    private(set) var isReconnecting = false
 
     @ObservationIgnored private var connectionTask: Task<Void, Never>?
     @ObservationIgnored private let memory: any MemoryServicing
@@ -72,6 +74,14 @@ final class AppSession {
     @ObservationIgnored private let sessionTasks = SessionTasks()
     @ObservationIgnored private let agentScreens = AgentScreens()
     @ObservationIgnored private var warmUpTask: Task<Void, Never>?
+    /// Pauses the automatic restarts of a refused gateway.
+    @ObservationIgnored private let sleep: Sleep
+    /// Sockets refused in a row since the gateway last connected (the exponent of the next restart's delay).
+    @ObservationIgnored private var refusals = 0
+    /// Bumped whenever a restart is scheduled, made or no longer wanted; a waiting restart that finds it changed gives up.
+    @ObservationIgnored private var recoveryGeneration = 0
+    /// `end()` began: no gateway restart may start from here on.
+    @ObservationIgnored private var isEnding = false
     /// The gateway start; exposed so callers (and tests) can wait for it.
     @ObservationIgnored private(set) var startTask: Task<Void, Never>?
 
@@ -93,6 +103,7 @@ final class AppSession {
         signOut: @escaping () async -> Void
     ) {
         self.account = account
+        self.sleep = sleep
         self.cache = cache
         self.dashboard = dashboard
         self.gateway = gateway
@@ -202,6 +213,11 @@ final class AppSession {
             for await state in states {
                 guard let self else { return }
                 status.update(state)
+                switch state {
+                case .connected: gatewayConnected()
+                case .failed: gatewayRefused()
+                default: break
+                }
             }
         }
         chatList.agentProfiles = { [bots] in bots.bots.filter { !$0.isDefault }.map(\.name) }
@@ -270,8 +286,18 @@ final class AppSession {
 
     /// The socket is checked at once and every live list revalidates.
     private func reconnectAndRefresh() {
-        sessionTasks.run { [gateway, awaitingInput] in
-            await gateway.reconnectNow()
+        // A refused socket does not retry by itself (`reconnectNow` ignores it): it is opened again, with the backoff reset.
+        let isRefused = if case .failed = status.state { true } else { false }
+        if isRefused {
+            recoveryGeneration += 1
+            refusals = 0
+        }
+        sessionTasks.run { [weak self, gateway, awaitingInput] in
+            if isRefused {
+                await self?.restartGateway()
+            } else {
+                await gateway.reconnectNow()
+            }
             // The socket died while suspended: ask which chats still wait once it is back.
             await awaitingInput.refresh()
         }
@@ -281,6 +307,64 @@ final class AppSession {
             await cron.revalidate()
             await projects.revalidate()
         }
+    }
+
+    // MARK: Refused socket
+
+    /// The gateway connected: the next refusal starts its backoff over, and a restart still waiting is not needed.
+    private func gatewayConnected() {
+        refusals = 0
+        recoveryGeneration += 1
+    }
+
+    /// The gateway refused authentication and stopped for good. The account is asked whether it is still good: expired
+    /// (`AppModel` moves to Login) or lapsed at the proxy (the prompt and Settings take over) end it here; anything else
+    /// (the server answers, or cannot be reached) opens the socket again after a delay that doubles with every refusal
+    /// in a row, so a server that keeps refusing the socket while REST works is not hammered.
+    private func gatewayRefused() {
+        recoveryGeneration += 1
+        let generation = recoveryGeneration
+        let delay = Duration.seconds(min(60, 1 << min(refusals, 6)))
+        refusals += 1
+        sessionTasks.run { [weak self] in
+            guard let self, await accountIsAccepted() else { return }
+            try? await sleep(delay)
+            guard generation == recoveryGeneration else { return }
+            await restartGateway()
+        }
+    }
+
+    /// The user asked to reconnect (Settings): the account is checked, and unless it is expired or lapsed at the proxy the
+    /// socket opens at once.
+    func reconnect() async {
+        guard startTask != nil, !isEnding, !isReconnecting else { return }
+        isReconnecting = true
+        defer { isReconnecting = false }
+        recoveryGeneration += 1
+        refusals = 0
+        guard await accountIsAccepted() else { return }
+        await restartGateway()
+    }
+
+    /// `false` when the server or the sign-in proxy turned the account down; every other outcome (an answer, offline,
+    /// a server error) says nothing against it.
+    private func accountIsAccepted() async -> Bool {
+        do {
+            _ = try await dashboard.me()
+            return true
+        } catch AuthError.sessionExpired {
+            return false
+        } catch AuthError.proxySessionExpired {
+            return false
+        } catch {
+            return true
+        }
+    }
+
+    /// Opens the socket again, unless the session is ending or the task that asked was cancelled.
+    private func restartGateway() async {
+        guard startTask != nil, !isEnding, !Task.isCancelled else { return }
+        await gateway.start()
     }
 
     // MARK: Sign-in proxy
@@ -313,6 +397,7 @@ final class AppSession {
     /// first (the gateway and the account are still there); then every session-scoped object is stopped and the dashboard
     /// client is closed, so nothing reaches the old server afterwards, and the server's cached lists leave the disk.
     func end() async {
+        isEnding = true
         // The warm-up's requests stop first (it is cancelled and waited for: nothing it still had to ask goes out later).
         warmUpTask?.cancel()
         await warmUpTask?.value

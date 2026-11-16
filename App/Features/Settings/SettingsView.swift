@@ -93,7 +93,7 @@ struct SettingsView: View {
         }
         .background(Theme.ground)
         .scrollEdgeEffectStyle(.soft, for: .top)
-        .connectionStatusTitle("Settings")
+        .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(verticalSizeClass == .compact ? .inline : .automatic)
         // The session already loaded these when it started; this only refreshes values older than half a minute.
         .task {
@@ -111,17 +111,31 @@ struct SettingsView: View {
 
     @ViewBuilder private var leftColumn: some View {
         accountCard
-        if proxySession.lapsed {
+        if proxySession.lapsed || isRefused {
             GraphiteCard {
-                Button(action: proxySession.signIn) {
-                    GraphiteRow(title: "Sign In to Proxy…") {}
+                if proxySession.lapsed || proxySession.isBehindProxy {
+                    Button(action: proxySession.signIn) {
+                        GraphiteRow(title: "Sign In to Proxy…") {}
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(proxySession.isSigningIn)
+                    .accessibilityIdentifier("settings.proxy.signIn")
+                } else {
+                    Button(action: proxySession.reconnect) {
+                        GraphiteRow(title: "Reconnect") {}
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(proxySession.isReconnecting)
+                    .accessibilityIdentifier("settings.reconnect")
                 }
-                .buttonStyle(.plain)
-                .disabled(proxySession.isSigningIn)
-                .accessibilityIdentifier("settings.proxy.signIn")
             }
         }
         agentsCard
+    }
+
+    /// The socket was refused for good (it opens again by itself unless the account or the proxy turned this device down).
+    private var isRefused: Bool {
+        if case .failed = status.state { true } else { false }
     }
 
     private var chatGroup: some View {

@@ -55,7 +55,7 @@ struct BotsView: View {
         content
             .background(Theme.ground)
             .animation(.easeOut(duration: 0.2), value: stateKey)
-            .connectionStatusTitle("Bots")
+            .navigationTitle("Bots")
             .navigationBarTitleDisplayMode(.large)
             // The session loaded the bots when it started; this retries a failed load and refreshes stale data silently.
             .task { await model.revalidate() }

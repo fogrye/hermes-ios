@@ -25,7 +25,8 @@ struct AppModelTests {
             storedAccount: Account? = nil,
             options: LaunchOptions = LaunchOptions(),
             auth: FakeAuth = FakeAuth(),
-            proxyPresenter: FakeProxyPresenter = FakeProxyPresenter()
+            proxyPresenter: FakeProxyPresenter = FakeProxyPresenter(),
+            sleeper: ManualSleeper? = nil
         ) {
             self.auth = auth
             store = FakeAccountStore(account: storedAccount)
@@ -47,7 +48,7 @@ struct AppModelTests {
                         makeTranscriber: { _, _, _ in FakeTranscriber(result: .success("")) }
                     ),
                     defaults: defaults,
-                    sleep: noSleep,
+                    sleep: sleeper?.sleep ?? noSleep,
                     signOut: sessionHooks.signOut
                 )
             }
@@ -365,6 +366,95 @@ struct AppModelTests {
         oldHooks.onProxySessionChange(true)
         await drainMainActor()
         #expect(!newSession.proxyLapsed)
+    }
+
+    // MARK: Refused socket
+
+    private func startCount(_ gateway: FakeGateway) -> Int { gateway.calls.filter { $0 == "start" }.count }
+
+    /// The gateway stopped for good because the proxy turned the device down: nothing restarts it until the proxy sign-in
+    /// is renewed, and then it opens again.
+    @Test func aRefusedSocketOpensAgainOnceTheProxyIsSignedInAgain() async throws {
+        let sleeper = ManualSleeper()
+        let h = Harness(storedAccount: FakeAuth.account, sleeper: sleeper)
+        await h.model.launch()
+        await h.session?.startTask?.value
+        let session = try #require(h.session)
+        let meBefore = h.dashboard.calls.filter { $0 == "me" }.count
+        let sleepsBefore = sleeper.requestedDurations.count
+        h.dashboard.update { $0.meResult = .failure(AuthError.proxySessionExpired) }
+
+        h.gateway.setConnectionState(.failed(reason: "refused"))
+        #expect(await eventually { session.status.state == .failed(reason: "refused") })
+        #expect(await eventually { h.dashboard.calls.filter { $0 == "me" }.count > meBefore })
+        for _ in 0..<10 { await drainMainActor() }
+        #expect(sleeper.requestedDurations.count == sleepsBefore, "a lapsed proxy requests no backoff")
+        #expect(startCount(h.gateway) == 1, "a lapsed proxy is not retried by itself")
+
+        session.proxyRenewed()
+        #expect(await eventually { startCount(h.gateway) == 2 })
+    }
+
+    @Test func anAcceptedAccountsRefusalsBackOffAndAConnectionResetsIt() async throws {
+        let sleeper = ManualSleeper()
+        let h = Harness(storedAccount: FakeAuth.account, sleeper: sleeper)
+        await h.model.launch()
+        await h.session?.startTask?.value
+        let base = sleeper.requestedDurations.count
+        let delays = { Array(sleeper.requestedDurations.dropFirst(base)) }
+
+        for (round, expected) in [1, 2, 4].enumerated() {
+            h.gateway.setConnectionState(.failed(reason: "refused"))
+            #expect(await eventually { delays().count == round + 1 })
+            #expect(delays().last == .seconds(expected))
+            #expect(await eventually { sleeper.pendingCount == 1 })
+            sleeper.releaseAll()
+            #expect(await eventually { startCount(h.gateway) == round + 2 })
+        }
+
+        h.gateway.setConnectionState(.connected)
+        await drainMainActor()
+        h.gateway.setConnectionState(.failed(reason: "refused"))
+        #expect(await eventually { delays().count == 4 })
+        #expect(delays().last == .seconds(1), "a connection starts the backoff over")
+    }
+
+    @Test func aRefusedSocketOfAnAcceptedAccountOpensAgainByItself() async throws {
+        let h = Harness(storedAccount: FakeAuth.account)
+        await h.model.launch()
+        await h.session?.startTask?.value
+        let session = try #require(h.session)
+
+        h.gateway.setConnectionState(.failed(reason: "refused"))
+        #expect(await eventually { startCount(h.gateway) == 2 })
+        #expect(h.session === session, "still signed in")
+    }
+
+    @Test func aRefusedSocketOfAnExpiredAccountSignsOutInsteadOfRestarting() async throws {
+        let h = Harness(storedAccount: FakeAuth.account)
+        await h.model.launch()
+        await h.session?.startTask?.value
+        let hook = try #require(h.hooks.withLock { $0.last })
+        h.dashboard.update {
+            $0.meResult = .failure(AuthError.sessionExpired)
+            $0.onSessionExpired = hook.onSessionExpired
+        }
+
+        h.gateway.setConnectionState(.failed(reason: "refused"))
+        #expect(await eventually { h.session == nil && h.store.clearCount == 1 })
+        #expect(h.login != nil)
+        #expect(h.gateway.lifecycleCalls == ["start", "stop"], "no restart before the sign-out")
+    }
+
+    @Test func theReconnectActionChecksTheAccountAndOpensTheSocketAtOnce() async throws {
+        let h = Harness(storedAccount: FakeAuth.account)
+        await h.model.launch()
+        await h.session?.startTask?.value
+        let session = try #require(h.session)
+
+        await session.reconnect()
+        #expect(startCount(h.gateway) == 2)
+        #expect(!session.isReconnecting)
     }
 
     // MARK: Sign-out ordering

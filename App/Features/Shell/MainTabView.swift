@@ -143,7 +143,9 @@ struct MainTabView: View {
         .environment(\.filesStore, session.files)
         .environment(\.proxySession, ProxySessionState(
             lapsed: session.proxyLapsed, isSigningIn: session.isSigningInToProxy,
-            signIn: { Task { await session.signInToProxy() } }
+            isBehindProxy: session.account.isBehindSignInProxy, isReconnecting: session.isReconnecting,
+            signIn: { Task { await session.signInToProxy() } },
+            reconnect: { Task { await session.reconnect() } }
         ))
         .proxySessionPrompt(session: session)
         .sheet(item: $newAgentSeed) { seed in
