@@ -149,11 +149,16 @@ if [ "$upload" -eq 1 ]; then
 else
     echo "==> Exporting"
 fi
-xb -exportArchive \
-    -archivePath "$archive" \
-    -exportOptionsPlist "$options" \
-    -exportPath "$export_path" \
-    -allowProvisioningUpdates
+# Homebrew rsync on PATH breaks Xcode's IPA copy (it spawns the PATH rsync as openrsync's remote end), so system tools go first.
+(
+    PATH="/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
+    export PATH
+    xb -exportArchive \
+        -archivePath "$archive" \
+        -exportOptionsPlist "$options" \
+        -exportPath "$export_path" \
+        -allowProvisioningUpdates
+)
 
 # 6. Report.
 echo
