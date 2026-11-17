@@ -1,0 +1,139 @@
+#!/bin/sh
+# Archives and exports Hermes for TestFlight / App Store Connect.
+#
+#   scripts/release.sh [--build N] [--no-bump] [--allow-dirty] [--upload]
+#
+#   --build N       use build number N (default: CURRENT_PROJECT_VERSION in project.yml + 1)
+#   --no-bump       keep the build number in project.yml (local dry run)
+#   --allow-dirty   do not refuse to run when tracked files have uncommitted changes
+#   --upload        upload to App Store Connect (destination "upload", through the Xcode account signed in)
+#                   instead of only exporting the IPA
+#   -h, --help      this text
+#
+# Output (gitignored): .build/release/Hermes-<version>-<build>.xcarchive and .build/release/export-<build>/.
+# The script edits project.yml (the build number) but never commits: commit the bump yourself.
+set -eu
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+cd "$root"
+
+build=""
+bump=1
+allow_dirty=0
+upload=0
+
+usage() {
+    sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+    --build)
+        [ $# -ge 2 ] || { echo "--build needs a number" >&2; exit 2; }
+        build=$2
+        shift
+        ;;
+    --no-bump) bump=0 ;;
+    --allow-dirty) allow_dirty=1 ;;
+    --upload) upload=1 ;;
+    -h | --help)
+        usage
+        exit 0
+        ;;
+    *)
+        echo "unknown option: $1" >&2
+        usage >&2
+        exit 2
+        ;;
+    esac
+    shift
+done
+
+case "$build" in
+"" | *[!0-9]*)
+    if [ -n "$build" ]; then
+        echo "--build must be a positive integer" >&2
+        exit 2
+    fi
+    ;;
+esac
+if [ -n "$build" ] && [ "$bump" -eq 0 ]; then
+    echo "--build and --no-bump contradict each other" >&2
+    exit 2
+fi
+
+# 1. Clean tree (untracked files are fine).
+if [ "$allow_dirty" -eq 0 ] && [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+    echo "Tracked files have uncommitted changes (commit them or pass --allow-dirty):" >&2
+    git status --short --untracked-files=no >&2
+    exit 1
+fi
+
+# 2. Version and build number.
+current=$(sed -n 's/^[[:space:]]*CURRENT_PROJECT_VERSION:[[:space:]]*"\{0,1\}\([0-9][0-9]*\)"\{0,1\}[[:space:]]*$/\1/p' project.yml | head -n 1)
+version=$(sed -n 's/^[[:space:]]*MARKETING_VERSION:[[:space:]]*"\{0,1\}\([^"[:space:]]*\)"\{0,1\}[[:space:]]*$/\1/p' project.yml | head -n 1)
+[ -n "$current" ] || { echo "CURRENT_PROJECT_VERSION not found in project.yml" >&2; exit 1; }
+[ -n "$version" ] || { echo "MARKETING_VERSION not found in project.yml" >&2; exit 1; }
+
+if [ "$bump" -eq 1 ]; then
+    [ -n "$build" ] || build=$((current + 1))
+    # Keep the quoting style of the line as it is.
+    sed -E -i '' "s/^([[:space:]]*CURRENT_PROJECT_VERSION:[[:space:]]*\"?)[0-9]+(\"?[[:space:]]*)\$/\1${build}\2/" project.yml
+    now=$(sed -n 's/^[[:space:]]*CURRENT_PROJECT_VERSION:[[:space:]]*"\{0,1\}\([0-9][0-9]*\)"\{0,1\}[[:space:]]*$/\1/p' project.yml | head -n 1)
+    [ "$now" = "$build" ] || { echo "could not write build $build into project.yml" >&2; exit 1; }
+    echo "Build number: $current -> $build"
+else
+    build=$current
+    echo "Build number: $build (unchanged)"
+fi
+
+# 3. Project.
+xcodegen generate --quiet
+
+# 4. Archive.
+out="$root/.build/release"
+archive="$out/Hermes-$version-$build.xcarchive"
+export_path="$out/export-$build"
+mkdir -p "$out"
+rm -rf "$archive" "$export_path"
+
+echo "==> Archiving $version ($build)"
+xcodebuild archive \
+    -project Hermes.xcodeproj -scheme Hermes -configuration Release \
+    -destination 'generic/platform=iOS' \
+    -archivePath "$archive" \
+    -allowProvisioningUpdates
+
+# 5. Export (or upload).
+options="$root/Config/ExportOptions.plist"
+if [ "$upload" -eq 1 ]; then
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    cp "$options" "$tmp/ExportOptions.plist"
+    plutil -replace destination -string upload "$tmp/ExportOptions.plist"
+    options="$tmp/ExportOptions.plist"
+    echo "==> Exporting and uploading to App Store Connect"
+else
+    echo "==> Exporting"
+fi
+xcodebuild -exportArchive \
+    -archivePath "$archive" \
+    -exportOptionsPlist "$options" \
+    -exportPath "$export_path" \
+    -allowProvisioningUpdates
+
+# 6. Report.
+echo
+echo "Version: $version"
+echo "Build:   $build"
+echo "Archive: $archive"
+if [ "$upload" -eq 1 ]; then
+    echo "Uploaded to App Store Connect (processing takes a few minutes; the build then appears in TestFlight)."
+else
+    ipa=$(ls "$export_path"/*.ipa 2>/dev/null | head -n 1 || true)
+    echo "IPA:     ${ipa:-"(none found in $export_path)"}"
+fi
+if [ "$bump" -eq 1 ]; then
+    echo
+    echo "Commit the bump: git commit project.yml -m \"Release $version ($build)\""
+fi

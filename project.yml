@@ -43,6 +43,10 @@ targets:
     sources:
       - path: App
         type: group
+        excludes:
+          - Supporting/PrivacyInfo.xcprivacy
+      - path: App/Supporting/PrivacyInfo.xcprivacy
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: xyz.kuvshynov.hermes
@@ -123,6 +127,10 @@ targets:
     sources:
       - path: Widgets
         type: group
+        excludes:
+          - Supporting/PrivacyInfo.xcprivacy
+      - path: Widgets/Supporting/PrivacyInfo.xcprivacy
+        buildPhase: resources
       # Shared with the app: the activity's attributes, the approval intents, the deep link and the avatar folder.
       - path: App/Features/LiveActivity/Shared
         type: group
@@ -155,6 +163,10 @@ targets:
     sources:
       - path: ShareExtension
         type: group
+        excludes:
+          - Supporting/PrivacyInfo.xcprivacy
+      - path: ShareExtension/Supporting/PrivacyInfo.xcprivacy
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: xyz.kuvshynov.hermes.share

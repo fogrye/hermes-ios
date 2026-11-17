@@ -84,7 +84,7 @@ final class AppModel {
             stored = try store.load()
         } catch {
             // Not "signed out": the Keychain could not be read (a locked device, for one). Nothing is cleared.
-            AppLog.auth.error("reading the saved account failed: \(String(describing: error), privacy: .public)")
+            AppLog.auth.error("reading the saved account failed: \(String(describing: error), privacy: .private)")
             phase = .signedOut(makeLoginModel(initialURL: "", notice: LoginViewModel.Message.keychainUnreadable))
             return
         }
@@ -96,7 +96,7 @@ final class AppModel {
                     await completeSignIn(try await auth.signInWithSessionToken(server: address, token: token))
                     return
                 } catch {
-                    AppLog.auth.error("the UI test token sign-in failed: \(String(describing: error), privacy: .public)")
+                    AppLog.auth.error("the UI test token sign-in failed: \(String(describing: error), privacy: .private)")
                 }
             }
             #endif
@@ -139,7 +139,7 @@ final class AppModel {
         do {
             try store.save(account)
         } catch {
-            AppLog.auth.error("saving the account failed: \(String(describing: error), privacy: .public)")
+            AppLog.auth.error("saving the account failed: \(String(describing: error), privacy: .private)")
         }
         enter(account)
     }
@@ -187,7 +187,7 @@ final class AppModel {
             session.proxyRenewed()
         } catch {
             if (error as? AuthError) != .cancelled {
-                AppLog.auth.error("proxy re-sign-in failed: \(String(describing: error), privacy: .public)")
+                AppLog.auth.error("proxy re-sign-in failed: \(String(describing: error), privacy: .private)")
             }
         }
     }
@@ -233,7 +233,7 @@ final class AppModel {
         do {
             try store.clear()
         } catch {
-            AppLog.auth.error("clearing the saved account failed: \(String(describing: error), privacy: .public)")
+            AppLog.auth.error("clearing the saved account failed: \(String(describing: error), privacy: .private)")
         }
     }
 

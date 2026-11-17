@@ -104,7 +104,7 @@ public actor DashboardClient: DashboardServicing, CronServicing, MemoryServicing
         }
         // The server back-fills pinned rows beyond `limit`; they are kept on purpose.
         Self.log.debug("""
-            sessions page offset=\(offset) profile=\(profile ?? "-", privacy: .public) rows=\(envelope.sessions.count) \
+            sessions page offset=\(offset) profile=\(profile ?? "-", privacy: .private) rows=\(envelope.sessions.count) \
             pinned=\(envelope.sessions.filter(\.pinned).count) total=\(envelope.total ?? -1)
             """)
         return SessionPage(sessions: envelope.sessions, total: envelope.total ?? envelope.sessions.count)
@@ -448,7 +448,7 @@ public actor DashboardClient: DashboardServicing, CronServicing, MemoryServicing
         guard !(200..<300).contains(response.statusCode) else { return }
         let detail = errorDetail(in: data)
         log.error("""
-            HTTP \(response.statusCode) \(response.url?.path ?? "?", privacy: .public): \(detail ?? "-", privacy: .private)
+            HTTP \(response.statusCode) \(response.url?.path ?? "?", privacy: .private): \(detail ?? "-", privacy: .private)
             """)
         switch response.statusCode {
         case 404: throw DashboardError.notFound
@@ -533,7 +533,7 @@ public actor DashboardClient: DashboardServicing, CronServicing, MemoryServicing
         do {
             stored = try store.load()
         } catch {
-            Self.log.error("could not read the stored account to persist rotated tokens: \(String(describing: error), privacy: .public)")
+            Self.log.error("could not read the stored account to persist rotated tokens: \(String(describing: error), privacy: .private)")
             return
         }
         guard let stored, stored.server == account.server,
@@ -543,7 +543,7 @@ public actor DashboardClient: DashboardServicing, CronServicing, MemoryServicing
         do {
             try store.save(account)
         } catch {
-            Self.log.error("could not persist rotated tokens: \(String(describing: error), privacy: .public)")
+            Self.log.error("could not persist rotated tokens: \(String(describing: error), privacy: .private)")
         }
     }
 

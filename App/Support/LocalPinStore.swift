@@ -98,7 +98,7 @@ final class LocalPinStore {
         do {
             try await dashboard.setPinned(isPinned, sessionID: id, profile: profile)
         } catch {
-            AppLog.pins.debug("Server pin request failed (kept locally): \(String(describing: error), privacy: .public)")
+            AppLog.pins.debug("Server pin request failed (kept locally): \(String(describing: error), privacy: .private)")
         }
     }
 

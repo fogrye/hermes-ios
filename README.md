@@ -36,6 +36,18 @@ Simulator builds need no signing. Device builds sign with the team in `Config/Si
 
 App icon: SVG sources live in `Design/`; `scripts/render-icon.sh` renders the three 1024 px PNGs into `AppIcon.appiconset` (needs `rsvg-convert`, `brew install librsvg`).
 
+## Releasing to TestFlight
+
+```sh
+scripts/release.sh --no-bump --allow-dirty   # local dry run: archive + exported IPA in .build/release/, no upload
+scripts/release.sh --upload                  # bump, archive, export and upload to App Store Connect
+```
+
+- **Bump and commit.** The script refuses to run when tracked files are dirty (`--allow-dirty` overrides), raises `CURRENT_PROJECT_VERSION` in `project.yml` by one (`--build N` sets it, `--no-bump` keeps it), regenerates the project, archives `Hermes` (Release, generic iOS device) and exports with `Config/ExportOptions.plist` (App Store Connect, automatic signing, team `X6MQJZ5R84`, symbols uploaded). It never commits: commit the `project.yml` bump afterwards. Change `MARKETING_VERSION` by hand for a new version. A build number must be higher than every build already uploaded for that version.
+- **Upload.** `--upload` exports with destination `upload`, so the build goes to App Store Connect through the Apple ID signed in under Xcode → Settings → Accounts. Without it you get an IPA in `.build/release/export-<build>/` to upload yourself (Transporter).
+- **Testers.** Internal testers (up to 100 App Store Connect users) get a processed build at once with no review. External testers need a TestFlight group and, for the first build of a version, Beta App Review.
+- **App Review notes.** The app has no server of its own: users bring their own dashboard, so a reviewer cannot use it without one. The review notes (Test Information for Beta App Review, App Review Information later) must therefore give a demo Hermes dashboard URL and a demo account that the publisher sets up and keeps valid during review, and say that the app only talks to a user-supplied self-hosted dashboard. Do not point the notes at anyone's personal server.
+
 ## Architecture
 
 MVVM on top of five local SwiftPM packages. `@Observable` view models own state and talk to services only through protocols in `HermesCore`, so every view model is tested with fakes. Views are thin, except the chat transcript screen, which carries the scroll and anchoring logic (see [Chat transcript](#chat-transcript)). A chat screen reports itself to its tab's `ChatStackLedger`, so "Forked from X" goes back to X when X is already in the stack and replaces the fork otherwise.

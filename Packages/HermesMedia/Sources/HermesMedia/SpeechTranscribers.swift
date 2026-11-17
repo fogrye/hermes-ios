@@ -247,7 +247,7 @@ public struct OnDeviceSpeechTranscriber: SpeechTranscribing {
     /// Logs the real error (domain and code are not private): `localizedDescription` alone says too little to diagnose.
     private static func log(_ error: any Error, engine: String) {
         let nsError = error as NSError
-        speechLog.error("\(engine, privacy: .public) failed: \(nsError.domain, privacy: .public) \(nsError.code) \(error.localizedDescription, privacy: .public)")
+        speechLog.error("\(engine, privacy: .public) failed: \(nsError.domain, privacy: .public) \(nsError.code) \(error.localizedDescription, privacy: .private)")
     }
 
     /// What a recogniser error means for the user. Errors that say the on-device engine cannot run here (no model for the

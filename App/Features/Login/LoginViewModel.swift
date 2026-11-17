@@ -228,7 +228,7 @@ final class LoginViewModel {
         } catch {
             guard generation == discoveryGeneration else { return }
             stage = .address
-            AppLog.auth.error("discovery failed for \(address.description, privacy: .public): \(String(describing: error), privacy: .public)")
+            AppLog.auth.error("discovery failed for \(address.description, privacy: .private(mask: .hash)): \(String(describing: error), privacy: .private)")
             if reportFailure { errorMessage = Self.discoveryMessage(for: error) }
         }
     }
@@ -254,9 +254,9 @@ final class LoginViewModel {
     private func completeProxyStep(_ proxied: AuthDiscovery) async -> AuthProviderInfo? {
         let generation = discoveryGeneration
         do {
-            AppLog.auth.info("proxy sign-in starting for \(proxied.server.description, privacy: .public)")
+            AppLog.auth.info("proxy sign-in starting for \(proxied.server.description, privacy: .private(mask: .hash))")
             let cookies = try await auth.signInThroughProxy(server: proxied.server, presenter: proxyPresenter)
-            AppLog.auth.info("proxy sign-in returned \(cookies.count) cookies: \(cookies.map(\.name).joined(separator: ","), privacy: .public)")
+            AppLog.auth.info("proxy sign-in returned \(cookies.count) cookies: \(cookies.map(\.name).joined(separator: ","), privacy: .private)")
             let discovery = try await auth.behindProxy(cookies).discover(proxied.server)
             guard generation == discoveryGeneration else { return nil }
             guard !discovery.isBehindSignInProxy else { throw AuthError.proxySignInFailed }
@@ -268,7 +268,7 @@ final class LoginViewModel {
             return nil
         } catch {
             guard generation == discoveryGeneration else { return nil }
-            AppLog.auth.error("proxy sign-in failed: \(String(describing: error), privacy: .public)")
+            AppLog.auth.error("proxy sign-in failed: \(String(describing: error), privacy: .private)")
             errorMessage = Self.message(for: error)
             return nil
         }
@@ -341,7 +341,7 @@ final class LoginViewModel {
             // The proxy stopped accepting the cookies between sign-in steps.
             if let server { proxySessionLost(server: server) }
         } catch {
-            AppLog.auth.error("sign-in failed: \(String(describing: error), privacy: .public)")
+            AppLog.auth.error("sign-in failed: \(String(describing: error), privacy: .private)")
             errorMessage = Self.message(for: error)
         }
     }

@@ -304,7 +304,7 @@ final class LiveActivityCoordinator {
             startHeartbeat()
             beginBackgroundTaskIfNeeded()
         } catch {
-            AppLog.liveActivity.error("starting the Live Activity failed: \(String(describing: error), privacy: .public)")
+            AppLog.liveActivity.error("starting the Live Activity failed: \(String(describing: error), privacy: .private)")
         }
     }
 

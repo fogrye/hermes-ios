@@ -112,7 +112,7 @@ private final class ProxySignInSheet: NSObject, WKNavigationDelegate, UIAdaptive
                 }
                 self.mode = mode
                 pending = continuation
-                Self.log.info("sheet opening for \(url.host ?? "?", privacy: .public)\(url.path, privacy: .public) (\(mode.label, privacy: .public))")
+                Self.log.info("sheet opening for \(url.host ?? "?", privacy: .private(mask: .hash))\(url.path, privacy: .private) (\(mode.label, privacy: .public))")
                 host.present(makeController(title: url.host), animated: true)
                 webView.load(URLRequest(url: url))
             }
@@ -171,9 +171,9 @@ private final class ProxySignInSheet: NSObject, WKNavigationDelegate, UIAdaptive
         pending = nil
         switch outcome {
         case let .success(cookies):
-            Self.log.info("sheet finished with \(cookies.count) cookies: \(cookies.map(\.name).joined(separator: ","), privacy: .public)")
+            Self.log.info("sheet finished with \(cookies.count) cookies: \(cookies.map(\.name).joined(separator: ","), privacy: .private)")
         case let .failure(error):
-            Self.log.info("sheet closed: \(String(describing: error), privacy: .public)")
+            Self.log.info("sheet closed: \(String(describing: error), privacy: .private)")
         }
         webView.stopLoading()
         webView.navigationDelegate = nil
@@ -203,7 +203,7 @@ private final class ProxySignInSheet: NSObject, WKNavigationDelegate, UIAdaptive
             if !done, !cookies.isEmpty, judged.insert(key).inserted {
                 done = await accepts(cookies)
                 let names = cookies.map(\.name).joined(separator: ",")
-                Self.log.info("gateway \(done ? "accepts" : "does not accept", privacy: .public) cookies \(names, privacy: .public)")
+                Self.log.info("gateway \(done ? "accepts" : "does not accept", privacy: .public) cookies \(names, privacy: .private)")
             }
             probing = false
             if done {
@@ -223,7 +223,7 @@ private final class ProxySignInSheet: NSObject, WKNavigationDelegate, UIAdaptive
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         navigationController?.topViewController?.title = webView.url?.host
-        Self.log.debug("web view at \(webView.url?.host ?? "?", privacy: .public)\(webView.url?.path ?? "", privacy: .public)")
+        Self.log.debug("web view at \(webView.url?.host ?? "?", privacy: .private(mask: .hash))\(webView.url?.path ?? "", privacy: .private)")
         evaluate()
     }
 
@@ -245,7 +245,7 @@ private final class ProxySignInSheet: NSObject, WKNavigationDelegate, UIAdaptive
     /// A load the page itself interrupted (`NSURLErrorCancelled`, e.g. a JavaScript redirect) is not a failure.
     private func report(_ error: any Error) {
         let nsError = error as NSError
-        Self.log.error("web view load failed: \(nsError.domain, privacy: .public) \(nsError.code) \(nsError.localizedDescription, privacy: .public)")
+        Self.log.error("web view load failed: \(nsError.domain, privacy: .public) \(nsError.code) \(nsError.localizedDescription, privacy: .private)")
         if nsError.domain == NSURLErrorDomain, nsError.code == NSURLErrorCancelled { return }
         finish(.failure(DashboardError.unreachable(error.localizedDescription)))
     }

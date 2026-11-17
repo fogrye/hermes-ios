@@ -24,6 +24,6 @@ enum LiveActivityIntentBridge {
         }
         session.begin()
         let outcome = await session.liveActivity.answer(answer)
-        AppLog.liveActivity.notice("Lock Screen answer \(answer.choice.rawValue, privacy: .public): \(String(describing: outcome), privacy: .public)")
+        AppLog.liveActivity.notice("Lock Screen answer \(answer.choice.rawValue, privacy: .public): \(String(describing: outcome), privacy: .private)")
     }
 }

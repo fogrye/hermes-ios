@@ -205,13 +205,13 @@ final class ShareContextPublisher {
                 try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
                 try png.write(to: directory.appendingPathComponent(file), options: .atomic)
             } catch {
-                AppLog.share.error("saving an avatar for the share sheet failed: \(String(describing: error), privacy: .public)")
+                AppLog.share.error("saving an avatar for the share sheet failed: \(String(describing: error), privacy: .private)")
             }
         }
         do {
             try store.write(context)
         } catch {
-            AppLog.share.error("writing the share snapshot failed: \(String(describing: error), privacy: .public)")
+            AppLog.share.error("writing the share snapshot failed: \(String(describing: error), privacy: .private)")
         }
         let names = context.avatarFiles
         for stale in (try? fileManager.contentsOfDirectory(atPath: directory.path)) ?? [] where !names.contains(stale) {
@@ -227,7 +227,7 @@ final class ShareContextPublisher {
             try ShareContextStore(container: container).write(.signedOut())
             try? FileManager.default.removeItem(at: container.avatars)
         } catch {
-            AppLog.share.error("writing the signed-out snapshot failed: \(String(describing: error), privacy: .public)")
+            AppLog.share.error("writing the signed-out snapshot failed: \(String(describing: error), privacy: .private)")
         }
     }
 }

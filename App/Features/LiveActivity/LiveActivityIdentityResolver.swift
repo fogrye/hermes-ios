@@ -126,7 +126,7 @@ final class LiveActivityIdentityResolver {
             }
             try png.write(to: directory.appendingPathComponent(fileName), options: .atomic)
         } catch {
-            AppLog.liveActivity.error("saving the avatar failed: \(String(describing: error), privacy: .public)")
+            AppLog.liveActivity.error("saving the avatar failed: \(String(describing: error), privacy: .private)")
             return nil
         }
         avatarFiles[signature] = fileName

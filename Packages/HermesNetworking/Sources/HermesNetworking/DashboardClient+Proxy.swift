@@ -99,7 +99,7 @@ extension DashboardClient {
             stored.proxyCookies = account.proxyCookies
             try store.save(stored)
         } catch {
-            Self.log.error("could not persist the renewed proxy cookies: \(String(describing: error), privacy: .public)")
+            Self.log.error("could not persist the renewed proxy cookies: \(String(describing: error), privacy: .private)")
         }
     }
 
