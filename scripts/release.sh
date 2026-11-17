@@ -10,6 +10,13 @@
 #                   instead of only exporting the IPA
 #   -h, --help      this text
 #
+# Signing needs either an Apple ID signed in under Xcode -> Settings -> Accounts (team X6MQJZ5R84, Admin or App Manager
+# role), or an App Store Connect API key (Users and Access -> Integrations -> Team Keys, App Manager role). For the key
+# export all three, and both xcodebuild calls use it; setting only some of them is an error:
+#   ASC_KEY_PATH    path to the AuthKey_<id>.p8 file
+#   ASC_KEY_ID      the key's ID
+#   ASC_ISSUER_ID   the issuer ID shown above the keys list
+#
 # Output (gitignored): .build/release/Hermes-<version>-<build>.xcarchive and .build/release/export-<build>/.
 # The script edits project.yml (the build number) but never commits: commit the bump yourself.
 set -eu
@@ -21,9 +28,23 @@ build=""
 bump=1
 allow_dirty=0
 upload=0
+ASC_KEY_PATH=${ASC_KEY_PATH:-}
+ASC_KEY_ID=${ASC_KEY_ID:-}
+ASC_ISSUER_ID=${ASC_ISSUER_ID:-}
+missing=""
+[ -n "$ASC_KEY_PATH" ] || missing="$missing ASC_KEY_PATH"
+[ -n "$ASC_KEY_ID" ] || missing="$missing ASC_KEY_ID"
+[ -n "$ASC_ISSUER_ID" ] || missing="$missing ASC_ISSUER_ID"
+case "$missing" in
+"" | " ASC_KEY_PATH ASC_KEY_ID ASC_ISSUER_ID") ;;
+*)
+    echo "App Store Connect API key is partly configured; missing:$missing" >&2
+    exit 2
+    ;;
+esac
 
 usage() {
-    sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 while [ $# -gt 0 ]; do
@@ -97,8 +118,20 @@ export_path="$out/export-$build"
 mkdir -p "$out"
 rm -rf "$archive" "$export_path"
 
+# xcodebuild with the App Store Connect API key when one is configured (see the header).
+xb() {
+    if [ -n "$ASC_KEY_PATH" ]; then
+        xcodebuild "$@" \
+            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+    else
+        xcodebuild "$@"
+    fi
+}
+
 echo "==> Archiving $version ($build)"
-xcodebuild archive \
+xb archive \
     -project Hermes.xcodeproj -scheme Hermes -configuration Release \
     -destination 'generic/platform=iOS' \
     -archivePath "$archive" \
@@ -116,7 +149,7 @@ if [ "$upload" -eq 1 ]; then
 else
     echo "==> Exporting"
 fi
-xcodebuild -exportArchive \
+xb -exportArchive \
     -archivePath "$archive" \
     -exportOptionsPlist "$options" \
     -exportPath "$export_path" \
