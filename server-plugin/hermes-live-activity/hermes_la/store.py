@@ -196,13 +196,18 @@ class Registry:
         self.mutate(change)
 
     def set_notifications(self, device_id: str, record: dict[str, Any] | None) -> None:
-        """The device's notification token and switches (`None`: it signed out or switched notifications off)."""
+        """The device's notification token and switches (`None`: it signed out or switched notifications off). A token belongs
+        to one install: another device id that still holds it (the app was reset or reinstalled under a new id without
+        removing the old registration) loses it, or every notice would be sent to the phone once per old id."""
         def change(data: dict[str, Any]) -> None:
             device = data["devices"].setdefault(device_id, {})
             if record is None:
                 device.pop("notifications", None)
-            else:
-                device["notifications"] = {**record, "updated_at": self._clock()}
+                return
+            for other_id, other in data["devices"].items():
+                if other_id != device_id and (other.get("notifications") or {}).get("token") == record.get("token"):
+                    other.pop("notifications", None)
+            device["notifications"] = {**record, "updated_at": self._clock()}
 
         self.mutate(change)
 

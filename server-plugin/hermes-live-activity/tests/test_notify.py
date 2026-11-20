@@ -550,6 +550,16 @@ def test_a_signed_out_device_gets_nothing(rig):
     assert rig.client.alerts == []
 
 
+def test_a_reset_app_under_a_new_device_id_does_not_double_every_notice(rig):
+    rig.device("old-id")
+    rig.device("new-id")  # same token: the old id's registration is gone, the phone gets one push
+    assert rig.registry.notifications("old-id") is None and rig.registry.notifications("new-id")
+    rig.turn()
+    rig.engine.request_opened(SESSION, "call_0", "approval", "ls", "d")
+    rig.pump()
+    assert [s.token for s in rig.client.alerts] == [TOKEN]
+
+
 def test_a_dead_token_drops_the_registration(rig):
     rig.device()
     rig.client.answers = [Response(410, "Unregistered")]

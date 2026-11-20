@@ -2,7 +2,9 @@
 
 Keeps the Hermes iOS app's Lock Screen / Dynamic Island activity updating while the phone is locked and the app is
 suspended, by sending ActivityKit pushes through APNs (`apns-push-type: liveactivity`). Without it the activity only
-updates while the app runs and shows "Updates paused" after about 30 s.
+updates while the app runs and shows "Updates paused" after about 30 s. The same plugin, with the same key, also sends
+ordinary notifications (`apns-push-type: alert`): approvals and questions you can answer from the notification, finished
+replies, messages from other devices and bots, scheduled jobs (see [Notifications](#notifications)).
 
 ## What it does
 
@@ -25,16 +27,22 @@ updates while the app runs and shows "Updates paused" after about 30 s.
   Apple requires, `attributes-type`, `attributes` and `input-push-token: 1` (iOS 18+: the new activity reports its own push
   token). `startedAt` in the attributes is seconds since 2001-01-01, `Date`'s default coding: ActivityKit decodes push
   payloads with a default `JSONDecoder`, so no other encoding is accepted.
+- **Notifications** (`hermes_la/notify.py`): the same hooks queue a notice per event and the dispatcher thread (once a
+  second) sends it to every registered device that wants it. REST: `PUT|DELETE devices/{id}/notifications` (token,
+  environment, bundle id, agents, four switches, server digest) and `POST presence` (the foreground lease and the chats in
+  front of the user, `open_sessions`).
 
 ## Install (on the Hermes server)
 
 `hermes plugins install` only takes catalog entries or Git repos, so copy the folder.
 
-**The plugin must be installed in every profile whose turns should update the activity.** Hermes loads plugins per profile
+**The plugin must be installed in every profile whose turns should update the activity or send notifications** (an
+approval, a finished reply, a bot's message of a profile without it is never sent). Hermes loads plugins per profile
 (`HERMES_HOME`): the hooks that watch a turn run in the process of the profile the chat belongs to, and a profile without
 the plugin sends nothing, however well the default profile is set up (checked: a turn of profile `atlas` produced no push
 until the plugin was copied into `profiles/atlas/plugins/` and enabled there). Only the APNs key and the registry are
-shared: they live once, under the root home's `plugin-data/hermes-live-activity/`, whatever profile a hook runs for.
+shared: they live once, under the root home's `plugin-data/hermes-live-activity/`, whatever profile a hook runs for. A scheduled
+job's notification comes from the profile the job belongs to.
 
 ```sh
 # the default profile
@@ -61,10 +69,53 @@ Configure `~/.hermes/plugin-data/hermes-live-activity/config.json` (or env `HERM
 
 Get the key at developer.apple.com → Certificates, IDs & Profiles → Keys → "+" → Apple Push Notifications service (APNs);
 download the `.p8` once, note the Key ID and your Team ID. `chmod 600` it. The APNs host (sandbox / production) is chosen
-per activity from the app build (development-signed → sandbox, TestFlight/App Store → production).
+per activity from the app build (development-signed → sandbox, TestFlight/App Store → production). **The same key sends
+the notifications** (topic `<bundle id>`; no second key, no second setting): a server that already updates Live Activities
+only needs the plugin version with notifications, and the app's Settings → Notifications then shows the switches. The sandbox
+or production host of a notification follows the token's own build, as for activities.
 
 Restart the gateway and dashboard, then check `GET /api/plugins/hermes-live-activity/status` (`"ready": true`); the app's
 Settings → Chat shows "Background Updates: On (server)".
+
+## Notifications
+
+What the app is sent (each has its own switch in the app: Settings → Notifications; a device registers only the ones on):
+
+| Event | When | Notification |
+| --- | --- | --- |
+| `needs_input` | an approval, a question or a password prompt waits | time-sensitive, at once. Approval: Allow Once / Deny. A question with one part and 2-4 choices: one numbered button per choice (a category's buttons are fixed in the app, so the text lists `1 Red · 2 Green · 3 Blue`). A question with one part and no or more than 4 choices: a text reply. Several parts, a password: opens the chat. |
+| `finished` | a reply finished and its chat is not in front of the user | first line of the reply, after `notify_delay` (3 s) |
+| `other_client` | a turn another client started in a chat (the first line of the message), or a bot's message in a group chat | after `notify_delay`; a group chat's title is "Group chat" |
+| `schedule` | a scheduled job finished or failed | start of its output or its error, tap opens the job |
+
+**Who gets it.** A device registered for the event, whose agents include the notice's agent (none listed: every agent) and
+whose chat is not in front of the user: the app announces the chats it shows with its foreground lease (45 s, renewed every
+20 s; `open_sessions`). A message the user typed on that phone and left before the notice was due is not news either. The app
+shows a notification itself while it is open (except for the chat in front). Sessions of platform `cron` and `bot_room` (a
+group chat's hidden member sessions) and sub-agent sessions never notify as chats. A token belongs to one install: when a
+device registers a token another device id still holds (a reinstall), the old id loses it, so the phone gets one push.
+
+**Limits.** 4 KB per push (the text shrinks to fit), expiry ten minutes for an approval or question, six hours for a job,
+an hour for the rest; 410 / `BadDeviceToken` drops a registration, 429/5xx are retried 3 times with back-off; the badge is the
+number of approvals and questions open right now across all profiles.
+
+**Relay mode.** A server without the `.p8` key can hand pushes to a relay that holds it. Set `relay_url` and `relay_secret`
+(and `bundle_id`) in `config.json` instead of `key_id`, `team_id`, `key_path` (the direct key wins when both are set):
+
+```json
+{ "relay_url": "https://relay.example.com/push", "relay_secret": "per-server-secret", "bundle_id": "xyz.kuvshynov.hermes" }
+```
+
+Every push, Live Activity ones too, is then `POST <relay_url>` with `authorization: Bearer <relay_secret>` and the JSON
+`{"device_token", "environment", "topic", "push_type", "priority", "expiration", "collapse_id"?, "payload": {…}}`; the relay
+answers with APNs' own status codes and `reason` (a refused secret: 401/403, dropped and logged, nothing retried). Redirects
+are not followed. To test without Apple: a relay that runs `xcrun simctl push <udid> <topic> <payload file>` for `alert`
+pushes shows them on a Simulator (it cannot receive ActivityKit pushes).
+
+**Status.** `GET /api/plugins/hermes-live-activity/status` answers `plugin`, `version`, `api`, `ready`, `problems`,
+`transport` (`direct`, `curl`/`httpx`, or `relay`), `bundle_id`, `push_to_start`, `notifications` (`true` on a plugin that
+sends them: the app's feature detection, a 404 or a missing field means none), `notification_devices` (registered devices),
+`activities` and `last_push`.
 
 ## Tests
 
