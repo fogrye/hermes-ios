@@ -14,8 +14,10 @@ import subprocess
 import threading
 import time
 from dataclasses import dataclass
-from pathlib import Path
 import ssl
+import urllib.error
+import urllib.request
+from pathlib import Path
 from typing import Any, Callable
 
 from .config import Config
@@ -209,15 +211,43 @@ def make_transport(config: Config) -> Transport:
             raise ApnsUnavailable(f"{first}; and {second}") from second
 
 
-# MARK: Client
+# MARK: Backends
 
-class ApnsClient:
+@dataclass(frozen=True)
+class PushRequest:
+    """One fully built APNs request: everything a backend needs, whichever way it reaches Apple."""
+
+    device_token: str
+    environment: str
+    topic: str
+    push_type: str
+    priority: int
+    expiration: int
+    body: bytes
+    collapse_id: str | None = None
+
+
+def _response(status: int, headers: dict[str, str], answer: bytes) -> Response:
+    """The meaning of an APNs answer (a relay passes APNs' status, `reason` and headers through, so it reads the same)."""
+    reason = ""
+    if status != 200:
+        try:
+            reason = str(json.loads(answer or b"{}").get("reason") or "")
+        except (ValueError, AttributeError):
+            reason = ""
+    retry_after = None
+    if headers.get("retry-after", "").isdigit():
+        retry_after = float(headers["retry-after"])
+    return Response(status, reason, headers.get("apns-id", ""), retry_after)
+
+
+class DirectBackend:
+    """APNs itself, signed with this server's own `.p8` key (ES256 provider token, HTTP/2)."""
+
+    name = "direct"
+
     def __init__(self, config: Config, clock: Callable[[], float] = time.time, transport: Transport | None = None) -> None:
-        missing = config.missing()
-        if missing:
-            raise ApnsUnavailable("not configured: " + ", ".join(missing))
         self.config = config
-        self._clock = clock
         self._tokens = TokenProvider(config.key_id, config.team_id, config.key_path, clock)
         self._tokens.token()  # reads the key now, so a wrong path shows up in /status and not on the first push
         self.transport = transport or make_transport(config)
@@ -227,36 +257,26 @@ class ApnsClient:
             return self.config.apns_base_url.rstrip("/")
         return PRODUCTION_URL if environment == "production" else SANDBOX_URL
 
-    def send(
-        self, device_token: str, environment: str, bundle_id: str, body: bytes, priority: int, push_type: str = "liveactivity",
-        expiration: int = 0,
-    ) -> Response:
+    def send(self, request: PushRequest) -> Response:
         """One push. A 403 for an expired or invalid provider token is retried once with a fresh one."""
-        url = f"{self._base_url(environment)}/3/device/{device_token}"
+        url = f"{self._base_url(request.environment)}/3/device/{request.device_token}"
         for attempt in (1, 2):
             headers = {
                 "authorization": f"bearer {self._tokens.token()}",
-                "apns-push-type": push_type,
-                "apns-topic": f"{bundle_id}.push-type.liveactivity",
-                "apns-priority": str(priority),
-                "apns-expiration": str(expiration),
+                "apns-push-type": request.push_type,
+                "apns-topic": request.topic,
+                "apns-priority": str(request.priority),
+                "apns-expiration": str(request.expiration),
                 "content-type": "application/json",
             }
+            if request.collapse_id:
+                headers["apns-collapse-id"] = request.collapse_id
             try:
-                status, answer_headers, answer = self.transport.post(url, headers, body, 10.0)
+                status, answer_headers, answer = self.transport.post(url, headers, request.body, 10.0)
             except (OSError, subprocess.SubprocessError) as exc:
                 return Response(0, f"transport: {exc}")
-            reason = ""
-            if status != 200:
-                try:
-                    reason = str(json.loads(answer or b"{}").get("reason") or "")
-                except ValueError:
-                    reason = ""
-            retry_after = None
-            if answer_headers.get("retry-after", "").isdigit():
-                retry_after = float(answer_headers["retry-after"])
-            response = Response(status, reason, answer_headers.get("apns-id", ""), retry_after)
-            if status == 403 and reason in ("ExpiredProviderToken", "InvalidProviderToken") and attempt == 1:
+            response = _response(status, answer_headers, answer)
+            if status == 403 and response.reason in ("ExpiredProviderToken", "InvalidProviderToken") and attempt == 1:
                 self._tokens.invalidate()
                 continue
             return response
@@ -266,10 +286,95 @@ class ApnsClient:
         self.transport.close()
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args: Any, **kwargs: Any) -> None:  # a relay that redirects would be handed the secret again
+        return None
+
+
+class RelayBackend:
+    """A relay holds the APNs key instead of this server: the finished request goes to `relay_url` as JSON with the
+    per-server secret, and the relay's answer is read like APNs' own (same status codes, `reason`, `apns-id`, `retry-after`).
+
+        POST <relay_url>                 authorization: Bearer <relay_secret>
+        {"device_token", "environment", "topic", "push_type", "priority", "expiration", "collapse_id"?, "payload": {...}}
+
+    A relay that refuses the secret answers 401 or 403 (not an APNs reason): the push is dropped and logged, nothing retried."""
+
+    name = "relay"
+
+    def __init__(self, config: Config) -> None:
+        self.config = config
+        self._opener = urllib.request.build_opener(_NoRedirect)
+
+    def send(self, request: PushRequest) -> Response:
+        try:
+            payload = json.loads(request.body)
+        except ValueError:
+            return Response(400, "BadPayload")
+        envelope: dict[str, Any] = {
+            "device_token": request.device_token, "environment": request.environment, "topic": request.topic,
+            "push_type": request.push_type, "priority": request.priority, "expiration": request.expiration, "payload": payload,
+        }
+        if request.collapse_id:
+            envelope["collapse_id"] = request.collapse_id
+        post = urllib.request.Request(
+            self.config.relay_url, data=json.dumps(envelope, ensure_ascii=False, separators=(",", ":")).encode(), method="POST",
+            headers={"authorization": f"Bearer {self.config.relay_secret}", "content-type": "application/json"},
+        )
+        try:
+            with self._opener.open(post, timeout=10.0) as answer:
+                return _response(answer.status, {k.lower(): v for k, v in answer.headers.items()}, answer.read())
+        except urllib.error.HTTPError as exc:
+            return _response(exc.code, {k.lower(): v for k, v in exc.headers.items()}, exc.read())
+        except (urllib.error.URLError, OSError, ValueError) as exc:
+            return Response(0, f"relay: {getattr(exc, 'reason', exc)}")
+
+    def close(self) -> None:
+        pass
+
+
+def make_backend(config: Config, clock: Callable[[], float] = time.time, transport: Transport | None = None) -> DirectBackend | RelayBackend:
+    return RelayBackend(config) if config.backend == "relay" else DirectBackend(config, clock, transport)
+
+
+# MARK: Client
+
+class ApnsClient:
+    """What the engine sends through: builds the request and hands it to the configured backend (direct APNs or a relay)."""
+
+    def __init__(self, config: Config, clock: Callable[[], float] = time.time, transport: Transport | None = None) -> None:
+        missing = config.missing()
+        if missing:
+            raise ApnsUnavailable("not configured: " + ", ".join(missing))
+        self.config = config
+        self.backend = make_backend(config, clock, transport)
+
+    @property
+    def transport(self) -> Transport | None:
+        return getattr(self.backend, "transport", None)
+
+    def send(
+        self, device_token: str, environment: str, bundle_id: str, body: bytes, priority: int, push_type: str = "liveactivity",
+        expiration: int = 0, collapse_id: str | None = None, topic: str | None = None,
+    ) -> Response:
+        """`topic` defaults to the app's bundle id for an alert and to `<bundle id>.push-type.liveactivity` for a Live Activity."""
+        topic = topic or (f"{bundle_id}.push-type.liveactivity" if push_type == "liveactivity" else bundle_id)
+        return self.backend.send(PushRequest(device_token, environment, topic, push_type, priority, expiration, body, collapse_id))
+
+    def close(self) -> None:
+        self.backend.close()
+
+
 def diagnose(config: Config) -> list[str]:
     """What keeps pushes from being sent right now (empty: ready). Reads the key and probes the transport, sends nothing."""
     problems: list[str] = []
     missing = config.missing()
+    if config.backend == "relay":
+        if missing:
+            problems.append("not configured: " + ", ".join(missing))
+        elif not config.relay_url.startswith(("https://", "http://")):
+            problems.append("relay_url must be an http(s) URL")
+        return problems
     if missing:
         problems.append("not configured: " + ", ".join(missing))
     else:
@@ -285,6 +390,8 @@ def diagnose(config: Config) -> list[str]:
 
 
 def transport_name(config: Config) -> str:
+    if config.backend == "relay":
+        return "relay"
     try:
         transport = make_transport(config)
     except ApnsUnavailable:

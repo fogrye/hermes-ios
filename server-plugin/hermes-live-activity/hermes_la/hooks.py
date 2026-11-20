@@ -72,6 +72,15 @@ def get_engine() -> Engine:
         return _engine
 
 
+def ensure_started() -> None:
+    """Starts the engine in this process (its dispatcher thread also looks at the profile's scheduled jobs, which finish in
+    processes that may never run a turn hook)."""
+    try:
+        get_engine()
+    except Exception:  # health: a plugin must never break the process that loads it
+        log.exception("hermes-live-activity could not start")
+
+
 def _safely(function):
     def wrapper(*args: Any, **kwargs: Any) -> None:
         try:
@@ -98,7 +107,9 @@ def _approval_id(kwargs: dict[str, Any]) -> str:
 def pre_llm_call(**kwargs: Any) -> None:
     session = _session(kwargs)
     if session:
-        get_engine().turn_started(session, kwargs.get("user_message"), profile_name())
+        get_engine().turn_started(
+            session, kwargs.get("user_message"), profile_name(), str(kwargs.get("platform") or ""), str(kwargs.get("parent_session_id") or ""),
+        )
 
 
 @_safely
@@ -170,6 +181,12 @@ def on_session_end(completed: bool = False, failed: bool = False, interrupted: b
         get_engine().turn_finished(session, bool(completed), bool(failed), bool(interrupted))
 
 
+@_safely
+def on_room_member_activity(room_id: str = "", member_id: str = "", turn_id: str = "", kind: str = "", payload: Any = None, **kwargs: Any) -> None:
+    if room_id and kind:
+        get_engine().room_activity(room_id, member_id, turn_id, kind, payload)
+
+
 HOOKS = {
     "pre_llm_call": pre_llm_call,
     "pre_tool_call": pre_tool_call,
@@ -181,4 +198,5 @@ HOOKS = {
     "on_human_input_resolved": on_human_input_resolved,
     "post_llm_call": post_llm_call,
     "on_session_end": on_session_end,
+    "on_room_member_activity": on_room_member_activity,
 }

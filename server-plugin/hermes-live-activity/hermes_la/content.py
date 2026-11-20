@@ -41,6 +41,13 @@ class Turn:
     outcome: str | None = None
     excerpt: str | None = None
     duration: float | None = None
+    #: Where the turn runs (`tui`, `cron`, `telegram`, …) and whether a parent session started it (a delegated subagent).
+    platform: str = ""
+    parent_session_id: str = ""
+    #: The whole reply, for the first line of the "finished" notification.
+    reply: str | None = None
+    #: What the last `clarify` tool call asked: `{"questions": n, "choices": [...] (one question only)}`.
+    clarify: dict[str, Any] | None = None
 
     @property
     def finished(self) -> bool:
@@ -66,7 +73,7 @@ def cut(text: str, limit: int) -> str:
     return collapsed[: limit - 1] + "\u2026"
 
 
-def _first_line(text: str) -> str:
+def first_line(text: str) -> str:
     for line in re.split(r"[\n\r]+", text):
         if line.strip():
             return line.strip()
@@ -75,7 +82,7 @@ def _first_line(text: str) -> str:
 
 def compact(text: str, limit: int = 72) -> str:
     """`ToolPresentation.compact`: the first line, trimmed and cut for a title."""
-    line = _first_line(text or "")
+    line = first_line(text or "")
     if len(line) <= limit:
         return line
     return line[: limit - 1] + "\u2026"

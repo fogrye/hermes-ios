@@ -124,8 +124,8 @@ def test_priority_5_and_zero_expiration_for_routine_updates(config):
 
 def test_environment_picks_the_host_when_no_override(config):
     client = ApnsClient(replace(config, transport="httpx"))
-    assert client._base_url("sandbox") == "https://api.sandbox.push.apple.com"
-    assert client._base_url("production") == "https://api.push.apple.com"
+    assert client.backend._base_url("sandbox") == "https://api.sandbox.push.apple.com"
+    assert client.backend._base_url("production") == "https://api.push.apple.com"
 
 
 @pytest.mark.parametrize("status,reason,dead,retry", [

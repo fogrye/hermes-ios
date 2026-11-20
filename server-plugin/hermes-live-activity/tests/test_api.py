@@ -103,6 +103,60 @@ def test_presence_sets_a_lease_and_leaving_asks_for_a_catch_up(client, isolated_
     assert registry["activities"][ACTIVITY["activity_id"]]["sync_seq"] > before
 
 
+NOTIFICATIONS = {
+    "token": TOKEN.upper(), "environment": "sandbox", "bundle_id": "xyz.kuvshynov.hermes", "profiles": ["atlas", " ", "scout"],
+    "prefs": {"finished": False, "schedule": True}, "server": "abc123",
+}
+
+
+def test_status_announces_notifications(client):
+    body = client.get(url("/status")).json()
+    assert body["notifications"] is True and body["notification_devices"] == 0 and body["api"] == 1
+
+
+def test_notification_registration_round_trip(client, isolated_data):
+    assert client.put(url("/devices/dev-1/notifications"), json=NOTIFICATIONS).json() == {"ok": True}
+    stored = json.loads((isolated_data / "registry.json").read_text())["devices"]["dev-1"]["notifications"]
+    assert stored["token"] == TOKEN and stored["environment"] == "sandbox" and stored["bundle_id"] == "xyz.kuvshynov.hermes"
+    assert stored["profiles"] == ["atlas", "scout"] and stored["server"] == "abc123"
+    # A switch that was not sent is on.
+    assert stored["prefs"] == {"needs_input": True, "finished": False, "other_client": True, "schedule": True}
+    assert client.get(url("/status")).json()["notification_devices"] == 1
+    assert client.put(url("/devices/dev-1/notifications"), json={**NOTIFICATIONS, "prefs": {"needs_input": False}}).status_code == 200
+    again = json.loads((isolated_data / "registry.json").read_text())["devices"]["dev-1"]["notifications"]
+    assert again["prefs"]["needs_input"] is False and again["prefs"]["finished"] is True
+    assert client.delete(url("/devices/dev-1/notifications")).json() == {"ok": True}
+    assert "notifications" not in json.loads((isolated_data / "registry.json").read_text())["devices"]["dev-1"]
+    assert client.get(url("/status")).json()["notification_devices"] == 0
+
+
+@pytest.mark.parametrize("change", [{"token": "zz"}, {"environment": "beta"}, {"bundle_id": "x y"}, {"prefs": {"finished": "maybe"}}])
+def test_malformed_notification_registrations_are_refused(client, change):
+    assert client.put(url("/devices/dev-1/notifications"), json={**NOTIFICATIONS, **change}).status_code == 422
+
+
+def test_a_notification_registration_for_another_bundle_is_refused_when_configured(client, config, isolated_data):
+    configure(config, isolated_data)
+    answer = client.put(url("/devices/dev-1/notifications"), json={**NOTIFICATIONS, "bundle_id": "com.example.other"})
+    assert answer.status_code == 400
+
+
+def test_presence_names_the_chats_in_front_and_keeps_them_when_the_field_is_left_out(client, isolated_data):
+    client.post(url("/presence"), json={"device_id": "dev-1", "foreground": True, "open_sessions": ["s1"]})
+    client.post(url("/presence"), json={"device_id": "dev-1", "foreground": True})
+    assert json.loads((isolated_data / "registry.json").read_text())["devices"]["dev-1"]["open_sessions"] == ["s1"]
+    client.post(url("/presence"), json={"device_id": "dev-1", "foreground": True, "open_sessions": []})
+    assert json.loads((isolated_data / "registry.json").read_text())["devices"]["dev-1"]["open_sessions"] == []
+
+
+def test_a_second_left_announcement_of_one_departure_asks_for_one_catch_up(client, isolated_data):
+    client.post(url("/activities"), json=ACTIVITY)
+    client.post(url("/presence"), json={"device_id": "dev-1", "foreground": False})
+    first = json.loads((isolated_data / "registry.json").read_text())["activities"][ACTIVITY["activity_id"]]["sync_seq"]
+    client.post(url("/presence"), json={"device_id": "dev-1", "foreground": False})
+    assert json.loads((isolated_data / "registry.json").read_text())["activities"][ACTIVITY["activity_id"]]["sync_seq"] == first
+
+
 def test_the_registry_lives_under_the_root_home_not_a_profiles(monkeypatch, tmp_path):
     from hermes_la import config as cfg
 

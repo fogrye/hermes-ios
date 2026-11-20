@@ -6,7 +6,10 @@
     DELETE activities/{activity_id}            the activity ended or the user switched them off
     PUT    devices/{device_id}/push-to-start   the device's push-to-start token (iOS 17.2+)
     DELETE devices/{device_id}/push-to-start
-    POST   presence                            the app is open (`foreground: true`, renewed every ~20 s) or has left
+    POST   presence                            the app is open (`foreground: true`, renewed every ~20 s) or has left;
+                                               `open_sessions` names the chats in front of the user (no notification for them)
+    PUT    devices/{device_id}/notifications   the device's notification token, switches, agents and server id
+    DELETE devices/{device_id}/notifications   sign-out, a server switch or notifications switched off
 """
 
 from __future__ import annotations
@@ -21,7 +24,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from . import apns
 from .config import API_VERSION, PLUGIN_NAME, VERSION, data_dir, load_config
-from .store import Registry
+from .store import PREFS, Registry
 
 _ID = re.compile(r"^[A-Za-z0-9._:\-]{1,128}$")
 _HEX = re.compile(r"^[0-9a-fA-F]{32,512}$")
@@ -100,10 +103,33 @@ class PushToStartBody(BaseModel):
         return _checked(_BUNDLE, value, "bundle_id")
 
 
+class NotificationsBody(BaseModel):
+    token: str
+    environment: Literal["sandbox", "production"]
+    bundle_id: str
+    #: The agents (profiles) the device wants notifications for; none listed: every agent. `""` / `default` is the default agent.
+    profiles: list[str] = Field(default_factory=list, max_length=100)
+    #: Per-event switches: needs_input, finished, other_client, schedule. A missing switch is on.
+    prefs: dict[str, bool] = Field(default_factory=dict)
+    #: What the app calls this server (a digest): echoed in every push so a tap on another server's notification is not opened here.
+    server: str = Field(default="", max_length=128)
+
+    @field_validator("token")
+    @classmethod
+    def _token(cls, value: str) -> str:
+        return _checked(_HEX, value, "token").lower()
+
+    @field_validator("bundle_id")
+    @classmethod
+    def _bundle(cls, value: str) -> str:
+        return _checked(_BUNDLE, value, "bundle_id")
+
+
 class PresenceBody(BaseModel):
     device_id: str
     foreground: bool
     activity_ids: list[str] = Field(default_factory=list, max_length=20)
+    open_sessions: list[str] | None = Field(default=None, max_length=20)
 
     @field_validator("device_id")
     @classmethod
@@ -145,6 +171,8 @@ def status() -> dict[str, Any]:
         "transport": transport,
         "bundle_id": config.bundle_id or None,
         "push_to_start": True,
+        "notifications": True,
+        "notification_devices": len(registry().notification_devices()),
         "activities": len(snapshot["activities"]),
         "last_push": last,
     }
@@ -194,7 +222,27 @@ def unregister_push_to_start(device_id: str) -> dict[str, Any]:
     return {"ok": True}
 
 
+@router.put("/devices/{device_id}/notifications")
+def register_notifications(device_id: str, body: NotificationsBody) -> dict[str, Any]:
+    _checked(_ID, device_id, "device_id")
+    _bundle_must_match(body.bundle_id)
+    registry().set_notifications(device_id, {
+        "token": body.token, "environment": body.environment, "bundle_id": body.bundle_id,
+        "profiles": sorted({p.strip() for p in body.profiles if p.strip()}),
+        "prefs": {name: bool(body.prefs.get(name, True)) for name in PREFS},
+        "server": body.server,
+    })
+    return {"ok": True}
+
+
+@router.delete("/devices/{device_id}/notifications")
+def unregister_notifications(device_id: str) -> dict[str, Any]:
+    _checked(_ID, device_id, "device_id")
+    registry().set_notifications(device_id, None)
+    return {"ok": True}
+
+
 @router.post("/presence")
 def presence(body: PresenceBody) -> dict[str, Any]:
-    registry().set_presence(body.device_id, body.foreground, body.activity_ids)
+    registry().set_presence(body.device_id, body.foreground, body.activity_ids, body.open_sessions)
     return {"ok": True}
