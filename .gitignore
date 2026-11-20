@@ -7,3 +7,4 @@ xcuserdata/
 *.xcresult
 Packages/*/.build/
 Packages/*/.swiftpm/
+__pycache__/
