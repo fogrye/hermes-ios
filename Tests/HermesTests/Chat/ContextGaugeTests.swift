@@ -47,13 +47,17 @@ struct ContextGaugeTests {
         [view] + view.subviews.flatMap { views(in: $0) }
     }
 
-    /// The gauge's platter in the bar: the glass view that carries the trailing item.
+    /// The gauge's platter in the bar: the glass view that carries the trailing item (`GlassInteractionView` on iOS 27, a
+    /// `PlatterView` on iOS 26).
     private func platter(in window: UIWindow) -> CGRect? {
         guard let bar = Self.views(in: window).first(where: { $0 is UINavigationBar }) else { return nil }
-        return Self.views(in: bar)
-            .filter { String(describing: type(of: $0)).contains("GlassInteractionView") }
-            .map { $0.convert($0.bounds, to: window) }
-            .first { $0.minX > window.bounds.midX && $0.width > 0 }
+        let all = Self.views(in: bar)
+        func trailing(_ matches: (String) -> Bool) -> CGRect? {
+            all.filter { matches(String(describing: type(of: $0))) }
+                .map { $0.convert($0.bounds, to: window) }
+                .first { $0.minX > window.bounds.midX && $0.width > 0 }
+        }
+        return trailing { $0.contains("GlassInteractionView") } ?? trailing { $0 == "PlatterView" }
     }
 
     private func titleView(in window: UIWindow) -> UIView? {
