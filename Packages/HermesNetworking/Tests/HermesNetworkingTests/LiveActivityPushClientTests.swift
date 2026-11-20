@@ -22,7 +22,10 @@ private let route = "/api/plugins/hermes-live-activity"
 struct LiveActivityPushClientTests {
     @Test func aReadyPluginIsDetected() async throws {
         let transport = FakeHTTPTransport { _ in
-            .json(#"{"plugin":"hermes-live-activity","version":"1.0.0","api":1,"ready":true,"problems":[],"push_to_start":true,"bundle_id":"xyz.kuvshynov.hermes"}"#)
+            .json(
+                #"{"plugin":"hermes-live-activity","version":"1.0.0","api":1,"ready":true,"problems":[],"#
+                    + #""push_to_start":true,"bundle_id":"xyz.kuvshynov.hermes"}"#
+            )
         }
         let availability = try await makeClient(transport: transport).liveActivityPushAvailability()
         #expect(availability == .ready(pushToStart: true))
@@ -65,7 +68,10 @@ struct LiveActivityPushClientTests {
         let registration = LiveActivityRegistration(
             activityID: "A1", deviceID: "D1", sessionID: "20261120_101010_abcdef", profile: "atlas", pushToken: "abcd1234",
             environment: .sandbox, bundleID: "xyz.kuvshynov.hermes", showTools: false,
-            base: .init(chatTitle: "Fix the build", agentName: "Atlas", avatarFile: "atlas.png", chatID: "20261120_101010_abcdef", profile: "atlas")
+            base: .init(
+                chatTitle: "Fix the build", agentName: "Atlas", avatarFile: "atlas.png",
+                chatID: "20261120_101010_abcdef", profile: "atlas"
+            )
         )
         try await makeClient(transport: transport).registerLiveActivity(registration)
         let request = try #require(transport.requests.first)
@@ -84,10 +90,11 @@ struct LiveActivityPushClientTests {
 
     @Test func unregisteringAnActivityThatIsAlreadyGoneSucceeds() async throws {
         let transport = FakeHTTPTransport { _ in .json(404, #"{"detail":"Not Found"}"#) }
-        try await makeClient(transport: transport).unregisterLiveActivity(id: "A/1")
+        let id = "6F9619FF-8B86-D011-B42D-00C04FC964FF"
+        try await makeClient(transport: transport).unregisterLiveActivity(id: id)
         let request = try #require(transport.requests.first)
         #expect(request.method == "DELETE")
-        #expect(request.request.url?.absoluteString.hasSuffix("/activities/A%2F1") == true, "an id never adds a path segment")
+        #expect(request.path == route + "/activities/" + id)
     }
 
     @Test func aRefusedRegistrationThrows() async throws {
@@ -107,8 +114,16 @@ struct LiveActivityPushClientTests {
         try await client.liveActivityPresence(deviceID: "D1", foreground: true, activityIDs: ["A1", "A2"])
         let requests = transport.requests
         #expect(requests.map(\.method) == ["PUT", "DELETE", "POST"])
-        #expect(requests.map(\.path) == [route + "/devices/D1/push-to-start", route + "/devices/D1/push-to-start", route + "/presence"])
-        #expect(requests[0].json == .object(["token": .string("ff00"), "environment": .string("production"), "bundle_id": .string("xyz.kuvshynov.hermes")]))
-        #expect(requests[2].json == .object(["device_id": .string("D1"), "foreground": .bool(true), "activity_ids": .array([.string("A1"), .string("A2")])]))
+        #expect(
+            requests.map(\.path) == [route + "/devices/D1/push-to-start", route + "/devices/D1/push-to-start", route + "/presence"]
+        )
+        #expect(
+            requests[0].json
+                == .object(["token": .string("ff00"), "environment": .string("production"), "bundle_id": .string("xyz.kuvshynov.hermes")])
+        )
+        #expect(
+            requests[2].json
+                == .object(["device_id": .string("D1"), "foreground": .bool(true), "activity_ids": .array([.string("A1"), .string("A2")])])
+        )
     }
 }

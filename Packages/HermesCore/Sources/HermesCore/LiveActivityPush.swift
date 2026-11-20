@@ -100,8 +100,15 @@ public struct LiveActivityRegistration: Hashable, Sendable, Encodable {
     }
 
     public init(
-        activityID: String, deviceID: String, sessionID: String, profile: String, pushToken: String, environment: PushEnvironment,
-        bundleID: String, showTools: Bool, base: Identity
+        activityID: String,
+        deviceID: String,
+        sessionID: String,
+        profile: String,
+        pushToken: String,
+        environment: PushEnvironment,
+        bundleID: String,
+        showTools: Bool,
+        base: Identity
     ) {
         self.activityID = activityID
         self.deviceID = deviceID

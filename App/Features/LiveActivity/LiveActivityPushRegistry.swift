@@ -59,10 +59,15 @@ final class LiveActivityPushRegistry {
 
     /// `service == nil`: this server is not a dashboard that can carry the plugin's routes; nothing is ever sent.
     init(
-        service: (any LiveActivityPushServicing)? = nil, deviceID: String = UUID().uuidString,
-        environment: PushEnvironment = .sandbox, bundleID: String = "xyz.kuvshynov.hermes", isForeground: Bool = true,
-        cached: LiveActivityPushAvailability = .unknown, sleep: @escaping Sleep = Sleeper.real,
-        now: @escaping @Sendable () -> Date = Date.init, remember: @escaping (LiveActivityPushAvailability) -> Void = { _ in }
+        service: (any LiveActivityPushServicing)? = nil,
+        deviceID: String = UUID().uuidString,
+        environment: PushEnvironment = .sandbox,
+        bundleID: String = "xyz.kuvshynov.hermes",
+        isForeground: Bool = true,
+        cached: LiveActivityPushAvailability = .unknown,
+        sleep: @escaping Sleep = Sleeper.real,
+        now: @escaping @Sendable () -> Date = Date.init,
+        remember: @escaping (LiveActivityPushAvailability) -> Void = { _ in }
     ) {
         self.service = service
         self.deviceID = deviceID
@@ -115,11 +120,14 @@ final class LiveActivityPushRegistry {
         entry.sessionID = state.chatID ?? ""
         entry.profile = state.profile ?? ""
         entry.base = .init(
-            chatTitle: state.chatTitle, agentName: state.agentName, avatarFile: state.avatarFile, chatID: state.chatID, profile: state.profile
+            chatTitle: state.chatTitle, agentName: state.agentName, avatarFile: state.avatarFile,
+            chatID: state.chatID, profile: state.profile
         )
         entry.showTools = showTools
-        guard entries[id].map({ $0.sessionID != entry.sessionID || $0.profile != entry.profile || $0.base != entry.base || $0.showTools != entry.showTools }) ?? true
-        else { return }
+        let unchanged = entries[id].map {
+            $0.sessionID == entry.sessionID && $0.profile == entry.profile && $0.base == entry.base && $0.showTools == entry.showTools
+        } ?? false
+        guard !unchanged else { return }
         entries[id] = entry
         sync()
     }

@@ -303,7 +303,8 @@ struct LiveActivityCoordinatorTests {
         )
         let coordinator = LiveActivityCoordinator(
             gateway: gateway, host: host, preferences: preferences, isActive: true, canStart: { true },
-            backgroundTasks: FakeBackgroundTasks(), sleep: { duration in if duration != .seconds(8) { try await Task.sleep(for: duration) } },
+            backgroundTasks: FakeBackgroundTasks(),
+            sleep: { duration in if duration != .seconds(8) { try await Task.sleep(for: duration) } },
             serverPush: registry, storedIDLookup: { $0 == "rt" ? "stored1" : nil },
             identity: { _, title in .init(title: title ?? "Chat", agentName: "Atlas", avatarFile: nil, profile: nil) }
         )

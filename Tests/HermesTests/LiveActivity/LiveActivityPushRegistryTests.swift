@@ -4,7 +4,7 @@ import Testing
 @testable import Hermes
 
 /// Records every call the registry makes to the server plugin; the answers are scripted.
-final class FakePushService: LiveActivityPushServicing, @unchecked Sendable {
+final class FakePushService: LiveActivityPushServicing, @unchecked Sendable {  // guarded by `lock`
     enum Call: Equatable {
         case probe
         case register(LiveActivityRegistration)
@@ -74,7 +74,9 @@ struct LiveActivityPushRegistryTests {
     private let token = Data([0xAB, 0xCD, 0x01, 0x02])
 
     private func make(
-        _ service: FakePushService?, foreground: Bool = true, cached: LiveActivityPushAvailability = .unknown,
+        _ service: FakePushService?,
+        foreground: Bool = true,
+        cached: LiveActivityPushAvailability = .unknown,
         sleep: @escaping Sleep = { _ in try await Task.sleep(for: .seconds(3600)) }
     ) -> LiveActivityPushRegistry {
         LiveActivityPushRegistry(
