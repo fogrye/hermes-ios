@@ -71,13 +71,19 @@ class NotificationActionUITests: LiveUITestCase {
         shot("clarify-choices-answered")
     }
 
-    /// An open-ended question: Answer opens a text field in the notification.
+    /// An open-ended question: a long press opens the notification with its text field (the one text action).
     func testTypedReplyToTheNotification() throws {
         try startAndLeave(sending: "clarify typed please")
         let banner = try notification(containing: "What should the landscape page be called?")
-        try press("Answer", on: banner)
-        let field = springboard.textFields.firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 5), "the notification shows a text field")
+        let textField = springboard.textFields.firstMatch
+        let textView = springboard.textViews.firstMatch
+        for _ in 0..<3 where !textField.exists && !textView.exists {
+            banner.press(forDuration: 1.2)
+            _ = textField.waitForExistence(timeout: 4)
+        }
+        dumpSpringBoard("typed-expanded")
+        let field = textField.exists ? textField : textView
+        XCTAssertTrue(field.exists, "the notification shows a text field")
         field.typeText("Dusk")
         shot("clarify-typed-field")
         springboard.buttons["Send"].tap()
@@ -147,6 +153,35 @@ class NotificationActionUITests: LiveUITestCase {
         XCTAssertTrue(banner.exists)
     }
 
+    // MARK: Events the test host fires while the test waits
+
+    /// A scheduled job ran (finished or failed: the host runs `hermes cron run <id>` and `hermes cron tick` for the throwaway
+    /// home once the app is away): the tap opens the job's page.
+    func testATapOnAScheduledJobNotificationOpensTheJob() throws {
+        try XCTSkipUnless(UITestSupport.hostFiresEvents, "Set TEST_RUNNER_HERMES_UITEST_HOST_EVENTS=1 and run a job meanwhile.")
+        _ = try launchOnTestServer()
+        try enableNotifications()
+        XCUIDevice.shared.press(.home)
+        let banner = try notification(containing: "Scheduled job", timeout: 300)
+        shot("schedule-banner")
+        banner.tap()
+        XCTAssertTrue(app.element("cron.detail").waitForExistence(timeout: 20), "the tap opened the job's page")
+        shot("schedule-tap-opened-job")
+    }
+
+    /// A bot said something in a group chat (the host sends a message to the room once the app is away): the tap opens it.
+    func testATapOnAGroupChatNotificationOpensTheRoom() throws {
+        try XCTSkipUnless(UITestSupport.hostFiresEvents, "Set TEST_RUNNER_HERMES_UITEST_HOST_EVENTS=1 and message a room meanwhile.")
+        _ = try launchOnTestServer()
+        try enableNotifications()
+        XCUIDevice.shared.press(.home)
+        let banner = try notification(containing: "Group chat", timeout: 300)
+        shot("room-banner")
+        banner.tap()
+        XCTAssertTrue(app.element("room.composer").waitForExistence(timeout: 20), "the tap opened the group chat")
+        shot("room-tap-opened-room")
+    }
+
     // MARK: Helpers
 
     /// What the plugin sends for an approval, handed to the relay as the plugin would (`simctl push` shows it).
@@ -172,25 +207,37 @@ class NotificationActionUITests: LiveUITestCase {
         XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200, "the relay took the push")
     }
 
+    /// Scrolls Settings until `element` is well inside the screen (an element at the very bottom exists but takes no tap).
+    private func scrollIntoView(_ element: XCUIElement) {
+        for _ in 0..<8 where !(element.exists && element.frame.maxY < app.frame.height - 140) { app.swipeUp() }
+    }
+
     /// Turns notifications on from Settings (the system prompt is answered), then waits for the server to know the device.
     func enableNotifications() throws {
         app.selectTab("settings")
         let status = app.element("settings.notifications.status")
-        for _ in 0..<6 where !status.exists { app.swipeUp() }
+        scrollIntoView(status)
         XCTAssertTrue(status.waitForExistence(timeout: 20), "Settings has a Notifications section: the server's plugin must be installed")
         let turnOn = app.buttons["settings.notifications.turnOn"]
-        if turnOn.waitForExistence(timeout: 5) {
-            turnOn.tap()
-            let allow = springboard.alerts.buttons["Allow"]
-            if allow.waitForExistence(timeout: 10) { allow.tap() }
+        // A tap right after the screen appeared can be swallowed: ask again while the row still offers "Turn On".
+        var isOn = false
+        for _ in 0..<3 where !isOn {
+            if turnOn.waitForExistence(timeout: 5) {
+                turnOn.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+                let allow = springboard.alerts.buttons["Allow"]
+                if allow.waitForExistence(timeout: 10) { allow.tap() }
+            }
+            isOn = status.staticTexts["On"].waitForExistence(timeout: 10)
         }
-        XCTAssertTrue(
-            status.staticTexts["On"].waitForExistence(timeout: 20), "notifications are on: \(status.debugDescription)"
-        )
+        if !isOn {
+            shot("notifications-not-on")
+            dumpSpringBoard("notifications-not-on")
+        }
+        XCTAssertTrue(isOn, "notifications are on: \(status.debugDescription)")
         // A Live Activity says the same as the notification and has an Allow Once of its own: the buttons pressed here must be
         // the notification's, so the activities are off (the plugin leaves its alert out for a device that gets the notification).
         let liveActivities = app.element("settings.liveActivities")
-        for _ in 0..<6 where !liveActivities.exists { app.swipeUp() }
+        scrollIntoView(liveActivities)
         if liveActivities.exists, "\(liveActivities.value ?? "")" != "0" {
             liveActivities.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
         }

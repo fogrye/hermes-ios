@@ -25,6 +25,8 @@ enum UITestSupport {
     nonisolated static let relayURL = environment["HERMES_UITEST_RELAY_URL"] ?? ""
     nonisolated static let relaySecret = environment["HERMES_UITEST_RELAY_SECRET"] ?? ""
     nonisolated static let manualApprovals = environment["HERMES_UITEST_MANUAL_APPROVALS"] == "1"
+    /// Set when the machine running the tests fires the event a test waits for (a cron run, a message to a group chat).
+    nonisolated static let hostFiresEvents = environment["HERMES_UITEST_HOST_EVENTS"] == "1"
     nonisolated static let screens = environment["HERMES_UITEST_SCREENS"] ?? "/tmp/hermes-ios/screens"
 
     /// The dashboard a class works against; skips the calling test when it is not configured.
