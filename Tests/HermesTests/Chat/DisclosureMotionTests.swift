@@ -15,7 +15,7 @@ import UIKit
 struct DisclosureMotionTests {
     private static let insets = UIEdgeInsets(top: 116, left: 0, bottom: 134, right: 0)
 
-    private static let longText = (1...10).map {
+    private static let longText = (1...6).map {
         "Step \($0): compare the retry policy of module \($0) with the bounded backoff and check what the tests cover before answering."
     }.joined(separator: "\n\n")
 
