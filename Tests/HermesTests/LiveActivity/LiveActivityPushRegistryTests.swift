@@ -170,7 +170,8 @@ struct LiveActivityPushRegistryTests {
         #expect(await eventually { registry.covers(activityID: "A1") })
         registry.ended(id: "A1")
         #expect(await eventually { service.calls.contains(.unregister("A1")) })
-        #expect(!registry.covers(activityID: "A1"))
+        // The fake records the call before the registry's await returns and forgets the confirmation.
+        #expect(await eventually { !registry.covers(activityID: "A1") })
     }
 
     @Test func aFailedRegistrationIsRetriedLater() async throws {
