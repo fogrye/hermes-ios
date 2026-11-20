@@ -57,6 +57,11 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         INFOPLIST_KEY_CFBundleDisplayName: Hermes
         SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+      configs:
+        Debug:
+          APS_ENVIRONMENT: development
+        Release:
+          APS_ENVIRONMENT: production
     # Passkeys in the proxy sign-in web view: WebKit hands WebAuthn to the platform only for relying parties the app is
     # associated with (webcredentials). The RP ID is the proxy portal's host; the portal must serve the AASA file.
     entitlements:
@@ -67,6 +72,9 @@ targets:
         # Avatars for the Live Activity: the app writes them, the widget extension reads them.
         com.apple.security.application-groups:
           - group.xyz.kuvshynov.hermes
+        # APNs: Live Activity push tokens (the server plugin updates an activity while the app is suspended). Xcode swaps the
+        # value for the provisioning profile's when it signs; the plugin is told which host a token belongs to from the profile.
+        aps-environment: $(APS_ENVIRONMENT)
     info:
       path: App/Supporting/Info.plist
       properties:
@@ -95,7 +103,7 @@ targets:
             ts.net:
               NSIncludesSubdomains: true
               NSExceptionAllowsInsecureHTTPLoads: true
-        # Live Activities for running turns; the app's own (local) updates only, no push.
+        # Live Activities for running turns: updated by the app itself, and through APNs by the server's Live Activity plugin.
         NSSupportsLiveActivities: true
         # hermes://chat?session=…: what a tap on a Live Activity opens.
         CFBundleURLTypes:
@@ -210,6 +218,9 @@ targets:
     sources:
       - path: Tests/HermesTests
         type: group
+      # Shared with the Live Activity server plugin's own tests: the content-state JSON both sides must agree on.
+      - path: server-plugin/hermes-live-activity/tests/fixtures/content-state.json
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: xyz.kuvshynov.hermes.tests

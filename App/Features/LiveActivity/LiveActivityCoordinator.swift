@@ -38,6 +38,8 @@ final class LiveActivityCoordinator {
 
     @ObservationIgnored private let gateway: any GatewayServicing
     @ObservationIgnored private let host: any ActivityHosting
+    /// Registers this app's activities with the server's Live Activity plugin, so they keep updating while it is suspended.
+    let serverPush: LiveActivityPushRegistry
     @ObservationIgnored private let preferences: Preferences
     @ObservationIgnored private let identity: @MainActor (_ storedID: String?, _ title: String?) -> Identity
     @ObservationIgnored private let storedIDLookup: @MainActor (_ runtimeID: String) -> String?
@@ -74,6 +76,8 @@ final class LiveActivityCoordinator {
     @ObservationIgnored private var adoption: Task<Void, Never>?
     /// The reconcile and adoption that follow the app becoming active again (one per return to the foreground).
     @ObservationIgnored private var sceneTasks: [UUID: Task<Void, Never>] = [:]
+    /// Follows each activity's push token while it lives.
+    @ObservationIgnored private var tokenTasks: [String: Task<Void, Never>] = [:]
     /// Loads what naming and attributing a chat needs when nothing knows it yet (cold start); set by the composition root.
     @ObservationIgnored var prepareIdentity: @MainActor (_ storedID: String) async -> Void = { _ in }
     /// An approval was answered from outside the app (or found already answered): `(request id, stored session id)`.
@@ -91,6 +95,7 @@ final class LiveActivityCoordinator {
         startDelay: Duration = .seconds(8),
         minUpdateInterval: TimeInterval = 1,
         staleAfter: TimeInterval = 150,
+        serverPush: LiveActivityPushRegistry = LiveActivityPushRegistry(),
         storedIDLookup: @escaping @MainActor (String) -> String? = { _ in nil },
         identity: @escaping @MainActor (String?, String?) -> Identity
     ) {
@@ -107,6 +112,7 @@ final class LiveActivityCoordinator {
         self.staleAfter = staleAfter
         self.storedIDLookup = storedIDLookup
         self.identity = identity
+        self.serverPush = serverPush
     }
 
     /// Whether activities are wanted and allowed right now (Settings toggle and the system's switch).
@@ -139,8 +145,23 @@ final class LiveActivityCoordinator {
                     // may have died with the old connection, and nothing else would ever tell the activity.
                     if state == .connected, let previous, previous != .connected { await reconcile(reconnect: false) }
                     previous = state
+                    if state == .connected { Task { [serverPush] in await serverPush.probe() } }
                 }
             },
+        ]
+        serverPush.setForeground(isActive)
+        serverPush.setPushToStartWanted(isEnabled)
+        let pushToStartTokens = host.pushToStartTokens()
+        let appearances = host.activityAppearances()
+        tasks += [
+            Task { [weak self] in
+                for await token in pushToStartTokens { self?.serverPush.pushToStartToken(token) }
+            },
+            // An activity a push started while the app was suspended shows up here once the app wakes.
+            Task { [weak self] in
+                for await id in appearances { self?.activityAppeared(id) }
+            },
+            Task { [weak self] in await self?.serverPush.probe(force: true) },
         ]
         observePreference()
         adoption = Task { [weak self] in
@@ -166,13 +187,17 @@ final class LiveActivityCoordinator {
         isActive = newValue
         if newValue {
             endBackgroundTask()
+            serverPush.setForeground(true)
             let id = UUID()
             sceneTasks[id] = Task {
+                await serverPush.probe()
                 await reconcile()
                 await adoptRunningSessions()
                 sceneTasks[id] = nil
             }
         } else {
+            serverPush.setForeground(false)
+            announceLeaving()
             startDueActivities()
             beginBackgroundTaskIfNeeded()
         }
@@ -187,6 +212,7 @@ final class LiveActivityCoordinator {
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self, !self.tasks.isEmpty else { return }
+                if self.isEnabled { self.serverPush.setPushToStartWanted(true) }
                 if self.preferences.liveActivitiesEnabled { self.startDueActivities() } else { await self.endEverything(dismissAt: nil) }
                 for runtime in self.activityByRuntime.keys { self.publish(runtime, force: true) }
                 self.observePreference()
@@ -301,6 +327,7 @@ final class LiveActivityCoordinator {
             AppLog.liveActivity.notice("started \(id, privacy: .public): \(state.phase.rawValue, privacy: .public)")
             lastShown[runtime] = state
             lastUpdate[runtime] = now()
+            trackPush(id, state: state)
             startHeartbeat()
             beginBackgroundTaskIfNeeded()
         } catch {
@@ -344,6 +371,7 @@ final class LiveActivityCoordinator {
         AppLog.liveActivity.notice("update \(id, privacy: .public): \(state.phase.rawValue, privacy: .public) \(state.step, privacy: .private)")
         lastShown[runtime] = state
         lastUpdate[runtime] = now()
+        serverPush.activity(id: id, state: state, showTools: preferences.showToolActivity)
         let stale = now().addingTimeInterval(staleAfter)
         chain(runtime) { [host] in await host.update(id: id, state: state, staleDate: stale, alert: alert) }
     }
@@ -382,6 +410,7 @@ final class LiveActivityCoordinator {
             return
         }
         AppLog.liveActivity.notice("end \(id, privacy: .public): \(String(describing: outcome), privacy: .private)")
+        finishPush(id)
         let started = host.activities.first { $0.id == id }?.attributes.startedAt ?? now()
         let elapsed = max(now().timeIntervalSince(started), 0)
         state.request = nil
@@ -424,6 +453,8 @@ final class LiveActivityCoordinator {
     }
 
     private func endEverything(dismissAt: Date?) async {
+        tokenTasks.values.forEach { $0.cancel() }
+        tokenTasks = [:]
         startTasks.values.forEach { $0.cancel() }
         startTasks = [:]
         flushTasks.values.forEach { $0.cancel() }
@@ -441,6 +472,46 @@ final class LiveActivityCoordinator {
         notices = [:]
         tracker.removeAll()
         endBackgroundTask()
+        await serverPush.clear()
+    }
+
+    // MARK: Server pushes
+
+    /// The activity's identity and push token go to the server's plugin; a token that rotates goes again.
+    private func trackPush(_ id: String, state: TurnActivityAttributes.ContentState) {
+        serverPush.activity(id: id, state: state, showTools: preferences.showToolActivity)
+        guard tokenTasks[id] == nil else { return }
+        let tokens = host.pushTokens(of: id)
+        tokenTasks[id] = Task { [weak self] in
+            for await token in tokens { self?.serverPush.token(token, for: id) }
+            self?.tokenTasks[id] = nil
+        }
+    }
+
+    private func finishPush(_ id: String) {
+        tokenTasks[id]?.cancel()
+        tokenTasks[id] = nil
+        serverPush.ended(id: id)
+    }
+
+    /// An activity appeared that this process did not start (a push opened it): follow its turn like a leftover.
+    private func activityAppeared(_ id: String) {
+        guard !activityByRuntime.values.contains(id) else { return }
+        let previous = adoption
+        adoption = Task { [weak self] in
+            await previous?.value
+            await self?.adoptLeftovers()
+        }
+    }
+
+    /// The app leaves: the server takes the activities over at once. The call needs the process alive for a moment.
+    private func announceLeaving() {
+        guard serverPush.availability.isReady else { return }
+        let task = backgroundTasks.begin(name: "Hermes presence") {}
+        Task { [serverPush, backgroundTasks] in
+            await serverPush.announceLeaving()
+            if task != .invalid { backgroundTasks.end(task) }
+        }
     }
 
     // MARK: Background time
@@ -467,6 +538,8 @@ final class LiveActivityCoordinator {
     /// Say so on the activity instead of leaving a frozen "Thinking".
     private func backgroundTimeExpired() {
         for runtime in activityByRuntime.keys {
+            // The server keeps this one fresh through pushes: "Updates paused" would be wrong.
+            if let id = activityByRuntime[runtime], serverPush.covers(activityID: id) { continue }
             guard var state = lastShown[runtime], !state.phase.isFinished else { continue }
             state.notice = "Updates paused. Open Hermes to refresh."
             let fitted = state.fitted()
@@ -530,6 +603,9 @@ extension LiveActivityCoordinator {
             for activity in leftovers { await host.end(id: activity.id, state: activity.state, dismissAt: nil) }
             return
         }
+        // The server may be pushing to these (a push opened one, or the app was relaunched): its token goes first, before
+        // the gateway is even reachable.
+        for activity in leftovers { trackPush(activity.id, state: activity.state) }
         guard await waitConnected(timeout: .seconds(20)) else { return }
         for activity in leftovers {
             guard let stored = activity.state.chatID, !stored.isEmpty,
@@ -543,6 +619,7 @@ extension LiveActivityCoordinator {
                 final.notice = nil
                 final.duration = max(now().timeIntervalSince(activity.attributes.startedAt), 0)
                 await host.end(id: activity.id, state: final, dismissAt: now().addingTimeInterval(60))
+                finishPush(activity.id)
                 continue
             }
             storedByRuntime[live.runtimeID] = stored

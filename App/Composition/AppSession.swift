@@ -159,8 +159,15 @@ final class AppSession {
         let identities = LiveActivityIdentityResolver(chatList: chatList, bots: bots, awaitingInput: awaitingInput)
         self.identities = identities
         let awaitingInput = awaitingInput
+        // The server's Live Activity plugin (when it has one) sends the activity's updates through APNs while the app is suspended.
+        let pushCache = PerServerDefaults<String>(prefix: "liveActivity.push.", server: server, defaults: defaults)
+        let serverPush = LiveActivityPushRegistry(
+            service: dashboard as? any LiveActivityPushServicing, deviceID: LiveActivityPushEnvironment.deviceID(defaults: defaults),
+            environment: LiveActivityPushEnvironment.current, bundleID: Bundle.main.bundleIdentifier ?? "xyz.kuvshynov.hermes",
+            cached: LiveActivityPushAvailability(cacheValue: pushCache.load()), remember: { pushCache.save($0.cacheValue) }
+        )
         liveActivity = LiveActivityCoordinator(
-            gateway: gateway, host: ActivityKitHost(), preferences: preferences,
+            gateway: gateway, host: ActivityKitHost(), preferences: preferences, serverPush: serverPush,
             storedIDLookup: { awaitingInput.storedID(forRuntime: $0) },
             identity: { identities.identity(storedID: $0, title: $1) }
         )

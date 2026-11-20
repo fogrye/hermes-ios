@@ -74,6 +74,12 @@ mock_start() {
 }
 
 write_config() {
+    # AUDIT_PLUGIN_DIRS: space-separated plugin directories (each holding plugin.yaml) copied into the isolated home and enabled.
+    extra_enabled=""
+    for dir in ${AUDIT_PLUGIN_DIRS:-}; do
+        extra_enabled="$extra_enabled
+    - $(basename "$dir")"
+    done
     cat > "$home/config.yaml" << EOF
 model:
   default: mock-model
@@ -88,8 +94,12 @@ approvals:
   mode: manual
 plugins:
   enabled:
-    - audit-tool-approval
+    - audit-tool-approval$extra_enabled
 EOF
+    for dir in ${AUDIT_PLUGIN_DIRS:-}; do
+        mkdir -p "$home/plugins/$(basename "$dir")"
+        rsync -a --delete "$dir/" "$home/plugins/$(basename "$dir")/"
+    done
     # A test plugin (ISOLATED home only): its pre_tool_call hook asks for approval of read_file when the args carry the marker.
     mkdir -p "$home/plugins/audit-tool-approval"
     cat > "$home/plugins/audit-tool-approval/plugin.yaml" << 'EOF'

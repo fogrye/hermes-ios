@@ -11,6 +11,33 @@ nonisolated struct TurnActivityAttributes: ActivityAttributes, Equatable {
     /// When the turn started: the widget's timer counts from here without any update from the app.
     var startedAt: Date
 
+    init(startedAt: Date) {
+        self.startedAt = startedAt
+    }
+
+    private enum CodingKeys: String, CodingKey { case startedAt }
+
+    /// A push-to-start carries the attributes as JSON the server plugin wrote. `Date`'s own coding is seconds since
+    /// 2001-01-01, which is what the plugin sends; Unix seconds (a number past 2008 read as 1970-based) and ISO 8601 text
+    /// are accepted too, so the activity opens with the right start whichever way ActivityKit's decoder is configured.
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        if let seconds = try? container.decode(Double.self, forKey: .startedAt) {
+            startedAt = seconds > Self.unixSecondsThreshold
+                ? Date(timeIntervalSince1970: seconds) : Date(timeIntervalSinceReferenceDate: seconds)
+        } else {
+            startedAt = try container.decode(Date.self, forKey: .startedAt)
+        }
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(startedAt.timeIntervalSinceReferenceDate, forKey: .startedAt)
+    }
+
+    /// 1.2e9 s after 2001 is the year 2039; 1.2e9 s after 1970 is 2008.
+    private static let unixSecondsThreshold = 1_200_000_000.0
+
     nonisolated struct ContentState: Codable, Hashable {
         /// What the agent is doing, in the order the activity reads them.
         enum Phase: String, Codable, Hashable {

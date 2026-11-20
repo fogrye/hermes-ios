@@ -9,10 +9,15 @@ private final class FakeActivityHost: ActivityHosting {
     var areActivitiesEnabled = true
     private(set) var activities: [HostedActivity] = []
     private(set) var ended: [(id: String, state: TurnActivityAttributes.ContentState, dismissAt: Date?)] = []
+    private(set) var startedWithPushToken = false
     private var counter = 0
+    private var tokenStreams: [String: AsyncStream<Data>.Continuation] = [:]
+    private var pushToStartStream: AsyncStream<Data>.Continuation?
+    private var appearanceStream: AsyncStream<String>.Continuation?
 
     func start(attributes: TurnActivityAttributes, state: TurnActivityAttributes.ContentState, staleDate: Date) throws -> String {
         counter += 1
+        startedWithPushToken = true
         let id = "activity-\(counter)"
         activities.append(HostedActivity(id: id, attributes: attributes, state: state, isActive: true))
         return id
@@ -27,15 +32,46 @@ private final class FakeActivityHost: ActivityHosting {
         ended.append((id, state, dismissAt))
         activities.removeAll { $0.id == id }
     }
+
+    func pushTokens(of id: String) -> AsyncStream<Data> {
+        AsyncStream { tokenStreams[id] = $0 }
+    }
+
+    func pushToStartTokens() -> AsyncStream<Data> {
+        AsyncStream { pushToStartStream = $0 }
+    }
+
+    func activityAppearances() -> AsyncStream<String> {
+        AsyncStream { appearanceStream = $0 }
+    }
+
+    func emitToken(_ token: Data, for id: String) { tokenStreams[id]?.yield(token) }
+    func emitPushToStartToken(_ token: Data) { pushToStartStream?.yield(token) }
+
+    /// An activity the system opened from a push while this process was not running or suspended.
+    @discardableResult
+    func openFromPush(state: TurnActivityAttributes.ContentState, startedAt: Date) -> String {
+        counter += 1
+        let id = "activity-\(counter)"
+        activities.append(HostedActivity(id: id, attributes: TurnActivityAttributes(startedAt: startedAt), state: state, isActive: true))
+        appearanceStream?.yield(id)
+        return id
+    }
 }
 
 @MainActor
 private final class FakeBackgroundTasks: BackgroundTasking {
+    private(set) var expirations: [@MainActor () -> Void] = []
+
     func begin(name: String, expiration: @escaping @MainActor () -> Void) -> UIBackgroundTaskIdentifier {
-        UIBackgroundTaskIdentifier(rawValue: 1)
+        expirations.append(expiration)
+        return UIBackgroundTaskIdentifier(rawValue: 1)
     }
 
     func end(_ task: UIBackgroundTaskIdentifier) {}
+
+    /// The system takes the background time back.
+    func expireAll() { expirations.forEach { $0() } }
 }
 
 @Suite("Live Activity coordinator")
@@ -117,6 +153,167 @@ struct LiveActivityCoordinatorTests {
 
         preferences.showToolActivity = true
         #expect(await eventually { host.activities.first?.state.step == "Running sleep 12" })
+        await coordinator.stop()
+    }
+
+    // MARK: Server pushes
+
+    private func makePush(
+        _ service: FakePushService?, host: FakeActivityHost, gateway: FakeGateway, background: FakeBackgroundTasks = FakeBackgroundTasks()
+    ) -> (LiveActivityCoordinator, LiveActivityPushRegistry) {
+        let registry = LiveActivityPushRegistry(
+            service: service, deviceID: "device-1", environment: .sandbox, bundleID: "xyz.kuvshynov.hermes", isForeground: true,
+            sleep: { _ in try await Task.sleep(for: .seconds(3600)) }
+        )
+        let coordinator = LiveActivityCoordinator(
+            gateway: gateway, host: host, preferences: Preferences(defaults: TestDefaults.make()),
+            isActive: true, canStart: { true }, backgroundTasks: background,
+            sleep: { duration in if duration != .seconds(8) { try await Task.sleep(for: duration) } },
+            serverPush: registry, storedIDLookup: { $0 == "rt" ? "stored1" : nil },
+            identity: { _, title in .init(title: title ?? "Chat", agentName: "Atlas", avatarFile: "atlas.png", profile: "atlas") }
+        )
+        return (coordinator, registry)
+    }
+
+    @Test func anActivityIsStartedWithAPushTokenAndRegisteredWithTheServer() async throws {
+        let gateway = FakeGateway()
+        let host = FakeActivityHost()
+        let service = FakePushService()
+        let (coordinator, registry) = makePush(service, host: host, gateway: gateway)
+        coordinator.start()
+        #expect(await eventually { gateway.hasEventSubscribers && registry.availability.isReady })
+        gateway.emit(GatewayEvent(sessionID: "rt", seq: nil, kind: .messageStart(turnID: "t1")))
+        #expect(await eventually { host.activities.count == 1 })
+        #expect(host.startedWithPushToken, "ActivityKit is asked for a push token")
+
+        host.emitToken(Data([0xAB, 0xCD]), for: "activity-1")
+        #expect(await eventually { service.registrations.count == 1 })
+        let registration = try #require(service.registrations.first)
+        #expect(registration.activityID == "activity-1" && registration.sessionID == "stored1" && registration.profile == "atlas")
+        #expect(registration.pushToken == "abcd" && registration.base.agentName == "Atlas" && registration.base.avatarFile == "atlas.png")
+
+        gateway.emit(GatewayEvent(sessionID: "rt", seq: nil, kind: .messageComplete(MessageCompletion(text: "Done.", status: .complete))))
+        #expect(await eventually { host.activities.isEmpty })
+        #expect(await eventually { service.calls.contains(.unregister("activity-1")) }, "the server forgets a finished activity")
+        await coordinator.stop()
+    }
+
+    @Test func aServerWithoutThePluginSeesNothingAndTheUserSeesNoError() async throws {
+        let gateway = FakeGateway()
+        let host = FakeActivityHost()
+        let service = FakePushService(availability: .unavailable)
+        let (coordinator, registry) = makePush(service, host: host, gateway: gateway)
+        coordinator.start()
+        #expect(await eventually { gateway.hasEventSubscribers && registry.availability == .unavailable })
+        gateway.emit(GatewayEvent(sessionID: "rt", seq: nil, kind: .messageStart(turnID: "t1")))
+        #expect(await eventually { host.activities.count == 1 })
+        host.emitToken(Data([1]), for: "activity-1")
+        host.emitPushToStartToken(Data([2]))
+        coordinator.scenePhaseChanged(isActive: false)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(service.calls.allSatisfy { $0 == .probe }, "only the status question: no registration, no presence")
+        #expect(host.activities.first?.state.notice == nil)
+        await coordinator.stop()
+    }
+
+    @Test func leavingTheAppHandsTheActivityToTheServerAndComingBackTakesItBack() async throws {
+        let gateway = FakeGateway()
+        let host = FakeActivityHost()
+        let service = FakePushService()
+        let (coordinator, registry) = makePush(service, host: host, gateway: gateway)
+        coordinator.start()
+        #expect(await eventually { gateway.hasEventSubscribers && registry.availability.isReady })
+        gateway.emit(GatewayEvent(sessionID: "rt", seq: nil, kind: .messageStart(turnID: "t1")))
+        #expect(await eventually { host.activities.count == 1 })
+        host.emitToken(Data([0xAB]), for: "activity-1")
+        #expect(await eventually { service.presence.first == true && service.registrations.count == 1 })
+
+        coordinator.scenePhaseChanged(isActive: false)
+        #expect(await eventually { service.presence.last == false })
+        coordinator.scenePhaseChanged(isActive: true)
+        #expect(await eventually { service.presence.count >= 3 && service.presence.last == true })
+        await coordinator.stop()
+    }
+
+    @Test func anActivityTheServerKeepsFreshIsNotMarkedPausedWhenBackgroundTimeRunsOut() async throws {
+        let gateway = FakeGateway()
+        let host = FakeActivityHost()
+        let service = FakePushService()
+        let background = FakeBackgroundTasks()
+        let (coordinator, registry) = makePush(service, host: host, gateway: gateway, background: background)
+        coordinator.start()
+        #expect(await eventually { gateway.hasEventSubscribers && registry.availability.isReady })
+        gateway.emit(GatewayEvent(sessionID: "rt", seq: nil, kind: .messageStart(turnID: "t1")))
+        #expect(await eventually { host.activities.count == 1 })
+        host.emitToken(Data([0xAB]), for: "activity-1")
+        #expect(await eventually { registry.covers(activityID: "activity-1") })
+        coordinator.scenePhaseChanged(isActive: false)
+        #expect(await eventually { background.expirations.count >= 1 })
+
+        background.expireAll()
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(host.activities.first?.state.notice == nil, "the server pushes: no \"Updates paused\"")
+        await coordinator.stop()
+    }
+
+    @Test func withoutServerPushesTheSameExpiryStillSaysUpdatesPaused() async throws {
+        let gateway = FakeGateway()
+        let host = FakeActivityHost()
+        let background = FakeBackgroundTasks()
+        let (coordinator, _) = makePush(nil, host: host, gateway: gateway, background: background)
+        coordinator.start()
+        #expect(await eventually { gateway.hasEventSubscribers })
+        gateway.emit(GatewayEvent(sessionID: "rt", seq: nil, kind: .messageStart(turnID: "t1")))
+        #expect(await eventually { host.activities.count == 1 })
+        coordinator.scenePhaseChanged(isActive: false)
+        #expect(await eventually { background.expirations.count >= 1 })
+        background.expireAll()
+        #expect(await eventually { host.activities.first?.state.notice == "Updates paused. Open Hermes to refresh." })
+        await coordinator.stop()
+    }
+
+    @Test func anActivityAPushOpenedIsAdoptedAndItsTokenRegistered() async throws {
+        let gateway = FakeGateway()
+        gateway.update { $0.resumeRunning = true }
+        let host = FakeActivityHost()
+        let service = FakePushService()
+        let (coordinator, registry) = makePush(service, host: host, gateway: gateway)
+        coordinator.start()
+        #expect(await eventually { gateway.hasEventSubscribers && registry.availability.isReady })
+
+        // The system opened this activity from a push-to-start while the app was suspended.
+        let opened = host.openFromPush(
+            state: pushState(chatID: "stored1"), startedAt: Date(timeIntervalSince1970: 1_800_000_000)
+        )
+        #expect(await eventually { gateway.calls.contains("resume(stored1)") })
+        host.emitToken(Data([0xEE]), for: opened)
+        #expect(await eventually { service.registrations.map(\.activityID) == [opened] })
+        #expect(coordinator.activityCount == 1)
+        #expect(host.ended.isEmpty)
+        await coordinator.stop()
+    }
+
+    @Test func thePushToStartTokenGoesToTheServerAndSwitchingActivitiesOffRemovesEverything() async throws {
+        let gateway = FakeGateway()
+        let host = FakeActivityHost()
+        let service = FakePushService()
+        let preferences = Preferences(defaults: TestDefaults.make())
+        let registry = LiveActivityPushRegistry(
+            service: service, deviceID: "device-1", sleep: { _ in try await Task.sleep(for: .seconds(3600)) }
+        )
+        let coordinator = LiveActivityCoordinator(
+            gateway: gateway, host: host, preferences: preferences, isActive: true, canStart: { true },
+            backgroundTasks: FakeBackgroundTasks(), sleep: { duration in if duration != .seconds(8) { try await Task.sleep(for: duration) } },
+            serverPush: registry, storedIDLookup: { $0 == "rt" ? "stored1" : nil },
+            identity: { _, title in .init(title: title ?? "Chat", agentName: "Atlas", avatarFile: nil, profile: nil) }
+        )
+        coordinator.start()
+        #expect(await eventually { gateway.hasEventSubscribers && registry.availability.isReady })
+        host.emitPushToStartToken(Data([0xFA, 0xCE]))
+        #expect(await eventually { service.calls.contains(.pushToStart("face")) })
+
+        preferences.liveActivitiesEnabled = false
+        #expect(await eventually { service.calls.contains(.removePushToStart) })
         await coordinator.stop()
     }
 }

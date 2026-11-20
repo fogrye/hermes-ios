@@ -141,6 +141,7 @@ struct MainTabView: View {
         .environment(\.projectsModel, session.projects)
         .environment(\.openFiles, OpenFilesAction { launch in filesLaunch = launch })
         .environment(\.filesStore, session.files)
+        .environment(\.liveActivityPush, session.liveActivity.serverPush)
         .environment(\.proxySession, ProxySessionState(
             lapsed: session.proxyLapsed, isSigningIn: session.isSigningInToProxy,
             isBehindProxy: session.account.isBehindSignInProxy, isReconnecting: session.isReconnecting,

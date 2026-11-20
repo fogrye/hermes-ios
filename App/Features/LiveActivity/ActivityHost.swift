@@ -21,6 +21,18 @@ protocol ActivityHosting: AnyObject {
     func update(id: String, state: TurnActivityAttributes.ContentState, staleDate: Date?, alert: ActivityAlert?) async
     /// Ends the activity showing `state`; it stays on the Lock Screen until `dismissAt` (`nil`: removed at once).
     func end(id: String, state: TurnActivityAttributes.ContentState, dismissAt: Date?) async
+    /// The activity's APNs push token, the current one first and each rotation after it. Finishes when the activity does.
+    func pushTokens(of id: String) -> AsyncStream<Data>
+    /// The device's push-to-start token (the system rotates it), which lets a server open an activity of this type.
+    func pushToStartTokens() -> AsyncStream<Data>
+    /// The id of every activity that appears while the process runs: also one a push started while the app was suspended.
+    func activityAppearances() -> AsyncStream<String>
+}
+
+extension ActivityHosting {
+    func pushTokens(of id: String) -> AsyncStream<Data> { AsyncStream { $0.finish() } }
+    func pushToStartTokens() -> AsyncStream<Data> { AsyncStream { $0.finish() } }
+    func activityAppearances() -> AsyncStream<String> { AsyncStream { $0.finish() } }
 }
 
 /// An alert that wakes the screen / expands the Dynamic Island for a state that needs the user.
@@ -29,7 +41,8 @@ nonisolated struct ActivityAlert: Equatable {
     var body: String
 }
 
-/// ActivityKit, local updates only: `pushType: nil`, so the activity never talks to APNs and a server needs no relay.
+/// ActivityKit. Activities are requested with `pushType: .token`: the server plugin (when the server has it) updates them
+/// through APNs while the app is suspended; without one the app's own updates are all there is.
 @MainActor
 final class ActivityKitHost: ActivityHosting {
     var areActivitiesEnabled: Bool { ActivityAuthorizationInfo().areActivitiesEnabled }
@@ -44,8 +57,45 @@ final class ActivityKitHost: ActivityHosting {
 
     func start(attributes: TurnActivityAttributes, state: TurnActivityAttributes.ContentState, staleDate: Date) throws -> String {
         let content = ActivityContent(state: state, staleDate: staleDate, relevanceScore: Self.relevance(of: state))
-        let activity = try Activity<TurnActivityAttributes>.request(attributes: attributes, content: content, pushType: nil)
+        let activity = try Activity<TurnActivityAttributes>.request(attributes: attributes, content: content, pushType: .token)
         return activity.id
+    }
+
+    func pushTokens(of id: String) -> AsyncStream<Data> {
+        AsyncStream { continuation in
+            let task = Task { await Self.forwardPushTokens(of: id, to: continuation) }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    func pushToStartTokens() -> AsyncStream<Data> {
+        AsyncStream { continuation in
+            let task = Task {
+                for await token in Activity<TurnActivityAttributes>.pushToStartTokenUpdates { continuation.yield(token) }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    func activityAppearances() -> AsyncStream<String> {
+        AsyncStream { continuation in
+            let task = Task {
+                for await activity in Activity<TurnActivityAttributes>.activityUpdates { continuation.yield(activity.id) }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    // `Activity` is not `Sendable`: the lookup by id happens inside the task that follows its tokens.
+    nonisolated private static func forwardPushTokens(of id: String, to continuation: AsyncStream<Data>.Continuation) async {
+        guard let activity = Activity<TurnActivityAttributes>.activities.first(where: { $0.id == id }) else {
+            continuation.finish()
+            return
+        }
+        for await token in activity.pushTokenUpdates { continuation.yield(token) }
+        continuation.finish()
     }
 
     func update(id: String, state: TurnActivityAttributes.ContentState, staleDate: Date?, alert: ActivityAlert?) async {

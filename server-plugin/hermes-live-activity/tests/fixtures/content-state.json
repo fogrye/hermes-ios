@@ -1,0 +1,376 @@
+{
+  "note": "Shared by the plugin's tests/test_content.py and the app's LiveActivityPushFixtureTests: `state` is the exact content-state JSON.",
+  "cases": [
+    {
+      "name": "minimal identity",
+      "base": {},
+      "show_tools": true,
+      "turn": {
+        "session_id": "20261120_101010_abcdef",
+        "started_at": 1000.0,
+        "profile": "",
+        "title": "hello there"
+      },
+      "state": {
+        "phase": "thinking",
+        "chatTitle": "hello there",
+        "agentName": "Hermes",
+        "step": "Thinking",
+        "symbol": "brain",
+        "chatID": "20261120_101010_abcdef"
+      }
+    },
+    {
+      "name": "thinking",
+      "base": {
+        "chatTitle": "Fix the build",
+        "agentName": "Atlas",
+        "avatarFile": "atlas.png",
+        "chatID": "20261120_101010_abcdef",
+        "profile": "atlas"
+      },
+      "show_tools": true,
+      "turn": {
+        "session_id": "20261120_101010_abcdef",
+        "started_at": 1000.0,
+        "profile": ""
+      },
+      "state": {
+        "phase": "thinking",
+        "chatTitle": "Fix the build",
+        "agentName": "Atlas",
+        "step": "Thinking",
+        "symbol": "brain",
+        "chatID": "20261120_101010_abcdef",
+        "profile": "atlas",
+        "avatarFile": "atlas.png"
+      }
+    },
+    {
+      "name": "tool: terminal",
+      "base": {
+        "chatTitle": "Fix the build",
+        "agentName": "Atlas",
+        "avatarFile": "atlas.png",
+        "chatID": "20261120_101010_abcdef",
+        "profile": "atlas"
+      },
+      "show_tools": true,
+      "turn": {
+        "session_id": "20261120_101010_abcdef",
+        "started_at": 1000.0,
+        "profile": "",
+        "base": "tool",
+        "tool_name": "terminal",
+        "tool_args": {
+          "command": "echo hi"
+        }
+      },
+      "state": {
+        "phase": "tool",
+        "chatTitle": "Fix the build",
+        "agentName": "Atlas",
+        "step": "Running echo hi",
+        "symbol": "terminal",
+        "chatID": "20261120_101010_abcdef",
+        "profile": "atlas",
+        "avatarFile": "atlas.png"
+      }
+    },
+    {
+      "name": "tool: read_file",
+      "base": {
+        "chatTitle": "Fix the build",
+        "agentName": "Atlas",
+        "avatarFile": "atlas.png",
+        "chatID": "20261120_101010_abcdef",
+        "profile": "atlas"
+      },
+      "show_tools": true,
+      "turn": {
+        "session_id": "20261120_101010_abcdef",
+        "started_at": 1000.0,
+        "profile": "",
+        "base": "tool",
+        "tool_name": "read_file",
+        "tool_args": {
+          "path": "/srv/app/main.py"
+        }
+      },
+      "state": {
+        "phase": "tool",
+        "chatTitle": "Fix the build",
+        "agentName": "Atlas",
+        "step": "Exploring main.py",
+        "symbol": "doc.text.magnifyingglass",
+        "chatID": "20261120_101010_abcdef",
+        "profile": "atlas",
+        "avatarFile": "atlas.png"
+      }
+    },
+    {
+      "name": "tool: web_search",
+      "base": {
+        "chatTitle": "Fix the build",
+        "agentName": "Atlas",
+        "avatarFile": "atlas.png",
+        "chatID": "20261120_101010_abcdef",
+        "profile": "atlas"
+      },
+      "show_tools": true,
+      "turn": {
+        "session_id": "20261120_101010_abcdef",
+        "started_at": 1000.0,
+        "profile": "",
+        "base": "tool",
+        "tool_name": "web_search",
+        "tool_args": {
+          "query": "swift concurrency"
+        }
+      },
+      "state": {
+        "phase": "tool",
+        "chatTitle": "Fix the build",
+        "agentName": "Atlas",
+        "step": "Searching “swift concurrency”",
+        "symbol": "globe",
+        "chatID": "20261120_101010_abcdef",
+        "profile": "atlas",
+        "avatarFile": "atlas.png"
+      }
+    },
+    {
+      "name": "tool: hidden",
+      "base": {
+        "chatTitle": "Fix the build",
+        "agentName": "Atlas",
+        "avatarFile": "atlas.png",
+        "chatID": "20261120_101010_abcdef",
+        "profile": "atlas"
+      },
+      "show_tools": false,
+      "turn": {
+        "session_id": "20261120_101010_abcdef",
+        "started_at": 1000.0,
+        "profile": "",
+        "base": "tool",
+        "tool_name": "terminal",
+        "tool_args": {
+          "command": "echo hi"
+        }
+      },
+      "state": {
+        "phase": "tool",
+        "chatTitle": "Fix the build",
+        "agentName": "Atlas",
+        "step": "Working",
+        "symbol": "gearshape",
+        "chatID": "20261120_101010_abcdef",
+        "profile": "atlas",
+        "avatarFile": "atlas.png"
+      }
+    },
+    {
+      "name": "writing",
+      "base": {
+        "chatTitle": "Fix the build",
+        "agentName": "Atlas",
+        "avatarFile": "atlas.png",
+        "chatID": "20261120_101010_abcdef",
+        "profile": "atlas"
+      },
+      "show_tools": true,
+      "turn": {
+        "session_id": "20261120_101010_abcdef",
+        "started_at": 1000.0,
+        "profile": "",
+        "base": "writing"
+      },
+      "state": {
+        "phase": "writing",
+        "chatTitle": "Fix the build",
+        "agentName": "Atlas",
+        "step": "Writing the reply",
+        "symbol": "text.cursor",
+        "chatID": "20261120_101010_abcdef",
+        "profile": "atlas",
+        "avatarFile": "atlas.png"
+      }
+    },
+    {
+      "name": "approval",
+      "base": {
+        "chatTitle": "Fix the build",
+        "agentName": "Atlas",
+        "avatarFile": "atlas.png",
+        "chatID": "20261120_101010_abcdef",
+        "profile": "atlas"
+      },
+      "show_tools": true,
+      "turn": {
+        "session_id": "20261120_101010_abcdef",
+        "started_at": 1000.0,
+        "profile": "",
+        "requests": [
+          {
+            "id": "call_0",
+            "kind": "approval",
+            "text": "rm -rf /tmp/x",
+            "reason": "delete in root path"
+          }
+        ]
+      },
+      "state": {
+        "phase": "approval",
+        "chatTitle": "Fix the build",
+        "agentName": "Atlas",
+        "step": "Needs your approval",
+        "symbol": "hand.raised.fill",
+        "chatID": "20261120_101010_abcdef",
+        "profile": "atlas",
+        "avatarFile": "atlas.png",
+        "request": {
+          "id": "call_0",
+          "runtimeID": "",
+          "storedSessionID": "20261120_101010_abcdef",
+          "profile": "atlas",
+          "text": "rm -rf /tmp/x",
+          "canAnswerHere": false,
+          "reason": "delete in root path"
+        }
+      }
+    },
+    {
+      "name": "question",
+      "base": {
+        "chatTitle": "Fix the build",
+        "agentName": "Atlas",
+        "avatarFile": "atlas.png",
+        "chatID": "20261120_101010_abcdef",
+        "profile": "atlas"
+      },
+      "show_tools": true,
+      "turn": {
+        "session_id": "20261120_101010_abcdef",
+        "started_at": 1000.0,
+        "profile": "",
+        "requests": [
+          {
+            "id": "clarify-1",
+            "kind": "clarify",
+            "text": "Which colour?",
+            "reason": null
+          }
+        ]
+      },
+      "state": {
+        "phase": "clarify",
+        "chatTitle": "Fix the build",
+        "agentName": "Atlas",
+        "step": "Needs your input",
+        "symbol": "questionmark.bubble.fill",
+        "chatID": "20261120_101010_abcdef",
+        "profile": "atlas",
+        "avatarFile": "atlas.png",
+        "request": {
+          "id": "clarify-1",
+          "runtimeID": "",
+          "storedSessionID": "20261120_101010_abcdef",
+          "profile": "atlas",
+          "text": "Which colour?",
+          "canAnswerHere": false
+        }
+      }
+    },
+    {
+      "name": "done",
+      "base": {
+        "chatTitle": "Fix the build",
+        "agentName": "Atlas",
+        "avatarFile": "atlas.png",
+        "chatID": "20261120_101010_abcdef",
+        "profile": "atlas"
+      },
+      "show_tools": true,
+      "turn": {
+        "session_id": "20261120_101010_abcdef",
+        "started_at": 1000.0,
+        "profile": "",
+        "outcome": "done",
+        "duration": 12.5,
+        "excerpt": "All done."
+      },
+      "state": {
+        "phase": "done",
+        "chatTitle": "Fix the build",
+        "agentName": "Atlas",
+        "step": "Finished",
+        "symbol": "checkmark.circle.fill",
+        "chatID": "20261120_101010_abcdef",
+        "profile": "atlas",
+        "avatarFile": "atlas.png",
+        "duration": 12.5,
+        "excerpt": "All done."
+      }
+    },
+    {
+      "name": "failed",
+      "base": {
+        "chatTitle": "Fix the build",
+        "agentName": "Atlas",
+        "avatarFile": "atlas.png",
+        "chatID": "20261120_101010_abcdef",
+        "profile": "atlas"
+      },
+      "show_tools": true,
+      "turn": {
+        "session_id": "20261120_101010_abcdef",
+        "started_at": 1000.0,
+        "profile": "",
+        "outcome": "failed",
+        "duration": 3.0,
+        "excerpt": null
+      },
+      "state": {
+        "phase": "failed",
+        "chatTitle": "Fix the build",
+        "agentName": "Atlas",
+        "step": "Something went wrong",
+        "symbol": "exclamationmark.triangle.fill",
+        "chatID": "20261120_101010_abcdef",
+        "profile": "atlas",
+        "avatarFile": "atlas.png",
+        "duration": 3.0
+      }
+    },
+    {
+      "name": "stopped",
+      "base": {
+        "chatTitle": "Fix the build",
+        "agentName": "Atlas",
+        "avatarFile": "atlas.png",
+        "chatID": "20261120_101010_abcdef",
+        "profile": "atlas"
+      },
+      "show_tools": true,
+      "turn": {
+        "session_id": "20261120_101010_abcdef",
+        "started_at": 1000.0,
+        "profile": "",
+        "outcome": "stopped",
+        "duration": 7.25
+      },
+      "state": {
+        "phase": "stopped",
+        "chatTitle": "Fix the build",
+        "agentName": "Atlas",
+        "step": "Stopped",
+        "symbol": "stop.circle.fill",
+        "chatID": "20261120_101010_abcdef",
+        "profile": "atlas",
+        "avatarFile": "atlas.png",
+        "duration": 7.25
+      }
+    }
+  ]
+}
