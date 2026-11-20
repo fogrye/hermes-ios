@@ -20,7 +20,7 @@ struct NotificationActionBridgeTests {
     }
 
     @Test func aButtonLaunchesTheAppSignsInAndAnswersOnTheGateway() async throws {
-        let h = AppModelTests.Harness(storedAccount: FakeAuth.account)
+        let h = AppModelTests.Harness(storedAccount: FakeAuth.account, sleeper: ManualSleeper())
         h.gateway.update { $0.resumeOpenRequests = [request()] }
         // Nothing has launched the model yet: the response is what does.
         #expect(h.session == nil)
@@ -33,7 +33,7 @@ struct NotificationActionBridgeTests {
     }
 
     @Test func aNotificationOfAnotherServerIsNotAnsweredHere() async throws {
-        let h = AppModelTests.Harness(storedAccount: FakeAuth.account)
+        let h = AppModelTests.Harness(storedAccount: FakeAuth.account, sleeper: ManualSleeper())
         h.gateway.update { $0.resumeOpenRequests = [request()] }
         await NotificationActionBridge.handle(.deny, payload: payload(server: "another-server"), model: h.model)
         #expect(h.gateway.state.withLock { $0.approvalAnswers.isEmpty })
@@ -47,7 +47,7 @@ struct NotificationActionBridgeTests {
     }
 
     @Test func aNotificationWithoutAServerIdIsTakenForTheCurrentOne() async throws {
-        let h = AppModelTests.Harness(storedAccount: FakeAuth.account)
+        let h = AppModelTests.Harness(storedAccount: FakeAuth.account, sleeper: ManualSleeper())
         h.gateway.update { $0.resumeOpenRequests = [request()] }
         await NotificationActionBridge.handle(.deny, payload: payload(server: nil), model: h.model)
         #expect(h.gateway.state.withLock { $0.approvalAnswers.map(\.choice) } == [.deny])
@@ -55,7 +55,7 @@ struct NotificationActionBridgeTests {
     }
 
     @Test func theChatInFrontOfTheSignedInSessionSuppressesItsNotification() async throws {
-        let h = AppModelTests.Harness(storedAccount: FakeAuth.account)
+        let h = AppModelTests.Harness(storedAccount: FakeAuth.account, sleeper: ManualSleeper())
         let router = NotificationRouter()
         NotificationActionBridge.install(model: h.model, router: router)
         #expect(router.presentation(for: payload(server: nil)) == [.banner, .list, .sound, .badge], "nobody is signed in yet")
@@ -64,8 +64,8 @@ struct NotificationActionBridgeTests {
         final class Screen { var id: String? = "stored1" }
         let screen = Screen()
         session.openChats.shown(screen) { [weak screen] in screen?.id }
-        #expect(router.presentation(for: payload(server: session.serverID)) == [])
-        #expect(router.presentation(for: payload(server: nil)) == [])
+        #expect(router.presentation(for: payload(server: session.serverID)).isEmpty)
+        #expect(router.presentation(for: payload(server: nil)).isEmpty)
         #expect(router.presentation(for: payload(server: "another-server")) == [.banner, .list, .sound, .badge])
         var other = payload(server: session.serverID)
         other.session = "stored2"
@@ -76,7 +76,7 @@ struct NotificationActionBridgeTests {
     }
 
     @Test func anAnswerThroughTheRouterReachesTheGateway() async throws {
-        let h = AppModelTests.Harness(storedAccount: FakeAuth.account)
+        let h = AppModelTests.Harness(storedAccount: FakeAuth.account, sleeper: ManualSleeper())
         h.gateway.update { $0.resumeOpenRequests = [request()] }
         let router = NotificationRouter()
         NotificationActionBridge.install(model: h.model, router: router)

@@ -38,7 +38,8 @@ struct NotificationPushClientTests {
         let transport = FakeHTTPTransport { _ in
             .json(#"{"ready":false,"problems":["not configured: relay_secret"],"notifications":true}"#)
         }
-        #expect(try await makeClient(transport: transport).notificationAvailability() == .notReady(problems: ["not configured: relay_secret"]))
+        let client = makeClient(transport: transport)
+        #expect(try await client.notificationAvailability() == .notReady(problems: ["not configured: relay_secret"]))
     }
 
     @Test(arguments: [403, 404, 405])
@@ -100,6 +101,7 @@ struct NotificationPushClientTests {
     @Test func aRefusedRegistrationThrows() async throws {
         let transport = FakeHTTPTransport { _ in .json(400, #"{"detail":"this server sends Live Activity pushes for other.app"}"#) }
         let registration = NotificationRegistration(token: "ab12", environment: .production, bundleID: "x.y.z", server: "s")
-        await #expect(throws: (any Error).self) { try await makeClient(transport: transport).registerNotifications(deviceID: "D1", registration) }
+        let client = makeClient(transport: transport)
+        await #expect(throws: (any Error).self) { try await client.registerNotifications(deviceID: "D1", registration) }
     }
 }

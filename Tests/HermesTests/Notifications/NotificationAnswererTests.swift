@@ -11,7 +11,9 @@ struct NotificationAnswererTests {
     )
 
     private func approval(
-        command: String = "chmod o+w notes.txt", reason: String = "world/other-writable permissions", id: String = "srq-1",
+        command: String = "chmod o+w notes.txt",
+        reason: String = "world/other-writable permissions",
+        id: String = "srq-1",
         choices: [ApprovalChoice] = [.once, .session, .always, .deny]
     ) -> ServerRequest {
         .approval(ApprovalRequest(id: id, sessionID: "rt1", command: command, description: reason, choices: choices, toolName: "terminal"))

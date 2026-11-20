@@ -32,7 +32,9 @@ struct NotificationSettingsGroup: View {
     }
 
     private var availability: NotificationAvailabilityState {
-        NotificationAvailabilityState(availability: registry?.availability ?? .unavailable, permission: registry?.permission ?? .notDetermined)
+        NotificationAvailabilityState(
+            availability: registry?.availability ?? .unavailable, permission: registry?.permission ?? .notDetermined
+        )
     }
 
     private var statusRow: some View {

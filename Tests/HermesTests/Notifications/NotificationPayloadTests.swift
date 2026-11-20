@@ -69,7 +69,8 @@ struct NotificationPayloadTests {
     @Test func theServersDictionaryIsRead() throws {
         let payload = try #require(NotificationPayload(userInfo: userInfo))
         #expect(payload.event == .needsInput && payload.session == "20261120_101010_abcdef" && payload.profile == "atlas")
-        #expect(payload.server == "srv-1" && payload.kind == "approval" && payload.requestID == "call_0" && payload.choices == ["red", "blue"])
+        #expect(payload.server == "srv-1" && payload.kind == "approval")
+        #expect(payload.requestID == "call_0" && payload.choices == ["red", "blue"])
         #expect(payload.url?.absoluteString == "hermes://chat?session=20261120_101010_abcdef&profile=atlas")
         #expect(payload.room == nil, "an empty value is no value")
         #expect(payload.job == "j1" && payload.threadID == "20261120_101010_abcdef")
@@ -144,7 +145,7 @@ struct NotificationRouterTests {
     @Test func theChatInFrontIsNotShownTheOthersAre() {
         let router = NotificationRouter()
         router.isInFront = { $0.session == "s1" }
-        #expect(router.presentation(for: chat) == [])
+        #expect(router.presentation(for: chat).isEmpty)
         var other = chat
         other.session = "s2"
         #expect(router.presentation(for: other) == [.banner, .list, .sound, .badge])
@@ -227,7 +228,8 @@ struct NotificationSettingsStateTests {
         #expect(preferences.notificationEvents == NotificationEventPreferences())
         preferences.notifyFinished = false
         preferences.notifySchedule = false
-        #expect(Preferences(defaults: defaults).notificationEvents == .init(needsInput: true, finished: false, otherClient: true, schedule: false))
+        let stored = Preferences(defaults: defaults).notificationEvents
+        #expect(stored == .init(needsInput: true, finished: false, otherClient: true, schedule: false))
         #expect(NotificationEventPreferences(needsInput: false, finished: false, otherClient: false, schedule: false).isAllOff)
     }
 }

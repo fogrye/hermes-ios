@@ -60,14 +60,15 @@ enum NotificationLink: Equatable {
     case room(id: String)
     case schedule(job: String)
 
-    static func parse(_ url: URL) -> NotificationLink? {
-        guard url.scheme == LiveActivityShared.urlScheme, let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+    static func parse(_ url: URL) -> Self? {
+        guard url.scheme == LiveActivityShared.urlScheme,
+              let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
         func value(_ name: String) -> String? {
             components.queryItems?.first { $0.name == name }?.value.flatMap { $0.isEmpty ? nil : $0 }
         }
         switch url.host {
-        case "room": return value("id").map(NotificationLink.room)
-        case "schedule": return value("job").map(NotificationLink.schedule)
+        case "room": return value("id").map(Self.room)
+        case "schedule": return value("job").map(Self.schedule)
         default: return nil
         }
     }

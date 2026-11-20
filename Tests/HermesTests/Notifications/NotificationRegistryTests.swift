@@ -105,8 +105,11 @@ struct NotificationRegistryTests {
 
     /// Nothing sleeps for real: the 15 s retry returns at once, the 20 s lease renewal waits for its task to be cancelled.
     private func make(
-        permission: NotificationPermission = .allowed, availability: NotificationAvailability = .ready, token: String? = "ab12",
-        hasAsked: Bool = false, noService: Bool = false
+        permission: NotificationPermission = .allowed,
+        availability: NotificationAvailability = .ready,
+        token: String? = "ab12",
+        hasAsked: Bool = false,
+        noService: Bool = false
     ) -> Rig {
         let service = FakeNotificationService()
         service.update { $0.availability = availability }
@@ -132,7 +135,8 @@ struct NotificationRegistryTests {
         #expect(await eventually { !rig.service.registrations.isEmpty })
         let registration = rig.service.registrations.last
         #expect(registration?.token == "ab12" && registration?.environment == .sandbox && registration?.bundleID == "xyz.kuvshynov.hermes")
-        #expect(registration?.server == "srv-1" && registration?.profiles == [] && registration?.prefs == NotificationEventPreferences())
+        #expect(registration?.server == "srv-1" && registration?.profiles.isEmpty == true)
+        #expect(registration?.prefs == NotificationEventPreferences())
         #expect(rig.center.remoteRegistrations >= 1, "iOS is asked for a token once notifications are allowed")
         await rig.registry.stop()
     }
@@ -324,7 +328,7 @@ struct NotificationRegistryTests {
         rig.tracker.shown(screen) { [weak screen] in screen?.id }
         #expect(await eventually { rig.service.presences.last?.open == ["s1"] })
         await rig.registry.announceLeaving()
-        #expect(rig.service.presences.last?.foreground == false && rig.service.presences.last?.open == [])
+        #expect(rig.service.presences.last?.foreground == false && rig.service.presences.last?.open.isEmpty == true)
         await rig.registry.stop()
     }
 

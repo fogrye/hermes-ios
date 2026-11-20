@@ -107,8 +107,12 @@ public struct NotificationRegistration: Hashable, Sendable {
     public var server: String
 
     public init(
-        token: String, environment: PushEnvironment, bundleID: String, profiles: [String] = [],
-        prefs: NotificationEventPreferences = .init(), server: String
+        token: String,
+        environment: PushEnvironment,
+        bundleID: String,
+        profiles: [String] = [],
+        prefs: NotificationEventPreferences = .init(),
+        server: String
     ) {
         self.token = token
         self.environment = environment
