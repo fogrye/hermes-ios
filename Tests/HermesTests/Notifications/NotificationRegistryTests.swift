@@ -1,0 +1,361 @@
+import Foundation
+import HermesCore
+import Synchronization
+import Testing
+@testable import Hermes
+
+@MainActor
+final class FakeNotificationCenter: NotificationCentering {
+    var current: NotificationPermission
+    /// What the system prompt answers; granting moves the permission to allowed.
+    var grants = true
+    private(set) var promptCount = 0
+    private(set) var remoteRegistrations = 0
+    private(set) var removedThreads: [String] = []
+    private(set) var removedAll = 0
+    private(set) var badges: [Int] = []
+    private(set) var local: [(title: String, body: String, thread: String?, url: String?)] = []
+
+    init(permission: NotificationPermission = .allowed) { current = permission }
+
+    func permission() async -> NotificationPermission { current }
+
+    func requestPermission() async -> Bool {
+        promptCount += 1
+        current = grants ? .allowed : .denied
+        return grants
+    }
+
+    func registerForRemoteNotifications() { remoteRegistrations += 1 }
+    func removeDelivered(threadID: String) async { removedThreads.append(threadID) }
+    func removeAllDelivered() { removedAll += 1 }
+    func setBadge(_ count: Int) { badges.append(count) }
+
+    func postLocal(title: String, body: String, userInfo: [String: Any], threadID: String?) {
+        let url = (userInfo["hermes"] as? [String: Any])?["url"] as? String
+        local.append((title, body, threadID, url))
+    }
+}
+
+final class FakeNotificationService: NotificationPushServicing {
+    struct State {
+        var availability: NotificationAvailability = .ready
+        var calls: [String] = []
+        var registrations: [NotificationRegistration] = []
+        var presences: [(foreground: Bool, open: [String])] = []
+        var failRegistrations = 0
+        var probeError = false
+    }
+
+    let state = Mutex(State())
+    var calls: [String] { state.withLock { $0.calls } }
+    var registrations: [NotificationRegistration] { state.withLock { $0.registrations } }
+    var presences: [(foreground: Bool, open: [String])] { state.withLock { $0.presences } }
+    func update(_ body: (inout State) -> Void) { state.withLock { body(&$0) } }
+
+    func notificationAvailability() async throws -> NotificationAvailability {
+        try state.withLock { state in
+            state.calls.append("status")
+            if state.probeError { throw URLError(.notConnectedToInternet) }
+            return state.availability
+        }
+    }
+
+    func registerNotifications(deviceID: String, _ registration: NotificationRegistration) async throws {
+        try state.withLock { state in
+            state.calls.append("register")
+            if state.failRegistrations > 0 {
+                state.failRegistrations -= 1
+                throw URLError(.timedOut)
+            }
+            state.registrations.append(registration)
+        }
+    }
+
+    func unregisterNotifications(deviceID: String) async throws {
+        state.withLock { $0.calls.append("unregister") }
+    }
+
+    func notificationPresence(deviceID: String, foreground: Bool, openSessions: [String]) async throws {
+        state.withLock {
+            $0.calls.append("presence")
+            $0.presences.append((foreground, openSessions))
+        }
+    }
+}
+
+@Suite("Notification registry")
+@MainActor
+struct NotificationRegistryTests {
+    private final class Screen {
+        var id: String?
+        init(_ id: String?) { self.id = id }
+    }
+
+    private struct Rig {
+        var registry: NotificationRegistry
+        var service: FakeNotificationService
+        var center: FakeNotificationCenter
+        var tracker: OpenChatTracker
+        var preferences: Preferences
+        var asked: Box
+    }
+
+    private final class Box { var asked = false }
+
+    /// Nothing sleeps for real: the 15 s retry returns at once, the 20 s lease renewal waits for its task to be cancelled.
+    private func make(
+        permission: NotificationPermission = .allowed, availability: NotificationAvailability = .ready, token: String? = "ab12",
+        hasAsked: Bool = false, noService: Bool = false
+    ) -> Rig {
+        let service = FakeNotificationService()
+        service.update { $0.availability = availability }
+        let center = FakeNotificationCenter(permission: permission)
+        let tracker = OpenChatTracker()
+        let preferences = Preferences(defaults: TestDefaults.make())
+        let box = Box()
+        let registry = NotificationRegistry(
+            service: noService ? nil : service, center: center, tracker: tracker, deviceID: "D1", environment: .sandbox,
+            bundleID: "xyz.kuvshynov.hermes", serverID: "srv-1", preferences: { [preferences] in preferences.notificationEvents },
+            hasAsked: hasAsked, markAsked: { box.asked = true },
+            sleep: { duration in
+                if duration == NotificationRegistry.retryDelay { return }
+                try await Task.sleep(for: .seconds(3600))
+            }
+        )
+        if let token { registry.start(token: token) } else { registry.start(token: nil) }
+        return Rig(registry: registry, service: service, center: center, tracker: tracker, preferences: preferences, asked: box)
+    }
+
+    @Test func registersTheDeviceWithItsTokenAndSwitches() async {
+        let rig = make()
+        #expect(await eventually { !rig.service.registrations.isEmpty })
+        let registration = rig.service.registrations.last
+        #expect(registration?.token == "ab12" && registration?.environment == .sandbox && registration?.bundleID == "xyz.kuvshynov.hermes")
+        #expect(registration?.server == "srv-1" && registration?.profiles == [] && registration?.prefs == NotificationEventPreferences())
+        #expect(rig.center.remoteRegistrations >= 1, "iOS is asked for a token once notifications are allowed")
+        await rig.registry.stop()
+    }
+
+    @Test func aServerWithoutThePluginIsNeverSentAnything() async {
+        let rig = make(availability: .unavailable)
+        await rig.registry.refresh(force: true)
+        #expect(rig.registry.availability == .unavailable)
+        #expect(!rig.service.calls.contains("register") && !rig.service.calls.contains("unregister"))
+        await rig.registry.stop()
+        #expect(!rig.service.calls.contains("unregister"), "nothing was registered, so nothing is removed")
+    }
+
+    @Test func aDashboardThatCannotCarryThePluginNeverTalksToTheNetwork() async {
+        let rig = make(noService: true)
+        await rig.registry.refresh(force: true)
+        #expect(rig.registry.availability == .unavailable && rig.service.calls.isEmpty)
+        await rig.registry.stop()
+    }
+
+    @Test func aPluginThatIsNotSetUpIsNotRegisteredWith() async {
+        let rig = make(availability: .notReady(problems: ["not configured: key_id"]))
+        await rig.registry.refresh(force: true)
+        #expect(rig.registry.availability == .notReady(problems: ["not configured: key_id"]) && !rig.service.calls.contains("register"))
+        await rig.registry.stop()
+    }
+
+    @Test func withoutPermissionTheServerIsToldThereIsNothing() async {
+        let rig = make(permission: .denied)
+        #expect(await eventually { rig.service.calls.contains("unregister") })
+        #expect(!rig.service.calls.contains("register"))
+        #expect(rig.center.remoteRegistrations == 0, "no token is asked for without permission")
+        await rig.registry.stop()
+    }
+
+    @Test func nothingIsRegisteredBeforeTheSystemGaveATokenAndItIsAsSoonAsItDoes() async {
+        let rig = make(token: nil)
+        await rig.registry.refresh(force: true)
+        #expect(!rig.service.calls.contains("register"))
+        rig.registry.tokenReceived("cd34")
+        #expect(await eventually { rig.service.registrations.last?.token == "cd34" })
+        rig.registry.tokenReceived("ef56")
+        #expect(await eventually { rig.service.registrations.last?.token == "ef56" }, "a rotated token replaces the old one")
+        await rig.registry.stop()
+    }
+
+    @Test func aSwitchChangeIsSentOnceAndAnUnchangedStateIsNotSentAgain() async {
+        let rig = make()
+        #expect(await eventually { rig.service.registrations.count == 1 })
+        rig.registry.preferencesChanged()
+        await rig.registry.refresh(force: true)
+        #expect(rig.service.registrations.count == 1)
+        rig.preferences.notifyOtherClient = false
+        rig.registry.preferencesChanged()
+        #expect(await eventually { rig.service.registrations.count == 2 })
+        #expect(rig.service.registrations.last?.prefs == .init(needsInput: true, finished: true, otherClient: false, schedule: true))
+        await rig.registry.stop()
+    }
+
+    @Test func switchingEverythingOffRemovesTheRegistration() async {
+        let rig = make()
+        #expect(await eventually { rig.service.registrations.count == 1 })
+        rig.preferences.notifyNeedsInput = false
+        rig.preferences.notifyFinished = false
+        rig.preferences.notifyOtherClient = false
+        rig.preferences.notifySchedule = false
+        rig.registry.preferencesChanged()
+        #expect(await eventually { rig.service.calls.last == "unregister" })
+        rig.preferences.notifySchedule = true
+        rig.registry.preferencesChanged()
+        #expect(await eventually { rig.service.registrations.count == 2 })
+        await rig.registry.stop()
+    }
+
+    @Test func revokingThePermissionRemovesTheRegistration() async {
+        let rig = make()
+        #expect(await eventually { rig.service.registrations.count == 1 })
+        rig.center.current = .denied
+        await rig.registry.refresh()
+        #expect(await eventually { rig.service.calls.contains("unregister") })
+        #expect(rig.registry.permission == .denied)
+        await rig.registry.stop()
+    }
+
+    @Test func aFailedRegistrationIsTriedAgain() async {
+        let rig = make()
+        rig.service.update { $0.failRegistrations = 1 }
+        rig.registry.preferencesChanged()
+        rig.preferences.notifySchedule = false
+        rig.registry.preferencesChanged()
+        #expect(await eventually { !rig.service.registrations.isEmpty })
+        await rig.registry.stop()
+    }
+
+    @Test func signingOutRemovesTheRegistrationTheShownNotificationsAndTheBadge() async {
+        let rig = make()
+        #expect(await eventually { rig.service.registrations.count == 1 })
+        await rig.registry.stop()
+        #expect(rig.service.calls.last == "unregister")
+        #expect(rig.center.removedAll == 1 && rig.center.badges.last == 0)
+        rig.registry.tokenReceived("zz99")
+        rig.registry.preferencesChanged()
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(rig.service.registrations.count == 1, "a stopped registry sends nothing more")
+    }
+
+    // MARK: Asking for permission
+
+    @Test func permissionIsNotAskedAtLaunch() async {
+        let rig = make(permission: .notDetermined)
+        await rig.registry.refresh(force: true)
+        #expect(rig.center.promptCount == 0 && rig.registry.permission == .notDetermined)
+        await rig.registry.stop()
+    }
+
+    @Test func theFirstRunningTurnOnACapableServerAsksOnce() async {
+        let rig = make(permission: .notDetermined)
+        await rig.registry.turnStarted()
+        #expect(rig.center.promptCount == 1 && rig.asked.asked && rig.registry.permission == .allowed)
+        #expect(await eventually { rig.service.registrations.count == 1 }, "allowed: registered right away")
+        await rig.registry.turnStarted()
+        #expect(rig.center.promptCount == 1)
+        await rig.registry.stop()
+    }
+
+    @Test func aTurnOnAServerThatCannotSendNotificationsAsksNothing() async {
+        let rig = make(permission: .notDetermined, availability: .unavailable)
+        await rig.registry.turnStarted()
+        #expect(rig.center.promptCount == 0 && !rig.asked.asked)
+        await rig.registry.stop()
+    }
+
+    @Test func aUserWhoWasAskedBeforeIsNotAskedAgainByATurn() async {
+        let rig = make(permission: .notDetermined, hasAsked: true)
+        await rig.registry.turnStarted()
+        #expect(rig.center.promptCount == 0)
+        await rig.registry.stop()
+    }
+
+    @Test func aRefusalIsRememberedAndTheServerHearsNothing() async {
+        let rig = make(permission: .notDetermined)
+        rig.center.grants = false
+        await rig.registry.turnStarted()
+        #expect(rig.registry.permission == .denied && !rig.service.calls.contains("register"))
+        await rig.registry.turnStarted()
+        #expect(rig.center.promptCount == 1)
+        await rig.registry.stop()
+    }
+
+    @Test func theSettingsRowAsksOnDemand() async {
+        let rig = make(permission: .notDetermined, hasAsked: true)
+        await rig.registry.requestPermission()
+        #expect(rig.center.promptCount == 1 && rig.registry.permission == .allowed)
+        await rig.registry.requestPermission()
+        #expect(rig.center.promptCount == 1, "the system prompt is shown once")
+        await rig.registry.stop()
+    }
+
+    @Test func theGatewaysFirstTurnStartsThePrompt() async {
+        let rig = make(permission: .notDetermined)
+        let (events, continuation) = AsyncStream.makeStream(of: GatewayEvent.self)
+        rig.registry.start(token: "ab12", turns: events)
+        continuation.yield(GatewayEvent(sessionID: "rt", kind: .sessionsChanged))
+        continuation.yield(GatewayEvent(sessionID: "rt", kind: .messageStart(turnID: "t1")))
+        #expect(await eventually { rig.center.promptCount == 1 })
+        continuation.finish()
+        await rig.registry.stop()
+    }
+
+    // MARK: The foreground lease
+
+    @Test func theLeaseNamesTheChatsInFrontAndFollowsThem() async {
+        let rig = make()
+        #expect(await eventually { rig.service.presences.first?.foreground == true })
+        let screen = Screen("s1")
+        rig.tracker.shown(screen) { [weak screen] in screen?.id }
+        #expect(await eventually { rig.service.presences.last?.open == ["s1"] })
+        let other = Screen("s2")
+        rig.tracker.shown(other) { [weak other] in other?.id }
+        #expect(await eventually { rig.service.presences.last?.open == ["s1", "s2"] })
+        rig.tracker.hidden(screen)
+        #expect(await eventually { rig.service.presences.last?.open == ["s2"] })
+        await rig.registry.stop()
+    }
+
+    @Test func leavingTheAppAnnouncesItAndEmptiesTheLease() async {
+        let rig = make()
+        let screen = Screen("s1")
+        rig.tracker.shown(screen) { [weak screen] in screen?.id }
+        #expect(await eventually { rig.service.presences.last?.open == ["s1"] })
+        await rig.registry.announceLeaving()
+        #expect(rig.service.presences.last?.foreground == false && rig.service.presences.last?.open == [])
+        await rig.registry.stop()
+    }
+
+    @Test func noLeaseIsKeptWithoutARegistration() async {
+        let rig = make(permission: .denied)
+        let screen = Screen("s1")
+        rig.tracker.shown(screen) { [weak screen] in screen?.id }
+        rig.registry.setForeground(true)
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(rig.service.presences.isEmpty)
+        await rig.registry.stop()
+    }
+
+    @Test func openingAChatClearsItsShownNotifications() async {
+        let rig = make()
+        let screen = Screen("s1")
+        rig.tracker.shown(screen) { [weak screen] in screen?.id }
+        #expect(await eventually { rig.center.removedThreads == ["s1"] })
+        await rig.registry.stop()
+    }
+
+    // MARK: Local notices
+
+    @Test func anAnswerThatNeedsTheAppIsPostedAsALocalNoticeThatOpensTheChat() async {
+        let rig = make()
+        let payload = NotificationPayload(
+            event: .needsInput, session: "s1", profile: "atlas", server: "srv-1", url: URL(string: "hermes://chat?session=s1&profile=atlas")
+        )
+        rig.registry.postNeedsApp(for: payload, text: "This command has to be allowed in the app.")
+        #expect(rig.center.local.first?.title == "Open Hermes to answer" && rig.center.local.first?.thread == "s1")
+        #expect(rig.center.local.first?.url == "hermes://chat?session=s1&profile=atlas")
+        await rig.registry.stop()
+    }
+}

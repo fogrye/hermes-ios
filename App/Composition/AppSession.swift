@@ -23,6 +23,14 @@ final class AppSession {
     let liveActivity: LiveActivityCoordinator
     /// Names and attributes chats for activities and links (which agent owns a stored session).
     let identities: LiveActivityIdentityResolver
+    /// What names this server in a notification (`ServerCache.digest`): a tap on another server's notification is not opened here.
+    let serverID: String
+    /// Which chats and group chats are in front of the user (no notification is wanted for them).
+    let openChats = OpenChatTracker()
+    /// This device's notifications with the server's plugin: token, switches, permission, the foreground lease.
+    let notifications: NotificationRegistry
+    /// Answers an approval or a question given from a notification's button.
+    let notificationAnswers: NotificationAnswerer
     let bots: BotsViewModel
     /// Group chats (rooms) of the gateway, when it can host them; `nil` for a gateway that is not a `RoomServicing`.
     let roomsEnvironment: RoomsEnvironment?
@@ -172,6 +180,28 @@ final class AppSession {
             identity: { identities.identity(storedID: $0, title: $1) }
         )
         liveActivity.prepareIdentity = { await identities.prepare(storedID: $0) }
+        // Regular notifications (the server's plugin sends them): this device's token and switches, and who answers a button.
+        let serverDigest = ServerCache.digest(server: server)
+        serverID = serverDigest
+        let notificationCache = PerServerDefaults<String>(prefix: "notifications.state.", server: server, defaults: defaults)
+        let cachedNotifications = (notificationCache.load() ?? "").split(separator: "|").map(String.init)
+        let notifications = NotificationRegistry(
+            service: dashboard as? any NotificationPushServicing, center: SystemNotificationCenter.shared, tracker: openChats,
+            deviceID: LiveActivityPushEnvironment.deviceID(defaults: defaults), environment: LiveActivityPushEnvironment.current,
+            bundleID: Bundle.main.bundleIdentifier ?? "xyz.kuvshynov.hermes", serverID: serverDigest,
+            preferences: { [preferences] in preferences.notificationEvents },
+            cachedAvailability: NotificationAvailability(cacheValue: cachedNotifications.first),
+            cachedPermission: cachedNotifications.last.flatMap(NotificationPermission.init(rawValue:)) ?? .notDetermined,
+            hasAsked: defaults.bool(forKey: "notifications.asked"), markAsked: { defaults.set(true, forKey: "notifications.asked") },
+            sleep: sleep, remember: { notificationCache.save("\($0.cacheValue)|\($1.rawValue)") }
+        )
+        self.notifications = notifications
+        let answers = NotificationAnswerer(gateway: gateway, sleep: sleep)
+        answers.profileOf = { stored in
+            await identities.prepare(storedID: stored)
+            return identities.identity(storedID: stored, title: nil).profile
+        }
+        notificationAnswers = answers
         let botsModel = bots
         let roomGateway = roomService ?? (gateway as? any RoomServicing)
         let environment = roomGateway.map { RoomsEnvironment(service: $0, bots: botsModel, sleep: sleep, positions: positions) }
@@ -188,7 +218,7 @@ final class AppSession {
         scoped += [prefetcher, chatList, self.projects, awaitingInput, runningTools, bots, self.cron]
         if let rooms { scoped.append(rooms) }
         if let files { scoped.append(files) }
-        scoped += [agentScreens, sessionTasks, liveActivity]
+        scoped += [agentScreens, sessionTasks, notifications, liveActivity]
         self.scoped = scoped
     }
 
@@ -248,6 +278,11 @@ final class AppSession {
             self?.awaitingInput.answered(requestID: requestID, storedID: storedID)
         }
         liveActivity.start()
+        notificationAnswers.onAnswered = { [weak self] requestID, storedID in
+            self?.awaitingInput.answered(requestID: requestID, storedID: storedID)
+        }
+        notifications.start(token: NotificationTokenHub.shared.token, turns: gateway.events())
+        NotificationTokenHub.shared.onToken = { [weak self] in self?.notifications.tokenReceived($0) }
         awaitingInput.start()
         runningTools.start()
         bots.start()
@@ -287,6 +322,9 @@ final class AppSession {
         }
         awaitingInput.setForeground(isActive)
         liveActivity.scenePhaseChanged(isActive: isActive)
+        notifications.setForeground(isActive)
+        notifications.setBadge(awaitingInput.count)
+        if isActive { Task { await notifications.refresh() } }
         guard isActive, startTask != nil else { return }
         reconnectAndRefresh()
     }
@@ -413,6 +451,7 @@ final class AppSession {
         await cron.undoWindow.flush()
         connectionTask?.cancel()
         connectionTask = nil
+        NotificationTokenHub.shared.onToken = nil
         for object in scoped { await object.stop() }
         // Whatever still slipped through (a task that was started but only runs now, a screen's own request) finds the
         // client closed: no request reaches the old server from here on.

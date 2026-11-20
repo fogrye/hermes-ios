@@ -142,7 +142,8 @@ def test_a_question_with_choices_offers_them_as_buttons(rig):
     rig.pump()
     (sent,) = rig.client.alerts
     assert sent.aps["category"] == "hermes.clarify.choices.3"
-    assert sent.app["choices"] == ["red", "blue", "green"] and sent.aps["alert"]["body"] == "Which colour?"
+    assert sent.app["choices"] == ["red", "blue", "green"]
+    assert sent.aps["alert"]["body"] == "Which colour?  1 red · 2 blue · 3 green"  # the buttons are numbered
 
 
 @pytest.mark.parametrize(("args", "category"), [
@@ -580,3 +581,13 @@ def test_the_payload_always_fits_apns(rig):
 def test_a_relative_thread_collapse_id_is_stable_per_chat():
     assert notify.collapse_id("chat", SESSION) == notify.collapse_id("chat", SESSION)
     assert notify.collapse_id("chat", SESSION) != notify.collapse_id("need", SESSION)
+
+
+def test_every_category_the_server_names_is_one_the_app_registers():
+    """`tests/fixtures/notification-categories.json` is the list the app's NotificationCategoryTests compares its registered categories to."""
+    fixture = json.loads((Path(__file__).parent / "fixtures" / "notification-categories.json").read_text())["categories"]
+    named = {
+        notify.APPROVAL, notify.CLARIFY_TEXT, notify.INPUT, notify.FINISHED, notify.MESSAGE, notify.ROOM, notify.SCHEDULE,
+        *(notify.clarify_choices_category(n) for n in range(2, notify.MAX_CHOICES + 1)),
+    }
+    assert named == set(fixture)

@@ -45,6 +45,8 @@ enum LiveComposition {
         }
         // The Lock Screen's Allow Once / Deny buttons run in this process and answer through the session.
         LiveActivityIntentBridge.install(model: model)
+        // A notification's buttons (Allow Once, Deny, a choice, a typed answer) run in this process too.
+        NotificationActionBridge.install(model: model)
         return model
     }
 }

@@ -75,6 +75,9 @@ targets:
         # APNs: Live Activity push tokens (the server plugin updates an activity while the app is suspended). Xcode swaps the
         # value for the provisioning profile's when it signs; the plugin is told which host a token belongs to from the profile.
         aps-environment: $(APS_ENVIRONMENT)
+        # Regular notifications: an approval or a question is delivered as time-sensitive (it breaks through a Focus and waits
+        # for the user), so a command that needs an answer is not buried under the rest.
+        com.apple.developer.usernotifications.time-sensitive: true
     info:
       path: App/Supporting/Info.plist
       properties:
@@ -220,6 +223,8 @@ targets:
         type: group
       # Shared with the Live Activity server plugin's own tests: the content-state JSON both sides must agree on.
       - path: server-plugin/hermes-live-activity/tests/fixtures/content-state.json
+        buildPhase: resources
+      - path: server-plugin/hermes-live-activity/tests/fixtures/notification-categories.json
         buildPhase: resources
     settings:
       base:

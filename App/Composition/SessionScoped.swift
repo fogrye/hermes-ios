@@ -17,6 +17,7 @@ extension BotsViewModel: SessionScoped {}
 extension CronViewModel: SessionScoped {}
 extension RoomsViewModel: SessionScoped {}
 extension LiveActivityCoordinator: SessionScoped {}
+extension NotificationRegistry: SessionScoped {}
 extension ShareContextPublisher: SessionScoped {}
 extension FilesStore: SessionScoped {}
 

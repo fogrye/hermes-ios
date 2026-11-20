@@ -1,4 +1,5 @@
 import Foundation
+import HermesCore
 import Observation
 
 /// Which engine turns voice notes into text.
@@ -45,6 +46,10 @@ final class Preferences {
         static let liveActivitiesEnabled = "preferences.liveActivitiesEnabled"
         static let busySend = "preferences.busySend"
         static let workingIndicator = "preferences.workingIndicator"
+        static let notifyNeedsInput = "preferences.notify.needsInput"
+        static let notifyFinished = "preferences.notify.finished"
+        static let notifyOtherClient = "preferences.notify.otherClient"
+        static let notifySchedule = "preferences.notify.schedule"
     }
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -71,6 +76,33 @@ final class Preferences {
         didSet { defaults.set(dictationEngine.rawValue, forKey: Key.dictationEngine) }
     }
 
+    /// Notifications (the server's plugin sends them): an approval or a question waits for an answer.
+    var notifyNeedsInput: Bool {
+        didSet { defaults.set(notifyNeedsInput, forKey: Key.notifyNeedsInput) }
+    }
+
+    /// A reply finished while the user was away from that chat.
+    var notifyFinished: Bool {
+        didSet { defaults.set(notifyFinished, forKey: Key.notifyFinished) }
+    }
+
+    /// A message from another device, or from a bot in a group chat.
+    var notifyOtherClient: Bool {
+        didSet { defaults.set(notifyOtherClient, forKey: Key.notifyOtherClient) }
+    }
+
+    /// A scheduled job finished or failed.
+    var notifySchedule: Bool {
+        didSet { defaults.set(notifySchedule, forKey: Key.notifySchedule) }
+    }
+
+    /// The four switches as the server's registration carries them.
+    var notificationEvents: NotificationEventPreferences {
+        NotificationEventPreferences(
+            needsInput: notifyNeedsInput, finished: notifyFinished, otherClient: notifyOtherClient, schedule: notifySchedule
+        )
+    }
+
     /// What the Send button does while Hermes is working.
     var busySend: BusySendBehavior {
         didSet { defaults.set(busySend.rawValue, forKey: Key.busySend) }
@@ -89,6 +121,10 @@ final class Preferences {
         liveActivitiesEnabled = defaults.object(forKey: Key.liveActivitiesEnabled) as? Bool ?? true
         busySend = defaults.string(forKey: Key.busySend).flatMap(BusySendBehavior.init(rawValue:)) ?? .deliverNow
         workingIndicator = defaults.string(forKey: Key.workingIndicator).flatMap(WorkingIndicatorStyle.init(rawValue:)) ?? .kaomoji
+        notifyNeedsInput = defaults.object(forKey: Key.notifyNeedsInput) as? Bool ?? true
+        notifyFinished = defaults.object(forKey: Key.notifyFinished) as? Bool ?? true
+        notifyOtherClient = defaults.object(forKey: Key.notifyOtherClient) as? Bool ?? true
+        notifySchedule = defaults.object(forKey: Key.notifySchedule) as? Bool ?? true
         returnKey = defaults.string(forKey: ReturnKeyMode.storageKey).flatMap(ReturnKeyMode.init(rawValue:)) ?? .default
     }
 }

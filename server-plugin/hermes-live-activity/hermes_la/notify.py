@@ -269,6 +269,7 @@ class Notifier:
         choices: list[str] | None, questions: int, agent: str = "",
     ) -> Notice:
         """An approval, a question or a password prompt waits for the user."""
+        offered: list[str] = []
         if kind == "approval":
             category, subtitle = APPROVAL, "Needs your approval"
             body = first_line(reason or "") or first_line(text) or "Approve a command"
@@ -277,6 +278,9 @@ class Notifier:
             body = first_line(text) or "Hermes has a question"
             if questions == 1 and choices and 2 <= len(choices) <= MAX_CHOICES:
                 category = clarify_choices_category(len(choices))
+                offered = [cut(c, 60) for c in choices]
+                # The buttons are numbered (a category's actions are fixed in the app): the text says what each number is.
+                body = f"{body}  " + " · ".join(f"{i + 1} {c}" for i, c in enumerate(offered))
             elif questions == 1:
                 category = CLARIFY_TEXT
             else:
@@ -284,8 +288,8 @@ class Notifier:
         else:
             category, subtitle, body = INPUT, "Needs your input", "Hermes needs a password to continue."
         extra: dict[str, Any] = {"kind": kind, "request": request_id}
-        if choices and kind == "clarify":
-            extra["choices"] = [cut(c, 60) for c in choices[:MAX_CHOICES]]
+        if offered:
+            extra["choices"] = offered
         notice = Notice(
             "needs_input", f"need:{session_id}:{request_id}", cut(title or agent or "Hermes", 80), cut(body, 200), category,
             session_id, collapse_id("need", session_id), profile, subtitle, session_id, chat_url(session_id, profile), extra,

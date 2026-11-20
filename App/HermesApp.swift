@@ -2,6 +2,8 @@ import SwiftUI
 
 @main
 struct HermesApp: App {
+    /// The system hands the app its notification token and delivers notification responses through the delegate.
+    @UIApplicationDelegateAdaptor(HermesAppDelegate.self) private var appDelegate
     /// `nil` while the process only hosts unit tests: nothing is composed, so tests never touch the Keychain or network.
     @State private var model: AppModel? = LaunchOptions.current.isHostingUnitTests ? nil : LiveComposition.makeAppModel()
 

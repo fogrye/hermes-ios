@@ -37,6 +37,8 @@ struct SettingsView: View {
                     chatGroup
                 }
 
+                NotificationSettingsGroup(preferences: preferences)
+
                 GraphiteGroup(title: "Hardware Keyboard", footer: preferences.returnKey.detail) {
                     menuRow("Return Key", value: preferences.returnKey.title, id: "settings.returnKey") {
                         Picker("Return Key", selection: $preferences.returnKey) {

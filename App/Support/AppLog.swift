@@ -11,4 +11,6 @@ nonisolated enum AppLog {
     static let liveActivity = Logger(subsystem: subsystem, category: "liveActivity")
     /// Sharing into Hermes from other apps (the snapshot for the share sheet, taking over a share).
     static let share = Logger(subsystem: subsystem, category: "share")
+    /// Regular notifications (registration with the server's plugin, permission, answers given from a notification).
+    static let notifications = Logger(subsystem: subsystem, category: "notifications")
 }

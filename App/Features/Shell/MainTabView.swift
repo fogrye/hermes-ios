@@ -10,6 +10,8 @@ enum AppTab: Hashable {
 struct MainTabView: View {
     let session: AppSession
     @Environment(\.scenePhase) private var scenePhase
+    /// A tap on a notification waits here until this shell exists (a cold start opens the app first).
+    private let notificationRouter = NotificationRouter.shared
     @State private var selection: AppTab = .chats
     @State private var chatsPath = NavigationPath()
     @State private var botsPath = NavigationPath()
@@ -74,6 +76,7 @@ struct MainTabView: View {
                                 Task { await session.rooms?.refresh() }
                             }
                             .id(route.roomID)
+                            .reportsOpenChat(to: session.openChats) { route.roomID }
                         }
                     }
                 }
@@ -120,8 +123,13 @@ struct MainTabView: View {
             if phase == .active { openShare(id: nil) }
         }
         .onOpenURL { openLink($0) }
+        // A tap on a notification (the router holds it until a shell exists).
+        .onChange(of: notificationRouter.pending) { _, _ in openNotificationLink() }
         // A share that waited while the app was signed out or closed.
-        .task { openShare(id: nil) }
+        .task {
+            openShare(id: nil)
+            openNotificationLink()
+        }
         .focusedSceneValue(\.shellKeys, shellKeys)
         .sheet(isPresented: $showsAgentPicker) {
             NewChatAgentSheet(agents: NewChatAgentSheet.ordered(session.bots.bots)) { bot in
@@ -142,6 +150,7 @@ struct MainTabView: View {
         .environment(\.openFiles, OpenFilesAction { launch in filesLaunch = launch })
         .environment(\.filesStore, session.files)
         .environment(\.liveActivityPush, session.liveActivity.serverPush)
+        .environment(\.notificationRegistry, session.notifications)
         .environment(\.proxySession, ProxySessionState(
             lapsed: session.proxyLapsed, isSigningIn: session.isSigningInToProxy,
             isBehindProxy: session.account.isBehindSignInProxy, isReconnecting: session.isReconnecting,
@@ -243,6 +252,10 @@ struct MainTabView: View {
             openShare(id: share)
             return
         }
+        if let notification = NotificationLink.parse(url) {
+            openNotification(notification)
+            return
+        }
         guard let link = LiveActivityShared.parseChatURL(url) else { return }
         selection = .chats
         chatsPath = NavigationPath()
@@ -253,6 +266,33 @@ struct MainTabView: View {
             // Another link or a tap may have moved the stack while the lists loaded.
             chatsPath = NavigationPath()
             chatsPath.append(target)
+        }
+    }
+
+    /// A tap on a notification: its link opens when it is this server's.
+    private func openNotificationLink() {
+        guard let link = notificationRouter.take() else { return }
+        guard link.server == nil || link.server == session.serverID else { return }
+        openLink(link.url)
+    }
+
+    /// A group chat's notification opens the room on the Bots tab; a job's opens its page on the Schedules tab.
+    private func openNotification(_ link: NotificationLink) {
+        switch link {
+        case let .room(id):
+            selection = .bots
+            botsPath = NavigationPath()
+            Task {
+                await session.rooms?.loadIfNeeded()
+                guard let room = session.rooms?.rooms.first(where: { $0.id == id })?.room else { return }
+                session.openAtEnd(room: room)
+                botsPath = NavigationPath()
+                botsPath.append(RoomRoute(room: room))
+            }
+        case let .schedule(job):
+            selection = .scheduled
+            scheduledPath = NavigationPath()
+            scheduledPath.append(CronRoute(jobID: job))
         }
     }
 
@@ -312,6 +352,8 @@ struct ChatScreen: View {
         // Reported once per screen: the first evaluation is the push, so the stack is as deep as this screen sits.
         stack?.register(holder) { [weak model] in model?.storedSessionID }
         return ChatView(model: model)
+            .reportsOpenChat(to: session.openChats) { [weak model] in model?.storedSessionID }
+            .onChange(of: model.storedSessionID) { _, _ in session.openChats.changed() }
     }
 }
 

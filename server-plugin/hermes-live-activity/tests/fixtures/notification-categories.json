@@ -1,0 +1,20 @@
+{
+  "comment": "Shared with the app's NotificationCategoryTests: every category the server puts in a push's `aps.category` and the identifiers of the actions the app registers for it. `text` marks a text-input action; `auth` an action that needs the device unlocked.",
+  "categories": {
+    "hermes.approval": [
+      {"id": "allow_once", "auth": true},
+      {"id": "deny"}
+    ],
+    "hermes.clarify.text": [
+      {"id": "reply", "text": true}
+    ],
+    "hermes.clarify.choices.2": [{"id": "choice.0"}, {"id": "choice.1"}],
+    "hermes.clarify.choices.3": [{"id": "choice.0"}, {"id": "choice.1"}, {"id": "choice.2"}],
+    "hermes.clarify.choices.4": [{"id": "choice.0"}, {"id": "choice.1"}, {"id": "choice.2"}, {"id": "choice.3"}],
+    "hermes.input": [],
+    "hermes.finished": [],
+    "hermes.message": [],
+    "hermes.room": [],
+    "hermes.schedule": []
+  }
+}
