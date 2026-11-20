@@ -121,6 +121,7 @@ struct MainTabView: View {
         .onChange(of: scenePhase) { _, phase in
             session.scenePhaseChanged(isActive: phase == .active)
             if phase == .active { openShare(id: nil) }
+            if phase == .background { session.sceneEnteredBackground() }
         }
         .onOpenURL { openLink($0) }
         // A tap on a notification (the router holds it until a shell exists).

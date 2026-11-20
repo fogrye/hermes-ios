@@ -317,6 +317,15 @@ final class NotificationRegistry {
         await center.removeDelivered(threadID: threadID)
     }
 
+    /// The app goes to the background: an approval or question that arrived for the chat in front (and was not shown) and
+    /// is still waiting is posted again, so leaving a moment after it was sent loses nothing.
+    func repostWaiting(_ held: [NotificationRouter.Held], isWaiting: (String) -> Bool) {
+        for item in held where isWaiting(item.session) {
+            AppLog.notifications.notice("a request that arrived while its chat was in front still waits: posted again")
+            center.repost(item.content, identifier: item.identifier)
+        }
+    }
+
     private func sendPresence(foreground value: Bool) async {
         guard let service, availability.isReady else { return }
         do {

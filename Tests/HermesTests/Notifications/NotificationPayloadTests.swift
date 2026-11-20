@@ -156,6 +156,42 @@ struct NotificationRouterTests {
         let router = NotificationRouter()
         #expect(router.presentation(for: chat) == [.banner, .list, .sound, .badge])
     }
+
+    private func request(_ identifier: String, event: String, session: String = "s1") -> UNNotificationRequest {
+        let content = UNMutableNotificationContent()
+        content.userInfo = ["hermes": ["event": event, "session": session]]
+        return UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
+    }
+
+    /// The push arrived while the chat was in front and the user left a moment later: it must not be lost.
+    @Test func anApprovalSwallowedForTheChatInFrontIsHeldForTheMomentTheAppLeaves() {
+        let router = NotificationRouter()
+        router.isInFront = { $0.session == "s1" }
+        let now = Date(timeIntervalSince1970: 1000)
+        #expect(router.present(request("a", event: "needs_input"), now: now).isEmpty)
+        #expect(router.present(request("b", event: "finished"), now: now).isEmpty, "swallowed too, and not held: the reply is on screen")
+        #expect(router.present(request("c", event: "needs_input", session: "s2"), now: now) == [.banner, .list, .sound, .badge])
+        #expect(router.takeHeld(now: now.addingTimeInterval(5)).map(\.identifier) == ["a"])
+        #expect(router.takeHeld(now: now.addingTimeInterval(5)).isEmpty, "held requests are taken once")
+    }
+
+    @Test func aRequestPostedAgainIsShownEvenForTheChatInFront() {
+        let router = NotificationRouter()
+        router.isInFront = { _ in true }
+        let content = UNMutableNotificationContent()
+        content.userInfo = ["hermes": ["event": "needs_input", "session": "s1"], NotificationPayload.repostedKey: true]
+        let again = UNNotificationRequest(identifier: "a", content: content, trigger: nil)
+        #expect(router.present(again) == [.banner, .list, .sound, .badge], "the app is leaving: it may still count as open for a moment")
+        #expect(router.takeHeld().isEmpty, "and it is not held a second time")
+    }
+
+    @Test func aHeldRequestExpires() {
+        let router = NotificationRouter()
+        router.isInFront = { _ in true }
+        let now = Date(timeIntervalSince1970: 1000)
+        _ = router.present(request("a", event: "needs_input"), now: now)
+        #expect(router.takeHeld(now: now.addingTimeInterval(NotificationRouter.holdLimit + 1)).isEmpty)
+    }
 }
 
 @Suite("Open chat tracker")

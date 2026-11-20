@@ -2,6 +2,7 @@ import Foundation
 import HermesCore
 import Synchronization
 import Testing
+import UserNotifications
 @testable import Hermes
 
 @MainActor
@@ -15,6 +16,7 @@ final class FakeNotificationCenter: NotificationCentering {
     private(set) var removedAll = 0
     private(set) var badges: [Int] = []
     private(set) var local: [(title: String, body: String, thread: String?, url: String?)] = []
+    private(set) var reposted: [String] = []
 
     init(permission: NotificationPermission = .allowed) { current = permission }
 
@@ -34,6 +36,10 @@ final class FakeNotificationCenter: NotificationCentering {
     func postLocal(title: String, body: String, userInfo: [String: Any], threadID: String?) {
         let url = (userInfo["hermes"] as? [String: Any])?["url"] as? String
         local.append((title, body, threadID, url))
+    }
+
+    func repost(_ content: UNNotificationContent, identifier: String) {
+        reposted.append(identifier)
     }
 }
 
@@ -140,6 +146,18 @@ struct NotificationRegistryTests {
         #expect(registration?.prefs == NotificationEventPreferences())
         #expect(rig.center.remoteRegistrations >= 1, "iOS is asked for a token once notifications are allowed")
         await rig.registry.stop()
+    }
+
+    @Test func leavingPostsAgainWhatSwallowedRequestsStillWait() {
+        let rig = make()
+        let content = UNMutableNotificationContent()
+        let now = Date()
+        let held = [
+            NotificationRouter.Held(identifier: "waits", session: "s1", content: content, at: now),
+            NotificationRouter.Held(identifier: "answered", session: "s2", content: content, at: now),
+        ]
+        rig.registry.repostWaiting(held, isWaiting: { $0 == "s1" })
+        #expect(rig.center.reposted == ["waits"])
     }
 
     @Test func aServerWithoutThePluginIsNeverSentAnything() async {

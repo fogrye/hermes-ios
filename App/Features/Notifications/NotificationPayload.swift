@@ -25,6 +25,11 @@ nonisolated struct NotificationPayload: Equatable, Sendable {
     var choices: [String] = []
     var room: String?
     var job: String?
+    /// Posted again by the app itself when it left (`NotificationRouter.takeHeld`): shown even if the app still counts as open.
+    var isReposted = false
+
+    /// Marks a content the app posts again (`userInfo`, next to the server's own `hermes` dictionary).
+    static let repostedKey = "hermes_reposted"
 
     /// `nil` for a notification that is not from the plugin.
     init?(userInfo: [AnyHashable: Any]) {
@@ -39,6 +44,7 @@ nonisolated struct NotificationPayload: Equatable, Sendable {
         choices = (body["choices"] as? [Any])?.compactMap { $0 as? String } ?? []
         room = Self.text(body["room"])
         job = Self.text(body["job"])
+        isReposted = userInfo[Self.repostedKey] as? Bool == true
     }
 
     init(event: Event? = nil, session: String? = nil, profile: String? = nil, server: String? = nil, url: URL? = nil, kind: String? = nil) {

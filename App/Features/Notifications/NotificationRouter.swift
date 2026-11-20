@@ -50,8 +50,43 @@ final class NotificationRouter {
 
     /// How a notification that arrives while the app is open is shown: not at all for the chat the user is looking at.
     func presentation(for payload: NotificationPayload?) -> UNNotificationPresentationOptions {
-        if let payload, isInFront?(payload) == true { return [] }
+        if let payload, !payload.isReposted, isInFront?(payload) == true {
+            AppLog.notifications.notice("a \(payload.event?.rawValue ?? "?", privacy: .public) notification arrived for the chat in front: not shown")
+            return []
+        }
+        AppLog.notifications.notice("a notification arrived while the app is open: shown")
         return [.banner, .list, .sound, .badge]
+    }
+
+    /// A request for the user's answer that arrived for the chat in front, so it was not shown. The user can leave a moment
+    /// later (the push was on its way before the app told the server the chat was open, or before it was told the app left):
+    /// when the app goes to the background, the ones still waiting are posted again (`takeHeld`).
+    struct Held {
+        let identifier: String
+        let session: String
+        let content: UNNotificationContent
+        let at: Date
+    }
+
+    @ObservationIgnored private var held: [String: Held] = [:]
+    /// A held request is not worth posting after this long (the plugin's own expiry for an approval is ten minutes too).
+    nonisolated static let holdLimit: TimeInterval = 600
+
+    /// What the delegate does with a notification that arrives while the app is open: `presentation`, and a swallowed
+    /// approval or question of a chat is kept for the moment the app leaves.
+    func present(_ request: UNNotificationRequest, now: Date = Date()) -> UNNotificationPresentationOptions {
+        let payload = NotificationPayload(userInfo: request.content.userInfo)
+        let options = presentation(for: payload)
+        if options.isEmpty, payload?.event == .needsInput, let session = payload?.session {
+            held[request.identifier] = Held(identifier: request.identifier, session: session, content: request.content, at: now)
+        }
+        return options
+    }
+
+    /// The held requests, once (the app is leaving): none older than `holdLimit`.
+    func takeHeld(now: Date = Date()) -> [Held] {
+        defer { held = [:] }
+        return held.values.filter { now.timeIntervalSince($0.at) < Self.holdLimit }.sorted { $0.at < $1.at }
     }
 }
 
@@ -117,17 +152,21 @@ final class HermesAppDelegate: NSObject, UIApplicationDelegate {
     }
 }
 
+/// The system's callbacks run on the main actor on purpose: the completion handler the async methods end with is called by
+/// the thread the method finished on, and UIKit's own bookkeeping after a notification action (the state-restoration
+/// snapshot) asserts the main thread (`_performBlockAfterCATransactionCommitSynchronizes` aborted the app the first time a
+/// button was pressed on a notification while the app was away).
+@MainActor
 final class NotificationCenterDelegate: NSObject, UNUserNotificationCenterDelegate {
     static let shared = NotificationCenterDelegate()
 
-    nonisolated func userNotificationCenter(
+    func userNotificationCenter(
         _ center: UNUserNotificationCenter, willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
-        let payload = NotificationPayload(userInfo: notification.request.content.userInfo)
-        return await MainActor.run { NotificationRouter.shared.presentation(for: payload) }
+        NotificationRouter.shared.present(notification.request)
     }
 
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let payload = NotificationPayload(userInfo: response.notification.request.content.userInfo)
         let command = NotificationCommand(
             actionIdentifier: response.actionIdentifier, userText: (response as? UNTextInputNotificationResponse)?.userText

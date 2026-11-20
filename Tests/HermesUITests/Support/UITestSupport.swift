@@ -17,7 +17,13 @@ enum UITestSupport {
     nonisolated static let readServer = environment["HERMES_UITEST_SERVER"] ?? ""
     nonisolated static let mutateServer = environment["HERMES_UITEST_MUTATE_URL"] ?? ""
     nonisolated static let username = environment["HERMES_UITEST_USERNAME"] ?? ""
+    /// A fake APNs token the Debug app registers with the server's notification plugin (a simulator never gets a real one);
+    /// with it the notification tests run, without it they skip.
+    nonisolated static let pushToken = environment["HERMES_UITEST_PUSH_TOKEN"] ?? ""
     nonisolated static let password = environment["HERMES_UITEST_PASSWORD"] ?? ""
+    /// The notification QA relay (`POST <url>` with `Bearer <secret>` hands a push to `simctl push`), for tests that send a push by hand.
+    nonisolated static let relayURL = environment["HERMES_UITEST_RELAY_URL"] ?? ""
+    nonisolated static let relaySecret = environment["HERMES_UITEST_RELAY_SECRET"] ?? ""
     nonisolated static let manualApprovals = environment["HERMES_UITEST_MANUAL_APPROVALS"] == "1"
     nonisolated static let screens = environment["HERMES_UITEST_SCREENS"] ?? "/tmp/hermes-ios/screens"
 
@@ -50,6 +56,7 @@ enum UITestSupport {
         let app = XCUIApplication()
         app.launchArguments += ["-HermesResetState", "YES"]
         app.launchEnvironment["HERMES_UITEST_SERVER"] = server
+        if !pushToken.isEmpty { app.launchEnvironment["HERMES_UITEST_PUSH_TOKEN"] = pushToken }
         app.launch()
         return app
     }
@@ -62,7 +69,9 @@ enum UITestSupport {
         signIn(app, file: file, line: line)
         XCTAssertTrue(app.tab("chats").waitForExistence(timeout: 30), "main UI did not appear", file: file, line: line)
         app.selectTab("settings", file: file, line: line)
-        let gateway = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", server)).firstMatch
+        // Settings shows the gateway's host (no scheme, no port).
+        let host = URL(string: server)?.host() ?? server
+        let gateway = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", host)).firstMatch
         guard gateway.waitForExistence(timeout: 10) else {
             XCTFail("the app is not signed in to \(server): refusing to continue", file: file, line: line)
             throw XCTSkip("wrong dashboard")

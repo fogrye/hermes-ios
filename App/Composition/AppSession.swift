@@ -329,6 +329,11 @@ final class AppSession {
         reconnectAndRefresh()
     }
 
+    /// The app is in the background (not only inactive: a banner is shown to an inactive app's chat as if it were open).
+    func sceneEnteredBackground() {
+        notifications.repostWaiting(NotificationRouter.shared.takeHeld(), isWaiting: { [awaitingInput] in awaitingInput.isAwaiting($0) })
+    }
+
     /// The socket is checked at once and every live list revalidates.
     private func reconnectAndRefresh() {
         // A refused socket does not retry by itself (`reconnectNow` ignores it): it is opened again, with the backoff reset.
