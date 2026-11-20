@@ -407,6 +407,10 @@ struct TranscriptCollapseTests {
         #expect(height(host, "tools-t1") == open, "the fold was applied at once")
         await host.waitTicks(3)
         host.update(base + [Self.user, thought, Self.tools(three), Self.status()])
+        // The fold (two 48 pt cards into one header) is deeper than the status line that joins it, so the update is still a net
+        // collapse and stays held, now with the status line in it: the grace ends it in one step (the test ends it instead of waiting).
+        host.controller.flushHold()
+        #expect(height(host, TranscriptCellItem.statusID) != nil, "the status line did not land with the fold")
         await host.settle()
         host.stop()
         #expect((height(host, "tools-t1") ?? open) < open - 10, "the group did not fold")
