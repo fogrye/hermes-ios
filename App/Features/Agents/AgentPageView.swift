@@ -92,8 +92,8 @@ struct AgentPageView: View {
             "Change the model?",
             isPresented: Binding(get: { model.modelConfirmation != nil }, set: { if !$0 { model.modelConfirmation = nil } }),
             presenting: model.modelConfirmation
-        ) { _ in
-            Button("Use model") { Task { await model.confirmModel() } }
+        ) { confirmation in
+            Button("Use model") { Task { await model.confirmModel(confirmation) } }
                 .accessibilityIdentifier("agent.model.confirm")
             Button("Cancel", role: .cancel) {}
         } message: { confirmation in

@@ -234,11 +234,12 @@ final class ModelControls {
         }
     }
 
-    /// The user agreed to the pending `confirmation`.
-    func confirmPendingModel() async {
-        guard let pending = confirmation else { return }
-        confirmation = nil
-        await pick(pending.selection, confirmExpensive: true)
+    /// The user agreed to `confirmation`. The alert hands over the confirmation it was showing: SwiftUI clears the
+    /// presenting binding (and with it `self.confirmation`) as the button is tapped, so the stored value can be gone by
+    /// the time the action runs.
+    func confirmPendingModel(_ confirmation: Confirmation) async {
+        if self.confirmation?.id == confirmation.id { self.confirmation = nil }
+        await pick(confirmation.selection, confirmExpensive: true)
     }
 
     func setReasoning(_ effort: ReasoningEffort) async {

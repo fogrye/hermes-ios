@@ -155,7 +155,9 @@ struct AgentPageViewModelTests {
         #expect(h.page.modelConfirmation?.message == "Billed per token.")
         #expect(h.page.modelTitle == "Opus 4.6", "nothing changed before the user agrees")
 
-        await h.page.confirmModel()
+        guard let asked = h.page.modelConfirmation else { return }
+        h.page.modelConfirmation = nil  // what SwiftUI does as the alert button is tapped
+        await h.page.confirmModel(asked)
         #expect(h.page.modelConfirmation == nil)
         let flags = h.gateway.state.withLock { $0.configureRequests.map(\.changes.confirmExpensiveModel) }
         #expect(flags == [false, true])
@@ -167,7 +169,9 @@ struct AgentPageViewModelTests {
             $0.configureResults = [.success(ProfileConfigureResult(ok: true, applied: .init(), confirmMessage: "Costs more."))]
         }
         await h.page.pickModel(sonnet)
-        await h.page.confirmModel()
+        guard let asked = h.page.modelConfirmation else { return }
+        h.page.modelConfirmation = nil
+        await h.page.confirmModel(asked)
         #expect(h.page.modelConfirmation == nil)
         #expect(h.page.modelError?.contains("asked for confirmation again") == true)
         #expect(h.gateway.state.withLock { $0.configureRequests.count } == 2)

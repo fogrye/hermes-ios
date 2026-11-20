@@ -403,10 +403,10 @@ final class AgentPageViewModel {
         }
     }
 
-    /// The user agreed to the pending `modelConfirmation`.
-    func confirmModel() async {
-        guard let pending = modelConfirmation else { return }
-        modelConfirmation = nil
+    /// The user agreed to `pending`, the confirmation the alert was showing (SwiftUI clears `modelConfirmation` as the
+    /// button is tapped, so the stored value can be gone by the time the action runs).
+    func confirmModel(_ pending: ModelControls.Confirmation) async {
+        if modelConfirmation?.id == pending.id { modelConfirmation = nil }
         await pickModel(pending.selection, confirmExpensive: true)
     }
 

@@ -70,7 +70,10 @@ struct ModelControlsTests {
         #expect(rig.controls.confirmation?.message == "Sonnet costs more.")
         #expect(rig.controls.confirmation?.selection == sonnet)
 
-        await rig.controls.confirmPendingModel()
+        // SwiftUI clears the presenting binding as the alert button is tapped, before the action runs.
+        guard let asked = rig.controls.confirmation else { return }
+        rig.controls.confirmation = nil
+        await rig.controls.confirmPendingModel(asked)
         #expect(rig.controls.confirmation == nil)
         #expect(rig.controls.model == "claude-sonnet-4-6")
         #expect(rig.gateway.calls.filter { $0.hasPrefix("setModel") } == [
@@ -82,11 +85,30 @@ struct ModelControlsTests {
         let rig = await makeRig()
         rig.gateway.update { $0.setModelResults = [.success(.confirmationRequired(message: "Costs more."))] }
         await rig.controls.pick(sonnet)
-        await rig.controls.confirmPendingModel()
+        guard let asked = rig.controls.confirmation else { return }
+        rig.controls.confirmation = nil
+        await rig.controls.confirmPendingModel(asked)
         #expect(rig.controls.confirmation == nil)
         #expect(rig.controls.model == "claude-opus-5")
         #expect(rig.controls.message?.isInfo == false)
         #expect(rig.gateway.calls.filter { $0.hasPrefix("setModel") }.count == 2)
+    }
+
+    @Test func aFailedConfirmedSwitchRollsBackAndSaysWhy() async {
+        let rig = await makeRig()
+        rig.gateway.update {
+            $0.setModelResults = [
+                .success(.confirmationRequired(message: "This session holds ~150,000 tokens.")),
+                .failure(GatewayError.rpc(code: 5000, message: "context too large")),
+            ]
+        }
+        await rig.controls.pick(sonnet)
+        guard let asked = rig.controls.confirmation else { return }
+        rig.controls.confirmation = nil
+        await rig.controls.confirmPendingModel(asked)
+        #expect(rig.controls.model == "claude-opus-5")
+        #expect(rig.controls.message?.isInfo == false)
+        #expect(rig.controls.message?.text.contains("context too large") == true)
     }
 
     @Test func aPickDuringATurnIsQueuedForTheNextOne() async {

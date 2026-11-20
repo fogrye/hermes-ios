@@ -135,8 +135,8 @@ struct ComposerView: View {
             "Use this model?",
             isPresented: confirmationShown,
             presenting: model.modelControls?.confirmation
-        ) { _ in
-            Button("Use model") { Task { await model.modelControls?.confirmPendingModel() } }
+        ) { confirmation in
+            Button("Use model") { Task { await model.modelControls?.confirmPendingModel(confirmation) } }
             Button("Cancel", role: .cancel) {}
         } message: { confirmation in
             Text(confirmation.message)
