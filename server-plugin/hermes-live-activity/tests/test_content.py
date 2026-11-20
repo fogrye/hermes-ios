@@ -77,7 +77,8 @@ def test_start_payload_names_the_attributes():
     state = content.build_state({}, Turn("s", 1_800_000_000.0))
     payload = content.build_payload("start", state, 1_800_000_001, attributes=content.start_attributes(1_800_000_000.0), attributes_type="TurnActivityAttributes")
     assert payload["aps"]["attributes-type"] == "TurnActivityAttributes"
-    # Seconds since 2001-01-01, what `Date`'s synthesized Codable reads.
+    assert payload["aps"]["input-push-token"] == 1
+    # Seconds since 2001-01-01: ActivityKit decodes push payloads with a default JSONDecoder, i.e. `Date`'s own coding.
     assert payload["aps"]["attributes"] == {"startedAt": 1_800_000_000.0 - 978_307_200.0}
 
 

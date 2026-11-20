@@ -29,6 +29,9 @@ log = logging.getLogger("hermes_live_activity")
 TURN_TTL = 6 * 3600
 #: A keep-alive moves the stale date this far ahead (the app's own is 150 s).
 STALE_AFTER = 240.0
+#: A push-to-start waits this long after the app was last open: the app starts (and registers) its own activity 8 s into a turn,
+#: also when it was left meanwhile, and a push-to-start then would show the turn twice.
+START_GRACE = 12.0
 #: How long a finished activity stays on the Lock Screen when nobody is looking.
 LINGER = {"done": 120.0, "stopped": 120.0, "failed": 300.0}
 MAX_ATTEMPTS = 3
@@ -425,14 +428,15 @@ class Engine:
             if self.registry.activities_for_session(turn.session_id):
                 continue
             for device_id, device in devices:
-                if (turn.session_id, device_id) in self._started or self.registry.foreground(device_id):
+                if (turn.session_id, device_id) in self._started or self.registry.away_for(device_id) < START_GRACE:
                     continue
                 self._started.add((turn.session_id, device_id))
                 record = {"base": {"chatTitle": turn.title or "New chat", "agentName": turn.profile.title() if turn.profile else "Hermes"},
                           "profile": turn.profile, "show_tools": True}
                 state = self.state_for(record, turn)
                 pending = Pending(
-                    "start", state, True, urgent=True, alert=None, attributes=content.start_attributes(turn.started_at), started_at=turn.started_at,
+                    "start", state, True, urgent=True, alert=content.start_alert(state),
+                    attributes=content.start_attributes(turn.started_at), started_at=turn.started_at,
                 )
                 self.dispatcher.submit(f"s:{device_id}:{turn.session_id}", pending, device_id=device_id)
         if len(self._started) > 500:

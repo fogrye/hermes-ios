@@ -72,6 +72,16 @@ class Registry:
         """The app on this device is open and updates the activity itself."""
         return float(self.device(device_id).get("foreground_until") or 0) > self._clock()
 
+    def away_for(self, device_id: str) -> float:
+        """Seconds since the app on this device was last open (a left app counts from its message, a lapsed lease from its end);
+        `inf` for a device that never reported being open."""
+        device = self.device(device_id)
+        until = float(device.get("foreground_until") or 0)
+        if until > self._clock():
+            return 0.0
+        since = max(until, float(device.get("left_at") or 0))
+        return self._clock() - since if since else float("inf")
+
     def push_to_start_devices(self) -> list[tuple[str, dict[str, Any]]]:
         return [
             (device_id, device) for device_id, device in self.snapshot()["devices"].items()
@@ -151,6 +161,7 @@ class Registry:
             device = data["devices"].setdefault(device_id, {})
             device["foreground_until"] = self._clock() + FOREGROUND_LEASE if foreground else 0
             if not foreground:
+                device["left_at"] = self._clock()
                 for activity in data["activities"].values():
                     if activity.get("device_id") == device_id and (not activity_ids or activity["activity_id"] in activity_ids):
                         activity["sync_seq"] = int(activity.get("sync_seq") or 0) + 1

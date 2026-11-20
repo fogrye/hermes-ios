@@ -369,6 +369,8 @@ def test_push_to_start_opens_an_activity_for_a_turn_nobody_shows(rig):
     (sent,) = rig.client.sent
     assert sent.token == "99" * 32 and sent.aps["event"] == "start" and sent.priority == 10
     assert sent.aps["attributes-type"] == "TurnActivityAttributes" and "startedAt" in sent.aps["attributes"]
+    assert sent.aps["input-push-token"] == 1
+    assert sent.aps["alert"] == {"title": "Atlas is working", "body": "Summarise the logs", "sound": "default"}
     assert sent.state["chatTitle"] == "Summarise the logs" and sent.state["agentName"] == "Atlas" and sent.state["chatID"] == SESSION
     rig.pump(30)
     assert len(rig.client.sent) == 1  # once per turn and device
@@ -384,6 +386,18 @@ def test_push_to_start_is_skipped_when_the_turn_already_has_an_activity_or_the_a
     rig.engine.turn_started("another-session")
     rig.pump(20)
     assert all(s.token != "99" * 32 for s in rig.client.sent)
+
+
+def test_push_to_start_waits_for_an_app_that_has_just_left(rig):
+    rig.registry.set_push_to_start("dev9", {"token": "99" * 32, "environment": "sandbox", "bundle_id": "xyz.kuvshynov.hermes"})
+    rig.registry.set_presence("dev9", True, [])
+    rig.engine.turn_started(SESSION)
+    rig.pump(5)
+    rig.registry.set_presence("dev9", False, [])  # left 5 s into the turn: its own activity may still start at 8 s
+    rig.pump(9)
+    assert rig.client.sent == []
+    rig.pump(6)
+    assert [s.aps["event"] for s in rig.client.sent] == ["start"]
 
 
 def test_a_dead_push_to_start_token_is_forgotten(rig):

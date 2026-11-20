@@ -267,6 +267,11 @@ def alert_for(state: dict[str, Any]) -> dict[str, str] | None:
     return None
 
 
+def start_alert(state: dict[str, Any]) -> dict[str, str]:
+    """The banner a push-to-start must carry (Apple: "include an alert"), so a Live Activity never appears unannounced."""
+    return {"title": f"{state['agentName']} is working", "body": state["chatTitle"]}
+
+
 def build_payload(
     event: str, state: dict[str, Any], now: float, stale_in: float | None = None, dismiss_in: float | None = None,
     alert: dict[str, str] | None = None, attributes: dict[str, Any] | None = None, attributes_type: str | None = None,
@@ -277,6 +282,8 @@ def build_payload(
     if attributes_type:
         aps["attributes-type"] = attributes_type
         aps["attributes"] = attributes or {}
+        # iOS 18+: without this the activity a push-to-start opens never reports a push token to update it with.
+        aps["input-push-token"] = 1
     if event != "end" and stale_in:
         aps["stale-date"] = int(now + stale_in)
     if event == "end" and dismiss_in is not None:
@@ -309,5 +316,5 @@ def encode(payload: dict[str, Any]) -> bytes:
 
 def start_attributes(started_at: float) -> dict[str, Any]:
     """`TurnActivityAttributes` for a push-to-start. `startedAt` goes out as seconds since the Foundation reference date
-    (2001-01-01), the encoding of `Date`'s synthesized `Codable`; the app's decoder also accepts Unix seconds."""
+    (2001-01-01), `Date`'s default coding, which is what ActivityKit's default `JSONDecoder` reads from a push."""
     return {"startedAt": round(started_at - 978307200.0, 3)}

@@ -20,18 +20,34 @@ updates while the app runs and shows "Updates paused" after about 30 s.
 - **Precedence**: while the app is open it updates the activity itself and renews a 45 s lease (every 20 s); the server
   stays silent. When the app leaves (or the lease lapses) the server pushes the current state at once.
 - **Push-to-start** (iOS 17.2+): a turn that runs 8 s with no activity (started on another client) opens one on devices
-  that registered a push-to-start token.
+  that registered a push-to-start token, once the app has been away for 12 s (the app starts its own activity 8 s into a
+  turn, also when it was just left, and a push-to-start then would show the turn twice). The start push carries the alert
+  Apple requires, `attributes-type`, `attributes` and `input-push-token: 1` (iOS 18+: the new activity reports its own push
+  token). `startedAt` in the attributes is seconds since 2001-01-01, `Date`'s default coding: ActivityKit decodes push
+  payloads with a default `JSONDecoder`, so no other encoding is accepted.
 
 ## Install (on the Hermes server)
 
-`hermes plugins install` only takes catalog entries or Git repos, so copy the folder:
+`hermes plugins install` only takes catalog entries or Git repos, so copy the folder.
+
+**The plugin must be installed in every profile whose turns should update the activity.** Hermes loads plugins per profile
+(`HERMES_HOME`): the hooks that watch a turn run in the process of the profile the chat belongs to, and a profile without
+the plugin sends nothing, however well the default profile is set up (checked: a turn of profile `atlas` produced no push
+until the plugin was copied into `profiles/atlas/plugins/` and enabled there). Only the APNs key and the registry are
+shared: they live once, under the root home's `plugin-data/hermes-live-activity/`, whatever profile a hook runs for.
 
 ```sh
+# the default profile
 rsync -a --exclude tests --exclude __pycache__ server-plugin/hermes-live-activity/ ~/.hermes/plugins/hermes-live-activity/
 hermes plugins enable hermes-live-activity
-# one copy + enable per profile whose turns should update the activity (hooks run per profile):
-#   rsync ... ~/.hermes/profiles/<name>/plugins/hermes-live-activity/ ; HERMES_HOME=~/.hermes/profiles/<name> hermes plugins enable hermes-live-activity
+# and each other profile (<name> = the profile's folder under ~/.hermes/profiles)
+rsync -a --exclude tests --exclude __pycache__ server-plugin/hermes-live-activity/ ~/.hermes/profiles/<name>/plugins/hermes-live-activity/
+HERMES_HOME=~/.hermes/profiles/<name> hermes plugins enable hermes-live-activity
 ```
+
+Install it again in a profile created later, and copy a new plugin version into every profile. Enable the plugin while
+Hermes is stopped (or check that the profile's `config.yaml` still lists it afterwards: a running dashboard once wrote
+its own copy of a profile's config over the change), then start the gateway and the dashboard again.
 
 HTTP/2 for APNs: install `h2` into Hermes' environment (declared in `plugin.yaml`; `hermes plugins install ... --yes-deps`
 does it for catalog installs), otherwise the plugin uses the `curl` program (needs HTTP/2 support, standard on macOS/Linux).
@@ -53,3 +69,8 @@ Settings → Chat shows "Background Updates: On (server)".
 ## Tests
 
 `python -m pytest tests` in a venv with `h2 httpx cryptography fastapi pytest` (uses a local fake APNs HTTP/2 server).
+
+Trying it by hand: Simulator cannot be pushed an ActivityKit payload (`xcrun simctl push` accepts only ordinary remote
+notifications), so run `python tests/fake_apns.py 19163`, set `"transport": "curl"` and
+`"apns_base_url": "http://127.0.0.1:19163"` in `config.json`, and watch the pushes a Simulator app's real activity tokens
+receive. The real thing needs the `.p8` key and a device (or a Simulator and `curl` against the APNs sandbox).

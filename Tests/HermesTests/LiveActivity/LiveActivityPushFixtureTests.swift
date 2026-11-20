@@ -79,26 +79,14 @@ struct LiveActivityPushFixtureTests {
         #expect(TurnActivityAttributes.ContentState.cut("a\nb\n\nc", 10) == "a b c")
     }
 
-    @Test func pushToStartAttributesAreReadInEveryEncodingAnActivityKitDecoderMayUse() throws {
+    @Test func pushToStartAttributesAreReadFromThePluginsEncoding() throws {
         let unix = 1_800_000_000.0
-        let expected = Date(timeIntervalSince1970: unix)
-        // What the plugin sends: seconds since 2001-01-01 (the default coding of `Date`).
-        let reference = Data(#"{"startedAt":\#(unix - 978_307_200)}"#.utf8)
-        #expect(try JSONDecoder().decode(TurnActivityAttributes.self, from: reference).startedAt == expected)
-        // Unix seconds, and ISO 8601 text under a decoder that reads dates that way.
-        #expect(try JSONDecoder().decode(TurnActivityAttributes.self, from: Data(#"{"startedAt":\#(unix)}"#.utf8)).startedAt == expected)
-        let iso = JSONDecoder()
-        iso.dateDecodingStrategy = .iso8601
-        #expect(try iso.decode(TurnActivityAttributes.self, from: Data(#"{"startedAt":"2027-01-15T08:00:00Z"}"#.utf8)).startedAt
-            == Date(timeIntervalSince1970: 1_800_000_000))
-    }
-
-    @Test func theAttributesKeepTheirOwnEncoding() throws {
-        let attributes = TurnActivityAttributes(startedAt: Date(timeIntervalSince1970: 1_800_000_000))
-        let round = try JSONDecoder().decode(TurnActivityAttributes.self, from: JSONEncoder().encode(attributes))
-        #expect(round == attributes)
+        // What the plugin sends: seconds since 2001-01-01, the default coding of `Date` that ActivityKit decodes pushes with.
+        let pushed = Data(#"{"startedAt":\#(unix - 978_307_200)}"#.utf8)
+        let attributes = try JSONDecoder().decode(TurnActivityAttributes.self, from: pushed)
+        #expect(attributes.startedAt == Date(timeIntervalSince1970: unix))
         let json = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(attributes))
-        #expect(json == .object(["startedAt": .number(1_800_000_000 - 978_307_200)]))
+        #expect(json == .object(["startedAt": .number(unix - 978_307_200)]))
     }
 }
 
