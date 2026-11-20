@@ -88,6 +88,11 @@ final class NotificationTokenHub {
         token = hex
         onToken?(hex)
     }
+
+    func received(hex: String) {
+        token = hex.lowercased()
+        onToken?(hex.lowercased())
+    }
 }
 
 final class HermesAppDelegate: NSObject, UIApplicationDelegate {
@@ -99,6 +104,7 @@ final class HermesAppDelegate: NSObject, UIApplicationDelegate {
         center.delegate = NotificationCenterDelegate.shared
         // Registered at every launch: a notification that arrives while the app is not running uses the categories registered last.
         center.setNotificationCategories(NotificationCategories.all)
+        if let hex = LaunchOptions.current.pushToken { NotificationTokenHub.shared.received(hex: hex) }
         return true
     }
 

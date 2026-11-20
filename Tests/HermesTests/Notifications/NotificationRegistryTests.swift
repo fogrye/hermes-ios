@@ -109,7 +109,8 @@ struct NotificationRegistryTests {
         availability: NotificationAvailability = .ready,
         token: String? = "ab12",
         hasAsked: Bool = false,
-        noService: Bool = false
+        noService: Bool = false,
+        isForeground: Bool = true
     ) -> Rig {
         let service = FakeNotificationService()
         service.update { $0.availability = availability }
@@ -120,7 +121,7 @@ struct NotificationRegistryTests {
         let registry = NotificationRegistry(
             service: noService ? nil : service, center: center, tracker: tracker, deviceID: "D1", environment: .sandbox,
             bundleID: "xyz.kuvshynov.hermes", serverID: "srv-1", preferences: { [preferences] in preferences.notificationEvents },
-            hasAsked: hasAsked, markAsked: { box.asked = true },
+            isForeground: isForeground, hasAsked: hasAsked, markAsked: { box.asked = true },
             sleep: { duration in
                 if duration == NotificationRegistry.retryDelay { return }
                 try await Task.sleep(for: .seconds(3600))
@@ -347,6 +348,15 @@ struct NotificationRegistryTests {
         let screen = Screen("s1")
         rig.tracker.shown(screen) { [weak screen] in screen?.id }
         #expect(await eventually { rig.center.removedThreads == ["s1"] })
+        await rig.registry.stop()
+    }
+
+    @Test func aChatShownWhileTheAppIsAwayClearsNothing() async {
+        let rig = make(isForeground: false)
+        let screen = Screen("s1")
+        rig.tracker.shown(screen) { [weak screen] in screen?.id }
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(rig.center.removedThreads.isEmpty)
         await rig.registry.stop()
     }
 

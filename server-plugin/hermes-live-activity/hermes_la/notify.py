@@ -83,6 +83,9 @@ class Notice:
     attempts: int = 0
     #: Devices still to be sent (a retry goes to the ones that failed only); `None` before the first try.
     remaining: list[str] | None = None
+    #: Devices whose app was in front when a message from "another device" arrived: if they have left again by the time the
+    #: notice is due, the user sent it from there (a new chat's id is not in the lease yet), so it is no news to them.
+    was_front: list[str] = field(default_factory=list)
 
     @property
     def time_sensitive(self) -> bool:
@@ -189,6 +192,8 @@ class Notifier:
                 continue
             if notice.session_id and self.registry.shows_session(device_id, notice.session_id):
                 continue  # the chat is in front of the user
+            if device_id in notice.was_front and not self.registry.foreground(device_id):
+                continue  # sent from this device just before the user left
             found.append(device_id)
         return found
 
@@ -312,6 +317,7 @@ class Notifier:
             "other_client", f"msg:{session_id}:{int(started_at)}", cut(title or "Hermes", 80), cut(first_line(message), 200), MESSAGE,
             session_id, collapse_id("chat", session_id), profile, "New message", session_id, chat_url(session_id, profile),
         )
+        notice.was_front = [device_id for device_id, _ in self.registry.notification_devices() if self.registry.foreground(device_id)]
         self.submit(notice, self._config().notify_delay)
         return notice
 

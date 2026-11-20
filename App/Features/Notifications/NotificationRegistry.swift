@@ -102,7 +102,9 @@ final class NotificationRegistry {
         self.token = token
         tracker.onChange = { [weak self] in self?.openChatsChanged() }
         tracker.onShown = { [weak self] id in
-            guard let self else { return }
+            // Only while the user is looking: a new chat learns its id when its first message goes out, which can be just after
+            // the user left, and the alert for what the chat is waiting on must stay.
+            guard let self, foreground else { return }
             Task { await center.removeDelivered(threadID: id) }
         }
         if let turns {

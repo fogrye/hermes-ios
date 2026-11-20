@@ -291,6 +291,24 @@ def test_the_chat_opened_during_the_delay_needs_no_notification(rig):
     assert rig.client.alerts == []
 
 
+def test_a_message_sent_from_the_phone_just_before_the_user_left_is_no_news(rig):
+    rig.device()
+    rig.open_chat(session="chat-list")  # the app is in front; a new chat has no id in the lease yet
+    rig.turn()
+    rig.pump(1)
+    rig.registry.set_presence("dev1", False, [], [])  # the user leaves within the delay
+    rig.pump(5)
+    assert rig.client.alerts == []
+
+
+def test_a_message_from_another_device_while_the_app_is_in_front_elsewhere_still_notifies(rig):
+    rig.device()
+    rig.open_chat(session="some-other-chat")
+    rig.turn()
+    rig.pump(5)
+    assert [s.app["event"] for s in rig.client.alerts] == ["other_client"]
+
+
 @pytest.mark.parametrize(("completed", "failed", "interrupted"), [(False, True, False), (False, False, True)])
 def test_a_failed_or_stopped_turn_sends_nothing(rig, completed, failed, interrupted):
     rig.device()
