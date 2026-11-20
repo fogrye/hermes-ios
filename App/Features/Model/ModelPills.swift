@@ -55,38 +55,13 @@ extension View {
     }
 }
 
-/// "working 0:24": the board's blue pill while a turn runs; the clock counts in the render server (no re-evaluation per second).
-struct WorkingPill: View {
-    let since: Date
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Circle().fill(Theme.working).frame(width: 6, height: 6)
-            HStack(spacing: 4) {
-                Text("working")
-                Text(since, style: .timer).monospacedDigit()
-            }
-        }
-        .font(.system(.caption, design: .monospaced, weight: .medium))
-        .foregroundStyle(Theme.working)
-        .padding(.horizontal, 10)
-        .frame(minHeight: 34)
-        .background(Theme.working.opacity(0.12), in: Capsule())
-        .frame(minHeight: 44)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Hermes is working")
-        .accessibilityIdentifier("composer.working")
-    }
-}
-
 /// The composer's context pills (workspace, model, reasoning) in one row that scrolls sideways when they do not fit (a long
-/// model name, a phone on its side) and fades at the edge that has more, instead of cutting a label with "…".
+/// model name, a phone on its side) and fades at the edge that has more, instead of cutting a label with "…". Nothing here
+/// says a turn runs (the chat's header does), so the row is the same before, during and after a turn.
 struct ComposerPillsRow: View {
     let workspace: ComposerWorkspace?
     let modelControls: ModelControls?
     let height: CGFloat
-    /// A turn runs: the working pill leads and the workspace pill steps aside.
-    var workingSince: Date?
     let onOpenPicker: () -> Void
 
     /// Which edges have more pills beyond them.
@@ -100,9 +75,8 @@ struct ComposerPillsRow: View {
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: Theme.Spacing.xs) {
-                if let workingSince { WorkingPill(since: workingSince) }
                 if let modelControls { ModelPills(controls: modelControls, onOpenPicker: onOpenPicker) }
-                if workingSince == nil, let workspace, workspace.isVisible { WorkspacePill(workspace: workspace) }
+                if let workspace, workspace.isVisible { WorkspacePill(workspace: workspace) }
             }
             .frame(height: height)
         }

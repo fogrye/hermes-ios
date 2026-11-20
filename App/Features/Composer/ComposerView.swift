@@ -212,7 +212,7 @@ struct ComposerView: View {
     /// while a card waits for its answer on a phone on its side: the card needs the room more than the pills do.
     private var showsPills: Bool {
         guard model.dictationState == .idle else { return false }
-        guard model.modelControls != nil || workspace?.isVisible == true || model.isTurnRunning else { return false }
+        guard model.modelControls != nil || workspace?.isVisible == true else { return false }
         // On its side the pills share the one row with the field (the board's landscape composer shows the model pill).
         return !(isCompact && requestWaiting)
     }
@@ -227,7 +227,6 @@ struct ComposerView: View {
                     .padding(.horizontal, isCompact ? 0 : Theme.Spacing.xs)
                 ComposerPillsRow(
                     workspace: workspace, modelControls: model.modelControls, height: circleSize,
-                    workingSince: model.isTurnRunning ? model.turnStartedAt : nil,
                     onOpenPicker: { showsModelPicker = true }
                 )
                 .opacity(showsPills ? 1 : 0)

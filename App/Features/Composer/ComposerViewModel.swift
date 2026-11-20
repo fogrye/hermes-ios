@@ -126,7 +126,7 @@ final class ComposerViewModel {
     /// "waiting for you"); `isAwaitingClarify` is the question alone (the field offers "Or answer in your own words").
     var isAwaitingRequest = false
     var isAwaitingClarify = false
-    /// When the running turn was first seen here (the "working 0:24" pill counts from it).
+    /// When the running turn was first seen here (the chat header's "working 0:24" counts from it).
     private(set) var turnStartedAt: Date?
     /// Mirrored from the chat: the gateway socket is down.
     var isReconnecting = false
