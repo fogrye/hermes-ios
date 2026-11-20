@@ -52,6 +52,21 @@ struct CompactRequestTests {
         #expect(sideways > two, "four answers: \(sideways), two: \(two)")
     }
 
+    @Test("More options expands the card in place: the extra answers appear as buttons, collapsed is the shorter strip")
+    func moreOptionsExpandsTheCard() throws {
+        for (sizeClass, width) in [(UserInterfaceSizeClass.regular, CGFloat(390)), (.compact, 760)] {
+            let closed = try height(card(sizeClass), width: width)
+            var request = Fixture.approval(session: "rt")
+            request.choices = [.once, .session, .always, .deny]
+            let open = ApprovalCard(request: request, isAnswering: false, startsExpanded: true) { _ in }
+                .environment(\.verticalSizeClass, sizeClass)
+            let openHeight = try height(open, width: width)
+            #expect(openHeight > closed + 40, "closed: \(closed), open: \(openHeight)")
+        }
+        #expect(ApprovalCard.title(of: .session) == "Allow for session")
+        #expect(ApprovalCard.title(of: .always) == "Always allow")
+    }
+
     // MARK: Composer
 
     private func composer(requestWaiting: Bool, sizeClass: UserInterfaceSizeClass, queued: Int) -> some View {

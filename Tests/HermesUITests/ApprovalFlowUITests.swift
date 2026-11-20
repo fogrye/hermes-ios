@@ -57,13 +57,14 @@ class ApprovalFlowUITests: LiveUITestCase {
         for choice in ["once", "deny", "more"] {
             XCTAssertTrue(app.buttons["approval.\(choice)"].exists, "the card shows \(choice)")
         }
-        app.buttons["approval.more"].tap()
+        let more = app.buttons["approval.more"]
+        XCTAssertFalse(app.buttons["approval.session"].exists, "collapsed by default")
+        more.tap()
         for choice in ["session", "always"] {
             XCTAssertTrue(app.buttons["approval.\(choice)"].waitForExistence(timeout: 3), "More options offers \(choice)")
         }
-        // Any tap outside the open menu closes it.
-        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.02)).tap()
-        XCTAssertTrue(UITestSupport.waitUntil(timeout: 3) { !app.buttons["approval.session"].exists }, "the menu closed")
+        more.tap()
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 3) { !app.buttons["approval.session"].exists }, "the card collapsed")
         XCTAssertTrue(card.staticTexts[Self.dangerousCommand].exists, "the card shows the command")
         shot("approval-card")
 

@@ -12,6 +12,22 @@ struct ApprovalCard: View, Equatable {
     nonisolated static let defaultTitle = "Hermes wants to run"
 
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    /// The other answers ("Allow for session", "Always allow") are folded away until the chevron opens the card.
+    @State private var expanded: Bool
+
+    init(
+        request: ApprovalRequest,
+        isAnswering: Bool,
+        title: String = Self.defaultTitle,
+        startsExpanded: Bool = false,
+        onAnswer: @escaping (ApprovalChoice) -> Void
+    ) {
+        self.request = request
+        self.isAnswering = isAnswering
+        self.title = title
+        self.onAnswer = onAnswer
+        _expanded = State(initialValue: startsExpanded)
+    }
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.request == rhs.request && lhs.isAnswering == rhs.isAnswering && lhs.title == rhs.title
@@ -77,7 +93,7 @@ struct ApprovalCard: View, Equatable {
     }
 
     /// Deny and Allow Once as two equal capsules in one row (Allow Once on the trailing side), the other answers behind a
-    /// small "More options" menu under them. Nothing the server offers is dropped.
+    /// "More options" disclosure that expands the card in place. Nothing the server offers is dropped.
     @ViewBuilder private var choiceButtons: some View {
         VStack(spacing: isCompact ? Theme.Spacing.xs : Theme.Spacing.s) {
             HStack(spacing: Theme.Spacing.s) {
@@ -91,20 +107,33 @@ struct ApprovalCard: View, Equatable {
             }
             let more = [ApprovalChoice.session, .always].filter(choices.contains)
             if !more.isEmpty {
-                Menu {
-                    ForEach(more, id: \.self) { choice in
-                        Button(Self.title(of: choice)) { onAnswer(choice) }
-                            .accessibilityIdentifier("approval.\(choice.rawValue)")
-                    }
+                Button {
+                    withAnimation(.snappy(duration: 0.25)) { expanded.toggle() }
                 } label: {
                     Label("More options", systemImage: "chevron.down")
-                        .labelStyle(MoreOptionsLabelStyle())
+                        .labelStyle(MoreOptionsLabelStyle(expanded: expanded))
                         .font(.footnote.weight(.medium))
                         .foregroundStyle(Theme.signalInk)
                         .frame(minHeight: isCompact ? 24 : 32)
                         .contentShape(.rect)
                 }
+                .buttonStyle(.plain)
+                .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+                .accessibilityHint(expanded ? "Hides the other answers" : "Shows the other answers")
+                .accessibilityAddTraits(.isButton)
                 .accessibilityIdentifier("approval.more")
+                if expanded {
+                    HStack(spacing: Theme.Spacing.s) {
+                        ForEach(more, id: \.self) { choice in
+                            Button { onAnswer(choice) } label: {
+                                Text(Self.title(of: choice)).lineLimit(2).multilineTextAlignment(.center).frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(CapsuleChoiceStyle(primary: false, compact: isCompact))
+                            .accessibilityIdentifier("approval.\(choice.rawValue)")
+                        }
+                    }
+                    .transition(.opacity)
+                }
             }
         }
     }
@@ -318,12 +347,13 @@ private enum CommandColors {
     }
 }
 
-/// "More options ⌄": the text first, the chevron after it.
+/// "More options ⌄": the text first, the chevron after it, turned up while the card is open.
 private struct MoreOptionsLabelStyle: LabelStyle {
+    let expanded: Bool
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: 4) {
             configuration.title
-            configuration.icon.font(.caption2.weight(.semibold))
+            configuration.icon.font(.caption2.weight(.semibold)).rotationEffect(.degrees(expanded ? 180 : 0))
         }
     }
 }
