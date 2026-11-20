@@ -19,8 +19,9 @@ struct NewAgentFocusTests {
         )
     }
 
+    /// The Name field, by its placeholder ("Optional": the label "Name" is a separate Text beside it).
     private func nameField(in view: UIView) -> UITextField? {
-        if let field = view as? UITextField, field.placeholder == "Name (optional)" { return field }
+        if let field = view as? UITextField, field.placeholder == "Optional" { return field }
         for child in view.subviews {
             if let found = nameField(in: child) { return found }
         }
