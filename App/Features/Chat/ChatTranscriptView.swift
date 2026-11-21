@@ -150,6 +150,9 @@ struct ChatTranscriptView: View {
             showArtifacts: { [weak model] in model?.showArtifacts(turn: $0) },
             retrySide: { [weak model] in model?.retrySideTask(id: $0) },
             answerClarify: { [weak model] in model?.answer($0, answers: $1) },
+            answerConnection: { [weak model] in model?.answer($0, with: $1) },
+            answerInput: { [weak model] in model?.answer($0, value: $1) },
+            answerOther: { [weak model] in model?.answer($0, value: $1) },
             images: model.images,
             clarifyTitle: clarifyTitle,
             approvalTitle: "\(agentName ?? "Hermes") wants to run"

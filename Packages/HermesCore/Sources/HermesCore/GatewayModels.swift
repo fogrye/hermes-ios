@@ -200,11 +200,18 @@ public struct ClarifyRequest: Hashable, Sendable {
 public enum ServerRequest: Hashable, Sendable {
     case approval(ApprovalRequest)
     case clarify(ClarifyRequest)
+    /// The open connection operation (`connection.request` / `connection.update` events, `pending_connection`).
+    case connection(ConnectionRequest)
+    case input(InputRequest)
+    case other(OtherRequest)
 
     public var id: String {
         switch self {
         case let .approval(request): request.id
         case let .clarify(request): request.id
+        case let .connection(request): request.id
+        case let .input(request): request.id
+        case let .other(request): request.id
         }
     }
 
@@ -212,7 +219,24 @@ public enum ServerRequest: Hashable, Sendable {
         switch self {
         case let .approval(request): request.sessionID
         case let .clarify(request): request.sessionID
+        case let .connection(request): request.sessionID
+        case let .input(request): request.sessionID
+        case let .other(request): request.sessionID
         }
+    }
+
+    /// Whether the server's own `session.active_list` status ("waiting") accounts for this request. A connection operation
+    /// is an event, not a blocked server request: the server calls its session "working", so the app tracks the card itself
+    /// (until the operation settles or its deadline passes).
+    public var isReportedAsWaiting: Bool {
+        if case .connection = self { return false }
+        return true
+    }
+
+    /// The connection operation that settled with this frame: its card goes away.
+    public var isSettledConnection: Bool {
+        if case let .connection(operation) = self { return operation.isSettled }
+        return false
     }
 
     /// Whether an `approval.cancelled` event (`queueIDs`, from runtime session `sessionID`) withdraws this request.
@@ -387,6 +411,12 @@ public protocol GatewayServicing: Sendable, ChatControlServicing, SideTurnServic
     func answer(_ request: ApprovalRequest, choice: ApprovalChoice) async throws
     /// `answers == nil` cancels the clarify request.
     func answer(_ request: ClarifyRequest, answers: [String: String]?) async throws
+    /// `connection.respond`: approve or skip rows of an open connection operation, or end it.
+    func answer(_ request: ConnectionRequest, with answer: ConnectionAnswer) async throws
+    /// A masked or typed input (`secret`, `sudo`, `vault.*`): the value; `""` skips.
+    func answer(_ request: InputRequest, value: String) async throws
+    /// Any other request: `value` answers it in its own words, `nil` declines (the picker's cancel, a skipped beat).
+    func answer(_ request: OtherRequest, value: String?) async throws
 
     func listBots() async throws -> [BotProfile]
     /// Avatar image bytes, `nil` when the profile has none.

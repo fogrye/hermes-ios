@@ -133,6 +133,11 @@ final class FakeWebSocket: WebSocketTransport, Sendable {
     func sentFrame(method: String) -> [String: JSONValue]? {
         sentObjects.first { $0["method"]?.stringValue == method }
     }
+
+    /// Every sent frame of this method, in order.
+    func sentFrames(method: String) -> [[String: JSONValue]] {
+        sentObjects.filter { $0["method"]?.stringValue == method }
+    }
 }
 
 /// Hands out fake sockets and records the URLs the client asked for.

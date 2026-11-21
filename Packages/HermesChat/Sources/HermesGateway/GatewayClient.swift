@@ -415,6 +415,8 @@ public actor GatewayClient: GatewayServicing {
             } else {
                 outbound?.yield(GatewayFrame.encodeError(id: id, code: -32601, message: "unsupported"))
             }
+        case let .connection(operation):
+            requestHub.yield(.connection(operation))
         }
     }
 
@@ -529,6 +531,14 @@ public actor GatewayClient: GatewayServicing {
     func reply(id: String, result: JSONValue) throws {
         guard let outbound else { throw GatewayError.notConnected }
         outbound.yield(GatewayFrame.encodeResult(id: id, result: result))
+    }
+
+    /// The error code a client answers when none of its windows shows the request's session (`NOT_SHOWN_CODE`).
+    static let notShownCode = 4404
+
+    func replyError(id: String, code: Int, message: String) throws {
+        guard let outbound else { throw GatewayError.notConnected }
+        outbound.yield(GatewayFrame.encodeError(id: id, code: code, message: message))
     }
 
     // Public service methods live in `GatewayClient+Services.swift`.

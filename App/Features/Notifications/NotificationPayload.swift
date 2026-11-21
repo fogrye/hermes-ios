@@ -18,7 +18,8 @@ nonisolated struct NotificationPayload: Equatable, Sendable {
     /// A digest of the server that sent it (`ServerCache.digest`); a tap on another server's notification is not opened here.
     var server: String?
     var url: URL?
-    /// `approval`, `clarify` or `sudo` for a request that waits for the user.
+    /// `approval`, `clarify`, `sudo`, `elicitation` (an MCP server's form) or `connection` (enable / install / authorize
+    /// an MCP server or plugin) for a request that waits for the user. The last three only open the chat.
     var kind: String?
     /// The server plugin's own id of the request (not the gateway's).
     var requestID: String?

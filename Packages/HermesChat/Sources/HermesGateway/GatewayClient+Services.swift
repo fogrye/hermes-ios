@@ -59,12 +59,18 @@ extension GatewayClient {
         return Self.liveSession(from: result, runtimeID: runtimeID, fallbackStoredID: storedID)
     }
 
-    /// `open_requests`: `[{id: "srq-…", method, params}]` — requests the server still waits on.
+    /// `open_requests`: `[{id: "srq-…", method, params}]` — requests the server still waits on — and the operation of
+    /// `pending_connection` (the card a client that missed `connection.request` restores).
     static func openRequests(in result: JSONValue) -> [ServerRequest] {
-        (result["open_requests"]?.arrayValue ?? []).compactMap { entry in
+        var requests = (result["open_requests"]?.arrayValue ?? []).compactMap { entry -> ServerRequest? in
             guard let id = entry["id"]?.stringValue, let method = entry["method"]?.stringValue else { return nil }
             return ServerRequestDecoder.decode(id: id, method: method, params: entry["params"] ?? .object([:]))
         }
+        if let pending = result["pending_connection"],
+           let operation = ConnectionRequest(payload: pending, sessionID: result["session_id"]?.stringValue), !operation.isSettled {
+            requests.append(.connection(operation))
+        }
+        return requests
     }
 
     public func submit(runtimeID: String, text: String) async throws -> SubmitReceipt {
@@ -162,6 +168,39 @@ extension GatewayClient {
             return
         }
         try reply(id: request.id, result: .object(["answers": .object(answers.mapValues { .string($0) })]))
+    }
+
+    public func answer(_ request: ConnectionRequest, with answer: ConnectionAnswer) async throws {
+        guard let session = request.sessionID else { throw GatewayError.decoding("connection.respond: no session") }
+        let targets: [JSONValue] = answer.targets.map { target in
+            var entry: [String: JSONValue] = ["name": .string(target.name), "status": .string(target.isApproved ? "approved" : "skipped")]
+            if let env = target.env, !env.isEmpty { entry["env"] = .object(env.mapValues { .string($0) }) }
+            return .object(entry)
+        }
+        var result: [String: JSONValue] = ["targets": .array(targets)]
+        if answer.endsOperation { result["settled_by"] = .string("continue") }
+        _ = try await call("connection.respond", .object([
+            "op_id": .string(request.opID),
+            "owner": .object(["type": .string("session"), "session_id": .string(session)]),
+            "result": .object(result),
+        ]))
+    }
+
+    public func answer(_ request: InputRequest, value: String) async throws {
+        try reply(id: request.id, result: .object(["value": .string(value)]))
+    }
+
+    public func answer(_ request: OtherRequest, value: String?) async throws {
+        if let value {
+            try reply(id: request.id, result: .object(["value": .string(value)]))
+            return
+        }
+        switch request.kind {
+        case .themePick: try reply(id: request.id, result: .object(["cancelled": .bool(true)]))
+        case .setupBeat: try reply(id: request.id, result: .object([:]))
+        // "No window of mine shows this": the server settles at once once every client said so (`declines_not_shown`).
+        case .unknown: try replyError(id: request.id, code: Self.notShownCode, message: "not shown")
+        }
     }
 
     // MARK: - GatewayServicing: bots

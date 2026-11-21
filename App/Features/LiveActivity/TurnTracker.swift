@@ -151,6 +151,8 @@ nonisolated struct TurnTracker {
 
     mutating func apply(_ request: ServerRequest, now: Date) -> Change? {
         guard let runtimeID = request.sessionID, !runtimeID.isEmpty else { return nil }
+        // The operation settled (answered, skipped, timed out): nothing waits for the user any more.
+        if request.isSettledConnection { return resolve(requestID: request.id) }
         if turns[runtimeID] == nil { _ = begin(runtimeID, turnID: nil, now: now) }
         guard var turn = turns[runtimeID], !turn.requests.contains(where: { $0.id == request.id }) else { return nil }
         turn.requests.append(request)

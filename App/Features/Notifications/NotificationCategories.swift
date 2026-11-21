@@ -8,7 +8,7 @@ nonisolated enum NotificationCategory {
     static let approval = "hermes.approval"
     /// A question without quick choices: a text reply.
     static let clarifyText = "hermes.clarify.text"
-    /// A password prompt or a question with several parts: opens the chat.
+    /// A password prompt, a connection card (enable an MCP server …) or a question with several parts: Open shows the chat.
     static let input = "hermes.input"
     static let finished = "hermes.finished"
     static let message = "hermes.message"
@@ -26,6 +26,7 @@ nonisolated enum NotificationActionID {
     static let allowOnce = "allow_once"
     static let deny = "deny"
     static let reply = "reply"
+    static let open = "open"
 
     static func choice(_ index: Int) -> String { "choice.\(index)" }
 
@@ -50,7 +51,11 @@ enum NotificationCategories {
                     textInputButtonTitle: "Send", textInputPlaceholder: "Your answer"
                 ),
             ]),
-            category(NotificationCategory.input, actions: []),
+            // Everything that needs the app (a password, a connection card, a question with several parts): Open takes the chat to
+            // the front. Nothing is answered from the banner, so nothing typed or sensitive ever rides in one.
+            category(NotificationCategory.input, actions: [
+                UNNotificationAction(identifier: NotificationActionID.open, title: "Open", options: [.foreground]),
+            ]),
             category(NotificationCategory.finished, actions: []),
             category(NotificationCategory.message, actions: []),
             category(NotificationCategory.room, actions: []),

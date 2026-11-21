@@ -23,7 +23,7 @@ struct GatewayFrameTests {
                 if case let .unknown(type) = event.kind { unknownTypes.insert(type) }
             case .response:
                 responseCount += 1
-            case .serverRequest:
+            case .serverRequest, .connection:
                 Issue.record("unexpected server request in captured turn")
             }
         }
@@ -206,6 +206,8 @@ struct GatewayFrameTests {
             questions: [ClarifyQuestion(id: "q1", question: "Which?", choices: ["a", "b"], multiSelect: true)]
         )))
 
-        #expect(ServerRequestDecoder.decode(id: "srq-4", method: "sudo", params: .object([:])) == nil)
+        // The desktop-only bridges stay unsupported (the server is told at once); every prompt kind is decoded.
+        #expect(ServerRequestDecoder.decode(id: "srq-4", method: "terminal.read", params: .object([:])) == nil)
+        #expect(ServerRequestDecoder.decode(id: "srq-5", method: "sudo", params: .object([:])) != nil)
     }
 }

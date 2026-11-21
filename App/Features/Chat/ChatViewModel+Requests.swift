@@ -44,6 +44,51 @@ extension ChatViewModel {
         }
     }
 
+    /// Approves or skips rows of the open connection operation, or ends it. The card stays: the server answers with a
+    /// `connection.update` frame that moves the row, and its settlement removes the card (`accept(_ request:)`).
+    func answer(_ request: ConnectionRequest, with answer: ConnectionAnswer) {
+        Task { [weak self, gateway] in
+            do {
+                try await gateway.answer(request, with: answer)
+            } catch {
+                self?.errorMessage = ErrorText.describe(error)
+            }
+        }
+    }
+
+    /// A masked or typed input. The value only travels in the reply: the note that stays says "Sent", never what was typed.
+    func answer(_ request: InputRequest, value: String) {
+        guard answeringRequestIDs.insert(request.id).inserted else { return }
+        let toolID = presentation.gatedToolID(of: request.id)
+        Task { [weak self, gateway] in
+            do {
+                try await gateway.answer(request, value: value)
+                let skipped = value.isEmpty
+                self?.finishAnswering(
+                    request.id, toolID: toolID, symbol: skipped ? "forward.circle" : "lock.circle", text: skipped ? "Skipped" : "Sent"
+                )
+            } catch {
+                self?.failAnswering(request.id, error)
+            }
+        }
+    }
+
+    func answer(_ request: OtherRequest, value: String?) {
+        guard answeringRequestIDs.insert(request.id).inserted else { return }
+        let toolID = presentation.gatedToolID(of: request.id)
+        Task { [weak self, gateway] in
+            do {
+                try await gateway.answer(request, value: value)
+                let skipped = value == nil
+                self?.finishAnswering(
+                    request.id, toolID: toolID, symbol: skipped ? "forward.circle" : "checkmark.circle", text: skipped ? "Skipped" : "Answered"
+                )
+            } catch {
+                self?.failAnswering(request.id, error)
+            }
+        }
+    }
+
     private func finishAnswering(_ id: String, toolID: String?, symbol: String, text: String) {
         answeringRequestIDs.remove(id)
         context.awaitingInput.resolve(requestID: id)

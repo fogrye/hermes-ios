@@ -43,6 +43,8 @@ public enum GatewayFrame: Hashable, Sendable {
     case event(GatewayEvent)
     /// The server asks the client something; answer with the same `id`.
     case serverRequest(id: String, method: String, params: JSONValue)
+    /// An open connection operation of a session, or its next state.
+    case connection(ConnectionRequest)
 
     // MARK: Decoding
 
@@ -57,6 +59,9 @@ public enum GatewayFrame: Hashable, Sendable {
                 guard let params = object["params"], let event = GatewayEventDecoder.decode(params: params) else {
                     throw GatewayError.decoding("malformed event")
                 }
+                // `connection.request` / `connection.update` are events on the wire but a card to answer: they go the way of
+                // the requests (a frame without a session stays an ordinary event, which nothing consumes).
+                if let operation = ConnectionRequest(eventParams: params) { return .connection(operation) }
                 return .event(event)
             }
             guard let id else { throw GatewayError.decoding("request without id: \(method)") }
@@ -293,7 +298,7 @@ enum ServerRequestDecoder {
             }
             return .clarify(ClarifyRequest(id: id, sessionID: session, questions: parsed))
         default:
-            return nil
+            return decodePrompt(id: id, method: method, params: params)
         }
     }
 }

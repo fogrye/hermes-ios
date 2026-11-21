@@ -774,6 +774,16 @@ extension LiveActivityCoordinator {
                 id: clarify.id, runtimeID: runtime, storedSessionID: stored ?? "", profile: who.profile ?? "",
                 text: clarify.questions.first?.question ?? "Hermes has a question for you.", reason: nil, canAnswerHere: false
             )
+        case let other?:
+            // A connection card, a masked input or another prompt: "Needs your input", worded without anything the user
+            // would type (a password prompt never names its variable or site on the Lock Screen).
+            state.phase = .clarify
+            state.step = "Needs your input"
+            state.symbol = "questionmark.bubble.fill"
+            state.request = .init(
+                id: other.id, runtimeID: runtime, storedSessionID: stored ?? "", profile: who.profile ?? "",
+                text: PromptCopy.summary(of: other), reason: nil, canAnswerHere: false
+            )
         case nil:
             break
         }

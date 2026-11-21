@@ -94,6 +94,8 @@ final class AwaitingInput {
     @ObservationIgnored private var serverWaiting: Set<String> = []
     @ObservationIgnored private var counter = 0
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
+    /// The clock a connection operation's deadline is read against.
+    @ObservationIgnored var now: () -> Date = Date.init
     @ObservationIgnored private var isForeground = true
     /// The Live Activity follows the chat screen's answers and the server's `open_requests` through these.
     @ObservationIgnored var onRequestResolved: ((_ requestID: String) -> Void)?
@@ -160,6 +162,10 @@ final class AwaitingInput {
     // MARK: Fed by the gateway streams
 
     func receive(_ request: ServerRequest) {
+        if request.isSettledConnection {
+            resolve(requestID: request.id)
+            return
+        }
         counter += 1
         tracked[request.id] = Tracked(request: request, order: counter)
         publish()
@@ -248,7 +254,8 @@ final class AwaitingInput {
                 waiting.insert(session.storedID)
             } else {
                 // The server no longer waits: forget requests tracked before the question was asked.
-                for (id, entry) in tracked where entry.order <= startedAt && entry.request.sessionID == session.runtimeID {
+                for (id, entry) in tracked where entry.order <= startedAt && entry.request.isReportedAsWaiting
+                    && entry.request.sessionID == session.runtimeID {
                     tracked[id] = nil
                 }
             }
@@ -285,7 +292,8 @@ final class AwaitingInput {
 
     private func publish() {
         var ids = serverWaiting
-        for entry in tracked.values {
+        let date = now()
+        for entry in tracked.values where !entry.request.isExpiredOperation(at: date) {
             if let runtime = entry.request.sessionID, let stored = runtimeToStored[runtime] { ids.insert(stored) }
         }
         if ids != storedIDs { storedIDs = ids }
@@ -305,6 +313,22 @@ extension ServerRequest {
         case var .clarify(request):
             request.sessionID = id
             return .clarify(request)
+        case var .connection(request):
+            request.sessionID = id
+            return .connection(request)
+        case var .input(request):
+            request.sessionID = id
+            return .input(request)
+        case var .other(request):
+            request.sessionID = id
+            return .other(request)
         }
+    }
+
+    /// A connection operation whose deadline passed: the server settles it by itself, and a missed settlement frame must
+    /// not leave its chat marked as waiting for good.
+    fileprivate func isExpiredOperation(at date: Date) -> Bool {
+        guard case let .connection(operation) = self, operation.deadlineAt > 0 else { return false }
+        return Date(timeIntervalSince1970: operation.deadlineAt) < date
     }
 }

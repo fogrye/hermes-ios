@@ -11,7 +11,7 @@
     "hermes.clarify.choices.2": [{"id": "choice.0"}, {"id": "choice.1"}],
     "hermes.clarify.choices.3": [{"id": "choice.0"}, {"id": "choice.1"}, {"id": "choice.2"}],
     "hermes.clarify.choices.4": [{"id": "choice.0"}, {"id": "choice.1"}, {"id": "choice.2"}, {"id": "choice.3"}],
-    "hermes.input": [],
+    "hermes.input": [{"id": "open"}],
     "hermes.finished": [],
     "hermes.message": [],
     "hermes.room": [],

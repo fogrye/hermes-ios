@@ -299,7 +299,7 @@ struct ClarifyCard: View, Equatable {
 }
 
 /// The card chrome of the approval and clarify cards: surface, hairline border, 20 pt radius, soft shadow.
-private struct CardChrome: ViewModifier {
+struct CardChrome: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
         content
@@ -310,7 +310,7 @@ private struct CardChrome: ViewModifier {
 }
 
 /// Capsule answer button, at least 44 pt tall: the primary one is the amber signal with a dark label, the rest are quiet fills.
-private struct CapsuleChoiceStyle: ButtonStyle {
+struct CapsuleChoiceStyle: ButtonStyle {
     let primary: Bool
     let compact: Bool
     @Environment(\.isEnabled) private var isEnabled
@@ -335,7 +335,7 @@ private struct LabelColor: ViewModifier {
 }
 
 /// The dark mono block behind a command (Theme has no token for it): #111113 / #1C1C1F with #F2F2F3 text.
-private enum CommandColors {
+enum CommandColors {
     static let text = Color(red: 0xF2 / 255, green: 0xF2 / 255, blue: 0xF3 / 255)
     static var block: Color { Color(uiColor: blockUI) }
     nonisolated private static var blockUI: UIColor {
@@ -348,7 +348,7 @@ private enum CommandColors {
 }
 
 /// "More options ⌄": the text first, the chevron after it, turned up while the card is open.
-private struct MoreOptionsLabelStyle: LabelStyle {
+struct MoreOptionsLabelStyle: LabelStyle {
     let expanded: Bool
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: 4) {

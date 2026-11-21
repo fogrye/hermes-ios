@@ -88,6 +88,18 @@ nonisolated enum ApprovalPairing {
             return score
         case .clarify:
             return tool.name == "clarify" ? 1 : nil
+        case let .connection(operation):
+            // The operation names the call that opened it; failing that, any running connections tool.
+            if operation.toolCallID == tool.id { return 3 }
+            return ["manage_connections", "manage_catalog"].contains(tool.name) ? 1 : nil
+        case let .input(input):
+            guard input.kind == .sudo else { return 0 }
+            var score = 0
+            if tool.name == "terminal" { score += 1 }
+            if let command = commandText(of: tool), let asked = input.command, sameCommand(command, asked) { score += 2 }
+            return score
+        case .other:
+            return 0
         }
     }
 

@@ -56,8 +56,22 @@ extension ChatViewModel {
 
     private func accept(_ request: ServerRequest) {
         guard let runtime, request.sessionID == nil || request.sessionID == runtime.runtimeID else { return }
+        noteSettledConnection(request)
         updateTranscript { $0.receive(request) }
         transcriptDidChange()
+    }
+
+    /// The connection operation settled while its card was open: what came of each row stays as a one-line note in its place
+    /// (the answer of a card does not remove it, the server's last frame does).
+    private func noteSettledConnection(_ request: ServerRequest) {
+        guard case let .connection(frame) = request, frame.isSettled,
+              case let .connection(open)? = transcript.pendingRequests.first(where: { $0.id == frame.id }) else { return }
+        let final = open.updated(by: frame) ?? frame
+        let summary = PromptCopy.settledSummary(of: final)
+        answered.append(AnsweredRequest(
+            id: open.id, afterItemID: transcript.items.last?.id, symbol: summary.symbol, text: summary.text,
+            toolID: presentation.gatedToolID(of: open.id)
+        ))
     }
 
     private func scheduleFlush() {

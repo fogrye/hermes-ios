@@ -343,7 +343,12 @@ class Engine:
             self._clear_requests(turn)
         self._publish(session_id)
 
-    def request_opened(self, session_id: str, request_id: str, kind: str, text: str, reason: str | None = None) -> None:
+    def request_opened(
+        self, session_id: str, request_id: str, kind: str, text: str, reason: str | None = None, delay: float = 0.0,
+    ) -> None:
+        """`kind`: `approval`, `clarify`, `sudo` (a password), `elicitation` (an MCP server's form), `connection` (enable /
+        install / authorize an MCP server, a plugin or an account) or any kind a newer Hermes adds. `delay` holds the
+        notification back: a request that is answered or withdrawn meanwhile (a connection that needed no card) sends none."""
         with self._lock:
             turn = self._turn(session_id)
             if turn is None:
@@ -356,10 +361,15 @@ class Engine:
         self._publish(session_id)
         if self._notifiable(turn):
             self.notifier.needs_input(
-                session_id, turn.profile, self._title(session_id, turn), kind if kind in ("approval", "clarify") else "sudo",
+                session_id, turn.profile, self._title(session_id, turn), kind,
                 request_id, text, reason, clarify.get("choices"), int(clarify.get("questions") or 1),
-                agent=turn.profile.title() if turn.profile else "Hermes",
+                agent=turn.profile.title() if turn.profile else "Hermes", delay=delay,
             )
+
+    def connection_opened(self, session_id: str, call_id: str, text: str) -> None:
+        """A `manage_connections` / `manage_catalog` call that opens a card in the app. The notification waits `notify_delay`: a
+        call that needs nothing from the user (the server was already enabled) finishes first and sends none."""
+        self.request_opened(session_id, f"connection-{call_id}", "connection", text, delay=self._config().notify_delay)
 
     def request_resolved(self, session_id: str, request_id: str) -> None:
         with self._lock:
@@ -398,9 +408,10 @@ class Engine:
         self._turn_notice(turn)
 
     def _clear_requests(self, turn: Turn) -> None:
-        """Nothing waits on the user any more: the badge stops counting it."""
+        """Nothing waits on the user any more: the badge stops counting it and a notice still queued is withdrawn."""
         for request in turn.requests:
             self.registry.track_request(f"{turn.session_id}:{request['id']}", turn.session_id, False)
+            self.notifier.cancel(f"need:{turn.session_id}:{request['id']}")
         turn.requests.clear()
 
     # MARK: Notifications

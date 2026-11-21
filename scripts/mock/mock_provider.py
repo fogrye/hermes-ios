@@ -155,6 +155,10 @@ def write_fixtures():
 def scenario(u):
     """keyword -> (tool steps, final text); a step is (tool name, arguments)."""
     n = next(COUNTER)
+    if "mcpenable" in u:   # the connection card: Hermes asks before it enables a configured MCP server (audit-stack.sh seeds `audit-mcp`)
+        return [("manage_connections", {"action": "enable", "connectors": [{"name": "audit-mcp", "mcp": True}]})], "The MCP server is on."
+    if "sudoask" in u:   # the terminal tool asks for the sudo password (a masked input card)
+        return [("terminal", {"command": "sudo -k true"})], "Done."
     if "hold" in u:   # a turn that never ends on its own (one chunk, then silence until the app stops it)
         return [], LONG
     if "endfence" in u:   # the reply ends in a fenced code block (no prose after it)

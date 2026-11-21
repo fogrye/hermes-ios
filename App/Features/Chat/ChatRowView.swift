@@ -20,6 +20,9 @@ struct ChatRowActions {
     var showArtifacts: (Int) -> Void
     var retrySide: (String) -> Void
     var answerClarify: (ClarifyRequest, [String: String]?) -> Void
+    var answerConnection: (ConnectionRequest, ConnectionAnswer) -> Void = { _, _ in }
+    var answerInput: (InputRequest, String) -> Void = { _, _ in }
+    var answerOther: (OtherRequest, String?) -> Void = { _, _ in }
     let images: MediaImageLoader
     /// The clarify card's title, worked out when the transcript is built (see `ChatTranscriptView.clarifyTitle`).
     var clarifyTitle = ClarifyCard.defaultTitle
@@ -101,6 +104,15 @@ struct ChatRowView: View, Equatable {
                 onAnswer: { actions.answerClarify(request, $0) }
             )
             .equatable()
+        case let .request(.connection(request)):
+            ConnectionCard(request: request, onAnswer: { actions.answerConnection(request, $0) })
+                .equatable()
+        case let .request(.input(request)):
+            InputCard(request: request, isAnswering: isAnswering, onAnswer: { actions.answerInput(request, $0) })
+                .equatable()
+        case let .request(.other(request)):
+            OtherRequestCard(request: request, isAnswering: isAnswering, onAnswer: { actions.answerOther(request, $0) })
+                .equatable()
         case let .answered(note):
             AnsweredNote(note: note)
         case let .turn(turn):

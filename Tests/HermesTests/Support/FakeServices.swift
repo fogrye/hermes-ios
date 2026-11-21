@@ -267,6 +267,9 @@ final class FakeGateway: GatewayServicing {
         var listBotsGate: AsyncGate?
         var approvalAnswers: [(id: String, choice: ApprovalChoice)] = []
         var clarifyAnswers: [(id: String, answers: [String: String]?)] = []
+        var connectionAnswers: [(id: String, answer: ConnectionAnswer)] = []
+        var inputAnswers: [(id: String, value: String)] = []
+        var otherAnswers: [(id: String, value: String?)] = []
         /// Overrides of every `createSession` call.
         var createOverrides: [SessionOverrides] = []
         /// What `resumeSession` reports about the session's model (default "test-model"), provider, reasoning level and speed.
@@ -477,6 +480,27 @@ final class FakeGateway: GatewayServicing {
         state.withLock { state in
             state.calls.append("clarify(\(request.id))")
             state.clarifyAnswers.append((request.id, answers))
+        }
+    }
+
+    func answer(_ request: ConnectionRequest, with answer: ConnectionAnswer) async throws {
+        state.withLock { state in
+            state.calls.append("connection(\(request.id))")
+            state.connectionAnswers.append((request.id, answer))
+        }
+    }
+
+    func answer(_ request: InputRequest, value: String) async throws {
+        state.withLock { state in
+            state.calls.append("input(\(request.id))")
+            state.inputAnswers.append((request.id, value))
+        }
+    }
+
+    func answer(_ request: OtherRequest, value: String?) async throws {
+        state.withLock { state in
+            state.calls.append("other(\(request.id))")
+            state.otherAnswers.append((request.id, value))
         }
     }
 

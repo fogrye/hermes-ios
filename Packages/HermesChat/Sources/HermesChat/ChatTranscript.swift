@@ -294,7 +294,23 @@ public struct ChatTranscript: Sendable, Equatable {
 
     // MARK: - Server requests
 
+    /// A connection operation is one card that moves: a later frame of the same operation (`connection.update`) replaces
+    /// its rows in place (an older or repeated frame changes nothing) and its settlement removes it. Every other request
+    /// is kept as it first arrived.
     public mutating func receive(_ request: ServerRequest) {
+        if case let .connection(frame) = request {
+            guard let index = pendingRequests.firstIndex(where: { $0.id == frame.id }) else {
+                if !frame.isSettled { pendingRequests.append(request) }
+                return
+            }
+            guard case let .connection(current) = pendingRequests[index], let next = current.updated(by: frame) else { return }
+            if next.isSettled {
+                pendingRequests.remove(at: index)
+            } else {
+                pendingRequests[index] = .connection(next)
+            }
+            return
+        }
         guard !pendingRequests.contains(where: { $0.id == request.id }) else { return }
         pendingRequests.append(request)
     }

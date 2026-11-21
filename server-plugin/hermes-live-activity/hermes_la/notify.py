@@ -271,9 +271,16 @@ class Notifier:
 
     def needs_input(
         self, session_id: str, profile: str, title: str, kind: str, request_id: str, text: str, reason: str | None,
-        choices: list[str] | None, questions: int, agent: str = "",
+        choices: list[str] | None, questions: int, agent: str = "", delay: float = 0.0,
     ) -> Notice:
-        """An approval, a question or a password prompt waits for the user."""
+        """Something waits for the user: an approval, a question, a password, an MCP server's form, a connection card (enable /
+        install / authorize), or a kind a newer Hermes adds.
+
+        An approval, a question, an MCP form and a connection card put their own words in the notification (Hermes redacted
+        the first three already; the connection's words are server names). A password, a secret value, a vault prompt and any
+        kind this plugin does not know say a fixed sentence: whatever such a prompt names (a variable, a site, a command)
+        stays in the chat. Only an approval and a one-part question are answered from the notification; every other kind
+        opens the chat (the `hermes.input` category's Open action)."""
         offered: list[str] = []
         if kind == "approval":
             category, subtitle = APPROVAL, "Needs your approval"
@@ -290,8 +297,14 @@ class Notifier:
                 category = CLARIFY_TEXT
             else:
                 category = INPUT
-        else:
+        elif kind == "elicitation":
+            category, subtitle, body = INPUT, "Needs your input", first_line(text) or "An MCP server asks for your input."
+        elif kind == "connection":
+            category, subtitle, body = INPUT, "Needs your approval", first_line(text) or "Hermes asks to set up a connection."
+        elif kind == "sudo":
             category, subtitle, body = INPUT, "Needs your input", "Hermes needs a password to continue."
+        else:
+            category, subtitle, body = INPUT, "Needs your input", "Hermes needs your input to continue."
         extra: dict[str, Any] = {"kind": kind, "request": request_id}
         if offered:
             extra["choices"] = offered
@@ -299,7 +312,7 @@ class Notifier:
             "needs_input", f"need:{session_id}:{request_id}", cut(title or agent or "Hermes", 80), cut(body, 200), category,
             session_id, collapse_id("need", session_id), profile, subtitle, session_id, chat_url(session_id, profile), extra,
         )
-        self.submit(notice)
+        self.submit(notice, delay)
         return notice
 
     def finished(self, session_id: str, profile: str, title: str, reply: str, started_at: float) -> Notice:

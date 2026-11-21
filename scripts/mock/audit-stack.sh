@@ -96,6 +96,15 @@ plugins:
   enabled:
     - audit-tool-approval$extra_enabled
 EOF
+    # A configured but disabled MCP server: "enable audit-mcp" opens the connection card (the `mcpenable` scenario of the mock).
+    cat >> "$home/config.yaml" << EOF
+mcp_servers:
+  audit-mcp:
+    command: python3
+    args:
+      - $here/mock_mcp.py
+    enabled: false
+EOF
     for dir in ${AUDIT_PLUGIN_DIRS:-}; do
         mkdir -p "$home/plugins/$(basename "$dir")"
         rsync -a --delete "$dir/" "$home/plugins/$(basename "$dir")/"

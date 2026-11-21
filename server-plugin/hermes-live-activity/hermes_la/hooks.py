@@ -103,6 +103,44 @@ def _approval_id(kwargs: dict[str, Any]) -> str:
     return "approval-" + hashlib.sha1(str(kwargs.get("command", "")).encode()).hexdigest()[:12]
 
 
+_CONNECTION_VERBS = {"install": "Install", "enable": "Enable", "authorize": "Authorize", "connect": "Connect", "reconnect": "Reconnect"}
+
+
+def connection_text(tool_name: str, args: Any) -> str | None:
+    """What the app's connection card will ask for this tool call ("Enable MCP server: linear"), or None when the call opens no
+    card (`manage_connections` status / rename, `manage_catalog` search). Only server, plugin and account names: no env values
+    or URLs ever ride in `args` (Hermes takes those from the catalog, never from the call)."""
+    if not isinstance(args, dict):
+        return None
+    if tool_name == "manage_catalog":
+        if args.get("action") != "install":
+            return None
+        items = [i for i in args.get("items") or [] if isinstance(i, dict) and i.get("id")]
+        if not items:
+            return None
+        noun = "skill" if all(i.get("kind") == "skill" for i in items) else "plugin"
+        return f"Install {noun}{'s' if len(items) > 1 else ''}: " + ", ".join(str(i["id"]) for i in items)
+    if tool_name != "manage_connections":
+        return None
+    action = str(args.get("action") or "status")
+    if action == "display":
+        return "Pick the apps to connect"
+    verb = _CONNECTION_VERBS.get(action)
+    targets = args.get("connectors") or []
+    if verb is None or not isinstance(targets, list):
+        return None
+    names, mcp = [], False
+    for target in targets:
+        name = target.get("name") if isinstance(target, dict) else target
+        if isinstance(name, str) and name.strip():
+            names.append(name.strip())
+            mcp = mcp or (isinstance(target, dict) and bool(target.get("mcp")))
+    if not names:
+        return None
+    noun = ("MCP server" if mcp else "account") + ("s" if len(names) > 1 else "")
+    return f"{verb} {noun}: " + ", ".join(names)
+
+
 @_safely
 def pre_llm_call(**kwargs: Any) -> None:
     session = _session(kwargs)
@@ -117,6 +155,9 @@ def pre_tool_call(tool_name: str = "", args: Any = None, **kwargs: Any) -> None:
     session = _session(kwargs)
     if session:
         get_engine().tool_started(session, tool_name, args, kwargs.get("tool_call_id"))
+        text = connection_text(tool_name, args)
+        if text and kwargs.get("tool_call_id"):
+            get_engine().connection_opened(session, str(kwargs["tool_call_id"]), text)
 
 
 @_safely
@@ -156,7 +197,14 @@ def post_approval_response(command: str = "", **kwargs: Any) -> None:
 def on_human_input_request(kind: str = "", request_id: str = "", prompt: str = "", **kwargs: Any) -> None:
     session = _session(kwargs)
     if session and kind != "approval":  # approvals come with their reason from pre_approval_request
-        text = prompt if kind == "clarify" else "Hermes needs a password to continue."
+        # The prompt's own words only for a question and an MCP server's form (Hermes redacted them); a password and every kind
+        # this plugin does not know get a fixed sentence, so nothing a prompt names ever reaches a notification.
+        if kind in ("clarify", "elicitation"):
+            text = prompt
+        elif kind == "sudo":
+            text = "Hermes needs a password to continue."
+        else:
+            text = "Hermes needs your input to continue."
         get_engine().request_opened(session, f"{kind}-{request_id}", kind, text)
 
 
