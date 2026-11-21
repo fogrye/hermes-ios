@@ -250,6 +250,8 @@ final class FakeGateway: GatewayServicing {
         var connectionState: GatewayConnectionState = .connected
         var nextRuntimeID = 1
         var resumeRunning = false
+        /// `turn_started_at` of the resumed session's running turn (`session.resume`); `nil` is a gateway that does not send it.
+        var resumeTurnStartedAt: Date?
         var resumeOpenRequests: [ServerRequest] = []
         /// While set, `resumeSession` suspends (after recording the call) until the gate opens.
         var resumeGate: AsyncGate?
@@ -430,7 +432,7 @@ final class FakeGateway: GatewayServicing {
             let live = LiveSession(
                 runtimeID: "rt-\(storedID)", storedID: storedID, running: state.resumeRunning, model: state.resumeModel ?? "test-model",
                 provider: state.resumeProvider, reasoningEffort: state.resumeReasoning, fast: state.resumeFast,
-                openRequests: state.resumeOpenRequests
+                openRequests: state.resumeOpenRequests, turnStartedAt: state.resumeRunning ? state.resumeTurnStartedAt : nil
             )
             return (state.resumeGate, .success(live))
         }

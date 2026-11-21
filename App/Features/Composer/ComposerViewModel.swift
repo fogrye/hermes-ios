@@ -117,17 +117,15 @@ final class ComposerViewModel {
     var attachmentError: String?
 
     /// Mirrored from the chat: a turn is streaming.
-    var isTurnRunning = false {
-        didSet {
-            if isTurnRunning != oldValue { turnStartedAt = isTurnRunning ? Date() : nil }
-        }
-    }
+    var isTurnRunning = false
     /// Mirrored from the chat, set only when it flips: an approval or a clarify question waits for the reader (the header says
     /// "waiting for you"); `isAwaitingClarify` is the question alone (the field offers "Or answer in your own words").
     var isAwaitingRequest = false
     var isAwaitingClarify = false
-    /// When the running turn was first seen here (the chat header's "working 0:24" counts from it).
-    private(set) var turnStartedAt: Date?
+    /// Mirrored from the chat: when the running turn began (`ChatTranscript.turnStartedAt`: the gateway's start, else the
+    /// message's time, else the first event). The chat header's "working 0:24" counts from it, so it never restarts when the
+    /// chat is opened again.
+    var turnStartedAt: Date?
     /// Mirrored from the chat: the gateway socket is down.
     var isReconnecting = false
     /// Mirrored from the chat: the transcript already holds a user message.

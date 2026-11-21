@@ -444,7 +444,8 @@ final class ChatViewModel {
             // `replaceHistory` keeps local messages that are still unsent and the pending request cards.
             transcript.replaceHistory(projection)
             let sentMeanwhile = reinstateMessagesSentDuringAttach()
-            transcript.setRunning(live.running || sentMeanwhile, at: now())
+            // The turn counts from the gateway's own start (`turn_started_at`), so a chat reopened mid-turn continues the timer.
+            transcript.setRunning(live.running || sentMeanwhile, at: now(), serverStart: live.turnStartedAt)
             // A steer the stored rows do not hold, in a turn that is over, was dropped (a stop clears it): it can be sent again.
             if !transcript.isRunning { transcript.finalizeSteers(interrupted: true) }
             noteServerCopyShown()
@@ -529,7 +530,9 @@ final class ChatViewModel {
     private func syncOpenRequests(_ live: LiveSession) {
         updateTranscript { $0.replacePendingRequests(live.openRequests) }
         transcriptDidChange()
-        context.awaitingInput.replace(runtimeID: live.runtimeID, storedID: live.storedID, with: live.openRequests)
+        context.awaitingInput.replace(
+            runtimeID: live.runtimeID, storedID: live.storedID, with: live.openRequests, turnStartedAt: live.turnStartedAt
+        )
     }
 
     // MARK: Rows
@@ -546,6 +549,8 @@ final class ChatViewModel {
         )
         if finishedSide.count != sideCardCount { sideCardCount = finishedSide.count }
         composer.isTurnRunning = transcript.isRunning
+        // The header's "working m:ss" counts from the transcript's own turn start, the one the status line counts from.
+        if composer.turnStartedAt != transcript.turnStartedAt { composer.turnStartedAt = transcript.turnStartedAt }
         let awaitingRequest = !transcript.pendingRequests.isEmpty
         if awaitingRequest != composer.isAwaitingRequest { composer.isAwaitingRequest = awaitingRequest }
         let awaitingClarify = singleClarifyQuestion != nil

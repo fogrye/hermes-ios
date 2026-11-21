@@ -244,12 +244,14 @@ final class LiveActivityCoordinator {
         handle(tracker.resolve(requestID: id))
     }
 
-    /// `session.resume` listed what the server still waits on (called by `AwaitingInput`).
-    func requestsReplaced(runtimeID: String, storedID: String, with open: [ServerRequest]) {
+    /// `session.resume` listed what the server still waits on (called by `AwaitingInput`); `turnStartedAt` is the gateway's
+    /// start of the turn it runs, which the activity counts from like the chat does.
+    func requestsReplaced(runtimeID: String, storedID: String, with open: [ServerRequest], turnStartedAt: Date? = nil) {
         storedByRuntime[runtimeID] = storedID
+        if let turnStartedAt { tracker.anchor(runtimeID: runtimeID, startedAt: turnStartedAt, now: now()) }
         if tracker.turn(runtimeID: runtimeID) == nil {
             // A turn that waits for an answer started before this socket attached (another client, or before a relaunch).
-            if !open.isEmpty { handle(tracker.adopt(runtimeID: runtimeID, startedAt: now(), requests: open)) }
+            if !open.isEmpty { handle(tracker.adopt(runtimeID: runtimeID, startedAt: turnStartedAt, now: now(), requests: open)) }
         } else {
             handle(tracker.replaceRequests(runtimeID: runtimeID, with: open))
         }
@@ -585,6 +587,7 @@ extension LiveActivityCoordinator {
             guard let live = try? await gateway.resumeSession(storedID: stored, profile: profile) else { continue }
             if live.running || !live.openRequests.isEmpty {
                 if live.runtimeID != runtime { storedByRuntime[live.runtimeID] = stored }
+                if let started = live.turnStartedAt { tracker.anchor(runtimeID: runtime, startedAt: started, now: now()) }
                 handle(tracker.replaceRequests(runtimeID: runtime, with: live.openRequests))
                 publish(runtime, force: true)
             } else {
@@ -650,7 +653,7 @@ extension LiveActivityCoordinator {
             guard let live = try? await gateway.resumeSession(storedID: session.storedID, profile: profile),
                   live.running || !live.openRequests.isEmpty, tracker.turn(runtimeID: live.runtimeID) == nil else { continue }
             storedByRuntime[live.runtimeID] = session.storedID
-            handle(tracker.adopt(runtimeID: live.runtimeID, startedAt: now(), requests: live.openRequests))
+            handle(tracker.adopt(runtimeID: live.runtimeID, startedAt: live.turnStartedAt, now: now(), requests: live.openRequests))
         }
     }
 

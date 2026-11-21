@@ -293,6 +293,24 @@ struct LiveActivityCoordinatorTests {
         await coordinator.stop()
     }
 
+    /// A turn another client started while the app was closed: the activity counts from the turn's own start, as the chat does,
+    /// not from the moment the app found it.
+    @Test func aTurnFoundRunningCountsFromTheGatewaysStartAndNotFromWhenTheAppFoundIt() async throws {
+        let gateway = FakeGateway()
+        let began = Date().addingTimeInterval(-90)
+        gateway.update {
+            $0.resumeRunning = true
+            $0.resumeTurnStartedAt = began
+            $0.activeSessions = [ActiveSession(runtimeID: "rt-stored1", storedID: "stored1", status: "working")]
+        }
+        let host = FakeActivityHost()
+        let coordinator = make(gateway: gateway, host: host)
+        coordinator.start()
+        #expect(await eventually { host.activities.count == 1 })
+        #expect(host.activities.first?.attributes.startedAt == began)
+        await coordinator.stop()
+    }
+
     @Test func thePushToStartTokenGoesToTheServerAndSwitchingActivitiesOffRemovesEverything() async throws {
         let gateway = FakeGateway()
         let host = FakeActivityHost()

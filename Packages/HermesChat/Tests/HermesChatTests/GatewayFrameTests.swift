@@ -74,6 +74,18 @@ struct GatewayFrameTests {
         ))
     }
 
+    @Test("session.info names the running turn's start; the idle one has none (turn-with-manual-approval, Hermes 0.22.7)")
+    func sessionInfoTurnStart() throws {
+        let infos = try Fixture.frames("turn-with-manual-approval.jsonl").compactMap { frame -> (Bool?, Date?)? in
+            guard case let .event(event) = frame, case let .sessionInfo(_, _, running, _, _, started) = event.kind else { return nil }
+            return (running, started)
+        }
+        let running = try #require(infos.first { $0.0 == true })
+        #expect(running.1 == Date(timeIntervalSince1970: 1_793_916_081.539916))
+        let idle = try #require(infos.last { $0.0 == false })
+        #expect(idle.1 == nil, "a finished turn carries `turn_started_at: null`")
+    }
+
     @Test("session-less broadcast events have no session id")
     func broadcastEvent() throws {
         let frame = try GatewayFrame.decode(

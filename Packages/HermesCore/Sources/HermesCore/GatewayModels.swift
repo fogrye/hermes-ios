@@ -39,8 +39,12 @@ public struct GatewayEvent: Hashable, Sendable {
         case statusUpdate(kind: String?, text: String?)
         /// `storedSessionID` is the payload's stored id; the event's `sessionID` stays the runtime id.
         case sessionTitle(storedSessionID: String?, title: String)
-        /// `reasoningEffort`: the session's level (`""`/nil = provider default, `"none"` = thinking off); `fast`: speed tier.
-        case sessionInfo(model: String?, provider: String?, running: Bool?, reasoningEffort: String? = nil, fast: Bool? = nil)
+        /// `reasoningEffort`: the session's level (`""`/nil = provider default, `"none"` = thinking off); `fast`: speed tier;
+        /// `turnStartedAt`: when the gateway says the running turn began (`turn_started_at`, only while `running`).
+        case sessionInfo(
+            model: String?, provider: String?, running: Bool?, reasoningEffort: String? = nil, fast: Bool? = nil,
+            turnStartedAt: Date? = nil
+        )
         case sessionsChanged
         /// `cron.changed`: the scheduled jobs changed on disk (an edit or a scheduler tick). A signal only; refetch.
         case cronChanged
@@ -283,6 +287,9 @@ public struct LiveSession: Hashable, Sendable {
     public var cwd: String?
     public var branch: String?
     public var projectName: String?
+    /// When the gateway says the running turn began (`turn_started_at`, epoch seconds; `nil` while idle, and on a server that
+    /// does not send it). The one clock every timer of a running turn counts from, whoever started the turn.
+    public var turnStartedAt: Date?
 
     public init(
         runtimeID: String,
@@ -295,7 +302,8 @@ public struct LiveSession: Hashable, Sendable {
         openRequests: [ServerRequest] = [],
         cwd: String? = nil,
         branch: String? = nil,
-        projectName: String? = nil
+        projectName: String? = nil,
+        turnStartedAt: Date? = nil
     ) {
         self.runtimeID = runtimeID
         self.storedID = storedID
@@ -308,6 +316,7 @@ public struct LiveSession: Hashable, Sendable {
         self.cwd = cwd
         self.branch = branch
         self.projectName = projectName
+        self.turnStartedAt = turnStartedAt
     }
 }
 

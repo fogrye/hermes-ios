@@ -99,7 +99,9 @@ final class AwaitingInput {
     @ObservationIgnored private var isForeground = true
     /// The Live Activity follows the chat screen's answers and the server's `open_requests` through these.
     @ObservationIgnored var onRequestResolved: ((_ requestID: String) -> Void)?
-    @ObservationIgnored var onRequestsReplaced: ((_ runtimeID: String, _ storedID: String, _ open: [ServerRequest]) -> Void)?
+    @ObservationIgnored var onRequestsReplaced: (
+        (_ runtimeID: String, _ storedID: String, _ open: [ServerRequest], _ turnStartedAt: Date?) -> Void
+    )?
 
     /// The stored session a runtime id was seen to belong to (`session.resume`, title events, `session.active_list`).
     func storedID(forRuntime runtimeID: String) -> String? { runtimeToStored[runtimeID] }
@@ -209,10 +211,11 @@ final class AwaitingInput {
         onRequestResolved?(requestID)
     }
 
-    /// `session.resume` reported what the session waits for: it replaces everything known about that session.
-    func replace(runtimeID: String, storedID: String, with open: [ServerRequest]) {
+    /// `session.resume` reported what the session waits for: it replaces everything known about that session. `turnStartedAt`
+    /// is the gateway's start of the turn it runs, for the Live Activity to count from.
+    func replace(runtimeID: String, storedID: String, with open: [ServerRequest], turnStartedAt: Date? = nil) {
         runtimeToStored[runtimeID] = storedID
-        onRequestsReplaced?(runtimeID, storedID, open)
+        onRequestsReplaced?(runtimeID, storedID, open, turnStartedAt)
         for (id, entry) in tracked where entry.request.sessionID == runtimeID { tracked[id] = nil }
         if open.isEmpty { serverWaiting.remove(storedID) }
         for request in open { receive(request, mappedTo: runtimeID) }

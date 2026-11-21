@@ -112,7 +112,7 @@ extension ChatViewModel {
         guard !Task.isCancelled, sendCount == sends, controls.books.pendingDeliveries == 0 else { return }
         let known = Set(controls.books.userRowIDs.values)
         var result = ChatTranscript.StoredUserSync.upToDate
-        updateTranscript { result = $0.adoptStoredUserMessages(from: projection, knownRowIDs: known) }
+        updateTranscript { result = $0.adoptStoredUserMessages(from: projection, knownRowIDs: known, at: now()) }
         switch result {
         case .upToDate:
             break

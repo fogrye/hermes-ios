@@ -271,8 +271,8 @@ final class AppSession {
         projects.onSessionMoved = { [weak chatList] session, move in chatList?.applyWorkspace(move, to: session) }
         projects.start()
         awaitingInput.onRequestResolved = { [weak self] in self?.liveActivity.requestResolved(id: $0) }
-        awaitingInput.onRequestsReplaced = { [weak self] runtime, stored, open in
-            self?.liveActivity.requestsReplaced(runtimeID: runtime, storedID: stored, with: open)
+        awaitingInput.onRequestsReplaced = { [weak self] runtime, stored, open, turnStartedAt in
+            self?.liveActivity.requestsReplaced(runtimeID: runtime, storedID: stored, with: open, turnStartedAt: turnStartedAt)
         }
         liveActivity.onAnswered = { [weak self] requestID, storedID in
             self?.awaitingInput.answered(requestID: requestID, storedID: storedID)

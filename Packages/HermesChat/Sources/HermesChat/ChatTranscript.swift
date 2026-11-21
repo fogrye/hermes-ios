@@ -18,7 +18,13 @@ public struct ChatTranscript: Sendable, Equatable {
     public private(set) var statusText: String?
     /// What `statusText` is (a client shows its own indicator for `.spinner` and leaves `.tool` out when it hides tool activity).
     public private(set) var statusKind: StatusKind = .server
+    /// When the running turn began, the one clock every timer of the turn counts from (the status line, the chat header, the
+    /// Live Activity). Best source first: the gateway's own `turn_started_at`, else the time of the user message that began
+    /// the turn, else the moment this device first saw the turn run (`turnStartSource`). Never persisted with the items, so a
+    /// transcript opened from the cache never brings a stale start along: the resume that follows sets it.
     public private(set) var turnStartedAt: Date?
+    /// Where `turnStartedAt` came from; `nil` while no turn runs. A better source replaces a weaker one, never the reverse.
+    public private(set) var turnStartSource: TurnStartSource?
     public private(set) var pendingRequests: [ServerRequest] = []
     /// The first assistant bubble the newest turn produced, wherever the message that started it came from (this device's own
     /// send, a steered message, or another client's: the gateway fans a turn out to every client attached to the session, and
@@ -132,7 +138,11 @@ public struct ChatTranscript: Sendable, Equatable {
     /// A stored user message counts as known by its row id (`row-N` item, or a row id the caller knows from a submit receipt),
     /// else by a local message with the same text that is not older than the stored one minus a clock-skew allowance (the
     /// rule of `replaceHistory`). Only the turn that is running is placed here; anything else missing asks for a reload.
-    public mutating func adoptStoredUserMessages(from history: ProjectedHistory, knownRowIDs: Set<Int> = []) -> StoredUserSync {
+    /// The turn counted from the moment this device first saw it run; the message's own time is the better start (the gateway
+    /// writes the row at submit), so it takes over, unless the gateway already named the start.
+    public mutating func adoptStoredUserMessages(
+        from history: ProjectedHistory, knownRowIDs: Set<Int> = [], at now: Date = Date()
+    ) -> StoredUserSync {
         let present = Set(items.map(\.id))
         var local: [LocalUser] = items.compactMap { item in
             guard case let .user(message) = item, !message.id.hasPrefix("row-") else { return nil }
@@ -165,6 +175,7 @@ public struct ChatTranscript: Sendable, Equatable {
             current.startIndex = index + 1
             turn = current
         }
+        if message.delivery == .sent, let sentAt = message.timestamp { anchorTurnStart(sentAt, source: .userMessage, now: now) }
         return .adopted
     }
 
@@ -263,21 +274,79 @@ public struct ChatTranscript: Sendable, Equatable {
 
     /// `setRunning(false)` is idempotent: it settles streaming output and fails tools that never got a result
     /// (including a dangling call at the tail of history), so call it unconditionally after attaching an idle session.
-    public mutating func setRunning(_ running: Bool, at: Date) {
+    ///
+    /// A turn that is found running (`running`) starts counting from the best start known: `serverStart` (the resume's
+    /// `turn_started_at`), else the time of the newest user message (the stored row the turn answers: the gateway writes it
+    /// at submit), else `at`. Only a turn that was not running yet takes the stored message; one this transcript already
+    /// counted keeps its clock unless the server names the start.
+    public mutating func setRunning(_ running: Bool, at: Date, serverStart: Date? = nil) {
         if running {
-            if !isRunning { turnStartedAt = at }
+            let starting = !isRunning
+            if starting { beginClock(at: at) }
             isRunning = true
             settled = false
+            if let serverStart {
+                anchorTurnStart(serverStart, source: .server, now: at)
+            } else if starting, let sent = newestUserMessageTime(now: at) {
+                anchorTurnStart(sent, source: .userMessage, now: at)
+            }
         } else {
             settleEverything(runningToolStatus: .failed, at: at)
             endTurn()
         }
     }
 
+    /// Moves the running turn's start to `date` when `source` is at least as trusted as the one it has. A time in the future
+    /// (the server's clock ahead of this device's) counts as `now`, so a timer never shows a negative age; a stored message
+    /// never moves a start that was seen live to a later time (the turn cannot have begun after this device saw it run).
+    public mutating func anchorTurnStart(_ date: Date, source: TurnStartSource, now: Date) {
+        guard isRunning, source >= (turnStartSource ?? .firstEvent) else { return }
+        var start = min(date, now)
+        if source == .userMessage, turnStartSource == .firstEvent, let seen = turnStartedAt { start = min(start, seen) }
+        turnStartedAt = start
+        turnStartSource = source
+    }
+
+    private mutating func beginClock(at now: Date) {
+        turnStartedAt = now
+        turnStartSource = .firstEvent
+    }
+
+    /// How old the message in front of a turn that has just begun may be for the turn to be the one that answers it. A message
+    /// the server took long ago and never answered is not what a turn that begins now is about.
+    private static let answeredMessageWindow: TimeInterval = 300
+
+    /// The time of the message a turn that has just begun answers: the newest item is that user message (nothing came after
+    /// it yet) and it is recent. After another client's message, or an auto-continued turn, the newest item is the previous
+    /// reply and there is no such message.
+    private func precedingUserMessageTime(now: Date) -> Date? {
+        guard case let .user(message)? = items.last, message.delivery == .sent || message.delivery == .sending,
+              let sentAt = message.timestamp, now.timeIntervalSince(sentAt) < Self.answeredMessageWindow else { return nil }
+        return sentAt
+    }
+
+    /// How old the stored message a running turn is found to answer may be: past that it is not taken for the turn's start (a
+    /// turn that began with no message of its own, an auto-continued one, would otherwise count from a day-old row).
+    private static let storedStartWindow: TimeInterval = 24 * 3600
+
+    /// The time of the newest user message the server holds as sent (not a steer, not held back for the next turn, not
+    /// failed): the one the running turn answers, for a turn found in the middle (a resume). A chat that ends with a finished
+    /// reply shows no turn in flight (the stored rows hold no message of this one), so it has none.
+    private func newestUserMessageTime(now: Date) -> Date? {
+        if case .assistant? = items.last { return nil }
+        for item in items.reversed() {
+            guard case let .user(message) = item, message.delivery == .sent || message.delivery == .sending else { continue }
+            guard let sentAt = message.timestamp, now.timeIntervalSince(sentAt) < Self.storedStartWindow else { return nil }
+            return sentAt
+        }
+        return nil
+    }
+
     private mutating func endTurn() {
         isRunning = false
         statusText = nil
         turnStartedAt = nil
+        turnStartSource = nil
         turn = nil
         settled = true
     }
@@ -386,8 +455,10 @@ public struct ChatTranscript: Sendable, Equatable {
             appendNotice(.error, message)
             endTurn()
 
-        case let .sessionInfo(_, _, running, _, _):
+        case let .sessionInfo(_, _, running, _, _, turnStartedAt):
             if running == false, isRunning { setRunning(false, at: now) }
+            // The gateway names the running turn's start in every `session.info` it sends while the turn runs: the one clock.
+            if running == true, let turnStartedAt { anchorTurnStart(turnStartedAt, source: .server, now: now) }
 
         case let .requestCancelled(requestID):
             resolveRequest(id: requestID)
@@ -412,7 +483,7 @@ public struct ChatTranscript: Sendable, Equatable {
         if settled, let turnID, turnID == lastCompletedTurnID { return }
         if let turnID, turn?.turnID == turnID {
             // Same turn announced again (replay / second socket): keep going.
-            if !isRunning { turnStartedAt = now }
+            if !isRunning { beginClock(at: now) }
             isRunning = true
             settled = false
             statusText = nil
@@ -421,10 +492,14 @@ public struct ChatTranscript: Sendable, Equatable {
         sealStreaming(at: now)
         consumeQueuedMessages()
         startTurn(turnID: turnID)
-        if !isRunning { turnStartedAt = now }
+        let starting = !isRunning
+        if starting { beginClock(at: now) }
         isRunning = true
         settled = false
         statusText = nil
+        // The message this device sent is on screen with its own time (the status line already counts from it): the turn counts
+        // from there too, so the timer does not step back when the server's start arrives.
+        if starting, let sent = precedingUserMessageTime(now: now) { anchorTurnStart(sent, source: .userMessage, now: now) }
     }
 
     private mutating func startTurn(turnID: String? = nil) {
@@ -451,7 +526,8 @@ public struct ChatTranscript: Sendable, Equatable {
         if turn == nil { startTurn() }
         if !isRunning {
             isRunning = true
-            turnStartedAt = now
+            beginClock(at: now)
+            if let sent = precedingUserMessageTime(now: now) { anchorTurnStart(sent, source: .userMessage, now: now) }
         }
     }
 
@@ -512,6 +588,18 @@ public struct ChatTranscript: Sendable, Equatable {
         guard let turn else { return [] }
         return items[min(turn.startIndex, items.count)...]
     }
+}
+
+/// Where a running turn's start time came from, least trusted first (see `ChatTranscript.turnStartedAt`).
+public enum TurnStartSource: Int, Comparable, Sendable {
+    /// The moment this device first saw the turn run (`message.start`, or the first content of a turn nobody announced).
+    case firstEvent
+    /// The time of the user message that began the turn: the stored row, or this device's own send.
+    case userMessage
+    /// `turn_started_at`, as the gateway reports it (`session.resume`, `session.info`).
+    case server
+
+    public static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
 }
 
 extension ChatTranscript {

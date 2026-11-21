@@ -159,7 +159,7 @@ def scenario(u):
         return [("manage_connections", {"action": "enable", "connectors": [{"name": "audit-mcp", "mcp": True}]})], "The MCP server is on."
     if "sudoask" in u:   # the terminal tool asks for the sudo password (a masked input card)
         return [("terminal", {"command": "sudo -k true"})], "Done."
-    if "hold" in u:   # a turn that never ends on its own (one chunk, then silence until the app stops it)
+    if "hold" in u or "stall" in u:   # a turn that never ends on its own (`hold`: one chunk; `stall`: no text at all), until the app stops it
         return [], LONG
     if "endfence" in u:   # the reply ends in a fenced code block (no prose after it)
         return [], "Here is the helper you asked about, with a short intro that streams slowly so the cursor shows on the prose before the block arrives.\n\n```python\ndef rotate(phone):\n    return phone.landscape\n\n\nclass Phone:\n    landscape = True\n```"
@@ -274,6 +274,8 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.flush()
 
         send({"role": "assistant", "content": ""})
+        if "stall" in u and tools_done == 0:   # the status line's "Thinking" stays: nothing streams until the turn is stopped
+            time.sleep(900)
         if "thinkcard" in u and tools_done == 0:   # a thinking model's stream: `reasoning_content` before the call
             for piece in REASONING:
                 send({"reasoning_content": piece})

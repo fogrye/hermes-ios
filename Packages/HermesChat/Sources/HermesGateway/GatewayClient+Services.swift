@@ -34,10 +34,11 @@ extension GatewayClient {
     /// The `session.create` / `session.resume` result; `info` carries the session's model, provider, reasoning and speed.
     static func liveSession(from result: JSONValue, runtimeID: String, fallbackStoredID: String) -> LiveSession {
         let info = result["info"]
+        let running = result["running"]?.boolValue ?? false
         return LiveSession(
             runtimeID: runtimeID,
             storedID: result["stored_session_id"]?.stringValue ?? fallbackStoredID,
-            running: result["running"]?.boolValue ?? false,
+            running: running,
             model: info?["model"]?.stringValue,
             provider: info?["provider"]?.stringValue,
             reasoningEffort: info?["reasoning_effort"]?.stringValue,
@@ -45,8 +46,17 @@ extension GatewayClient {
             openRequests: openRequests(in: result),
             cwd: info?["cwd"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 },
             branch: info?["branch"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 },
-            projectName: info?["project"]?["name"]?.stringValue
+            projectName: info?["project"]?["name"]?.stringValue,
+            turnStartedAt: running ? turnStart(result["turn_started_at"] ?? info?["turn_started_at"]) : nil
         )
+    }
+
+    /// `turn_started_at`: epoch seconds of the running turn's start (`null` while idle; a failed turn the gateway keeps for a
+    /// reconnecting client leaves its start behind, which is why callers read it only while `running`). Zero or a negative
+    /// number is no time.
+    static func turnStart(_ value: JSONValue?) -> Date? {
+        guard let seconds = value?.doubleValue, seconds > 0, seconds.isFinite else { return nil }
+        return Date(timeIntervalSince1970: seconds)
     }
 
     public func resumeSession(storedID: String, profile: String?) async throws -> LiveSession {

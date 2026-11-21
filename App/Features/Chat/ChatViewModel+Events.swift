@@ -101,7 +101,7 @@ extension ChatViewModel {
             case let .sessionTitle(_, newTitle):
                 let trimmed = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !trimmed.isEmpty { title = trimmed }
-            case let .sessionInfo(newModel, provider, _, reasoningEffort, fast):
+            case let .sessionInfo(newModel, provider, _, reasoningEffort, fast, _):
                 modelControls.adopt(model: newModel, provider: provider, reasoningEffort: reasoningEffort, fast: fast)
                 // The server builds a resumed session's agent after it answered the resume: the window the attach asked for
                 // was zero then, and `session.info` (sent when the agent is ready) carries no window before a turn ran.

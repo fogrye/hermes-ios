@@ -74,7 +74,9 @@ struct BotChatHeader: View {
 }
 
 /// "label m:ss" for a running turn: only the timer redraws each second, and its width is reserved for "mm:ss" so the
-/// centred line does not move until the turn passes ten minutes.
+/// centred line does not move until the turn passes ten minutes. The slot is there from the first frame of the label, also
+/// while the start is not known yet (a Bot Chat the list calls working, before its resume says when the turn began), so the
+/// timer arrives in place.
 struct WorkingLabel: View {
     let text: String
     let since: Date?
@@ -82,17 +84,17 @@ struct WorkingLabel: View {
     var body: some View {
         HStack(spacing: 0) {
             Text(text).fadeTruncation().lineLimit(1)
-            if let since {
-                Text(" ")
-                TimelineView(.periodic(from: since, by: 1)) { context in
-                    ZStack(alignment: .leading) {
-                        Text("88:88").hidden()
-                        Text(ChatFormat.clock(context.date.timeIntervalSince(since)))
+            Text(" ")
+            ZStack(alignment: .leading) {
+                Text("88:88").hidden()
+                if let since {
+                    TimelineView(.periodic(from: since, by: 1)) { context in
+                        Text(ChatFormat.clock(max(0, context.date.timeIntervalSince(since))))
                     }
-                    .monospacedDigit()
-                    .fixedSize()
                 }
             }
+            .monospacedDigit()
+            .fixedSize()
         }
     }
 }

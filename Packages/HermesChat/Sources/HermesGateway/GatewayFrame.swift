@@ -196,12 +196,14 @@ enum GatewayEventDecoder {
                 title: payload["title"]?.stringValue ?? ""
             )
         case "session.info":
+            let running = payload["running"]?.boolValue
             return .sessionInfo(
                 model: payload["model"]?.stringValue,
                 provider: payload["provider"]?.stringValue,
-                running: payload["running"]?.boolValue,
+                running: running,
                 reasoningEffort: payload["reasoning_effort"]?.stringValue,
-                fast: payload["fast"]?.boolValue
+                fast: payload["fast"]?.boolValue,
+                turnStartedAt: running == true ? GatewayClient.turnStart(payload["turn_started_at"]) : nil
             )
         case "sessions.changed":
             return .sessionsChanged

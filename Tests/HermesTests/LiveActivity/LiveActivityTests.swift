@@ -81,4 +81,27 @@ struct TurnTrackerTests {
         _ = tracker.apply(event(.toolComplete(completion)), now: date)
         #expect(tracker.turn(runtimeID: "rt")?.request == nil)
     }
+
+    @Test func aTurnFoundRunningCountsFromTheGatewaysStart() {
+        var tracker = TurnTracker()
+        let began = date.addingTimeInterval(-40)
+        let info = GatewayEvent.Kind.sessionInfo(model: "m", provider: nil, running: true, turnStartedAt: began)
+        #expect(tracker.apply(event(info), now: date) == .started(runtimeID: "rt"))
+        #expect(tracker.turn(runtimeID: "rt")?.startedAt == began, "not the moment this socket saw it")
+    }
+
+    @Test func theGatewaysStartMovesTheCountOfATurnThatWasSeenBeginning() {
+        var tracker = TurnTracker()
+        _ = tracker.apply(event(.messageStart(turnID: "t1")), now: date)
+        #expect(tracker.turn(runtimeID: "rt")?.startedAt == date)
+        let began = date.addingTimeInterval(-2)
+        _ = tracker.apply(event(.sessionInfo(model: "m", provider: nil, running: true, turnStartedAt: began), seq: 5), now: date)
+        #expect(tracker.turn(runtimeID: "rt")?.startedAt == began)
+        // A clock ahead of this device's never counts a start in the future.
+        tracker.anchor(runtimeID: "rt", startedAt: date.addingTimeInterval(9), now: date)
+        #expect(tracker.turn(runtimeID: "rt")?.startedAt == date)
+        // Another turn's session.info heartbeat without a start changes nothing.
+        _ = tracker.apply(event(.sessionInfo(model: "m", provider: nil, running: true), seq: 6), now: date.addingTimeInterval(3))
+        #expect(tracker.turn(runtimeID: "rt")?.startedAt == date)
+    }
 }

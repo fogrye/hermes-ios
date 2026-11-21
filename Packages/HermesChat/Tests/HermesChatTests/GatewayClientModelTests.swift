@@ -170,4 +170,41 @@ struct GatewayClientModelTests {
         #expect(live.fast == false)
         await h.client.stop()
     }
+
+    @Test("session.resume names the running turn's start: top level first, `info` as the fallback, never for an idle session")
+    func resumeTurnStart() async throws {
+        let h = Harness()
+        let socket = try await h.connect()
+
+        async let top = h.client.resumeSession(storedID: "st", profile: nil)
+        let first = try await nextFrame(socket, method: "session.resume")
+        reply(
+            socket, id: first.id,
+            result: #"{"session_id":"rt","running":true,"turn_started_at":1794083054.37952,"#
+                + #""info":{"model":"m","running":true,"turn_started_at":1794083000.5}}"#
+        )
+        let topLive = try await top
+        #expect(topLive.turnStartedAt == Date(timeIntervalSince1970: 1_794_083_054.37952))
+
+        async let nested = h.client.resumeSession(storedID: "st", profile: nil)
+        let second = try await nextFrame(socket, method: "session.resume", number: 2)
+        reply(socket, id: second.id, result: #"{"session_id":"rt","running":true,"info":{"model":"m","turn_started_at":1794083000.5}}"#)
+        let nestedLive = try await nested
+        #expect(nestedLive.turnStartedAt == Date(timeIntervalSince1970: 1_794_083_000.5))
+
+        // A finished turn the gateway keeps for a reconnecting client leaves its start behind; an idle session has no turn.
+        async let idle = h.client.resumeSession(storedID: "st", profile: nil)
+        let third = try await nextFrame(socket, method: "session.resume", number: 3)
+        reply(socket, id: third.id, result: #"{"session_id":"rt","running":false,"turn_started_at":1794083054.0}"#)
+        let idleLive = try await idle
+        #expect(idleLive.turnStartedAt == nil)
+
+        // Zero, negative and null are no time.
+        async let none = h.client.resumeSession(storedID: "st", profile: nil)
+        let fourth = try await nextFrame(socket, method: "session.resume", number: 4)
+        reply(socket, id: fourth.id, result: #"{"session_id":"rt","running":true,"turn_started_at":0,"info":{"turn_started_at":null}}"#)
+        let noneLive = try await none
+        #expect(noneLive.turnStartedAt == nil)
+        await h.client.stop()
+    }
 }

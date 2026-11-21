@@ -80,16 +80,18 @@ nonisolated struct TurnTracker {
                 turns[runtimeID] = turn
                 return .updated(runtimeID: runtimeID)
             }
-            return begin(runtimeID, turnID: turnID, now: now)
+            return begin(runtimeID, turnID: turnID, startedAt: now)
         case .messageComplete(let completion):
             return finish(runtimeID, outcome(of: completion))
         case let .error(message):
             return finish(runtimeID, .failed(message: message))
-        case let .sessionInfo(_, _, running, _, _):
+        case let .sessionInfo(_, _, running, _, _, turnStartedAt):
             if running == false { return finish(runtimeID, .done(excerpt: nil)) }
-            if running == true, turns[runtimeID] == nil, settled[runtimeID] == nil {
-                return begin(runtimeID, turnID: nil, now: now)
+            guard running == true else { return nil }
+            if turns[runtimeID] == nil, settled[runtimeID] == nil {
+                return begin(runtimeID, turnID: nil, startedAt: turnStartedAt.map { min($0, now) } ?? now)
             }
+            if let turnStartedAt { anchor(runtimeID: runtimeID, startedAt: turnStartedAt, now: now) }
             return nil
         default:
             return progress(event, runtimeID: runtimeID, now: now)
@@ -110,7 +112,7 @@ nonisolated struct TurnTracker {
         // A settled session stays settled until a `message.start`; one never seen is a turn joined mid-way.
         if turns[runtimeID] == nil {
             guard settled[runtimeID] == nil else { return nil }
-            _ = begin(runtimeID, turnID: nil, now: now)
+            _ = begin(runtimeID, turnID: nil, startedAt: now)
         }
         guard var turn = turns[runtimeID] else { return nil }
         let before = turn
@@ -153,7 +155,7 @@ nonisolated struct TurnTracker {
         guard let runtimeID = request.sessionID, !runtimeID.isEmpty else { return nil }
         // The operation settled (answered, skipped, timed out): nothing waits for the user any more.
         if request.isSettledConnection { return resolve(requestID: request.id) }
-        if turns[runtimeID] == nil { _ = begin(runtimeID, turnID: nil, now: now) }
+        if turns[runtimeID] == nil { _ = begin(runtimeID, turnID: nil, startedAt: now) }
         guard var turn = turns[runtimeID], !turn.requests.contains(where: { $0.id == request.id }) else { return nil }
         turn.requests.append(request)
         turns[runtimeID] = turn
@@ -175,12 +177,22 @@ nonisolated struct TurnTracker {
 
     // MARK: Turn lifecycle
 
-    /// Starts tracking a turn found by other means (`session.resume` said it runs).
-    mutating func adopt(runtimeID: String, startedAt: Date, requests: [ServerRequest]) -> Change? {
+    /// Starts tracking a turn found by other means (`session.resume` said it runs). `startedAt` is the gateway's
+    /// `turn_started_at` when it sent one (a time in the future counts as `now`), else the moment it was found.
+    mutating func adopt(runtimeID: String, startedAt: Date?, now: Date = .now, requests: [ServerRequest]) -> Change? {
         guard turns[runtimeID] == nil else { return replaceRequests(runtimeID: runtimeID, with: requests) }
         settled[runtimeID] = nil
-        turns[runtimeID] = Turn(runtimeID: runtimeID, startedAt: startedAt, requests: requests)
+        turns[runtimeID] = Turn(runtimeID: runtimeID, startedAt: min(startedAt ?? now, now), requests: requests)
         return .started(runtimeID: runtimeID)
+    }
+
+    /// The gateway named the running turn's start (`turn_started_at` of `session.info` or `session.resume`): the turn counts
+    /// from there, whoever saw it begin, so an activity started later shows the same time as the chat. A time in the future
+    /// (the server's clock ahead) counts as `now`. Changes nothing the activity shows by itself.
+    mutating func anchor(runtimeID: String, startedAt: Date, now: Date) {
+        guard var turn = turns[runtimeID] else { return }
+        turn.startedAt = min(startedAt, now)
+        turns[runtimeID] = turn
     }
 
     /// The turn ended without an event (found out by `session.resume` / `session.active_list`).
@@ -198,9 +210,9 @@ nonisolated struct TurnTracker {
 
     // MARK: Internals
 
-    private mutating func begin(_ runtimeID: String, turnID: String?, now: Date) -> Change {
+    private mutating func begin(_ runtimeID: String, turnID: String?, startedAt: Date) -> Change {
         settled[runtimeID] = nil
-        turns[runtimeID] = Turn(runtimeID: runtimeID, startedAt: now, turnID: turnID)
+        turns[runtimeID] = Turn(runtimeID: runtimeID, startedAt: startedAt, turnID: turnID)
         return .started(runtimeID: runtimeID)
     }
 
