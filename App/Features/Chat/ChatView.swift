@@ -438,16 +438,25 @@ private struct ChatToolbarTitle: View {
                 subtitle
             }
             if model.canManageSession {
-Button { showsCard = true } label: { content }
+                // The popover and the button live in UIKit's presentation machinery after the screen is popped: they hold the
+                // model weakly and the card's state through a binding, never this struct.
+                let card = $showsCard
+                let agentName = currentAgentName
+                let badge = currentBadge
+                let renameAction = rename
+                let moveAction = moveToProject
+                Button { card.wrappedValue = true } label: { content }
                     .buttonStyle(.plain)
-                    .popover(isPresented: $showsCard, arrowEdge: .top) {
-                        ChatTitleCard(
-                            model: model, title: title, agentName: currentAgentName, badge: currentBadge,
-                            close: { showsCard = false },
-                            rename: { showsCard = false; rename() },
-                            moveToProject: { showsCard = false; moveToProject() }
-                        )
-                        .presentationCompactAdaptation(.popover)
+                    .popover(isPresented: card, arrowEdge: .top) { [weak model] in
+                        if let model {
+                            ChatTitleCard(
+                                model: model, title: title, agentName: agentName, badge: badge,
+                                close: { card.wrappedValue = false },
+                                rename: { card.wrappedValue = false; renameAction() },
+                                moveToProject: { card.wrappedValue = false; moveAction() }
+                            )
+                            .presentationCompactAdaptation(.popover)
+                        }
                     }
                     .animation(.smooth(duration: 0.3), value: model.title)
                     .accessibilityElement(children: .combine)

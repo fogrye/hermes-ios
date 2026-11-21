@@ -57,6 +57,41 @@ struct ChatLeakTests {
         #expect(freed, "the view model outlived its popped screen")
     }
 
+    /// Opening and closing a chat 100 times in one process (the original report: 99 of 100 models stayed alive) leaves none of
+    /// them behind once the screens are gone.
+    @Test("a hundred open and close cycles keep no model alive")
+    func hundredCyclesKeepNoModelAlive() async throws {
+        let created = WeakModels()
+        let router = ScreenRouter()
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        var window: UIWindow? = UIWindow(windowScene: scene)
+        window?.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
+        window?.rootViewController = UIHostingController(rootView: LeakStack(router: router) {
+            let h = ChatHarness(target: .session(Fixture.summary()), history: Fixture.history())
+            created.models.append(WeakBox(model: h.model))
+            return h.model
+        })
+        window?.makeKeyAndVisible()
+        let root = try #require(window?.rootViewController)
+
+        for cycle in 1...100 {
+            router.path = [cycle]
+            let shown = await eventually(timeout: .seconds(20)) {
+                Self.hasFinishedPushing(root) && Self.transcript(in: window)?.visibleCells.isEmpty == false
+            }
+            try #require(shown, "cycle \(cycle): the screen never finished appearing")
+            router.path = []
+            let gone = await eventually(timeout: .seconds(20)) { Self.transcript(in: window) == nil }
+            try #require(gone, "cycle \(cycle): the popped screen is still on screen")
+        }
+        window?.isHidden = true
+        window?.rootViewController = nil
+        window = nil
+        #expect(created.models.count == 100, "every cycle made one model")
+        let freed = await eventually(timeout: .seconds(20)) { created.models.allSatisfy { $0.model == nil } }
+        #expect(freed, "\(created.models.filter { $0.model != nil }.count) of 100 view models outlived their popped screens")
+    }
+
     /// The transcript's collection view in the window, when the chat screen is on it.
     private static func transcript(in window: UIWindow?) -> UICollectionView? {
         func find(_ view: UIView) -> UICollectionView? {
@@ -101,6 +136,17 @@ struct ChatLeakTests {
         window = nil
         #expect(await eventually { weakModel == nil }, "the view model outlived a transcript that showed it")
     }
+}
+
+@MainActor
+private final class WeakBox {
+    weak var model: ChatViewModel?
+    init(model: ChatViewModel) { self.model = model }
+}
+
+@MainActor
+private final class WeakModels {
+    var models: [WeakBox] = []
 }
 
 @MainActor
