@@ -67,8 +67,16 @@ struct RoomUserBubble: View {
                     .padding(.vertical, Theme.Spacing.s + 2)
                     .background(Theme.userBubble, in: Self.bubbleShape)
                     .opacity(phase == nil ? 1 : 0.65)
+                    .contentShape(.contextMenuPreview, Self.bubbleShape)
                     .contextMenu {
                         Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = text }
+                        switch phase {
+                        case .uncertain, .failed:
+                            Button("Send Again", systemImage: "arrow.clockwise", action: onRetry)
+                            Button("Discard", systemImage: "trash", role: .destructive, action: onDiscard)
+                        case .sending, nil:
+                            EmptyView()
+                        }
                         if let onReplyInThread {
                             Button("Reply in Thread", systemImage: "arrowshape.turn.up.left", action: onReplyInThread)
                         }

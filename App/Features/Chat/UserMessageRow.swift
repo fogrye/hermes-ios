@@ -2,21 +2,19 @@ import HermesChat
 import HermesMarkdownUI
 import SwiftUI
 
-/// Right-aligned user bubble with attachments above the text and a delivery footer. The text is selectable in place (a
-/// long press); a tap on the bubble opens the row of Copy / Edit & Resend / Share under it.
+/// Right-aligned user bubble with attachments above the text and a delivery footer. A tap does nothing; a long press lifts
+/// the bubble (its own shape is the preview) over a short menu: Copy, Edit & Resend, Share and, for a message that was not
+/// delivered, Retry. Replies are the ones that select text in place.
 struct UserMessageRow: View, Equatable {
     let message: UserMessage
     let images: MediaImageLoader
     let onOpenAttachment: (MessageAttachment) -> Void
     let onRetry: () -> Void
-    /// The action row under the bubble is open.
-    var isExpanded = false
-    var onToggleActions: () -> Void = {}
     var canRewind = false
     var onEdit: () -> Void = {}
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.message == rhs.message && lhs.canRewind == rhs.canRewind && lhs.isExpanded == rhs.isExpanded
+        lhs.message == rhs.message && lhs.canRewind == rhs.canRewind
     }
 
     /// 20 pt corners, the tail corner (bottom trailing) 6.
@@ -24,16 +22,6 @@ struct UserMessageRow: View, Equatable {
         topLeadingRadius: Theme.Radius.bubble, bottomLeadingRadius: Theme.Radius.bubble, bottomTrailingRadius: 6,
         topTrailingRadius: Theme.Radius.bubble, style: .continuous
     )
-    /// The bubble while its actions are open (dark #34343A; light a step darker than the bubble).
-    private static var pressedBubble: Color { Color(uiColor: pressedBubbleUI) }
-    nonisolated private static var pressedBubbleUI: UIColor {
-        UIColor { traits in
-            traits.userInterfaceStyle == .dark
-                ? UIColor(red: 0x34 / 255, green: 0x34 / 255, blue: 0x3A / 255, alpha: 1)
-                : UIColor(red: 0xE2 / 255, green: 0xE2 / 255, blue: 0xDE / 255, alpha: 1)
-        }
-    }
-
     private var imageAttachments: [MessageAttachment] { message.attachments.filter { $0.kind == .image } }
     private var fileAttachments: [MessageAttachment] { message.attachments.filter { $0.kind == .file } }
 
@@ -57,28 +45,42 @@ struct UserMessageRow: View, Equatable {
                 }
                 if !message.text.isEmpty {
                     LinkedText(message.text)
-                        .textSelection(.enabled)
                         .foregroundStyle(Theme.ink)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
-                        .background(isExpanded ? Self.pressedBubble : Theme.userBubble, in: Self.bubbleShape)
-                        .overlay { if isExpanded { Self.bubbleShape.strokeBorder(Theme.ink3, lineWidth: 1.5) } }
-                        .contentShape(.rect)
-                        .onTapGesture(perform: onToggleActions)
-                        .accessibilityAction(named: isExpanded ? "Hide message actions" : "Show message actions", onToggleActions)
-                    if isExpanded {
-                        UserMessageActionsRow(text: message.text, canEdit: canRewind && !message.isUnsent, onEdit: onEdit)
-                            .disclosureTransition()
-                    }
+                        .background(Theme.userBubble, in: Self.bubbleShape)
+                        .contentShape(.contextMenuPreview, Self.bubbleShape)
+                        .contextMenu { menu }
                 }
                 footer
             }
             .opacity(message.delivery == .sending || message.delivery == .steering ? 0.7 : 1)
             .animation(.smooth(duration: 0.2), value: message.delivery)
-            .animation(.smooth(duration: 0.25), value: isExpanded)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chat.message.user")
+    }
+
+    /// The hold menu: the message's own actions, Copy first.
+    @ViewBuilder
+    private var menu: some View {
+        ForEach(UserMessageMenu.entries(for: message, canRewind: canRewind)) { entry in
+            switch entry.action {
+            case .copy:
+                Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
+                    .accessibilityIdentifier("chat.message.copy")
+            case .retry:
+                Button("Retry", systemImage: "arrow.clockwise", action: onRetry)
+                    .accessibilityIdentifier("chat.message.retry")
+            case .edit:
+                Button("Edit & Resend", systemImage: "pencil", action: onEdit)
+                    .disabled(!entry.isEnabled)
+                    .accessibilityIdentifier("chat.message.edit")
+            case .share:
+                ShareLink(item: message.text) { Label("Share", systemImage: "square.and.arrow.up") }
+                    .accessibilityIdentifier("chat.message.share")
+            }
+        }
     }
 
     @ViewBuilder
@@ -117,6 +119,27 @@ struct UserMessageRow: View, Equatable {
         case .sending, .sent:
             EmptyView()
         }
+    }
+}
+
+/// What the hold menu of the user's own message offers, by the message's state. Pure, so a test pins it per state.
+enum UserMessageMenu {
+    enum Action: Equatable { case copy, retry, edit, share }
+
+    struct Entry: Identifiable, Equatable {
+        let action: Action
+        var isEnabled = true
+        var id: Action { action }
+    }
+
+    /// Copy always; Retry only for a message that was not delivered; Edit & Resend while the chat is idle and the message is
+    /// one the server has (dimmed otherwise, so the menu keeps its shape); Share last.
+    static func entries(for message: UserMessage, canRewind: Bool) -> [Entry] {
+        var entries = [Entry(action: .copy)]
+        if case .failed = message.delivery { entries.append(Entry(action: .retry)) }
+        entries.append(Entry(action: .edit, isEnabled: canRewind && !message.isUnsent))
+        entries.append(Entry(action: .share))
+        return entries
     }
 }
 

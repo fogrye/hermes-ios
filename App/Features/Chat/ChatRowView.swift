@@ -64,8 +64,6 @@ struct ChatRowView: View, Equatable {
             UserMessageRow(
                 message: message, images: actions.images, onOpenAttachment: { actions.openAttachment($0, message.id) },
                 onRetry: { actions.retryMessage(message.id) },
-                isExpanded: expansion.contains(RowPresentation.userActionsKey(message.id)),
-                onToggleActions: { actions.toggle(RowPresentation.userActionsKey(message.id)) },
                 canRewind: canRewind, onEdit: { actions.editMessage(message.id) }
             )
             .equatable()

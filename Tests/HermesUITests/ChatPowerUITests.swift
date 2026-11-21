@@ -201,12 +201,19 @@ class ChatPowerUITests: LiveUITestCase {
         XCTAssertEqual(userMessages.count, 2, "regenerate replaces the turn")
         XCTAssertEqual(assistantMessages.count, 2)
 
-        // Edit & Resend: a tap on the message opens its action row (a long press selects text in place); the banner,
+        // Edit & Resend: a tap on the message does nothing; a long press lifts the bubble over its menu. The banner,
         // cancel, then the real edit with the older-turns confirmation.
-        let edit = app.buttons["chat.message.edit"]
+        let edit = app.buttons["Edit & Resend"]
+        let bubble = userMessages.element(boundBy: 0).staticTexts.firstMatch
+        bubble.tap()
+        XCTAssertFalse(edit.waitForExistence(timeout: 1.5), "a tap on the user's message shows no actions")
         func openEdit() {
-            if !edit.exists { userMessages.element(boundBy: 0).tap() }
-            XCTAssertTrue(edit.waitForExistence(timeout: 5), "a tapped user message offers Edit & Resend")
+            bubble.press(forDuration: 1.0)
+            XCTAssertTrue(edit.waitForExistence(timeout: 5), "a held user message offers Edit & Resend")
+            XCTAssertTrue(app.buttons["Copy"].exists)
+            XCTAssertTrue(app.buttons["Share"].exists)
+            XCTAssertFalse(app.buttons["Retry"].exists, "a delivered message has no Retry")
+            shot("own-message-menu")
             edit.tap()
         }
         openEdit()

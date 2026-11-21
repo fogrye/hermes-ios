@@ -378,9 +378,6 @@ nonisolated struct RowPresentation {
 
     // MARK: Disclosure
 
-    /// The disclosure id of the action row under a user message (a tap on the message opens it).
-    static func userActionsKey(_ messageID: String) -> String { "actions-\(messageID)" }
-
     /// The disclosure id of an approval card's other answers ("More options").
     static func approvalMoreKey(_ requestID: String) -> String { "approval-more-\(requestID)" }
 
@@ -395,8 +392,6 @@ nonisolated struct RowPresentation {
             expandedIDs.intersection([id] + tools.map(\.id))
         case let .reasoning(block):
             expandedIDs.contains(block.id) ? [block.id] : []
-        case let .user(message):
-            expandedIDs.contains(Self.userActionsKey(message.id)) ? [Self.userActionsKey(message.id)] : []
         case let .request(.approval(request)):
             expandedIDs.contains(Self.approvalMoreKey(request.id)) ? [Self.approvalMoreKey(request.id)] : []
         case let .request(.connection(request)):

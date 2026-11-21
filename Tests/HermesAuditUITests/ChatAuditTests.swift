@@ -406,7 +406,7 @@ final class ChatAuditTests: AuditCase {
         }
     }
 
-    /// Tap on the user's bubble (its action pills), long press on a link (its menu).
+    /// Long press on the user's bubble (it lifts over its menu), long press on a link (its menu).
     func testMessageAndLinkActions() throws {
         expect("board-message-actions", "board-link-menu")
         launch()
@@ -414,14 +414,15 @@ final class ChatAuditTests: AuditCase {
         inBothOrientations {
             let bubble = app.elements(withIdentifierPrefix: "chat.message.user").firstMatch
             let text = bubble.staticTexts.firstMatch
+            var opened = false
             if text.waitForExistence(timeout: 6) {
-                text.tap()
+                text.press(forDuration: 1.0)
                 pause(0.6)
+                opened = app.buttons["Copy"].waitForExistence(timeout: 4)
             }
-            let opened = element("chat.message.actions").waitForExistence(timeout: 4)
             snap("board-message-actions")
-            XCTAssertTrue(opened, "the message actions did not open")
-            if text.exists { text.tap() }
+            XCTAssertTrue(opened, "the message menu did not open")
+            tapAway()
             pause(0.5)
             // "See [the docs](…) and …": the first words of the reply's first line are the link.
             let reply = app.elements(withIdentifierPrefix: "chat.message.assistant").firstMatch
