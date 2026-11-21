@@ -76,7 +76,13 @@ extension ServerRequestDecoder {
     static func decodePrompt(id: String, method: String, params: JSONValue) -> ServerRequest? {
         let session = params["session_id"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
         func text(_ key: String) -> String? { params[key]?.stringValue.flatMap { $0.isEmpty ? nil : $0 } }
-        func input(_ kind: InputRequest.Kind, command: String? = nil, envVar: String? = nil, prompt: String? = nil, subject: String? = nil) -> ServerRequest {
+        func input(
+            _ kind: InputRequest.Kind,
+            command: String? = nil,
+            envVar: String? = nil,
+            prompt: String? = nil,
+            subject: String? = nil
+        ) -> ServerRequest {
             .input(InputRequest(
                 id: id, sessionID: session, kind: kind, method: method, envVar: envVar, prompt: prompt, command: command, subject: subject
             ))

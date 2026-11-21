@@ -31,14 +31,16 @@ struct PromptRequestTests {
     @Test("a connection frame without a session (an account operation) stays an ordinary event")
     func connectionWithoutSession() throws {
         let line = #"{"jsonrpc":"2.0","method":"event","params":{"type":"connection.update","session_id":"","#
-            + #""payload":{"op_id":"op-2","seq":2,"settled":false,"targets":[{"name":"gmail","kind":"connector","action":"connect","state":"initiated"}]}}}"#
+            + #""payload":{"op_id":"op-2","seq":2,"settled":false,"#
+            + #""targets":[{"name":"gmail","kind":"connector","action":"connect","state":"initiated"}]}}}"#
         guard case let .event(event) = try GatewayFrame.decode(line: line) else { return fail("event expected") }
         #expect(event.kind == .unknown(type: "connection.update"))
     }
 
     @Test("an unknown target kind or state reads as an MCP row that is pending")
     func tolerantTargets() throws {
-        let target = try #require(ConnectionTarget(json: .object(["name": .string("x"), "kind": .string("future"), "state": .string("later")])))
+        let fields: [String: JSONValue] = ["name": .string("x"), "kind": .string("future"), "state": .string("later")]
+        let target = try #require(ConnectionTarget(json: .object(fields)))
         #expect(target.kind == "mcp" && target.state == .pending)
         #expect(ConnectionTarget(json: .object(["name": .string("  ")])) == nil)
     }
@@ -80,12 +82,16 @@ struct PromptRequestTests {
     @Test("session.resume restores the card of pending_connection next to open_requests")
     func pendingConnectionIsAnOpenRequest() throws {
         let payload = try #require(JSONValue.parse(
-            #"{"session_id":"rt","open_requests":[{"id":"srq-1","method":"secret","params":{"session_id":"rt","env_var":"K","prompt":"Key?"}}],"#
-                + #""pending_connection":{"op_id":"op-1","seq":4,"deadline_at":2000000000.0,"tool_call_id":"c","targets":[{"name":"m","kind":"mcp","action":"install","state":"pending"}]}}"#
+            #"{"session_id":"rt","open_requests":[{"id":"srq-1","method":"secret","#
+                + #""params":{"session_id":"rt","env_var":"K","prompt":"Key?"}}],"#
+                + #""pending_connection":{"op_id":"op-1","seq":4,"deadline_at":2000000000.0,"tool_call_id":"c","#
+                + #""targets":[{"name":"m","kind":"mcp","action":"install","state":"pending"}]}}"#
         ))
         let requests = GatewayClient.openRequests(in: payload)
         #expect(requests.count == 2)
-        guard case .input? = requests.first, case let .connection(operation)? = requests.last else { return fail("input + connection expected") }
+        guard case .input? = requests.first, case let .connection(operation)? = requests.last else {
+            return fail("input + connection expected")
+        }
         #expect(operation.sessionID == "rt" && operation.seq == 4 && operation.action == "install")
     }
 
@@ -112,7 +118,8 @@ struct PromptRequestTests {
         let skip = Task { try await h.client.answer(operation, with: .skip("audit-mcp")) }
         try await eventually("second frame") { socket.sent.filter { $0.contains("connection.respond") }.count == 2 }
         let skipFrame = try #require(socket.sentFrames(method: "connection.respond").last)
-        #expect(skipFrame["params"]?["result"] == .object(["targets": .array([.object(["name": .string("audit-mcp"), "status": .string("skipped")])])]))
+        let skipped: JSONValue = .object(["targets": .array([.object(["name": .string("audit-mcp"), "status": .string("skipped")])])])
+        #expect(skipFrame["params"]?["result"] == skipped)
         socket.push(#"{"jsonrpc":"2.0","id":\#(try #require(skipFrame["id"]?.intValue)),"result":{"status":"ok","settled":false}}"#)
         try await skip.value
 
@@ -133,7 +140,9 @@ struct PromptRequestTests {
         func decode(_ method: String, _ extra: [String: JSONValue] = [:]) -> InputRequest? {
             var object = params("rt").objectValue ?? [:]
             object.merge(extra) { $1 }
-            if case let .input(request)? = ServerRequestDecoder.decode(id: "srq-1", method: method, params: .object(object)) { return request }
+            if case let .input(request)? = ServerRequestDecoder.decode(id: "srq-1", method: method, params: .object(object)) {
+                return request
+            }
             return nil
         }
         #expect(decode("secret", ["env_var": .string("OPENAI_KEY"), "prompt": .string("Paste the key")])
@@ -141,7 +150,8 @@ struct PromptRequestTests {
         #expect(decode("sudo", ["command": .string("sudo apt-get install jq")])?.command == "sudo apt-get install jq")
         #expect(decode("sudo")?.kind == .sudo && decode("sudo")?.isMasked == true)
         let code = decode("vault.code", ["site": .string("github.com"), "hint": .string("From your authenticator")])
-        #expect(code?.kind == .vaultCode && code?.subject == "github.com" && code?.prompt == "From your authenticator" && code?.isMasked == false)
+        #expect(code?.kind == .vaultCode && code?.subject == "github.com" && code?.isMasked == false)
+        #expect(code?.prompt == "From your authenticator")
         #expect(decode("vault.unlock_prompt", ["backend": .string("bw"), "display_name": .string("Bitwarden")])?.subject == "Bitwarden")
         #expect(decode("vault.save_login", ["origin": .string("https://a.test"), "site": .string("a.test")])?.kind == .vaultSaveLogin)
     }
@@ -168,11 +178,15 @@ struct PromptRequestTests {
         for method in ["terminal.read", "preview.read", "preview.act", "window.read", "tour", "theme.apply", "display.install.sudo"] {
             #expect(ServerRequestDecoder.decode(id: "srq-1", method: method, params: .object(["session_id": .string("rt")])) == nil, "\(method)")
         }
-        #expect(ServerRequestDecoder.decode(id: "srq-2", method: "theme.pick", params: .object(["session_id": .string("rt"), "picker": .string("accent")]))
+        let session = JSONValue.string("rt")
+        func decode(_ id: String, _ method: String, _ key: String, _ value: String) -> ServerRequest? {
+            ServerRequestDecoder.decode(id: id, method: method, params: .object(["session_id": session, key: .string(value)]))
+        }
+        #expect(decode("srq-2", "theme.pick", "picker", "accent")
             == .other(OtherRequest(id: "srq-2", sessionID: "rt", method: "theme.pick", kind: .themePick)))
-        #expect(ServerRequestDecoder.decode(id: "srq-3", method: "setup_beat", params: .object(["session_id": .string("rt"), "question": .string("Your name?")]))
+        #expect(decode("srq-3", "setup_beat", "question", "Your name?")
             == .other(OtherRequest(id: "srq-3", sessionID: "rt", method: "setup_beat", kind: .setupBeat, text: "Your name?")))
-        #expect(ServerRequestDecoder.decode(id: "srq-4", method: "mcp.future_consent", params: .object(["session_id": .string("rt"), "message": .string("Allow it?")]))
+        #expect(decode("srq-4", "mcp.future_consent", "message", "Allow it?")
             == .other(OtherRequest(id: "srq-4", sessionID: "rt", method: "mcp.future_consent", kind: .unknown, text: "Allow it?")))
     }
 

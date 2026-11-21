@@ -71,10 +71,19 @@ public struct ConnectionTarget: Hashable, Sendable, Identifiable {
     public var id: String { name }
 
     public init(
-        name: String, kind: String = "mcp", action: String = "enable", state: ConnectionTargetState = .pending,
-        detail: String? = nil, connectURL: String? = nil, instructions: String? = nil, discoveryError: String? = nil,
-        requiredEnv: [ConnectionEnvField] = [], launch: ConnectionLaunch? = nil, tools: [String] = [],
-        display: String? = nil, summary: String? = nil
+        name: String,
+        kind: String = "mcp",
+        action: String = "enable",
+        state: ConnectionTargetState = .pending,
+        detail: String? = nil,
+        connectURL: String? = nil,
+        instructions: String? = nil,
+        discoveryError: String? = nil,
+        requiredEnv: [ConnectionEnvField] = [],
+        launch: ConnectionLaunch? = nil,
+        tools: [String] = [],
+        display: String? = nil,
+        summary: String? = nil
     ) {
         self.name = name
         self.kind = kind
@@ -124,8 +133,14 @@ public struct ConnectionRequest: Hashable, Sendable {
     public var id: String { opID }
 
     public init(
-        opID: String, sessionID: String?, seq: Int, deadlineAt: Double = 0, toolCallID: String? = nil,
-        targets: [ConnectionTarget], isSettled: Bool = false, isDirectory: Bool = false
+        opID: String,
+        sessionID: String?,
+        seq: Int,
+        deadlineAt: Double = 0,
+        toolCallID: String? = nil,
+        targets: [ConnectionTarget],
+        isSettled: Bool = false,
+        isDirectory: Bool = false
     ) {
         self.opID = opID
         self.sessionID = sessionID
@@ -225,8 +240,14 @@ public struct InputRequest: Hashable, Sendable {
     public var subject: String?
 
     public init(
-        id: String, sessionID: String?, kind: Kind, method: String, envVar: String? = nil, prompt: String? = nil,
-        command: String? = nil, subject: String? = nil
+        id: String,
+        sessionID: String?,
+        kind: Kind,
+        method: String,
+        envVar: String? = nil,
+        prompt: String? = nil,
+        command: String? = nil,
+        subject: String? = nil
     ) {
         self.id = id
         self.sessionID = sessionID

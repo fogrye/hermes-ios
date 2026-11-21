@@ -81,7 +81,10 @@ extension ChatViewModel {
                 try await gateway.answer(request, value: value)
                 let skipped = value == nil
                 self?.finishAnswering(
-                    request.id, toolID: toolID, symbol: skipped ? "forward.circle" : "checkmark.circle", text: skipped ? "Skipped" : "Answered"
+                    request.id,
+                    toolID: toolID,
+                    symbol: skipped ? "forward.circle" : "checkmark.circle",
+                    text: skipped ? "Skipped" : "Answered"
                 )
             } catch {
                 self?.failAnswering(request.id, error)
