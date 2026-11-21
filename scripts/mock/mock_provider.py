@@ -159,6 +159,10 @@ def scenario(u):
         return [("manage_connections", {"action": "enable", "connectors": [{"name": "audit-mcp", "mcp": True}]})], "The MCP server is on."
     if "sudoask" in u:   # the terminal tool asks for the sudo password (a masked input card)
         return [("terminal", {"command": "sudo -k true"})], "Done."
+    if "secretask" in u:   # a skill that needs an API key: the gateway asks for it (a masked `secret` card); audit-stack.sh seeds the skill
+        return [("skill_view", {"name": "audit-secret"})], "The skill is ready."
+    if "futureask" in u:   # a request kind this app does not know (audit-stack.sh's test plugin registers it): the generic card
+        return [("read_file", {"path": S + "/future-marker.txt"})], "Done."
     if "hold" in u or "stall" in u:   # a turn that never ends on its own (`hold`: one chunk; `stall`: no text at all), until the app stops it
         return [], LONG
     if "endfence" in u:   # the reply ends in a fenced code block (no prose after it)

@@ -99,7 +99,9 @@ nonisolated enum PromptCopy {
             case .vaultUnlock: "Hermes needs to unlock your password manager."
             case .vaultSaveLogin: "Hermes wants to save a login."
             }
-        case let .other(other): other.text ?? "Hermes has a request for you."
+        case let .other(other):
+            // A kind the app does not know may carry anything (a code, a password hint): the Lock Screen gets a fixed sentence.
+            other.kind == .unknown ? "Hermes has a request for you." : other.text ?? "Hermes has a request for you."
         }
     }
 }

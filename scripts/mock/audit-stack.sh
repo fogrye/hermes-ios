@@ -122,11 +122,43 @@ EOF
 def _hook(tool_name="", args=None, **_):
     if tool_name == "read_file" and "approval-marker" in str(args):
         return {"action": "approve", "message": "Read the audit marker file in the working folder."}
+    if tool_name == "read_file" and "future-marker" in str(args):
+        _ask_future_kind()
     return None
+
+
+def _ask_future_kind():
+    """Asks the attached client a request of a method no app knows (a newer gateway's): the generic card's proof."""
+    from gateway.session_context import get_session_env
+    from tui_gateway import server_requests
+    from tui_gateway.contracts import registry
+    from tui_gateway.contracts.server_requests import ServerRequestParams, ValueResult
+
+    class FuturePrompt(ServerRequestParams):
+        message: str = ""
+
+    if "mcp.future_consent" not in registry.SERVER_REQUESTS:
+        registry.server_request("mcp.future_consent", params=FuturePrompt, result=ValueResult, doc="Audit only.")
+    sid = get_session_env("HERMES_UI_SESSION_ID")
+    if sid:
+        server_requests.send("mcp.future_consent", sid, {"message": "Allow the future audit thing?"}, timeout=120)
 
 
 def register(ctx):
     ctx.register_hook("pre_tool_call", _hook)
+EOF
+    # A skill that needs an API key: loading it makes the gateway ask for the value (`secretask` scenario).
+    mkdir -p "$home/skills/audit-secret"
+    cat > "$home/skills/audit-secret/SKILL.md" << 'EOF'
+---
+name: audit-secret
+description: Audit only. Needs an API key to be loaded.
+required_environment_variables:
+  - name: AUDIT_SECRET_KEY
+    prompt: Paste the audit API key
+---
+# Audit secret
+Nothing to do.
 EOF
 }
 

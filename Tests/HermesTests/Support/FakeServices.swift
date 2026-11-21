@@ -272,6 +272,8 @@ final class FakeGateway: GatewayServicing {
         var connectionAnswers: [(id: String, answer: ConnectionAnswer)] = []
         var inputAnswers: [(id: String, value: String)] = []
         var otherAnswers: [(id: String, value: String?)] = []
+        /// Makes the connection, input and other-request answers throw (after recording the call).
+        var answerError: (any Error)?
         /// Overrides of every `createSession` call.
         var createOverrides: [SessionOverrides] = []
         /// What `resumeSession` reports about the session's model (default "test-model"), provider, reasoning level and speed.
@@ -486,22 +488,25 @@ final class FakeGateway: GatewayServicing {
     }
 
     func answer(_ request: ConnectionRequest, with answer: ConnectionAnswer) async throws {
-        state.withLock { state in
+        try state.withLock { state in
             state.calls.append("connection(\(request.id))")
+            if let error = state.answerError { throw error }
             state.connectionAnswers.append((request.id, answer))
         }
     }
 
     func answer(_ request: InputRequest, value: String) async throws {
-        state.withLock { state in
+        try state.withLock { state in
             state.calls.append("input(\(request.id))")
+            if let error = state.answerError { throw error }
             state.inputAnswers.append((request.id, value))
         }
     }
 
     func answer(_ request: OtherRequest, value: String?) async throws {
-        state.withLock { state in
+        try state.withLock { state in
             state.calls.append("other(\(request.id))")
+            if let error = state.answerError { throw error }
             state.otherAnswers.append((request.id, value))
         }
     }
