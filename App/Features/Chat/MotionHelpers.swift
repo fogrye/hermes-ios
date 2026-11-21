@@ -19,6 +19,29 @@ extension View {
     }
 }
 
+/// What a `FoldRow` opens: it fades in after the row under it has begun to make room (the last 70 % of the spring) and leaves
+/// in the first 40 %, so the content never overlaps the row that moves past it; it scales from its top edge unless Reduce
+/// Motion is on (then it only fades).
+private struct FoldContentTransition: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        let duration = FoldRow.duration
+        let shape: AnyTransition = reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96, anchor: .top))
+        content.transition(.asymmetric(
+            insertion: shape.animation(.smooth(duration: duration * 0.7).delay(duration * 0.3)),
+            removal: shape.animation(.smooth(duration: duration * 0.4))
+        ))
+    }
+}
+
+extension View {
+    /// The transition of the content a `FoldRow` opens above itself.
+    func foldContentTransition() -> some View {
+        modifier(FoldContentTransition())
+    }
+}
+
 /// Pulses while `isActive`; static (full opacity) with Reduce Motion.
 struct PulsingDot: View {
     var color: Color

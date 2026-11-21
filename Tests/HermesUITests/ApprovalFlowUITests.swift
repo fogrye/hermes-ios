@@ -59,12 +59,31 @@ class ApprovalFlowUITests: LiveUITestCase {
         }
         let more = app.buttons["approval.more"]
         XCTAssertFalse(app.buttons["approval.session"].exists, "collapsed by default")
+        XCTAssertEqual(more.label, "More options")
+        // The disclosure row is the last row of the card: below Deny / Allow Once, across the card.
+        XCTAssertGreaterThan(more.frame.minY, app.buttons["approval.once"].frame.maxY, "the expander sits under the answers")
+        XCTAssertGreaterThan(more.frame.width, card.frame.width * 0.8, "the expander is a full-width row")
+        XCTAssertLessThanOrEqual(more.frame.maxY, card.frame.maxY + 1, "the expander is inside the card, at its bottom")
         more.tap()
         for choice in ["session", "always"] {
             XCTAssertTrue(app.buttons["approval.\(choice)"].waitForExistence(timeout: 3), "More options offers \(choice)")
         }
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 3) { more.label == "Fewer options" }, "the row reads Fewer options")
+        // The extra answers sit between the primary row and the expander, which moved down with the growth.
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 3) {
+                let session = app.buttons["approval.session"].frame, always = app.buttons["approval.always"].frame
+                return session.minY > app.buttons["approval.once"].frame.maxY - 1 && always.maxY < more.frame.minY + 1
+            },
+            "the extra answers sit between Allow Once and the expander"
+        )
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 3) { app.buttons["approval.always"].isHittable && more.isHittable },
+            "the grown card is fully in view above the composer"
+        )
         more.tap()
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 3) { !app.buttons["approval.session"].exists }, "the card collapsed")
+        XCTAssertEqual(more.label, "More options")
         XCTAssertTrue(card.staticTexts[Self.dangerousCommand].exists, "the card shows the command")
         shot("approval-card")
 

@@ -381,6 +381,12 @@ nonisolated struct RowPresentation {
     /// The disclosure id of the action row under a user message (a tap on the message opens it).
     static func userActionsKey(_ messageID: String) -> String { "actions-\(messageID)" }
 
+    /// The disclosure id of an approval card's other answers ("More options").
+    static func approvalMoreKey(_ requestID: String) -> String { "approval-more-\(requestID)" }
+
+    /// The disclosure id of one target's "Details" in a connection card.
+    static func connectionDetailsKey(_ operationID: String, target: String) -> String { "connection-details-\(operationID)-\(target)" }
+
     /// The expanded ids among the ones a row owns (its own id and, for tool groups, its tools'), so a row only
     /// re-renders when its own disclosure state changes.
     func expansion(of row: ChatRow) -> Set<String> {
@@ -391,6 +397,10 @@ nonisolated struct RowPresentation {
             expandedIDs.contains(block.id) ? [block.id] : []
         case let .user(message):
             expandedIDs.contains(Self.userActionsKey(message.id)) ? [Self.userActionsKey(message.id)] : []
+        case let .request(.approval(request)):
+            expandedIDs.contains(Self.approvalMoreKey(request.id)) ? [Self.approvalMoreKey(request.id)] : []
+        case let .request(.connection(request)):
+            expandedIDs.intersection(request.targets.map { Self.connectionDetailsKey(request.opID, target: $0.name) })
         default:
             []
         }

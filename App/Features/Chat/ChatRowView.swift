@@ -93,8 +93,10 @@ struct ChatRowView: View, Equatable {
         case let .notice(notice):
             NoticeRow(notice: notice, canRetry: offersRetry, onRetry: actions.retryTurn).equatable()
         case let .request(.approval(request)):
+            let moreKey = RowPresentation.approvalMoreKey(request.id)
             ApprovalCard(
                 request: request, isAnswering: isAnswering, title: actions.approvalTitle,
+                isExpanded: expansion.contains(moreKey), onToggle: { actions.toggle(moreKey) },
                 onAnswer: { actions.answerApproval(request, $0) }
             )
             .equatable()
@@ -105,8 +107,11 @@ struct ChatRowView: View, Equatable {
             )
             .equatable()
         case let .request(.connection(request)):
-            ConnectionCard(request: request, onAnswer: { actions.answerConnection(request, $0) })
-                .equatable()
+            ConnectionCard(
+                request: request, expansion: expansion, onToggle: actions.toggle,
+                onAnswer: { actions.answerConnection(request, $0) }
+            )
+            .equatable()
         case let .request(.input(request)):
             InputCard(request: request, isAnswering: isAnswering, onAnswer: { actions.answerInput(request, $0) })
                 .equatable()

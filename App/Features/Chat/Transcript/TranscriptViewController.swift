@@ -83,7 +83,8 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
     private let collapseGrace: Duration
     /// The time the paging throttle reads (tests move it instead of waiting).
     private let clock: () -> ContinuousClock.Instant
-    private static let animatedToggle = 0.25
+    /// The one spring of every disclosure: the rows' own content animates with the same duration (`FoldRow.duration`).
+    private static let animatedToggle = FoldRow.duration
 
     let state: TranscriptScrollState
     let layout: TranscriptLayout
@@ -1080,8 +1081,13 @@ extension TranscriptViewController {
 
     /// Runs `commit` in a spring with no bounce (SwiftUI's `.smooth`, which the rows' own content animates with). Rows that
     /// come into view because of it start at their old places (`TranscriptLayout.initialLayoutAttributesForAppearingItem`),
-    /// and the ones that slide out stay until they got there (`overscan`).
+    /// and the ones that slide out stay until they got there (`overscan`). With Reduce Motion a row that changes height
+    /// takes its new height at once and only its content crossfades (the rows' transitions are opacity-only then).
     private func runDisclosure(_ motion: DisclosureMotion, commit: @escaping () -> Void) {
+        if UIAccessibility.isReduceMotionEnabled, !motion.changing.isEmpty {
+            UIView.performWithoutAnimation(commit)
+            return
+        }
         disclosureToken &+= 1
         let token = disclosureToken
         // The cells that change height clip while they do: content that fades out as the row shrinks must not draw over the

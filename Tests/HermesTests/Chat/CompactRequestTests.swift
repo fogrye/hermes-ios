@@ -46,25 +46,40 @@ struct CompactRequestTests {
         #expect(sideways < upright, "upright: \(upright), on its side: \(sideways)")
         #expect(sideways < 215, "on its side: \(sideways)")
 
-        // The two answers share a row in both layouts: only the "More options" line separates four offered from two.
+        // The two answers share a row in both layouts: only the last row ("More options") separates four offered from two.
         let two = try height(card(.compact, choices: [.once, .deny]), width: 760)
         #expect(sideways - two < 50, "four answers: \(sideways), two: \(two)")
         #expect(sideways > two, "four answers: \(sideways), two: \(two)")
     }
 
-    @Test("More options expands the card in place: the extra answers appear as buttons, collapsed is the shorter strip")
+    @Test("More options expands the card in place: the extra answers are buttons above the last row, collapsed is the shorter strip")
     func moreOptionsExpandsTheCard() throws {
         for (sizeClass, width) in [(UserInterfaceSizeClass.regular, CGFloat(390)), (.compact, 760)] {
             let closed = try height(card(sizeClass), width: width)
             var request = Fixture.approval(session: "rt")
             request.choices = [.once, .session, .always, .deny]
-            let open = ApprovalCard(request: request, isAnswering: false, startsExpanded: true) { _ in }
+            let open = ApprovalCard(request: request, isAnswering: false, isExpanded: true) { _ in }
                 .environment(\.verticalSizeClass, sizeClass)
             let openHeight = try height(open, width: width)
             #expect(openHeight > closed + 40, "closed: \(closed), open: \(openHeight)")
         }
         #expect(ApprovalCard.title(of: .session) == "Allow for session")
         #expect(ApprovalCard.title(of: .always) == "Always allow")
+    }
+
+    @Test("the expanded card is the collapsed one plus one capsule row: the disclosure row is the same one in both states")
+    func expandedCardGrowsByOneRow() throws {
+        var request = Fixture.approval(session: "rt")
+        request.choices = [.once, .session, .always, .deny]
+        let upright = UserInterfaceSizeClass.regular
+        let closed = try height(
+            ApprovalCard(request: request, isAnswering: false) { _ in }.environment(\.verticalSizeClass, upright), width: 390
+        )
+        let open = try height(
+            ApprovalCard(request: request, isAnswering: false, isExpanded: true) { _ in }.environment(\.verticalSizeClass, upright),
+            width: 390
+        )
+        #expect(abs((open - closed) - 52) < 12, "closed: \(closed), open: \(open)")
     }
 
     // MARK: Composer

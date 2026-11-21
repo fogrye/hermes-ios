@@ -12,25 +12,31 @@ struct ApprovalCard: View, Equatable {
     nonisolated static let defaultTitle = "Hermes wants to run"
 
     @Environment(\.verticalSizeClass) private var verticalSizeClass
-    /// The other answers ("Allow for session", "Always allow") are folded away until the chevron opens the card.
-    @State private var expanded: Bool
+    /// The other answers ("Allow for session", "Always allow") are folded away until the row at the bottom opens the card.
+    /// The state lives in the transcript's disclosure set (`RowPresentation.approvalMoreKey`), so opening and closing go
+    /// through the controller's animated update: the card's cell grows with its content and nothing is clipped.
+    let isExpanded: Bool
+    let onToggle: () -> Void
 
     init(
         request: ApprovalRequest,
         isAnswering: Bool,
         title: String = Self.defaultTitle,
-        startsExpanded: Bool = false,
+        isExpanded: Bool = false,
+        onToggle: @escaping () -> Void = {},
         onAnswer: @escaping (ApprovalChoice) -> Void
     ) {
         self.request = request
         self.isAnswering = isAnswering
         self.title = title
+        self.isExpanded = isExpanded
+        self.onToggle = onToggle
         self.onAnswer = onAnswer
-        _expanded = State(initialValue: startsExpanded)
     }
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.request == rhs.request && lhs.isAnswering == rhs.isAnswering && lhs.title == rhs.title
+            && lhs.isExpanded == rhs.isExpanded
     }
 
     private var choices: [ApprovalChoice] {
@@ -88,54 +94,43 @@ struct ApprovalCard: View, Equatable {
         .padding(isCompact ? Theme.Spacing.m : Theme.Spacing.l)
         .frame(maxWidth: .infinity, alignment: .leading)
         .modifier(CardChrome())
+        .animation(.smooth(duration: FoldRow.duration), value: isExpanded)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chat.approval")
     }
 
-    /// Deny and Allow Once as two equal capsules in one row (Allow Once on the trailing side), the other answers behind a
-    /// "More options" disclosure that expands the card in place. Nothing the server offers is dropped.
+    /// Deny and Allow Once as two equal capsules in one row (Allow Once on the trailing side); the other answers sit
+    /// between them and the last row of the card, a full-width "More options" / "Fewer options" disclosure. Nothing the
+    /// server offers is dropped.
     @ViewBuilder private var choiceButtons: some View {
         VStack(spacing: isCompact ? Theme.Spacing.xs : Theme.Spacing.s) {
             HStack(spacing: Theme.Spacing.s) {
                 ForEach([ApprovalChoice.deny, .once].filter(choices.contains), id: \.self) { choice in
-                    Button { onAnswer(choice) } label: {
-                        Text(Self.title(of: choice)).lineLimit(2).multilineTextAlignment(.center).frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(CapsuleChoiceStyle(primary: choice == .once, compact: isCompact))
-                    .accessibilityIdentifier("approval.\(choice.rawValue)")
+                    answerButton(choice, primary: choice == .once)
                 }
             }
             let more = [ApprovalChoice.session, .always].filter(choices.contains)
             if !more.isEmpty {
-                Button {
-                    withAnimation(.snappy(duration: 0.25)) { expanded.toggle() }
-                } label: {
-                    Label("More options", systemImage: "chevron.down")
-                        .labelStyle(MoreOptionsLabelStyle(expanded: expanded))
-                        .font(.footnote.weight(.medium))
-                        .foregroundStyle(Theme.signalInk)
-                        .frame(minHeight: isCompact ? 24 : 32)
-                        .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .accessibilityValue(expanded ? "Expanded" : "Collapsed")
-                .accessibilityHint(expanded ? "Hides the other answers" : "Shows the other answers")
-                .accessibilityAddTraits(.isButton)
-                .accessibilityIdentifier("approval.more")
-                if expanded {
+                if isExpanded {
                     HStack(spacing: Theme.Spacing.s) {
-                        ForEach(more, id: \.self) { choice in
-                            Button { onAnswer(choice) } label: {
-                                Text(Self.title(of: choice)).lineLimit(2).multilineTextAlignment(.center).frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(CapsuleChoiceStyle(primary: false, compact: isCompact))
-                            .accessibilityIdentifier("approval.\(choice.rawValue)")
-                        }
+                        ForEach(more, id: \.self) { choice in answerButton(choice, primary: false) }
                     }
-                    .transition(.opacity)
+                    .foldContentTransition()
                 }
+                FoldRow(
+                    title: "More options", expandedTitle: "Fewer options", isExpanded: isExpanded, isCompact: isCompact,
+                    hint: "the other answers", identifier: "approval.more", action: onToggle
+                )
             }
         }
+    }
+
+    private func answerButton(_ choice: ApprovalChoice, primary: Bool) -> some View {
+        Button { onAnswer(choice) } label: {
+            Text(Self.title(of: choice)).lineLimit(2).multilineTextAlignment(.center).frame(maxWidth: .infinity)
+        }
+        .buttonStyle(CapsuleChoiceStyle(primary: primary, compact: isCompact))
+        .accessibilityIdentifier("approval.\(choice.rawValue)")
     }
 
     nonisolated static func title(of choice: ApprovalChoice) -> String {
@@ -347,13 +342,45 @@ enum CommandColors {
     }
 }
 
-/// "More options ⌄": the text first, the chevron after it, turned up while the card is open.
-struct MoreOptionsLabelStyle: LabelStyle {
-    let expanded: Bool
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 4) {
-            configuration.title
-            configuration.icon.font(.caption2.weight(.semibold)).rotationEffect(.degrees(expanded ? 180 : 0))
+/// The last row of a card that folds something away: a hairline, then the title with a chevron at the trailing edge (as a
+/// disclosure row in Settings or "Show More" in Messages), across the card. The chevron turns with the content: the fold's
+/// own `.animation(.smooth(duration: FoldRow.duration), value:)` is the spring the transcript animates the cell with
+/// (`TranscriptViewController.animatedToggle`).
+struct FoldRow: View {
+    /// The one spring of every fold: the transcript's cell height, the content and the chevron.
+    nonisolated static let duration = 0.25
+
+    let title: String
+    let expandedTitle: String
+    let isExpanded: Bool
+    let isCompact: Bool
+    /// What the row shows and hides, for VoiceOver ("the other answers").
+    let hint: String
+    let identifier: String
+    let action: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Divider().overlay(Theme.hairline)
+            Button(action: action) {
+                HStack(spacing: Theme.Spacing.xs) {
+                    Text(isExpanded ? expandedTitle : title).contentTransition(.identity)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.down")
+                        .font(.caption2.weight(.semibold))
+                        .rotationEffect(.degrees(isExpanded ? 180 : 0))
+                }
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(Theme.signalInk)
+                .frame(maxWidth: .infinity, minHeight: isCompact ? 30 : 40)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(isExpanded ? expandedTitle : title)
+            .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
+            .accessibilityHint(isExpanded ? "Hides \(hint)" : "Shows \(hint)")
+            .accessibilityIdentifier(identifier)
         }
+        .animation(.smooth(duration: Self.duration), value: isExpanded)
     }
 }

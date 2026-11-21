@@ -72,6 +72,8 @@ struct DisclosureMotionTests {
                 let expansion: Set<String> = switch row {
                 case let .reasoning(block): expanded.contains(block.id) ? [block.id] : []
                 case let .tools(id, tools): expanded.intersection([id] + tools.map(\.id))
+                case let .request(.approval(request)):
+                    expanded.contains(RowPresentation.approvalMoreKey(request.id)) ? [RowPresentation.approvalMoreKey(request.id)] : []
                 default: []
                 }
                 if case let .assistant(message) = row {
@@ -329,6 +331,42 @@ struct DisclosureMotionTests {
         expectSmooth(result.series("think"), rising: false, final: result.after, "the row's height")
         let bottom = try #require(result.baseline.rows["think"]?.maxY)
         #expect(result.bottoms("think").allSatisfy { abs($0 - bottom) < 1 }, "the end moved: \(result.bottoms("think"))")
+    }
+
+    // MARK: Approval card
+
+    private static func approvalRows(before: Int, after: Int) -> (rows: [ChatRow], key: String) {
+        var request = Fixture.approval(session: "rt")
+        request.choices = [.once, .session, .always, .deny]
+        let rows = filler(0..<before) + [.request(.approval(request))] + filler(100..<(100 + after))
+        return (rows, RowPresentation.approvalMoreKey(request.id))
+    }
+
+    @Test("an approval card at the end grows over many frames with the end followed: the card's bottom stays, nothing is clipped")
+    func approvalOpensAtTheEndWhileFollowing() async throws {
+        let (rows, key) = Self.approvalRows(before: 30, after: 0)
+        let id = try #require(rows.first { if case .request = $0 { true } else { false } }).id
+        let result = try await tap(rows, row: id, atScreenY: nil, toggle: key)
+        #expect(result.after > result.before + 40, "the card did not grow: \(result.before) → \(result.after)")
+        expectSmooth(result.series(id), rising: true, final: result.after, "the card's height")
+        let bottom = try #require(result.baseline.rows[id]?.maxY)
+        #expect(result.bottoms(id).allSatisfy { abs($0 - bottom) < 1 }, "the end moved: \(result.bottoms(id))")
+        expectSmooth(result.tops(id), rising: false, final: bottom - result.after, "the card's top")
+    }
+
+    @Test("an approval card mid-list opens and closes in place: the rows above never move, the rows below slide")
+    func approvalMidList() async throws {
+        let (rows, key) = Self.approvalRows(before: 30, after: 14)
+        let id = try #require(rows.first { if case .request = $0 { true } else { false } }).id
+        let open = try await tap(rows, row: id, toggle: key)
+        #expect(open.after > open.before + 40, "the card did not grow: \(open.before) → \(open.after)")
+        expectSmooth(open.series(id), rising: true, final: open.after, "the card's height")
+        let aboveY = try #require(open.baseline.rows["a29"]?.minY)
+        #expect(open.tops("a29").allSatisfy { abs($0 - aboveY) < 0.5 }, "the row above moved: \(open.tops("a29"))")
+        let belowStart = try #require(open.baseline.rows["a100"]?.minY)
+        expectSmooth(open.tops("a100"), rising: true, final: belowStart + open.after - open.before, "the row below")
+        let close = try await tap(rows, expanded: [key], row: id, toggle: key)
+        expectSmooth(close.series(id), rising: false, final: close.after, "the card's height")
     }
 }
 

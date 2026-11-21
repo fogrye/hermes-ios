@@ -6,9 +6,13 @@ import SwiftUI
 /// below while a row is unresolved. The operation is the server's: the card only shows its latest frame and sends approvals.
 struct ConnectionCard: View, Equatable {
     let request: ConnectionRequest
+    /// The expanded "Details" among this card's targets (`RowPresentation.connectionDetailsKey`), kept by the transcript so
+    /// the cell grows through the controller's animated update.
+    var expansion: Set<String> = []
+    var onToggle: (String) -> Void = { _ in }
     let onAnswer: (ConnectionAnswer) -> Void
 
-    nonisolated static func == (lhs: Self, rhs: Self) -> Bool { lhs.request == rhs.request }
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool { lhs.request == rhs.request && lhs.expansion == rhs.expansion }
 
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
@@ -30,7 +34,11 @@ struct ConnectionCard: View, Equatable {
             }
             ForEach(Array(request.targets.enumerated()), id: \.element.id) { index, target in
                 if index > 0 { Divider().overlay(Theme.hairline) }
-                ConnectionRow(target: target, seq: request.seq, isCompact: isCompact, onAnswer: onAnswer)
+                let detailsKey = RowPresentation.connectionDetailsKey(request.opID, target: target.name)
+                ConnectionRow(
+                    target: target, seq: request.seq, isCompact: isCompact, detailsOpen: expansion.contains(detailsKey),
+                    onToggleDetails: { onToggle(detailsKey) }, onAnswer: onAnswer
+                )
             }
             if !request.allResolved || request.isDirectory {
                 Button { onAnswer(.finish) } label: {
@@ -43,6 +51,8 @@ struct ConnectionCard: View, Equatable {
         .padding(isCompact ? Theme.Spacing.m : Theme.Spacing.l)
         .frame(maxWidth: .infinity, alignment: .leading)
         .modifier(CardChrome())
+        // One animation for the whole card (not per row): every child of the card moves with the same spring.
+        .animation(.smooth(duration: FoldRow.duration), value: expansion)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chat.connection")
     }
@@ -52,6 +62,8 @@ private struct ConnectionRow: View {
     let target: ConnectionTarget
     let seq: Int
     let isCompact: Bool
+    let detailsOpen: Bool
+    let onToggleDetails: () -> Void
     let onAnswer: (ConnectionAnswer) -> Void
 
     @Environment(\.openURL) private var openURL
@@ -59,7 +71,6 @@ private struct ConnectionRow: View {
     @State private var sentAtSeq: Int?
     @State private var asksForCredentials = false
     @State private var values: [String: String] = [:]
-    @State private var showsDetails = false
 
     private var sending: Bool { sentAtSeq.map { seq <= $0 } ?? false }
 
@@ -89,9 +100,10 @@ private struct ConnectionRow: View {
                 }
                 Spacer(minLength: 0)
             }
-            if !target.state.isResolved { details }
+            if !target.state.isResolved, !isCompact, !detailLines.isEmpty { detailText(detailLines) }
             if asksForCredentials, !target.requiredEnv.isEmpty { credentialFields }
             actions
+            if !target.state.isResolved, isCompact { compactDetails }
         }
         .accessibilityElement(children: .contain)
         .task(id: sentAtSeq) {
@@ -131,29 +143,16 @@ private struct ConnectionRow: View {
         }
     }
 
-    /// What approving runs or contacts, and the backend's instructions. On a phone on its side they fold behind a chevron
-    /// (the card is a third of the screen there); the launch line stays in view for the consent that depends on it.
-    @ViewBuilder private var details: some View {
+    /// What approving runs or contacts, and the backend's instructions. On a phone on its side they fold behind the last row
+    /// of the target ("Details ⌄", the card is a third of the screen there); the text opens above that row.
+    @ViewBuilder private var compactDetails: some View {
         let lines = detailLines
         if !lines.isEmpty {
-            if isCompact {
-                Button {
-                    withAnimation(.snappy(duration: 0.25)) { showsDetails.toggle() }
-                } label: {
-                    Label("Details", systemImage: "chevron.down")
-                        .labelStyle(MoreOptionsLabelStyle(expanded: showsDetails))
-                        .font(.footnote.weight(.medium))
-                        .foregroundStyle(Theme.signalInk)
-                        .frame(minHeight: 24)
-                        .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .accessibilityValue(showsDetails ? "Expanded" : "Collapsed")
-                .accessibilityIdentifier("connection.details")
-                if showsDetails { detailText(lines) }
-            } else {
-                detailText(lines)
-            }
+            if detailsOpen { detailText(lines).foldContentTransition() }
+            FoldRow(
+                title: "Details", expandedTitle: "Hide details", isExpanded: detailsOpen, isCompact: true,
+                hint: "what approving runs", identifier: "connection.details", action: onToggleDetails
+            )
         }
     }
 
@@ -175,7 +174,6 @@ private struct ConnectionRow: View {
             .foregroundStyle(Theme.ink2)
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .transition(.opacity)
     }
 
     private var credentialFields: some View {
