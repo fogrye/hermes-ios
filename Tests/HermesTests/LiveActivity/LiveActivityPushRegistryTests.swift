@@ -129,7 +129,8 @@ struct LiveActivityPushRegistryTests {
         #expect(registration.base == .init(
             chatTitle: "Fix the build", agentName: "Atlas", avatarFile: "atlas.png", chatID: "20261120_101010_abcdef", profile: "atlas"
         ))
-        #expect(registry.covers(activityID: "A1"))
+        // The fake records the call before the registry's await returns and confirms it.
+        #expect(await eventually { registry.covers(activityID: "A1") })
     }
 
     @Test func theAppSaysItIsOpenBeforeTheServerLearnsOfTheActivity() async throws {
@@ -138,7 +139,8 @@ struct LiveActivityPushRegistryTests {
         await registry.probe(force: true)
         registry.activity(id: "A1", state: pushState(), showTools: true)
         registry.token(token, for: "A1")
-        #expect(await eventually { service.registrations.count == 1 })
+        // The fake records a call before the registry's await returns: wait for the registry to have seen the answer too.
+        #expect(await eventually { service.registrations.count == 1 && registry.covers(activityID: "A1") })
         let order = service.calls.filter { $0 != .probe }
         #expect(order.first == .presence(foreground: true), "the lease first: the server must not catch up an activity the app updates")
     }
@@ -201,12 +203,15 @@ struct LiveActivityPushRegistryTests {
         await registry.probe(force: true)
         registry.activity(id: "A1", state: pushState(), showTools: true)
         registry.token(token, for: "A1")
-        #expect(await eventually { service.presence.count == 1 })
+        // The registration's own lease and the renewal loop's first one may both land before the first poll: "at least".
+        #expect(await eventually { service.presence.count >= 1 })
         tick.yield()
-        #expect(await eventually { service.presence.count == 2 }, "renewed")
+        #expect(await eventually { service.presence.count >= 2 }, "renewed")
         registry.setForeground(false)
         await registry.announceLeaving()
         #expect(service.presence.last == false)
+        // A renewal that was already on its way when the app left may still be recorded: let it land before counting.
+        try await Task.sleep(for: .milliseconds(100))
         let count = service.presence.count
         tick.yield()
         try await Task.sleep(for: .milliseconds(50))

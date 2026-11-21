@@ -84,6 +84,7 @@ final class PromptKindsAuditTests: AuditCase {
         secure.typeText(Self.secretValue)
         pause(0.5)
         XCTAssertFalse(((secure.value as? String) ?? "").contains("hunter2"), "the field shows what was typed")
+        // XCUITest's screenshot leaves secure text out (the field looks empty); `simctl io screenshot` shows the dots.
         dragKeyboardAway()
         snap("\(shot)-typed")
         rotate(landscape: true)

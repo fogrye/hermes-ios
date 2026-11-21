@@ -332,9 +332,11 @@ struct InputCard: View, Equatable {
         case .vaultCode:
             TextField("Code", text: $value).textContentType(.oneTimeCode)
         case .secret:
-            SecureField(request.envVar ?? "Value", text: $value).textContentType(.password)
+            SecureField(text: $value, prompt: Text(request.envVar ?? "Value").foregroundStyle(Theme.ink2)) {
+                Text(request.envVar ?? "Value")
+            }
         default:
-            SecureField("Password", text: $value).textContentType(.password)
+            SecureField(text: $value, prompt: Text("Password").foregroundStyle(Theme.ink2)) { Text("Password") }
         }
     }
 
@@ -342,6 +344,7 @@ struct InputCard: View, Equatable {
         content
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
+            .foregroundStyle(Theme.ink)
             .padding(.horizontal, Theme.Spacing.m)
             .frame(minHeight: isCompact ? 40 : 44)
             .background(Theme.ground, in: RoundedRectangle(cornerRadius: Theme.Radius.medium, style: .continuous))
