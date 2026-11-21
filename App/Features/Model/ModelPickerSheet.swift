@@ -245,9 +245,10 @@ private struct ThinkingSection: View {
                         get: { controls.effectiveReasoning },
                         set: { level in Task { await controls.setReasoning(level) } }
                     ),
-                    fontSize: levels.count <= 4 ? 15 : 13,
+                    fontSize: 14, trackRadius: 11, thumbRadius: 8,
                     identifier: "model.reasoning"
                 )
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 12).padding(.vertical, 10)
             }
             if controls.supportsFast {
