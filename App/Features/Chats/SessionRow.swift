@@ -111,6 +111,9 @@ struct SessionRow: View, Equatable {
     /// One preview line: the trailing marks are centered on the first one.
     @ScaledMetric(relativeTo: .subheadline) private var lineHeight: CGFloat = 20
 
+    /// One title line: the trailing marks are centered on the first one.
+    @ScaledMetric(relativeTo: .callout) private var titleLineHeight: CGFloat = 20
+
     private var isLargeText: Bool { dynamicTypeSize.isAccessibilitySize }
 
     private var status: RowStatus? {
@@ -149,19 +152,18 @@ struct SessionRow: View, Equatable {
                 HStack(alignment: .center, spacing: Theme.Spacing.m) {
                     avatar
                     VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                        HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
-                            title.lineLimit(1)
-                            Spacer(minLength: 0)
-                            ageLine
-                            // A row without a second line carries its marks here: they never add a line of their own.
-                            if shape.subtitle == 0 { marks }
+                        // Time and marks sit on the title's first line, top-aligned, whatever the lines below.
+                        HStack(alignment: .top, spacing: Theme.Spacing.s) {
+                            HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
+                                title.lineLimit(shape.title, reservesSpace: true)
+                                Spacer(minLength: 0)
+                                ageLine
+                            }
+                            if hasMarks { marks.frame(height: titleLineHeight) }
                         }
                         if shape.subtitle > 0 {
-                            HStack(alignment: .top, spacing: Theme.Spacing.s) {
-                                subtitle(preview, live: live, lines: shape.subtitle)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                if hasMarks { marks.frame(height: lineHeight) }
-                            }
+                            subtitle(preview, live: live, lines: shape.subtitle)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         if shape.meta > 0, let workspace { workspaceLine(workspace) }
                     }
@@ -191,28 +193,41 @@ struct SessionRow: View, Equatable {
     /// The lines the row needs for what is known now. A step (waiting for an answer, a running tool) shares the line of
     /// the preview; it only gives a row without any other second line one.
     private func idealShape(_ preview: RowPreview?, live: RunningTools.Status?) -> SessionRowShape {
-        let limit = isLargeText ? 3 : 2
+        // A row never has more than 3 text lines: the title takes up to 2 and the preview what is left.
+        let title = isLargeText
+            ? RowText.lines(session.displayTitle, font: RowText.body(weight: .semibold), width: RowText.rowWidth, limit: 3)
+            : RowText.lines(
+                ChatPreview.friendly(session.displayTitle), font: .systemFont(ofSize: 16, weight: session.unread ? .bold : .semibold),
+                width: titleWidth, limit: 2
+            )
+        let limit = isLargeText ? 3 : 3 - max(title, 1)
         var subtitle = 0
         if preview != nil || isFork {
             let text = (preview?.fromUser == true ? "You: " : "") + (isFork ? "• " : "") + (preview?.text ?? forkText)
             subtitle = RowText.lines(text, font: RowText.subheadline(), width: subtitleWidth, limit: limit)
         }
         if awaitingInput || live != nil { subtitle = max(subtitle, 1) }
-        let title = isLargeText
-            ? RowText.lines(session.displayTitle, font: RowText.body(weight: .semibold), width: RowText.rowWidth, limit: 3) : 1
         return SessionRowShape(title: max(title, 1), subtitle: subtitle, meta: workspace == nil ? 0 : 1)
     }
 
-    /// The width the second line has: the row beside the avatar, less the marks on its trailing edge.
+    /// The width the preview has: the row beside the avatar (the marks sit on the title's line).
     private var subtitleWidth: CGFloat {
         if isLargeText { return RowText.rowWidth }
-        let avatar = RowAvatar.size(base: avatarBase, scale: avatarScale) + Theme.Spacing.m
-        var marksWidth: CGFloat = 0
+        return RowText.rowWidth - RowAvatar.size(base: avatarBase, scale: avatarScale) - Theme.Spacing.m
+    }
+
+    /// The width the title has: the row beside the avatar, less the age and the marks on its line.
+    private var titleWidth: CGFloat {
+        var width = subtitleWidth
+        if let age {
+            let meta = UIFont.monospacedSystemFont(ofSize: UIFont.preferredFont(forTextStyle: .caption1).pointSize, weight: .regular)
+            width -= Theme.Spacing.s + ceil((age as NSString).size(withAttributes: [.font: meta]).width)
+        }
         if hasMarks {
-            marksWidth = Theme.Spacing.s + (session.pinned ? 12 : 0) + (session.unread ? markSize : 0)
+            width -= Theme.Spacing.s + (session.pinned ? 12 : 0) + (session.unread ? markSize : 0)
                 + (session.pinned && session.unread ? Theme.Spacing.xs : 0)
         }
-        return RowText.rowWidth - avatar - marksWidth
+        return width
     }
 
     private var avatar: some View {

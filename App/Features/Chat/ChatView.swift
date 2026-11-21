@@ -135,7 +135,14 @@ struct ChatView: View {
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .principal) {
-            ChatToolbarTitle(model: model)
+            ChatToolbarTitle(
+                model: model,
+                rename: {
+                    renameText = model.title == SessionSummary.untitledTitle ? "" : model.title
+                    isRenaming = true
+                },
+                moveToProject: { picker = .move }
+            )
         }
         if model.showsContextGauge {
             // The gauge's slot is in the bar from the first frame of a chat with a session: a bare ring until the reading
@@ -293,6 +300,11 @@ private struct ChatToolbarTitle: View {
     @Environment(\.botsDirectory) private var botsDirectory
     @Environment(\.projectsModel) private var projects
     @Environment(\.openChat) private var openChat
+    @State private var showsCard = false
+    let rename: () -> Void
+    let moveToProject: () -> Void
+
+    private var currentBadge: AgentBadge { botsDirectory?.avatarBadge(forProfile: model.target.profile) ?? .hermes }
 
     /// A new chat that nothing was sent in yet: its title is the agent menu.
     private var isEmptyNewChat: Bool {
@@ -328,24 +340,25 @@ private struct ChatToolbarTitle: View {
         return renderer.uiImage.map { Image(uiImage: $0).renderingMode(.original) } ?? Image(systemName: "person.circle")
     }
 
-    /// "Agent · model · reasoning", the parts known now; a part that arrives later changes this one line in place.
+    private var titleText: some View {
+        Text(ChatPreview.friendly(model.title))
+            .font(.headline)
+            .fadeTruncation()
+            .lineLimit(1)
+            .contentTransition(.opacity)
+    }
+
+    private static var ellipsisWidth: CGFloat {
+        ("\u{2026}" as NSString).size(withAttributes: [.font: UIFont.preferredFont(forTextStyle: .headline)]).width
+    }
+
+    /// The agent's name: the idle line under the title (the model and effort live in the composer pill).
     private var detail: String? {
-        let controls = model.modelControls
         let agent = botsDirectory?.lookSnapshot(forProfile: model.target.profile)?.title
-        let reasoning = controls.isReasoningKnown && controls.supportsReasoning ? controls.effectiveReasoning.title : nil
-        let parts = [agent, model.modelSubtitle, reasoning].compactMap { $0 }.filter { !$0.isEmpty }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        return agent?.isEmpty == false ? agent : nil
     }
 
-    /// The empty new chat's line under its title: "model · effort" (the agent is in the title).
-    private var newChatDetail: String? {
-        let controls = model.modelControls
-        let reasoning = controls.isReasoningKnown && controls.supportsReasoning ? controls.effectiveReasoning.shortLabel.lowercased() : nil
-        let parts = [model.modelSubtitle, reasoning].compactMap { $0 }.filter { !$0.isEmpty }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
-    }
-
-    /// "agent · model · effort", or while a turn runs "agent · working" with a blue dot (the same one line, in place).
+    /// "agent", or while a turn runs "agent · working" with a blue dot (the same one line, in place).
     @ViewBuilder private var subtitle: some View {
         if model.composer.isAwaitingRequest {
             let agent = botsDirectory?.lookSnapshot(forProfile: model.target.profile)?.title ?? "Hermes"
@@ -396,7 +409,7 @@ private struct ChatToolbarTitle: View {
                             .font(.system(size: 10, weight: .bold))
                             .foregroundStyle(Theme.ink2)
                     }
-                    Text(newChatDetail ?? " ")
+                    Text(" ")
                         .font(Font.meta(.caption2))
                         .foregroundStyle(Theme.ink3)
                         .lineLimit(1)
@@ -406,22 +419,126 @@ private struct ChatToolbarTitle: View {
             .accessibilityHint("Choose another agent")
             .accessibilityIdentifier("chat.title")
         } else {
-            VStack(spacing: 0) {
-                Text(ChatPreview.friendly(model.title))
-                    .font(.headline)
-                    .fadeTruncation()
-                    .lineLimit(1)
-                    .contentTransition(.opacity)
-                // The subtitle line is always laid out (a blank one while the model is unknown): the title never
-                // moves when the model name arrives.
+            let title = ChatPreview.friendly(model.title)
+            let content = VStack(spacing: 0) {
+                HStack(spacing: 4) {
+                    // Fits: its own width. Too long: it fills the room and the faded end, which `Text` draws short of the
+                    // edge by the width of its ellipsis, is pulled back to the edge so the chevron hugs it.
+                    ViewThatFits(in: .horizontal) {
+                        titleText.fixedSize(horizontal: true, vertical: false)
+                        titleText.padding(.trailing, -Self.ellipsisWidth)
+                    }
+                    if model.canManageSession {
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(Theme.ink2)
+                    }
+                }
+                // The subtitle line is always laid out: the title never moves when the first reading arrives.
                 subtitle
             }
-            .animation(.smooth(duration: 0.3), value: model.title)
-            .animation(.smooth(duration: 0.3), value: detail)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
-            .accessibilityIdentifier("chat.title")
+            if model.canManageSession {
+Button { showsCard = true } label: { content }
+                    .buttonStyle(.plain)
+                    .popover(isPresented: $showsCard, arrowEdge: .top) {
+                        ChatTitleCard(
+                            model: model, title: title, agentName: currentAgentName, badge: currentBadge,
+                            close: { showsCard = false },
+                            rename: { showsCard = false; rename() },
+                            moveToProject: { showsCard = false; moveToProject() }
+                        )
+                        .presentationCompactAdaptation(.popover)
+                    }
+                    .animation(.smooth(duration: 0.3), value: model.title)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityHint("Shows the full title")
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("chat.title")
+            } else {
+                content
+                    .animation(.smooth(duration: 0.3), value: model.title)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("chat.title")
+            }
         }
+    }
+}
+
+/// The full title (wrapped, no line limit), the agent and project, and the Chat submenu's non-destructive actions.
+private struct ChatTitleCard: View {
+    let model: ChatViewModel
+    let title: String
+    let agentName: String
+    let badge: AgentBadge
+    let close: () -> Void
+    let rename: () -> Void
+    let moveToProject: () -> Void
+    @Environment(\.projectsModel) private var projects
+    @AccessibilityFocusState private var focused: Bool
+
+    private var entries: [ChatMenuEntry] {
+        var inputs = ChatHeaderMenu.Inputs()
+        inputs.canManageSession = model.canManageSession
+        inputs.isPinned = model.isPinned
+        inputs.canMove = projects?.isSupported == true && !model.workspace.isMoving
+        return ChatHeaderMenu(inputs).chat.filter { !$0.isDestructive }
+    }
+
+    var body: some View {
+        card
+            .frame(width: 310)
+            .presentationBackground(.regularMaterial)
+            .accessibilityAction(.escape, close)
+            .onAppear { focused = true }
+    }
+
+    private var card: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(title)
+                    .font(.system(size: 17, weight: .semibold))
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityFocused($focused)
+                    .accessibilityIdentifier("chat.titleCard.title")
+                HStack(spacing: 6) {
+                    AvatarView(badge: badge, size: 18)
+                    Text(agentName)
+                    if let project = model.workspace.info?.name {
+                        Text("·").foregroundStyle(Theme.ink3)
+                        Text(project).font(.system(size: 12, design: .monospaced)).lineLimit(1)
+                    }
+                }
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.ink2)
+            }
+            .padding(12)
+            Divider().padding(.horizontal, 8)
+            ForEach(entries, id: \.self) { entry in
+                Button {
+                    switch entry {
+                    case .pin: close(); Task { await model.togglePinned() }
+                    case .rename: rename()
+                    case .moveToProject: moveToProject()
+                    default: break
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: entry.symbol).frame(width: 22)
+                        Text(entry.title)
+                    }
+                        .font(.system(size: 16))
+                        .foregroundStyle(Theme.ink)
+                        .frame(maxWidth: .infinity, minHeight: 42, alignment: .leading)
+                        .padding(.horizontal, 12)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier(entry.identifier)
+            }
+        }
+        .padding(6)
     }
 }
 
