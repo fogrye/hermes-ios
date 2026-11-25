@@ -56,7 +56,9 @@ nonisolated struct TranscriptEntry: Identifiable, Equatable {
         entries.reserveCapacity(rows.count)
         var joinsPrevious = false
         for (index, row) in rows.enumerated() {
-            let gap = entries.isEmpty ? 0 : rowGap
+            // "Response stopped" is a line of the reply above it, not a row of its own: it sits as close as two blocks of the reply.
+            var gap = entries.isEmpty ? 0 : rowGap
+            if case .stopped = row, !entries.isEmpty { gap = blockGap }
             guard case let .assistant(message) = row else {
                 var join = CardJoin.none
                 if joinsPrevious {

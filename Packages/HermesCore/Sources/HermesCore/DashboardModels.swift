@@ -317,6 +317,9 @@ public struct RawMessage: Hashable, Sendable, Decodable {
     /// A `write_file` / `patch` row's rendered diff (`display_metadata.tool_result_metadata.inline_diff`: an ANSI-coloured
     /// unified diff the gateway stored with the row), when it had one.
     public var inlineDiff: String?
+    /// `display_metadata.interrupted`: the gateway marks the last row of a turn that was stopped (the partial reply, or the
+    /// empty row that closes a turn stopped in a tool), so a reopened chat still says the turn was stopped.
+    public var interrupted: Bool
 
     public init(
         rowID: Int?,
@@ -329,7 +332,8 @@ public struct RawMessage: Hashable, Sendable, Decodable {
         reasoning: String? = nil,
         finishReason: String? = nil,
         displayKind: String? = nil,
-        inlineDiff: String? = nil
+        inlineDiff: String? = nil,
+        interrupted: Bool = false
     ) {
         self.rowID = rowID
         self.role = role
@@ -342,6 +346,7 @@ public struct RawMessage: Hashable, Sendable, Decodable {
         self.finishReason = finishReason
         self.displayKind = displayKind
         self.inlineDiff = inlineDiff
+        self.interrupted = interrupted
     }
 
     enum CodingKeys: String, CodingKey {
@@ -391,8 +396,12 @@ public struct RawMessage: Hashable, Sendable, Decodable {
         reasoning = (try? c.decodeIfPresent(String.self, forKey: .reasoning)).flatMap { $0.isEmpty ? nil : $0 }
         finishReason = try? c.decodeIfPresent(String.self, forKey: .finishReason)
         displayKind = try? c.decodeIfPresent(String.self, forKey: .displayKind)
-        inlineDiff = (try? c.decodeIfPresent(JSONValue.self, forKey: .displayMetadata))?["tool_result_metadata"]?["inline_diff"]?
+        let metadata = try? c.decodeIfPresent(JSONValue.self, forKey: .displayMetadata)
+        inlineDiff = metadata?["tool_result_metadata"]?["inline_diff"]?
             .stringValue.flatMap { $0.isEmpty ? nil : $0 }
+        // The REST rows carry the metadata as an object; a row stored raw carries it as JSON text (Desktop reads both).
+        let flags = metadata?.stringValue.flatMap(JSONValue.parse) ?? metadata
+        interrupted = flags?["interrupted"]?.boolValue == true
     }
 }
 

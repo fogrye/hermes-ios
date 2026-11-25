@@ -64,6 +64,26 @@ struct TranscriptDiskTests {
         #expect(restored.rows.isEmpty, "the rows are not kept: the items are what a chat paints")
     }
 
+    @Test("a stopped reply is still stopped when the next launch reads the chat back, once")
+    func stoppedReplySurvivesTheDisk() async throws {
+        let directory = makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let first = launch(directory)
+        let history = [
+            RawMessage(rowID: 1, role: .user, content: "tell me", timestamp: Date(timeIntervalSince1970: 1)),
+            RawMessage(rowID: 2, role: .assistant, content: "Once", timestamp: Date(timeIntervalSince1970: 2), interrupted: true),
+            RawMessage(rowID: 3, role: .user, content: "next", timestamp: Date(timeIntervalSince1970: 3)),
+            RawMessage(rowID: 4, role: .assistant, content: "Sure.", timestamp: Date(timeIntervalSince1970: 4)),
+        ]
+        await store(first.cache, first.server, history, for: key("s1"))
+
+        let restored = try #require(launch(directory).cache.history(for: key("s1")))
+        let stopped = restored.projection.items.compactMap { item -> String? in
+            if case let .assistant(message) = item, message.isStopped { message.id } else { nil }
+        }
+        #expect(stopped == ["row-2"])
+    }
+
     @Test("a chat opened from the disk is projected again from the server's rows, even when they are the same ones")
     func restoredCopyIsNeverTakenForEqualRows() async throws {
         let directory = makeDirectory()

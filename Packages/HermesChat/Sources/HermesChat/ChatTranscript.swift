@@ -849,7 +849,7 @@ extension ChatTranscript {
 
         switch completion.status {
         case .error: appendNotice(.error, noticeMessage ?? "The turn failed.")
-        case .interrupted: appendNotice(.interrupted, "Stopped")
+        case .interrupted: items.markStoppedReply(notBefore: turn?.startIndex ?? 0)
         case .complete: break
         }
         lastCompletedTurnID = turn?.turnID

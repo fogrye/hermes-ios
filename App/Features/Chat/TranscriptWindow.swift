@@ -23,7 +23,7 @@ nonisolated enum TranscriptWindow {
         case let .reasoning(block): 1 + block.text.utf8.count / charactersPerUnit
         case let .tools(_, tools): max(1, (tools.count + 1) / 2)
         case let .side(task): 1 + task.text.utf8.count / charactersPerUnit
-        case .notice, .request, .answered, .turn: 1
+        case .notice, .request, .answered, .turn, .stopped: 1
         }
     }
 

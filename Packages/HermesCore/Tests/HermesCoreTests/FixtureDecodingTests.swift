@@ -166,6 +166,22 @@ struct FixtureDecodingTests {
         #expect(unknownRole.role == .system)
     }
 
+    @Test func rawMessageReadsTheStoppedMarkOfAnInterruptedTurn() throws {
+        func row(_ json: String) throws -> RawMessage {
+            try JSONDecoder().decode(RawMessage.self, from: Data(json.utf8))
+        }
+        // What the dashboard serves: the metadata as an object.
+        #expect(try row(#"{"id":2,"role":"assistant","content":"Once","display_metadata":{"interrupted":true}}"#).interrupted)
+        // A row read as stored: the metadata as JSON text (Desktop reads both).
+        #expect(try row(#"{"id":2,"role":"assistant","content":"Once","display_metadata":"{\"interrupted\": true}"}"#).interrupted)
+        // Anything else is not a stop.
+        #expect(try !row(#"{"id":2,"role":"assistant","content":"Once","display_metadata":{"interrupted":false}}"#).interrupted)
+        #expect(try !row(#"{"id":2,"role":"assistant","content":"Once","display_metadata":{"reactions":[]}}"#).interrupted)
+        #expect(try !row(#"{"id":2,"role":"assistant","content":"Once","display_metadata":"not json"}"#).interrupted)
+        #expect(try !row(#"{"id":2,"role":"assistant","content":"Once","display_metadata":null}"#).interrupted)
+        #expect(try !row(#"{"id":2,"role":"assistant","content":"Once"}"#).interrupted)
+    }
+
     @Test func profilesListBecomesBots() throws {
         struct Envelope: Decodable { var profiles: [BotProfile] }
         let bots = try Fixture.decode(Envelope.self, from: "profiles-list").profiles

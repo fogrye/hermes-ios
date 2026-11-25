@@ -90,6 +90,8 @@ struct ChatRowView: View, Equatable {
             }
         case let .notice(notice):
             NoticeRow(notice: notice, canRetry: offersRetry, onRetry: actions.retryTurn).equatable()
+        case .stopped:
+            StoppedNote()
         case let .request(.approval(request)):
             let moreKey = RowPresentation.approvalMoreKey(request.id)
             ApprovalCard(

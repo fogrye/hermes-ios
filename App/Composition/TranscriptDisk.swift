@@ -42,7 +42,8 @@ nonisolated struct TranscriptIndex: Codable, Sendable {
 /// least recently opened going first (`prune`).
 nonisolated struct TranscriptDisk: Sendable {
     /// 2: a steer row of the stored history is its text without the marker the model got it in, and carries `.steered`.
-    static let version = 2
+    /// 3: a reply of a stopped turn carries `isStopped` (a file of 2 has none, or a "Stopped" notice of its own).
+    static let version = 3
     static let folder = "Transcripts"
     static let indexName = "TranscriptIndex"
     static let maxChats = 50

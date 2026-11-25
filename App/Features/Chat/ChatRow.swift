@@ -28,6 +28,10 @@ nonisolated enum ChatRow: Identifiable, Hashable {
     case side(SideTask)
     /// The action row under a finished turn (Branch, Copy, Regenerate, …).
     case turn(TurnActions)
+    /// "Response stopped" under the reply (the id of its row) whose turn was stopped. It is a line of that reply, not an item of
+    /// the transcript: it is drawn from `AssistantMessage.isStopped`, so it stays under its own reply however many messages
+    /// come after, comes back from the stored history on every reload, and cannot appear twice.
+    case stopped(String)
 
     var id: String {
         switch self {
@@ -40,6 +44,7 @@ nonisolated enum ChatRow: Identifiable, Hashable {
         case let .answered(note): "answered-\(note.id)"
         case let .side(task): "side-\(task.id)"
         case let .turn(turn): turn.id
+        case let .stopped(replyID): "stopped-\(replyID)"
         }
     }
 
@@ -114,6 +119,7 @@ nonisolated enum ChatRow: Identifiable, Hashable {
             case var .assistant(message):
                 message.id = aliases[message.id] ?? message.id
                 rows.append(.assistant(message))
+                if message.isStopped { rows.append(.stopped(message.id)) }
                 if let turn = turns[item.id], turn.isLast || revealedTurns.contains(turn.id) {
                     rows.append(.turn(turn))
                 } else if isRunning, message.isStreaming, !message.text.allSatisfy(\.isWhitespace) {

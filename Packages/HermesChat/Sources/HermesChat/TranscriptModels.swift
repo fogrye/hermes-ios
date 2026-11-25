@@ -95,12 +95,17 @@ public struct AssistantMessage: Identifiable, Hashable, Sendable, Codable {
     public var text: String
     public var isStreaming: Bool
     public var timestamp: Date?
+    /// The turn that wrote this reply was stopped by the user (or interrupted): the reply is what it had when it ended.
+    /// The stop belongs to the reply, like Desktop's "Response stopped" under the bubble, so it stays with it however many
+    /// messages come after, and the stored history (`display_metadata.interrupted`) says the same on every reload.
+    public var isStopped: Bool
 
-    public init(id: String, text: String, isStreaming: Bool = false, timestamp: Date? = nil) {
+    public init(id: String, text: String, isStreaming: Bool = false, timestamp: Date? = nil, isStopped: Bool = false) {
         self.id = id
         self.text = text
         self.isStreaming = isStreaming
         self.timestamp = timestamp
+        self.isStopped = isStopped
     }
 }
 
@@ -184,7 +189,6 @@ public struct ToolActivity: Identifiable, Hashable, Sendable, Codable {
 public struct TranscriptNotice: Identifiable, Hashable, Sendable, Codable {
     public enum Kind: Hashable, Sendable, Codable {
         case error
-        case interrupted
         case info
     }
 

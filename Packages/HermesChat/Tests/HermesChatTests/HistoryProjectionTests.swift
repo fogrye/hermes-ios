@@ -173,4 +173,59 @@ struct HistoryProjectionTests {
         #expect(item.id == "tool-zzz")
         #expect(item.name == "memory")
     }
+
+    // MARK: stopped turns (`display_metadata.interrupted`)
+
+    private func stopped(_ transcript: ChatTranscript) -> [String] {
+        transcript.items.compactMap { item in
+            if case let .assistant(message) = item, message.isStopped { message.id } else { nil }
+        }
+    }
+
+    @Test("the partial reply of a stopped turn is marked, the replies around it are not")
+    func stoppedReply() {
+        let transcript = ChatTranscript(history: [
+            RawMessage(rowID: 1, role: .user, content: "first"),
+            RawMessage(rowID: 2, role: .assistant, content: "Once upon", interrupted: true),
+            RawMessage(rowID: 3, role: .user, content: "next"),
+            RawMessage(rowID: 4, role: .assistant, content: "Sure."),
+        ])
+        #expect(transcript.items.map(\.id) == ["row-1", "row-2", "row-3", "row-4"])
+        #expect(stopped(transcript) == ["row-2"])
+    }
+
+    @Test("the empty row that closes a turn stopped in a tool marks the newest reply of that turn only")
+    func stoppedInATool() {
+        let call = RawToolCall(id: "c", name: "terminal", arguments: "{}")
+        let transcript = ChatTranscript(history: [
+            RawMessage(rowID: 1, role: .user, content: "earlier"),
+            RawMessage(rowID: 2, role: .assistant, content: "done"),
+            RawMessage(rowID: 3, role: .user, content: "run it"),
+            RawMessage(rowID: 4, role: .assistant, content: "Running.", toolCalls: [call]),
+            RawMessage(rowID: 5, role: .tool, content: "[Command interrupted]", toolCallID: "c"),
+            RawMessage(rowID: 6, role: .assistant, content: "", displayKind: "hidden", interrupted: true),
+        ])
+        #expect(stopped(transcript) == ["row-4"])
+
+        // A turn that wrote no text at all has no reply to carry the mark: nothing is marked, nor the earlier turn's reply.
+        let silent = ChatTranscript(history: [
+            RawMessage(rowID: 1, role: .user, content: "earlier"),
+            RawMessage(rowID: 2, role: .assistant, content: "done"),
+            RawMessage(rowID: 3, role: .user, content: "run it"),
+            RawMessage(rowID: 4, role: .assistant, content: "", toolCalls: [call]),
+            RawMessage(rowID: 5, role: .tool, content: "[Command interrupted]", toolCallID: "c"),
+            RawMessage(rowID: 6, role: .assistant, content: "", displayKind: "hidden", interrupted: true),
+        ])
+        #expect(stopped(silent).isEmpty)
+    }
+
+    @Test("a hidden row that is not a stop marks nothing")
+    func hiddenRowWithoutAStop() {
+        let transcript = ChatTranscript(history: [
+            RawMessage(rowID: 1, role: .user, content: "go"),
+            RawMessage(rowID: 2, role: .assistant, content: "Working."),
+            RawMessage(rowID: 3, role: .assistant, content: "", displayKind: "hidden"),
+        ])
+        #expect(stopped(transcript).isEmpty)
+    }
 }

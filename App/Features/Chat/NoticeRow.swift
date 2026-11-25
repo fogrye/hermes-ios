@@ -1,7 +1,7 @@
 import HermesChat
 import SwiftUI
 
-/// Inline error (with Retry), "Stopped" and info notes.
+/// Inline error (with Retry) and info notes.
 struct NoticeRow: View, Equatable {
     let notice: TranscriptNotice
     /// Retry is offered only on the newest error.
@@ -52,18 +52,24 @@ struct NoticeRow: View, Equatable {
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1))
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("chat.notice.error")
-        case .interrupted:
-            Label(notice.message, systemImage: "stop.circle")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .center)
-                .accessibilityIdentifier("chat.notice.interrupted")
         case .info:
             Text(notice.message)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .center)
         }
+    }
+}
+
+/// "Response stopped", the small line under a reply whose turn was stopped (Desktop's, as small and as quiet): left-aligned with
+/// the reply's text, one line, never a divider between messages.
+struct StoppedNote: View {
+    var body: some View {
+        Label("Response stopped", systemImage: "stop.circle")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("chat.reply.stopped")
     }
 }
 

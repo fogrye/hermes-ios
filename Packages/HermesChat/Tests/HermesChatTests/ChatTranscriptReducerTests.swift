@@ -321,16 +321,12 @@ struct ChatTranscriptReducerTests {
 
     // MARK: interruption, errors, stop
 
-    @Test("complete(status: interrupted) adds a Stopped notice and fails running tools")
+    @Test("complete(status: interrupted) fails running tools and adds no row of its own")
     func interrupted() {
         let transcript = run([.messageStart(turnID: "t"), tool("a"), complete("", status: .interrupted)])
-        #expect(transcript.items.map(\.kindName) == ["tool", "notice"])
-        guard case let .tool(item) = transcript.items[0], case let .notice(notice) = transcript.items[1] else {
-            return fail("tool + notice expected")
-        }
+        #expect(transcript.items.map(\.kindName) == ["tool"])
+        guard case let .tool(item) = transcript.items[0] else { return fail("tool expected") }
         #expect(item.status == .failed)
-        #expect(notice.kind == .interrupted)
-        #expect(notice.message == "Stopped")
         #expect(!transcript.isRunning)
     }
 

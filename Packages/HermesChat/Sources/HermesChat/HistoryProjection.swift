@@ -31,7 +31,11 @@ enum HistoryProjection {
         }
 
         for (position, row) in rows.enumerated() {
-            if row.displayKind == "hidden" || row.role == .system { continue }
+            if row.displayKind == "hidden" || row.role == .system {
+                // The empty row that closes a turn stopped in a tool draws nothing, but it still says the turn was stopped.
+                if row.interrupted, row.role == .assistant { items.markStoppedReply() }
+                continue
+            }
             let rowKey = row.rowID.map(String.init) ?? "n\(position)"
             // Backend-authored rows (the model-switch marker, a finished background job, …) are not something the user said:
             // Desktop shows them as a short note, never as a bubble.
@@ -64,6 +68,8 @@ enum HistoryProjection {
                     unmatched.insert(call.id)
                     items.append(.tool(tool))
                 }
+                // The partial reply (or, with no text, the newest reply of the turn) was stopped: the stored row says so.
+                if row.interrupted { items.markStoppedReply() }
 
             case .tool:
                 let result = ToolResultClassifier.parseStoredText(row.content)
