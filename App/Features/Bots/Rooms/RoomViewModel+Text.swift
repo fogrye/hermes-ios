@@ -53,18 +53,18 @@ extension RoomViewModel {
         if case .memberFailed = notice.kind { true } else { false }
     }
 
-    /// Under the title: who works, what waits for the user, else how many bots are in the room.
-    var statusLine: String {
-        if isGone { return "Disbanded" }
-        if !approvals.isEmpty { return "Waiting for your approval" }
-        if let asking = askingMember { return "\(title(for: asking)) is waiting for you" }
-        let working = workingMembers.map { title(for: $0.member) }
-        if !working.isEmpty {
-            let who = working.count == 1 ? working[0] : working.dropLast().joined(separator: ", ") + " and " + working[working.count - 1]
-            return working.count == 1 ? "\(who) is working" : "\(who) are working"
-        }
-        if pause != nil { return "Paused" }
-        return members.count == 1 ? "1 bot" : "\(members.count) bots"
+    /// The state the header says under the title (nothing while the room is idle): a lost connection first, then what waits
+    /// for the user, then what the members do (counted from the earliest start among those working), a paused room.
+    func headerState(connection: ConnectionStatus.Display?) -> ChatHeaderState {
+        if isGone { return .disbanded }
+        let busy = workingMembers
+        let since = busy.compactMap { status -> Date? in
+            if case let .working(_, since) = status.kind { since } else { nil }
+        }.min()
+        let state = ChatHeaderState.of(
+            awaitingInput: !approvals.isEmpty || askingMember != nil, running: !busy.isEmpty, since: since, connection: connection
+        )
+        return state == .idle && pause != nil ? .paused : state
     }
 
     /// The text under a member's name while it works: "using terminal", "thinking".

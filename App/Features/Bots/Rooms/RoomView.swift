@@ -32,9 +32,13 @@ struct RoomView: View {
         .navigationTitle(model.title)
         .navigationBarTitleDisplayMode(.inline)
         .hidesTabBar()
+        .fitsTitleView()
         .hidesBarWhileTyping(composerFocused)
         .toolbar {
-            ToolbarItem(placement: .principal) { RoomHeader(model: model) }
+            ToolbarItem(placement: .principal) {
+                let details = $showsDetails
+                RoomHeader(model: model, openDetails: { details.wrappedValue = true })
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Details", systemImage: "info.circle") { showsDetails = true }
                     .disabled(model.isGone)
@@ -220,20 +224,26 @@ private struct RoomRoundButtonStyle: ButtonStyle {
     }
 }
 
-/// The group chat's title: the members' faces (three at most, then "+N"), the name, and one status line under it.
-/// The line is always laid out, so the title never moves when it changes.
+/// The group chat's title: the members' faces (three at most, then "+N") before the name and, while it matters, the room's
+/// state under both (the same header as every chat). A tap on either opens the room's details.
 private struct RoomHeader: View {
     let model: RoomViewModel
+    let openDetails: () -> Void
 
-    private static let face: CGFloat = 20
+    @Environment(\.connectionStatus) private var connectionStatus
 
     var body: some View {
         let members = model.members
-        VStack(spacing: 0) {
-            HStack(spacing: Theme.Spacing.xs + 2) {
+        let resolver = model.resolver
+        ChatHeaderView(
+            title: model.title, state: model.headerState(connection: connectionStatus?.display),
+            titleAction: openDetails, titleHint: "Shows the group chat's details",
+            leadLabel: "Members", leadHint: "Shows the group chat's details", leadIdentifier: "room.members",
+            leadIsSpoken: false, leadAction: openDetails, titleIdentifier: "room.title",
+            lead: { size in
                 HStack(spacing: -5) {
                     ForEach(Array(members.prefix(3))) { member in
-                        MemberAvatar(member: member, resolver: model.resolver, size: Self.face)
+                        MemberAvatar(member: member, resolver: resolver, size: size - 4)
                             .padding(2)
                             .background(Theme.ground, in: Circle())
                     }
@@ -242,23 +252,13 @@ private struct RoomHeader: View {
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(Theme.ink)
                             .padding(.horizontal, Theme.Spacing.s)
-                            .frame(height: Self.face)
+                            .frame(height: size - 4)
                             .background(Theme.hairline, in: Capsule())
                             .padding(2)
                             .background(Theme.ground, in: Capsule())
                     }
                 }
-                Text(model.title).font(.headline).fadeTruncation().lineLimit(1)
             }
-            Text(model.statusLine)
-                .font(Font.meta(.caption2))
-                .foregroundStyle(model.workingMembers.isEmpty ? Theme.ink3 : Theme.working)
-                .fadeTruncation()
-                .lineLimit(1)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(model.title), \(model.statusLine)")
-        .accessibilityAddTraits(.isHeader)
-        .accessibilityIdentifier("room.title")
+        )
     }
 }

@@ -92,13 +92,4 @@ struct BotChatTests {
         #expect(first.insertion == "@scout")
         #expect(suggestions.accepted(first, in: "ask @sc") == "ask @scout ")
     }
-
-    // MARK: Header
-
-    @Test func theHeaderStatusPutsAQuestionBeforeARunningTurn() {
-        #expect(BotChatStatus.of(awaitingInput: false, running: false) == .idle)
-        #expect(BotChatStatus.of(awaitingInput: false, running: true) == .working)
-        #expect(BotChatStatus.of(awaitingInput: true, running: true) == .needsInput)
-        #expect(BotChatStatus.of(awaitingInput: true, running: false) == .needsInput)
-    }
 }

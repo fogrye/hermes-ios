@@ -300,6 +300,8 @@ private struct ChatToolbarTitle: View {
     @Environment(\.botsDirectory) private var botsDirectory
     @Environment(\.projectsModel) private var projects
     @Environment(\.openChat) private var openChat
+    @Environment(\.openAgent) private var openAgent
+    @Environment(\.connectionStatus) private var connectionStatus
     @State private var showsCard = false
     let rename: () -> Void
     let moveToProject: () -> Void
@@ -340,50 +342,12 @@ private struct ChatToolbarTitle: View {
         return renderer.uiImage.map { Image(uiImage: $0).renderingMode(.original) } ?? Image(systemName: "person.circle")
     }
 
-    private var titleText: some View {
-        Text(ChatPreview.friendly(model.title))
-            .font(.headline)
-            .fadeTruncation()
-            .lineLimit(1)
-            .contentTransition(.opacity)
-    }
-
-    private static var ellipsisWidth: CGFloat {
-        ("\u{2026}" as NSString).size(withAttributes: [.font: UIFont.preferredFont(forTextStyle: .headline)]).width
-    }
-
-    /// The agent's name: the idle line under the title (the model and effort live in the composer pill).
-    private var detail: String? {
-        let agent = botsDirectory?.lookSnapshot(forProfile: model.target.profile)?.title
-        return agent?.isEmpty == false ? agent : nil
-    }
-
-    /// "agent", or while a turn runs "agent · working" with a blue dot (the same one line, in place).
-    @ViewBuilder private var subtitle: some View {
-        if model.composer.isAwaitingRequest {
-            let agent = botsDirectory?.lookSnapshot(forProfile: model.target.profile)?.title ?? "Hermes"
-            HStack(spacing: 5) {
-                Circle().fill(Theme.needsInput).frame(width: 6, height: 6)
-                Text("\(agent) · waiting for you").fadeTruncation().lineLimit(1)
-            }
-            .font(Font.meta(.caption2))
-            .foregroundStyle(Theme.waitingInk)
-        } else if model.isRunningMirror {
-            let agent = botsDirectory?.lookSnapshot(forProfile: model.target.profile)?.title ?? "Hermes"
-            HStack(spacing: 5) {
-                Circle().fill(Theme.working).frame(width: 6, height: 6)
-                WorkingLabel(text: "\(agent) · working", since: model.composer.turnStartedAt)
-            }
-            .font(Font.meta(.caption2))
-            .foregroundStyle(Theme.working)
-        } else {
-            Text(detail ?? " ")
-                .font(Font.meta(.caption2))
-                .foregroundStyle(Theme.ink3)
-                .fadeTruncation()
-                .lineLimit(1)
-                .contentTransition(.opacity)
-        }
+    /// What the line under the title says: the chat's state, nothing while it is idle (see `ChatHeaderState`).
+    private var state: ChatHeaderState {
+        .of(
+            awaitingInput: model.composer.isAwaitingRequest, running: model.isRunningMirror, since: model.composer.turnStartedAt,
+            connection: connectionStatus?.display
+        )
     }
 
     var body: some View {
@@ -398,21 +362,15 @@ private struct ChatToolbarTitle: View {
                     }
                 }
             } label: {
-                VStack(spacing: 0) {
-                    HStack(spacing: 4) {
-                        Text("New chat with \(currentAgentName)")
-                            .font(.system(.body, weight: .semibold))
-                            .foregroundStyle(Theme.ink)
-                            .lineLimit(1)
-                            .fadeTruncation()
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(Theme.ink2)
-                    }
-                    Text(" ")
-                        .font(Font.meta(.caption2))
-                        .foregroundStyle(Theme.ink3)
+                HStack(spacing: 4) {
+                    Text("New chat with \(currentAgentName)")
+                        .font(.system(.body, weight: .semibold))
+                        .foregroundStyle(Theme.ink)
                         .lineLimit(1)
+                        .fadeTruncation()
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(Theme.ink2)
                 }
             }
             .accessibilityLabel("New chat with \(currentAgentName)")
@@ -420,55 +378,34 @@ private struct ChatToolbarTitle: View {
             .accessibilityIdentifier("chat.title")
         } else {
             let title = ChatPreview.friendly(model.title)
-            let content = VStack(spacing: 0) {
-                HStack(spacing: 4) {
-                    // Fits: its own width. Too long: it fills the room and the faded end, which `Text` draws short of the
-                    // edge by the width of its ellipsis, is pulled back to the edge so the chevron hugs it.
-                    ViewThatFits(in: .horizontal) {
-                        titleText.fixedSize(horizontal: true, vertical: false)
-                        titleText.padding(.trailing, -Self.ellipsisWidth)
-                    }
-                    if model.canManageSession {
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(Theme.ink2)
-                    }
+            // The popover, the button and the avatar's action live in UIKit's presentation machinery after the screen is
+            // popped: they hold the model weakly and the card's state through a binding, never this struct.
+            let card = $showsCard
+            let agentName = currentAgentName
+            let badge = currentBadge
+            let renameAction = rename
+            let moveAction = moveToProject
+            let agent = model.target.profile ?? "default"
+            let open = openAgent
+            let managed = model.canManageSession
+            ChatHeaderView(
+                title: title, state: state, agentName: agentName, showsChevron: managed,
+                titleAction: managed ? { card.wrappedValue = true } : nil,
+                titleHint: "Shows the full title",
+                leadLabel: agentName, leadHint: "Opens the agent's page", leadAction: { open(agent) },
+                lead: { size in AvatarView(badge: badge, size: size) }
+            )
+            .animation(.smooth(duration: 0.3), value: model.title)
+            .popover(isPresented: card, arrowEdge: .top) { [weak model] in
+                if let model, managed {
+                    ChatTitleCard(
+                        model: model, title: title, agentName: agentName, badge: badge,
+                        close: { card.wrappedValue = false },
+                        rename: { card.wrappedValue = false; renameAction() },
+                        moveToProject: { card.wrappedValue = false; moveAction() }
+                    )
+                    .presentationCompactAdaptation(.popover)
                 }
-                // The subtitle line is always laid out: the title never moves when the first reading arrives.
-                subtitle
-            }
-            if model.canManageSession {
-                // The popover and the button live in UIKit's presentation machinery after the screen is popped: they hold the
-                // model weakly and the card's state through a binding, never this struct.
-                let card = $showsCard
-                let agentName = currentAgentName
-                let badge = currentBadge
-                let renameAction = rename
-                let moveAction = moveToProject
-                Button { card.wrappedValue = true } label: { content }
-                    .buttonStyle(.plain)
-                    .popover(isPresented: card, arrowEdge: .top) { [weak model] in
-                        if let model {
-                            ChatTitleCard(
-                                model: model, title: title, agentName: agentName, badge: badge,
-                                close: { card.wrappedValue = false },
-                                rename: { card.wrappedValue = false; renameAction() },
-                                moveToProject: { card.wrappedValue = false; moveAction() }
-                            )
-                            .presentationCompactAdaptation(.popover)
-                        }
-                    }
-                    .animation(.smooth(duration: 0.3), value: model.title)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityHint("Shows the full title")
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityIdentifier("chat.title")
-            } else {
-                content
-                    .animation(.smooth(duration: 0.3), value: model.title)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityIdentifier("chat.title")
             }
         }
     }

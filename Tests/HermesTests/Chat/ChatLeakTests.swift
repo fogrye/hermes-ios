@@ -61,13 +61,23 @@ struct ChatLeakTests {
     /// them behind once the screens are gone.
     @Test("a hundred open and close cycles keep no model alive")
     func hundredCyclesKeepNoModelAlive() async throws {
+        try await hundredCycles { ChatHarness(target: .session(Fixture.summary()), history: Fixture.history()) }
+    }
+
+    /// The same for a Bot Chat, whose header has no popover but an avatar and a title that both open the agent's page.
+    @Test("a hundred open and close cycles of a Bot Chat keep no model alive")
+    func hundredBotChatCyclesKeepNoModelAlive() async throws {
+        try await hundredCycles { ChatHarness(target: .bot(Fixture.bot(name: "scout", canonical: "s1")), history: Fixture.history()) }
+    }
+
+    private func hundredCycles(_ makeHarness: @escaping () -> ChatHarness) async throws {
         let created = WeakModels()
         let router = ScreenRouter()
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         var window: UIWindow? = UIWindow(windowScene: scene)
         window?.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
         window?.rootViewController = UIHostingController(rootView: LeakStack(router: router) {
-            let h = ChatHarness(target: .session(Fixture.summary()), history: Fixture.history())
+            let h = makeHarness()
             created.models.append(WeakBox(model: h.model))
             return h.model
         })

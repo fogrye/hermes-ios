@@ -63,7 +63,7 @@ struct RoomViewModelTests {
         await model.refreshNow()
         #expect(model.isGone)
         #expect(told == 1)
-        #expect(model.statusLine == "Disbanded")
+        #expect(model.headerState(connection: nil) == .disbanded)
     }
 
     // MARK: Cadence
@@ -190,7 +190,7 @@ struct RoomViewModelTests {
         await model.open()
         #expect(model.canStop)
         #expect(model.memberStatuses[0].kind == .working(tool: "terminal", since: nil))
-        #expect(model.statusLine == "scout is working")
+        #expect(model.headerState(connection: nil) == .working(since: nil))
         await model.stopWork()
         #expect(service.count("stop") == 1)
         #expect(!model.canStop && !model.isBusy)
@@ -263,7 +263,8 @@ struct RoomViewModelTests {
         ])
         await model.open()
         #expect(model.askingMember?.memberID == "scout")
-        #expect(model.statusLine == "scout is waiting for you")
+        #expect(model.headerState(connection: nil) == .waiting)
+        #expect(model.headerState(connection: .waitingForNetwork) == .offline)
     }
 
     // MARK: Administration
