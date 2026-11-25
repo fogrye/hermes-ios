@@ -32,8 +32,8 @@ class AuditCase: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         // A system alert (notifications, Save Password, local network) must never cover a screen being shot.
         addUIInterruptionMonitor(withDescription: "system alerts") { alert in
-            for label in ["Not Now", "Don’t Allow", "Don't Allow", "Cancel", "Allow", "OK"] where alert.buttons[label].exists {
-                alert.buttons[label].tap()
+            for label in ["Not Now", "Don’t Allow", "Don't Allow", "Cancel", "Allow", "OK"] where alert.buttons[label].firstMatch.exists {
+                alert.buttons[label].firstMatch.tap()
                 return true
             }
             return false

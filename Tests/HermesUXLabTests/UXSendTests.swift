@@ -1,0 +1,308 @@
+// swiftlint:disable line_length - the lab's scenarios carry one-sentence findings with interpolated frames
+import XCTest
+
+/// Hurried and clumsy use of Send, Stop, Regenerate, Approve, the queue, steering, edit and branch.
+@MainActor
+final class UXSendTests: UXCase {
+    /// Opens a fresh fixture chat (one finished turn) on the phone.
+    private func openFixture(_ label: String, send: String? = "short hello") -> UXChat {
+        let chat = fixtureChat(label, send: send)
+        start()
+        open(chat)
+        before()
+        return chat
+    }
+
+    /// Settled: idle, basic layout, no duplicates, and the screen is what the server stored.
+    private func verify(_ chat: UXChat, _ when: String, unique: [String] = [], allowQueue: Bool = false) {
+        _ = waitIdle()
+        checkIdle(when, allowQueue: allowQueue)
+        checkChatScreen(when)
+        checkNoDuplicates(when, unique: unique)
+        checkMatchesServer(chat, when)
+    }
+
+    // MARK: Send
+
+    func testDoubleTapSend() throws {
+        let chat = openFixture("double-tap-send")
+        let text = marker("dbl drip")
+        typeDraft(text)
+        burstTap(sendButton, 2)
+        pause(1.5)
+        checkChatScreen("after the double tap")
+        if tree()?.exists("chat.reply.stopped") == true {
+            finding("accidental-stop", "a double tap on Send stopped the turn: the second tap landed on the Stop button that replaced Send")
+        }
+        verify(chat, "double-tap send settled", unique: [text])
+        let sent = serverHistory(chat).filter { $0.role == "user" && $0.text.contains(text) }
+        if sent.count != 1 { finding("server-match", "the server stored the message \(sent.count) times after a double tap") }
+    }
+
+    func testTripleTapSend() throws {
+        let chat = openFixture("triple-tap-send")
+        let text = marker("tpl drip")
+        typeDraft(text)
+        burstTap(sendButton, 3)
+        pause(1.5)
+        checkChatScreen("after the triple tap")
+        if tree()?.exists("chat.reply.stopped") == true {
+            finding("accidental-stop", "a triple tap on Send stopped the turn")
+        }
+        if app.otherElements["composer.recording"].exists || tree()?.exists("composer.recording") == true {
+            finding("accidental-dictation", "a triple tap on Send started a voice recording (the third tap landed on the microphone)")
+        }
+        verify(chat, "triple-tap send settled", unique: [text])
+        let sent = serverHistory(chat).filter { $0.role == "user" && $0.text.contains(text) }
+        if sent.count != 1 { finding("server-match", "the server stored the message \(sent.count) times after a triple tap") }
+    }
+
+    func testSendThenImmediateSecondSend() throws {
+        let chat = openFixture("two-quick-sends")
+        let a = marker("first drip"), b = marker("second short")
+        typeDraft(a)
+        tapSendNow()
+        typeDraft(b)  // while the first turn runs
+        tapSendNow()
+        pause(1)
+        checkChatScreen("two quick sends")
+        verify(chat, "two quick sends settled", unique: [a, b])
+        let rows = serverHistory(chat).filter { $0.role == "user" }.map(\.text)
+        if !rows.contains(where: { $0.contains(a) }) || !rows.contains(where: { $0.contains(b) }) {
+            finding("data-loss", "a message of two quick sends is missing from the server's history: \(rows.suffix(3))")
+        }
+    }
+
+    // MARK: Stop
+
+    func testTripleTapStop() throws {
+        let chat = openFixture("triple-tap-stop")
+        sendAndWait(marker("stoptest hold"))
+        XCTAssertTrue(isRunning, "the held turn is not running")
+        burstTap(stopButton, 3)
+        pause(2)
+        if let alert = systemAlert() {
+            finding("accidental-dictation", "a triple tap on Stop raised a system prompt (\(alert)): the later taps landed on the microphone that replaces Stop")
+            dismissSystemAlert()
+        } else if tree()?.exists("composer.recording") == true || tree()?.exists("composer.recorder") == true {
+            finding("accidental-dictation", "a triple tap on Stop started a voice recording (the later taps landed on the microphone that replaces Stop)")
+        }
+        checkChatScreen("after the stop burst")
+        let notices = Set((tree()?.all("chat.reply.stopped") ?? []).map { $0.row ?? "\($0.frame)" }).count
+        if notices != 1 { finding("duplicate", "\(notices) Stopped notices after one stop") }
+        verify(chat, "stop burst settled")
+        // The chat still works.
+        send(marker("after-stop short"))
+        _ = waitIdle(40)
+        checkIdle("a send after the stop burst")
+    }
+
+    func testStopThenSendAtOnce() throws {
+        let chat = openFixture("stop-then-send")
+        sendAndWait(marker("held hold"))
+        stopButton.tap()
+        _ = wait(10) { !self.stopButton.exists }
+        let follow = marker("follow short")
+        typeDraft(follow)
+        tapSendNow()
+        pause(1)
+        checkChatScreen("stop then send")
+        verify(chat, "stop then send settled", unique: [follow])
+        let rows = serverHistory(chat).filter { $0.role == "user" }.map(\.text)
+        if !rows.contains(where: { $0.contains(follow) }) { finding("data-loss", "the message sent right after the stop never reached the server: \(rows.suffix(3))") }
+    }
+
+    func testStopThenRegenerate() throws {
+        let chat = openFixture("stop-then-regenerate")
+        sendAndWait(marker("held hold"))
+        stopButton.tap()
+        _ = waitIdle(20)
+        let regenerate = app.buttons["chat.turn.regenerate"].firstMatch
+        if regenerate.waitForExistence(timeout: 6), regenerate.isEnabled {
+            regenerate.tap()
+            pause(1.5)
+        } else {
+            note("no enabled Regenerate after a stopped turn: \(regenerate.exists ? "disabled" : "absent")")
+        }
+        checkChatScreen("stop then regenerate")
+        // The regenerated turn is the held prompt again: stop it so the chat ends idle.
+        if isRunning { stopButton.tap() }
+        verify(chat, "stop then regenerate settled")
+    }
+
+    func testRegenerateTripleTap() throws {
+        let chat = openFixture("regenerate-burst")
+        let before = serverHistory(chat).filter { $0.role == "user" }.count
+        let regenerate = app.buttons["chat.turn.regenerate"].firstMatch
+        XCTAssertTrue(regenerate.waitForExistence(timeout: 10), "no Regenerate on the finished turn")
+        burstTap(regenerate, 3)
+        pause(1.5)
+        checkChatScreen("regenerate burst")
+        verify(chat, "regenerate burst settled")
+        let rows = serverHistory(chat)
+        let users = rows.filter { $0.role == "user" }.count
+        let replies = rows.filter { $0.role == "assistant" && !$0.text.isEmpty }.count
+        if users != before { finding("duplicate", "regenerate ×3 left \(users) user rows on the server (was \(before))") }
+        if replies != 1 { finding("duplicate", "regenerate ×3 left \(replies) assistant replies on the server for one question") }
+    }
+
+    // MARK: Approvals
+
+    func testApprovalTripleTap() throws {
+        let chat = openFixture("approval-burst")
+        sendAndWait(marker("approve please"))
+        let allow = app.buttons["approval.once"].firstMatch
+        XCTAssertTrue(allow.waitForExistence(timeout: 40), "the approval card never showed")
+        checkChatScreen("approval card shown")
+        checkKeyboard("approval card shown")
+        burstTap(allow, 3)
+        pause(2)
+        checkChatScreen("after the approval burst")
+        XCTAssertTrue(wait(60) { self.tree()?.exists("approval.once") == false }, "the approval card never went away")
+        let answered = tree()?.all("chat.request.answered").count ?? 0
+        if answered > 1 { finding("duplicate", "\(answered) answered markers after one approval") }
+        verify(chat, "approval burst settled")
+    }
+
+    func testApprovalDenyThenAllow() throws {
+        let chat = openFixture("approval-deny-allow")
+        sendAndWait(marker("approve please"))
+        let deny = app.buttons["approval.deny"].firstMatch
+        XCTAssertTrue(deny.waitForExistence(timeout: 40), "the approval card never showed")
+        let allow = app.buttons["approval.once"].firstMatch
+        deny.tap()
+        if allow.exists, allow.isHittable { allow.tap() }  // a card that is still there after Deny
+        pause(2)
+        checkChatScreen("deny then allow")
+        verify(chat, "deny then allow settled")
+    }
+
+    // MARK: Queue and steer
+
+    func testQueueThreeThenStop() throws {
+        let chat = openFixture("queue-three-stop")
+        sendAndWait(marker("queuehost hold"))
+        let queued = (1...3).map { marker("queued\($0) short") }
+        for text in queued {
+            typeDraft(text)
+            if queueButton.waitForExistence(timeout: 5), queueButton.isEnabled { queueButton.tap() } else { finding("queue", "Add to queue is missing or disabled while a turn runs and the field has text") }
+            pause(0.5)
+        }
+        shot("queued")
+        checkChatScreen("three queued")
+        let strip = tree()?.exists("composer.queue") ?? false
+        if !strip { finding("queue", "three messages were queued but no queue strip is shown") }
+        stopButton.tap()
+        pause(3)
+        checkChatScreen("queue after stop")
+        shot("queue-after-stop")
+        // What happens to the queue after a stop is the app's call; it must be resolved one way or the other, never both.
+        let resume = app.buttons["composer.queue.resume"]
+        if resume.exists { resume.tap(); pause(1) }
+        _ = waitIdle(60)
+        let stuck = tree()?.exists("composer.queue") ?? false
+        if stuck { note("the queue strip is still shown after the stop and the idle wait: " + (tree()?.node(labelContains: "Queued")?.label ?? "")) }
+        let rows = serverHistory(chat).filter { $0.role == "user" }.map(\.text)
+        for text in queued {
+            let n = rows.filter { $0.contains(text) }.count
+            let onScreen = shownUserTexts.filter { $0.contains(text) }.count
+            if n > 1 || onScreen > 1 { finding("duplicate", "the queued message '\(text)' is stored \(n) times and shown \(onScreen) times") }
+        }
+        checkIdle("queue after stop and wait", allowQueue: true)
+        checkMatchesServer(chat, "queue after stop")
+    }
+
+    func testSteerThenStop() throws {
+        let chat = openFixture("steer-then-stop")
+        sendAndWait(marker("steerhost hold"))
+        let steer = marker("steer short")
+        typeDraft(steer)
+        tapSendNow()  // Send While Working: delivers now
+        pause(1.5)
+        shot("steering")
+        let badge = tree()?.exists("chat.delivery.steering") ?? false
+        note("steering badge shown: \(badge)")
+        if stopButton.exists { stopButton.tap() } else if let tree = tree(), tree.exists("composer.stop") { app.buttons["composer.stop"].tap() }
+        pause(3)
+        checkChatScreen("steer then stop")
+        verify(chat, "steer then stop settled", unique: [steer])
+    }
+
+    // MARK: Edit and branch while streaming
+
+    func testEditAndResendWhileStreaming() throws {
+        let chat = openFixture("edit-while-streaming")
+        sendAndWait(marker("editsrc drip"))
+        let first = app.otherElements["chat.message.user"].firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 10), "no user bubble")
+        first.press(forDuration: 1.0)
+        let edit = app.buttons["chat.message.edit"].firstMatch
+        if edit.waitForExistence(timeout: 4) {
+            edit.tap()
+            pause(1)
+            checkChatScreen("edit started while streaming")
+            checkKeyboard("edit started while streaming")
+            let edited = marker("edited short")
+            composerField.typeText(" " + edited)
+            pause(0.5)
+            if sendButton.exists { sendButton.tap() } else { note("no Send while editing during a stream: \(isRunning ? "Stop is primary" : "none")") }
+            pause(2)
+        } else {
+            note("no Edit action while streaming (the hold lifted no menu)")
+        }
+        checkChatScreen("after edit & resend while streaming")
+        if isRunning { stopButton.tap() }
+        verify(chat, "edit while streaming settled")
+    }
+
+    func testBranchWhileStreaming() throws {
+        _ = openFixture("branch-while-streaming")
+        sendAndWait(marker("branchsrc drip"))
+        let branch = app.buttons["chat.turn.branch"].firstMatch
+        if branch.waitForExistence(timeout: 5) {
+            branch.tap()
+            pause(2.5)
+            shot("after-branch")
+            checkChatScreen("after branching while streaming")
+            // A branch opens in a new chat screen; back to the original, which must still be coherent.
+            goBack()
+            pause(1.5)
+        } else {
+            note("no Branch action visible while the next turn streams")
+        }
+        if element("chat.transcript").exists { checkChatScreen("back on the original chat") }
+        if isRunning { stopButton.tap() }
+        _ = waitIdle(40)
+        checkAlive("branch while streaming end")
+    }
+
+    // MARK: Odd input
+
+    func testEmptyishMessages() throws {
+        let chat = openFixture("emptyish")
+        let users = serverHistory(chat).filter { $0.role == "user" }.count
+        // Spaces and newlines only: Send must not offer itself, and nothing blank may be sent.
+        typeDraft("   \n  \n ")
+        pause(0.5)
+        if sendButton.exists && sendButton.isEnabled { finding("empty-send", "Send is enabled for a whitespace-only draft") }
+        let spaces = marker("spaced short")
+        // Leading and trailing whitespace around real text is trimmed.
+        composerField.typeText(spaces + "   \n")
+        pause(0.4)
+        if sendButton.exists { sendButton.tap() }
+        _ = waitIdle(30)
+        let rows = serverHistory(chat).filter { $0.role == "user" }
+        if rows.count != users + 1 { finding("empty-send", "whitespace + text sent \(rows.count - users) messages (expected 1)") }
+        if let last = rows.last, last.text != last.text.trimmingCharacters(in: .whitespacesAndNewlines) { finding("empty-send", "the stored message keeps its blank edges: \(last.text.debugDescription)") }
+        // A single full stop and a single emoji are real messages.
+        for tiny in [".", "🙂"] {
+            typeDraft(tiny)
+            if sendButton.waitForExistence(timeout: 3) { sendButton.tap() } else { finding("empty-send", "Send is missing for the one-character message \(tiny)") }
+            _ = waitIdle(30)
+        }
+        verify(chat, "empty-ish messages settled")
+        let blanks = (tree()?.userBubbles ?? []).filter { $0.text.trimmingCharacters(in: .whitespaces).isEmpty }
+        if !blanks.isEmpty { finding("blank-row", "\(blanks.count) empty user bubble(s) on screen") }
+    }
+}
+// swiftlint:enable line_length

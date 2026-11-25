@@ -185,7 +185,10 @@ dash_start() {
         export HERMES_DASHBOARD_PUBLIC_URL="http://hermes-test.invalid:$dash_port"
         export HERMES_DASHBOARD_BASIC_AUTH_USERNAME=$user
         export HERMES_DASHBOARD_BASIC_AUTH_PASSWORD=$password
-        HERMES_DASHBOARD_BASIC_AUTH_SECRET=$(openssl rand -hex 32)
+        # One secret per stack: signed-in phones keep working across a dashboard restart (a fresh secret on every start would
+        # sign them out); `rotate-secret` is the "the session expired on the server" fault of the UX lab.
+        [ -s "$root/secret" ] || openssl rand -hex 32 > "$root/secret"
+        HERMES_DASHBOARD_BASIC_AUTH_SECRET=$(cat "$root/secret")
         export HERMES_DASHBOARD_BASIC_AUTH_SECRET
         HERMES_DASHBOARD_SESSION_TOKEN=$(token)
         export HERMES_DASHBOARD_SESSION_TOKEN
@@ -205,6 +208,13 @@ case "${1:-}" in
 start) mkdir -p "$home" "$scratch"; mock_start; dash_start ;;
 dash-start) dash_start ;;
 dash-stop) stop_one dash ;;
+dash-restart) stop_one dash; dash_start ;;
+# The whole server goes (dashboard and the gateway that runs the turns) and comes back: a crash or a deploy mid-turn.
+server-kill) stop_one dash; kill_gateways ;;
+server-restart) stop_one dash; kill_gateways; dash_start ;;
+rotate-secret) stop_one dash; rm -f "$root/secret"; dash_start ;;
+mock-stop) stop_one mock ;;
+mock-start) mock_start ;;
 stop) stop_one dash; stop_one mock; kill_gateways ;;
 token) token ;;
 reset)
@@ -219,7 +229,7 @@ status)
     alive dash && echo "dashboard up" || echo "dashboard down"
     ;;
 *)
-    echo "usage: $0 start|dash-start|dash-stop|stop|status|token" >&2
+    echo "usage: $0 start|dash-start|dash-stop|dash-restart|server-kill|server-restart|rotate-secret|mock-stop|mock-start|mock-restart|stop|status|token|reset" >&2
     exit 2
     ;;
 esac

@@ -1,0 +1,225 @@
+// swiftlint:disable line_length - the lab's scenarios carry one-sentence findings with interpolated frames
+import XCTest
+
+struct UXFinding: Codable {
+    var invariant: String
+    var detail: String
+    var shot: String?
+}
+
+struct UXResult: Codable {
+    var scenario: String
+    var suite: String
+    var tag: String
+    var status: String
+    var findings: [UXFinding]
+    var errors: [String]
+    var notes: [String]
+    var crashes: [String]
+    var startedAt: String
+    var seconds: Double
+    var title: String
+}
+
+/// A chat the lab made on the server through the second client.
+struct UXChat {
+    var storedID: String
+    var title: String
+}
+
+/// Base of every UX-lab scenario. Lifecycle: the host starts the video and the log window, the scenario drives the app and asks
+/// the invariants (`UXInvariants.swift`) whenever the state should be settled, and tearDown takes the closing evidence, checks
+/// the basics once more, restores the server and the simulator, and writes `result.json`. A broken invariant is a *finding*
+/// (the app's fault; the scenario goes on); a harness failure (`XCTFail`: a control that never shows) makes the scenario an
+/// ERROR, never a verdict on the app.
+@MainActor
+class UXCase: AuditCase {
+    var suite = ""
+    var scenario = ""
+    var dir = ""
+    var findings: [UXFinding] = []
+    var notes: [String] = []
+    var video = true
+    /// Set by scenarios that change the simulator (appearance, text size, reduce motion): put back by tearDown.
+    var simDirty = false
+    let runTag = String(UUID().uuidString.prefix(4)).lowercased()
+    private var started = Date()
+    private var shotCount = 0
+    private var skippedHere = false
+
+    // MARK: Lifecycle
+
+    override func setUp() async throws {
+        try await super.setUp()
+        try XCTSkipUnless(UXHost.isAvailable, "Run through scripts/ux-lab.sh (UX_CTL is not set).")
+        let parts = name.dropFirst(2).dropLast().split(separator: " ")
+        suite = String(parts.first ?? "Suite")
+        scenario = String(parts.last ?? "scenario").replacingOccurrences(of: "test", with: "", options: .anchored)
+        scenario = scenario.prefix(1).lowercased() + scenario.dropFirst()
+        dir = "\(UXHost.out)/\(UXHost.tag)/\(suite)/\(scenario)"
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        for stale in (try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? [] where stale != "video.mp4" {
+            try? FileManager.default.removeItem(atPath: "\(dir)/\(stale)")
+        }
+        started = Date()
+        ensureServer()
+        UXHost.call("mark-start", extra: ["dir": dir, "video": video])
+    }
+
+    override func tearDown() async throws {
+        let failed = (testRun?.failureCount ?? 0) > 0
+        if app.state == .runningForeground || app.state == .runningBackground {
+            if app.state == .runningForeground {
+                shot("after")
+                try? app.debugDescription.write(toFile: "\(dir)/tree.txt", atomically: true, encoding: .utf8)
+                if !failed { checkAlive("end of scenario") }
+            }
+        } else if !failed, app.state != .notRunning || launchedOnce {
+            finding("alive", "the app is not running at the end of the scenario (state \(app.state.rawValue))")
+        }
+        restoreEnvironment()
+        var crashes: [String] = []
+        let end = UXHost.call("mark-end", extra: ["dir": dir])
+        if let data = end.out.data(using: .utf8),
+           let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            crashes = object["crashes"] as? [String] ?? []
+            for crash in crashes { finding("crash", "a crash report appeared during the scenario: \(crash)") }
+        }
+        let skipped = testRun?.hasBeenSkipped ?? false
+        let errors = failed ? (testRun?.failureCount).map { "\($0) XCTest failure(s): see the xcresult and tree.txt" }.map { [$0] } ?? [] : []
+        let status = skipped ? "SKIP" : failed ? "ERROR" : findings.isEmpty ? "PASS" : "FAIL"
+        let result = UXResult(
+            scenario: scenario, suite: suite, tag: UXHost.tag, status: status, findings: findings, errors: errors, notes: notes,
+            crashes: crashes, startedAt: ISO8601DateFormatter().string(from: started), seconds: Date().timeIntervalSince(started),
+            title: scenario
+        )
+        if let data = try? JSONEncoder().encode(result) { FileManager.default.createFile(atPath: "\(dir)/result.json", contents: data) }
+        try await super.tearDown()
+    }
+
+    /// Every scenario starts with the dashboard and the mock provider up (a fault scenario before it may have stopped them).
+    func ensureServer() {
+        let status = UXHost.stack("status")
+        if !status.out.contains("dashboard up") { UXHost.stack("dash-start") }
+        if !status.out.contains("mock up") { UXHost.stack("mock-start") }
+    }
+
+    private func restoreEnvironment() {
+        XCUIDevice.shared.orientation = .portrait
+        if simDirty {
+            UXHost.sim("ui", "$UDID", "content_size", "large")
+            UXHost.sim("ui", "$UDID", "appearance", "light")
+            simDirty = false
+        }
+        ensureServer()
+    }
+
+    private var launchedOnce = false
+
+    // MARK: Launch
+
+    /// Launches the app signed in with a clean slate (or from its caches with `reset: false`).
+    @discardableResult
+    func start(reset: Bool = true) -> XCUIApplication {
+        launchedOnce = true
+        return launch(signedIn: true, reset: reset)
+    }
+
+    // MARK: Evidence
+
+    func note(_ text: String) {
+        notes.append(text)
+        XCTContext.runActivity(named: text) { _ in }
+    }
+
+    func shot(_ name: String) {
+        let png = XCUIScreen.main.screenshot().pngRepresentation
+        try? png.write(to: URL(fileURLWithPath: "\(dir)/\(name).png"))
+    }
+
+    func before() { shot("before") }
+
+    /// Records a broken invariant (the app's fault) with a screenshot; the scenario goes on.
+    func finding(_ invariant: String, _ detail: String) {
+        if findings.contains(where: { $0.invariant == invariant && $0.detail == detail }) { return }
+        shotCount += 1
+        var name: String?
+        if shotCount <= 4 {
+            name = "finding-\(shotCount)"
+            shot(name!)
+        }
+        findings.append(UXFinding(invariant: invariant, detail: detail, shot: name))
+        XCTContext.runActivity(named: "FINDING \(invariant): \(detail)") { _ in }
+    }
+
+    // MARK: Server-side fixtures
+
+    /// A chat on the server made by the second client: `title` (unique per run), optionally with a first message that has
+    /// finished before this returns.
+    func fixtureChat(_ label: String, send: String? = "short hello", wait: Bool = true, profile: String? = nil, title custom: String? = nil) -> UXChat {
+        let title = custom ?? "UX \(label) \(runTag)"
+        var args = ["create", "--title", title]
+        if let send { args += ["--send", send] }
+        let reply = UXHost.call("client", args: (profile.map { ["--profile", $0] } ?? []) + args, timeout: 60)
+        guard let id = jsonString(reply.out, "stored_id") else {
+            XCTFail("fixture chat failed: \(reply.out)")
+            return UXChat(storedID: "", title: title)
+        }
+        let chat = UXChat(storedID: id, title: title)
+        if wait, send != nil { waitServerIdle(chat) }
+        return chat
+    }
+
+    func waitServerIdle(_ chat: UXChat, timeout: TimeInterval = 90) {
+        UXHost.call("client", args: ["wait-idle", chat.storedID, "--timeout", String(Int(timeout))], timeout: timeout + 20)
+    }
+
+    func jsonString(_ text: String, _ key: String) -> String? {
+        guard let start = text.firstIndex(of: "{"), let data = String(text[start...]).data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        return object[key] as? String
+    }
+
+    /// The server's stored rows of a chat: `[(id, role, text, toolCalls)]`.
+    func serverHistory(_ chat: UXChat) -> [(id: Int, role: String, text: String, tools: Int)] {
+        let reply = UXHost.call("client", args: ["history", chat.storedID], timeout: 40)
+        guard let start = reply.out.firstIndex(of: "["), let data = String(reply.out[start...]).data(using: .utf8),
+              let rows = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [] }
+        return rows.map { ($0["id"] as? Int ?? 0, $0["role"] as? String ?? "", $0["text"] as? String ?? "", $0["tool_calls"] as? Int ?? 0) }
+    }
+}
+
+// MARK: System alerts
+
+extension UXCase {
+    private var springboard: XCUIApplication { XCUIApplication(bundleIdentifier: "com.apple.springboard") }
+
+    /// The title of a system alert that is up (a permission prompt, say), or nil.
+    func systemAlert() -> String? {
+        let alert = springboard.alerts.firstMatch
+        return alert.exists ? alert.label : nil
+    }
+
+    func dismissSystemAlert() {
+        let alert = springboard.alerts.firstMatch
+        for label in ["Don’t Allow", "Don't Allow", "Not Now", "Cancel", "OK", "Allow"] where alert.buttons[label].firstMatch.exists {
+            alert.buttons[label].firstMatch.tap()
+            pause(0.8)
+            return
+        }
+    }
+}
+
+extension UXCase {
+    /// Opens a `hermes://` link the way another app would (`simctl openurl`) and answers the system's "Open in Hermes?" sheet.
+    func openLink(_ url: String) {
+        UXHost.sim("openurl", "$UDID", url)
+        let alert = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+        if alert.waitForExistence(timeout: 6) {
+            let open = alert.buttons["Open"].firstMatch
+            if open.exists { open.tap() }
+            pause(1.5)
+        }
+    }
+}
+// swiftlint:enable line_length

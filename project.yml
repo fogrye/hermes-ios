@@ -265,6 +265,25 @@ targets:
     dependencies:
       - target: Hermes
 
+  # The UX lab (scripts/ux-lab.sh): odd actions, edge cases, server faults and a second client against an isolated dashboard, with
+  # invariants checked after every scenario. Shares the audit's base case and helpers; its own target and scheme.
+  HermesUXLabTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: Tests/HermesUXLabTests
+        type: group
+      - path: Tests/HermesAuditUITests/AuditCase.swift
+      - path: Tests/HermesAuditUITests/AuditChatHelpers.swift
+      - path: Tests/HermesUITests/Support/UITestSupport.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: xyz.kuvshynov.hermes.uxlabtests
+        GENERATE_INFOPLIST_FILE: "YES"
+        TARGETED_DEVICE_FAMILY: "1"
+    dependencies:
+      - target: Hermes
+
 schemes:
   Hermes:
     build:
@@ -306,3 +325,15 @@ schemes:
         "-AppleLanguages (en)": true
       targets:
         - name: HermesAuditUITests
+  HermesUXLabTests:
+    build:
+      targets:
+        Hermes: all
+        HermesUXLabTests: [test]
+    test:
+      config: Debug
+      commandLineArguments:
+        "-AppleLocale en_US": true
+        "-AppleLanguages (en)": true
+      targets:
+        - name: HermesUXLabTests

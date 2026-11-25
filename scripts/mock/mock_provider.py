@@ -11,6 +11,7 @@ The fixture files are written into SCRATCH_DIR at start. Pure standard library.
 import itertools
 import json
 import os
+import random
 import struct
 import sys
 import time
@@ -163,6 +164,18 @@ def scenario(u):
         return [("skill_view", {"name": "audit-secret"})], "The skill is ready."
     if "futureask" in u:   # a request kind this app does not know (audit-stack.sh's test plugin registers it): the generic card
         return [("read_file", {"path": S + "/future-marker.txt"})], "Done."
+    if "emojireply" in u:   # emoji, ZWJ sequences, flags and combining marks in prose and in a list
+        return [], "Party 🎉🥳 family 👨‍👩‍👧‍👦 flags 🇺🇦🇯🇵 skin 👍🏽 combining e\u0301 n\u0303\n\n- 🍎 apple\n- 🍌 banana\n- 🧪 test tube"
+    if "rtlreply" in u:   # right-to-left prose mixed with Latin and a number
+        return [], "مرحبا بك في هيرميس، هذا اختبار للنص من اليمين إلى اليسار with some English 123 inside.\n\nשלום עולם, זו בדיקה.\n\n1. ראשון\n2. שני"
+    if "codeonly" in u:   # a reply that is one fenced block and nothing else
+        return [], "```python\ndef rotate(phone):\n    return phone.landscape\n```"
+    if "blankreply" in u:   # whitespace only
+        return [], " \n"
+    if "wideline" in u:   # one unbreakable 400-character token (a hash, a URL) in prose and in a code span
+        return [], "Token: " + "a1b2c3d4e5" * 40 + " end.\n\nSpan: `" + "x" * 160 + "`"
+    if "drip" in u or "ragged" in u or "midreset" in u:   # a steady stream of the long answer (drip), with irregular stalls (ragged), or cut off by a dropped connection (midreset)
+        return [], LONG
     if "hold" in u or "stall" in u:   # a turn that never ends on its own (`hold`: one chunk; `stall`: no text at all), until the app stops it
         return [], LONG
     if "endfence" in u:   # the reply ends in a fenced code block (no prose after it)
@@ -255,11 +268,14 @@ class Handler(BaseHTTPRequestHandler):
         if "boom" in u and tools_done == 0:   # the provider fails: the turn stops with an error card
             self._json({"error": {"message": "The provider timed out after 120 s.", "type": "invalid_request_error"}}, 400)
             return
-        steps, final = scenario(u) if tools_done == 0 else (None, None)
-        if steps is not None:
-            self.server.last = (steps, final)
-        steps, final = self.server.last
-        delay = 900 if "hold" in u else 0.6 if "slow" in u else 0.05
+        # Keyed by the prompt: a concurrent request of another chat (the title generator, a second client's turn) must not swap
+        # the script of a turn that is between its tool calls.
+        if tools_done == 0 or u not in self.server.cache:
+            self.server.cache[u] = scenario(u)
+        steps, final = self.server.cache[u]
+        delay = 900 if "hold" in u else 0.6 if "slow" in u else 0.22 if "drip" in u else 0.05
+        ragged = "ragged" in u   # irregular stalls (0 to 2.5 s) between chunks
+        reset_after = 3 if "midreset" in u and tools_done == 0 else 0   # the provider connection dies after three chunks
         step = steps[tools_done] if tools_done < len(steps) else None
         text = "" if step else final
         if not req.get("stream"):
@@ -289,9 +305,13 @@ class Handler(BaseHTTPRequestHandler):
                                   "function": {"name": step[0], "arguments": json.dumps(step[1])}}]})
             send({}, "tool_calls")
         else:
-            for i in range(0, len(text), 12):
+            for count, i in enumerate(range(0, len(text), 12)):
                 send({"content": text[i:i + 12]})
-                time.sleep(delay)
+                if reset_after and count + 1 >= reset_after:
+                    self.wfile.flush()
+                    self.connection.close()   # no [DONE], no finish: the agent sees a dropped stream
+                    return
+                time.sleep(random.choice([0, 0, 0.1, 2.5]) if ragged else delay)
             send({}, "stop")
         self.wfile.write(b"data: [DONE]\n\n")
         self.wfile.flush()
@@ -300,5 +320,5 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     write_fixtures()
     server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
-    server.last = ([], SHORT)
+    server.cache = {}
     server.serve_forever()
