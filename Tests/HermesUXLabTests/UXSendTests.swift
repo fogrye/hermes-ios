@@ -34,6 +34,10 @@ final class UXSendTests: UXCase {
         if tree()?.exists("chat.reply.stopped") == true {
             finding("accidental-stop", "a double tap on Send stopped the turn: the second tap landed on the Stop button that replaced Send")
         }
+        if tree()?.exists("composer.recording") == true {
+            finding("accidental-dictation", "a double tap on Send started a voice recording (the second tap landed on the microphone that replaced Send)")
+            if app.buttons["composer.record.cancel"].exists { app.buttons["composer.record.cancel"].tap() }
+        }
         verify(chat, "double-tap send settled", unique: [text])
         let sent = serverHistory(chat).filter { $0.role == "user" && $0.text.contains(text) }
         if sent.count != 1 { finding("server-match", "the server stored the message \(sent.count) times after a double tap") }
@@ -290,7 +294,7 @@ final class UXSendTests: UXCase {
         _ = openFixture("branch-while-streaming")
         sendAndWait(marker("branchsrc drip"))
         let branch = app.buttons["chat.turn.branch"].firstMatch
-        if branch.waitForExistence(timeout: 5) {
+        if branch.waitForExistence(timeout: 5), branch.isHittable {
             branch.tap()
             pause(2.5)
             shot("after-branch")
@@ -320,7 +324,8 @@ final class UXSendTests: UXCase {
         // Leading and trailing whitespace around real text is trimmed.
         composerField.typeText(spaces + "   \n")
         pause(0.4)
-        if sendButton.exists { sendButton.tap() }
+        let send = settledSendButton()
+        if send.exists { send.tap() }
         _ = waitIdle(30)
         let rows = serverHistory(chat).filter { $0.role == "user" }
         if rows.count != users + 1 { finding("empty-send", "whitespace + text sent \(rows.count - users) messages (expected 1)") }

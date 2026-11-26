@@ -183,6 +183,26 @@ final class ComposerViewModel {
     /// Send needs content and no attachment still loading.
     var isSendEnabled: Bool { hasContent && loadingAttachmentCount == 0 }
 
+    // MARK: Burst taps
+
+    /// A second tap this soon after a tap on Send is the same burst, not a new decision.
+    nonisolated static let burstWindow: TimeInterval = 0.4
+    @ObservationIgnored private var lastSendTapAt: Date?
+
+    /// The primary button was tapped as Send: the control under the finger is about to become the microphone (until the
+    /// server announces the turn) and then Stop.
+    func noteSendTap(at now: Date = Date()) {
+        lastSendTapAt = now
+    }
+
+    /// Whether a tap on the primary button is the tail of a burst that began with Send (a double tap, a triple tap). The
+    /// control that replaced Send under the finger (microphone, Stop) ignores it: it would start a recording and its
+    /// permission prompt, or stop the turn the first tap started.
+    func isBurstTap(at now: Date = Date()) -> Bool {
+        guard let lastSendTapAt else { return false }
+        return now.timeIntervalSince(lastSendTapAt) < Self.burstWindow
+    }
+
     /// "Add to queue" needs a message: a typed slash command runs at once and cannot wait in the queue.
     var canQueue: Bool { isSendEnabled && !(attachments.isEmpty && draftIsCommand) }
 

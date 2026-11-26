@@ -91,6 +91,21 @@ extension UXCase {
         if button.waitForExistence(timeout: 5) { button.tap() }
     }
 
+    /// The Send button once it has stopped moving. A fresh composer rides the keyboard up (the keyboard can rise a second or more
+    /// after the text was typed), and a tap at the place the button had a moment ago lands on the keyboard instead.
+    func settledSendButton(timeout: TimeInterval = 8) -> XCUIElement {
+        var last = CGRect.zero
+        var steady = 0
+        let deadline = Date().addingTimeInterval(timeout)
+        while steady < 3, Date() < deadline {
+            let frame = sendButton.exists ? sendButton.frame : .zero
+            steady = !frame.isEmpty && frame == last ? steady + 1 : 0
+            last = frame
+            pause(0.25)
+        }
+        return sendButton
+    }
+
     // MARK: Gestures
 
     /// A back swipe from the left edge: slow drag to `fraction` of the width, hold, release (below half and no velocity the

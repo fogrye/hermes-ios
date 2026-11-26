@@ -30,7 +30,13 @@ final class UXSubsetTests: UXCase {
             checkChatScreen("queue strip \(side)")
             checkKeyboard("queue strip \(side)")
             dragKeyboardAway()
-            if isRunning { stopButton.tap() }
+            if isRunning {
+                stopButton.tap()
+            } else if queueButton.exists {
+                // "Add to queue" is offered only while a turn runs: a running turn with no Stop to reach is the finding, not the
+                // "Working" the header then (rightly) goes on showing.
+                finding("stop", "a turn runs (\"Add to queue\" is offered) but there is no Stop button \(side)")
+            }
             _ = waitIdle(60)
         }
         checkIdle("subset chrome end", allowQueue: true)

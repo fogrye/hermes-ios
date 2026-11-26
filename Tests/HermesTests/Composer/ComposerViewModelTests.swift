@@ -125,6 +125,22 @@ struct ComposerViewModelTests {
         #expect(changes.withLock { $0 } == 2, "clearing the text flips send → dictate")
     }
 
+    @Test("a tap right after a tap on Send is a burst: the microphone and Stop that replace Send under the finger ignore it")
+    func burstTapsAfterSend() {
+        let composer = make()
+        let start = Date(timeIntervalSince1970: 1_000)
+        #expect(!composer.isBurstTap(at: start), "no Send tap yet: the first tap on the microphone is a real one")
+
+        composer.noteSendTap(at: start)
+        #expect(composer.isBurstTap(at: start.addingTimeInterval(0.1)), "a double tap")
+        #expect(composer.isBurstTap(at: start.addingTimeInterval(ComposerViewModel.burstWindow - 0.01)), "a slower third tap")
+        #expect(!composer.isBurstTap(at: start.addingTimeInterval(ComposerViewModel.burstWindow + 0.01)), "a deliberate tap later")
+        #expect(!composer.isBurstTap(at: start.addingTimeInterval(5)))
+
+        composer.noteSendTap(at: start.addingTimeInterval(10))
+        #expect(composer.isBurstTap(at: start.addingTimeInterval(10.2)), "every send starts its own window")
+    }
+
     // MARK: Attachments
 
     @Test("attachments load in the background, then become part of the sendable content")

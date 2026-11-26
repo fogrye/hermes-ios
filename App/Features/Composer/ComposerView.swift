@@ -280,9 +280,13 @@ struct ComposerView: View {
         let action = model.primaryAction
         return Button {
             switch action {
-            case .send: actions.send()
-            case .stop: actions.stop()
-            case .dictate: model.startDictation()
+            case .send:
+                model.noteSendTap()
+                actions.send()
+            case .stop:
+                if !model.isBurstTap() { actions.stop() }
+            case .dictate:
+                if !model.isBurstTap() { model.startDictation() }
             }
         } label: {
             primaryGlyph(action)

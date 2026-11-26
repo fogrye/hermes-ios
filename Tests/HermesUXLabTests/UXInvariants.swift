@@ -84,7 +84,9 @@ extension UXCase {
         let orientation = XCUIDevice.shared.orientation
         let left: CGFloat = landscape && orientation == .landscapeLeft ? 48 : 0
         let right: CGFloat = landscape && orientation == .landscapeRight ? 48 : 0
-        for (id, _, f) in present {
+        // The navigation bar's own Back button is placed by UIKit (x 38 on the island side in landscape, off the island's band
+        // in the middle of the short edge): a uniform side inset is not a rule for it.
+        for (id, _, f) in present where id != "BackButton" {
             if f.minY < top - 0.5 || f.maxY > w.height - bottomReserve + 0.5 || f.minX < left - 0.5 || f.maxX > w.width - right + 0.5 {
                 finding("safe-area", "\(when): \(id) \(fmt(f)) is under the status bar, the home indicator or a cut-out (window \(fmt(w)))")
             }
