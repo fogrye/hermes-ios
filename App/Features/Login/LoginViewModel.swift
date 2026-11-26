@@ -70,6 +70,9 @@ final class LoginViewModel {
     @ObservationIgnored private var discoveryGeneration = 0
     /// Cookies of the sign-in proxy once the user got through it; sent on every request of the sign-in flows.
     @ObservationIgnored private var proxyCookies: [ProxyCookie] = []
+    /// Why the user is here (their session expired): shown until they act on the screen, so the detection that follows a
+    /// prefilled address (`start()`) does not wipe it. Any other message is an answer to something the user did.
+    @ObservationIgnored private var notice: String?
 
     init(
         auth: any AuthServicing,
@@ -88,6 +91,7 @@ final class LoginViewModel {
         self.debounce = debounce
         self.sleep = sleep
         urlText = initialURL
+        self.notice = notice
         errorMessage = notice
     }
 
@@ -166,6 +170,7 @@ final class LoginViewModel {
         invalidateDiscovery()
         stage = .address
         proxyCookies = []
+        notice = nil
         if activity == nil { errorMessage = nil }
         guard let address, Self.looksComplete(address) else { return }
         scheduleDiscovery(after: debounce)
@@ -182,6 +187,7 @@ final class LoginViewModel {
     /// Explicit "Continue": reports problems instead of staying quiet.
     func continueTapped() async {
         invalidateDiscovery()
+        notice = nil
         errorMessage = nil
         let address: ServerAddress
         do {
@@ -221,7 +227,7 @@ final class LoginViewModel {
                 // A "session expired" notice stays up: the proxy card is how the user signs in again.
                 stage = .proxy(discovery)
             } else {
-                errorMessage = nil
+                errorMessage = notice
                 stage = .methods(discovery)
                 if tokenEntryIsOnlyMethod { showsTokenEntry = true }
             }
@@ -329,6 +335,7 @@ final class LoginViewModel {
 
     private func signIn(_ activity: Activity, _ operation: @Sendable () async throws -> Account) async {
         self.activity = activity
+        notice = nil
         errorMessage = nil
         defer { self.activity = nil }
         let server = discovery?.server

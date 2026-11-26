@@ -54,7 +54,7 @@ struct UserMessageRow: View, Equatable {
                 }
                 footer
             }
-            .opacity(message.delivery == .sending || message.delivery == .steering ? 0.7 : 1)
+            .opacity(message.delivery == .sending || message.delivery == .waiting || message.delivery == .steering ? 0.7 : 1)
             .animation(.smooth(duration: 0.2), value: message.delivery)
         }
         .accessibilityElement(children: .contain)
@@ -86,6 +86,13 @@ struct UserMessageRow: View, Equatable {
     @ViewBuilder
     private var footer: some View {
         switch message.delivery {
+        case .waiting:
+            // Held on this device until the connection is back: not a turn, nothing is running for it.
+            Label("Waiting to send", systemImage: "clock")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .transition(.opacity)
+                .accessibilityIdentifier("chat.delivery.waiting")
         case .queued:
             Label("Queued", systemImage: "clock")
                 .font(.caption2)

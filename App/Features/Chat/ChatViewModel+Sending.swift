@@ -52,11 +52,18 @@ extension ChatViewModel {
         animateNewRows()
         let thumbnails = preview ?? message.attachments.map(Self.preview(of:))
         let shown = message.displayText ?? message.text
-        updateTranscript { $0.appendLocalUserMessage(id: message.localID, text: shown, attachments: thumbnails, at: now()) }
+        // The socket is down: the message is shown as waiting for it (not as a turn that runs) and goes out when it is back.
+        let waits = holdsBack(message)
+        updateTranscript {
+            $0.appendLocalUserMessage(
+                id: message.localID, text: shown, attachments: thumbnails, at: now(), delivery: waits ? .waiting : .sending
+            )
+        }
         sendKind = kind
         sendCount += 1
+        if waits { park(message) }
         transcriptDidChange()
-        enqueueDelivery(message)
+        if !waits { enqueueDelivery(message) }
     }
 
     /// Resends a message whose delivery failed.
@@ -66,12 +73,15 @@ extension ChatViewModel {
             return false
         }) else { return }
         composer.discardRestored(text: message.text, attachments: message.attachments)
-        updateTranscript { $0.updateDelivery(of: messageID, to: .sending) }
+        // Still no connection: it waits for it like any message sent now (and is asked about the stored tail before it goes).
+        let waits = holdsBack(message)
+        updateTranscript { $0.updateDelivery(of: messageID, to: waits ? .waiting : .sending) }
+        if waits { park(message) }
         transcriptDidChange()
-        enqueueDelivery(message)
+        if !waits { enqueueDelivery(message) }
     }
 
-    private func enqueueDelivery(_ message: OutgoingMessage) {
+    func enqueueDelivery(_ message: OutgoingMessage) {
         controls.books.pendingDeliveries += 1
         let previous = deliveryChain
         deliveryChain = Task { [weak self] in
@@ -89,7 +99,10 @@ extension ChatViewModel {
     private func deliver(_ message: OutgoingMessage) async {
         var stagedImages: [String] = []
         var runtimeID: String?
+        var submitted = false
         do {
+            // An earlier attempt may have reached the server without an answer: it is never sent twice.
+            if await adoptedStoredCopy(of: message) { return }
             let live = try await ensureSession()
             runtimeID = live.runtimeID
             var refs: [String] = []
@@ -116,6 +129,7 @@ extension ChatViewModel {
             }
             var text = ([promptText(for: message)] + refs).filter { !$0.isEmpty }.joined(separator: "\n\n")
             if text.isEmpty, !stagedImages.isEmpty { text = Self.imageOnlyPrompt }
+            submitted = true
             let eventsBefore = eventCount
             let receipt = try await submit(message, text: text, runtimeID: live.runtimeID)
             // A steer waits for the turn to take it; Retry stays possible if the turn never does (`finalizeSteers`).
@@ -138,18 +152,28 @@ extension ChatViewModel {
             // The turn may have taken it in before this answer came back: its events went by while the row was still sending.
             if receipt.status == .steered { readSteers() }
         } catch {
-            if let runtimeID {
-                for path in stagedImages { try? await gateway.detachImage(runtimeID: runtimeID, path: path) }
-            }
-            if case let .rewind(plan) = message.route {
-                rewindFailed(message, plan: plan, error: error)
-                return
-            }
-            updateTranscript { $0.updateDelivery(of: message.localID, to: .failed(ErrorText.describe(error))) }
-            composer.restore(text: message.text, attachments: message.attachments)
-            saveDraftKeepingStored()
-            transcriptDidChange()
+            await deliveryFailed(message, error: error, runtimeID: runtimeID, stagedImages: stagedImages, submitted: submitted)
         }
+    }
+
+    /// The delivery ended in `error`: what was staged on the host goes, a rewind is undone, any other message shows as not
+    /// delivered (its text back in the composer) with Retry. A submit that ended without an answer may have reached the
+    /// server: the message is marked, and sending it again asks the stored tail first (`storedCopy`).
+    private func deliveryFailed(
+        _ message: OutgoingMessage, error: any Error, runtimeID: String?, stagedImages: [String], submitted: Bool
+    ) async {
+        if let runtimeID {
+            for path in stagedImages { try? await gateway.detachImage(runtimeID: runtimeID, path: path) }
+        }
+        if case let .rewind(plan) = message.route {
+            rewindFailed(message, plan: plan, error: error)
+            return
+        }
+        if submitted, Self.mayHaveReachedServer(error) { outgoing[message.localID]?.maybeSent = true }
+        updateTranscript { $0.updateDelivery(of: message.localID, to: .failed(ErrorText.describe(error))) }
+        composer.restore(text: message.text, attachments: message.attachments)
+        saveDraftKeepingStored()
+        transcriptDidChange()
     }
 
     /// Submits by the message's route. A steer that finds no running turn (it ended meanwhile) is sent as an ordinary

@@ -97,10 +97,15 @@ class UXCase: AuditCase {
         try await super.tearDown()
     }
 
-    /// Every scenario starts with the dashboard and the mock provider up (a fault scenario before it may have stopped them).
+    /// Every scenario starts with the dashboard and the mock provider up (a fault scenario before it may have stopped them, or
+    /// revoked the phone's session: `restore-secret` brings the dashboard back accepting it).
     func ensureServer() {
         let status = UXHost.stack("status")
-        if !status.out.contains("dashboard up") { UXHost.stack("dash-start") }
+        if status.out.contains("session rotated") {
+            UXHost.stack("restore-secret")
+        } else if !status.out.contains("dashboard up") {
+            UXHost.stack("dash-start")
+        }
         if !status.out.contains("mock up") { UXHost.stack("mock-start") }
     }
 

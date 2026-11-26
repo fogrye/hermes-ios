@@ -458,7 +458,7 @@ extension UserMessage {
     /// Not (yet) in the server's history: still sending, or it failed.
     var isUnsent: Bool {
         switch delivery {
-        case .sending, .failed: true
+        case .sending, .waiting, .failed: true
         case .sent, .queued, .steering, .steered: false
         }
     }
@@ -472,7 +472,8 @@ extension ChatTranscript {
     var hasUnsettledOutgoingMessage: Bool {
         items.contains {
             guard case let .user(message) = $0 else { return false }
-            return message.delivery == .sending || message.delivery == .queued || message.delivery == .steering
+            return message.delivery == .sending || message.delivery == .waiting || message.delivery == .queued
+                || message.delivery == .steering
         }
     }
 }

@@ -18,6 +18,10 @@ public struct ChatTranscript: Sendable, Equatable {
     public private(set) var statusText: String?
     /// What `statusText` is (a client shows its own indicator for `.spinner` and leaves `.tool` out when it hides tool activity).
     public private(set) var statusKind: StatusKind = .server
+    /// The gateway's note that the running turn stands still on the provider (a retry countdown, a rate limit, a model that is
+    /// loading), kept until the turn shows progress or ends. `nil` while the provider answers. The status line shows it even while
+    /// a reply is half written, which is exactly when a vanished provider leaves the turn looking busy.
+    public internal(set) var providerWait: String?
     /// When the running turn began, the one clock every timer of the turn counts from (the status line, the chat header, the
     /// Live Activity). Best source first: the gateway's own `turn_started_at`, else the time of the user message that began
     /// the turn, else the moment this device first saw the turn run (`turnStartSource`). Never persisted with the items, so a
@@ -78,7 +82,8 @@ public struct ChatTranscript: Sendable, Equatable {
 
     /// Replaces everything with the projection of `rows`; local user messages that are still `.sending`, `.queued`
     /// or `.failed` stay at the end unless the fetched rows already contain them (same text, not older than the local
-    /// message minus a clock-skew allowance). Resets the event sequence watermark and any in-flight turn bookkeeping.
+    /// message minus a clock-skew allowance), and `.waiting` ones (never submitted) always stay. Resets the event sequence
+    /// watermark and any in-flight turn bookkeeping.
     public mutating func replaceHistory(_ rows: [RawMessage]) {
         replaceHistory(ProjectedHistory(rows: rows))
     }
@@ -92,6 +97,8 @@ public struct ChatTranscript: Sendable, Equatable {
         let local = items.filter { item in
             // A row of the stored history (`row-N`, a steer row too) is not a local message: the new history has the final word.
             guard case let .user(message) = item, !message.id.hasPrefix("row-"), message.delivery != .sent else { return false }
+            // Never submitted (the outbox): nothing the server stored can be it, not even a row with the same text.
+            if message.delivery == .waiting { return true }
             guard !message.text.isEmpty, let sentAt = message.timestamp else { return true }
             guard let match = Self.storedMatch(of: message, sentAt: sentAt, among: historyUsers, skew: skew) else { return true }
             if match.consumes { historyUsers.remove(at: match.index) }
@@ -106,15 +113,20 @@ public struct ChatTranscript: Sendable, Equatable {
 
     // MARK: - Local user messages
 
-    public mutating func appendLocalUserMessage(id: String, text: String, attachments: [MessageAttachment], at: Date) {
+    public mutating func appendLocalUserMessage(
+        id: String, text: String, attachments: [MessageAttachment], at: Date, delivery: UserMessage.Delivery = .sending
+    ) {
         guard !items.contains(where: { $0.id == id }) else { return }
-        items.append(.user(UserMessage(id: id, text: text, attachments: attachments, timestamp: at, delivery: .sending)))
+        items.append(.user(UserMessage(id: id, text: text, attachments: attachments, timestamp: at, delivery: delivery)))
         beginsReply()
     }
 
-    public mutating func updateDelivery(of id: String, to delivery: UserMessage.Delivery) {
+    /// `restampedAt`: a message that waited in the outbox leaves now, and its time is when it left (the turn's clock counts from
+    /// the message, and time spent waiting for the connection is not time the agent worked).
+    public mutating func updateDelivery(of id: String, to delivery: UserMessage.Delivery, restampedAt date: Date? = nil) {
         guard let index = items.firstIndex(where: { $0.id == id }), case var .user(message) = items[index] else { return }
         message.delivery = delivery
+        if let date { message.timestamp = date }
         items[index] = .user(message)
     }
 
@@ -178,22 +190,6 @@ public struct ChatTranscript: Sendable, Equatable {
         }
         if message.delivery == .sent, let sentAt = message.timestamp { anchorTurnStart(sentAt, source: .userMessage, now: now) }
         return .adopted
-    }
-
-    private static func rowNumber(of itemID: String) -> Int? {
-        itemID.hasPrefix("row-") ? Int(itemID.dropFirst(4)) : nil
-    }
-
-    /// Another client edited or truncated the chat: a stored user message this transcript shows is no longer in the stored
-    /// rows. Only the part of the history the rows cover can tell: all of it when `tailIsComplete` (the read returned fewer
-    /// rows than it asked for), else from the oldest row read on. Messages with a temporary id are this device's own.
-    private func holdsUserRowsStoredHistoryLacks(_ history: ProjectedHistory, tailIsComplete: Bool) -> Bool {
-        let stored = Set(history.items.compactMap { Self.rowNumber(of: $0.id) })
-        guard let oldest = stored.min() else { return false }
-        return items.contains { item in
-            guard case .user = item, let row = Self.rowNumber(of: item.id) else { return false }
-            return (tailIsComplete || row >= oldest) && !stored.contains(row)
-        }
     }
 
     /// A local user message as the matching against stored rows sees it.
@@ -358,6 +354,7 @@ public struct ChatTranscript: Sendable, Equatable {
     private mutating func endTurn() {
         isRunning = false
         statusText = nil
+        providerWait = nil
         turnStartedAt = nil
         turnStartSource = nil
         turn = nil
@@ -414,6 +411,7 @@ public struct ChatTranscript: Sendable, Equatable {
             if let lastSeq, seq <= lastSeq { return }
             lastSeq = seq
         }
+        trackProviderWait(event.kind)
 
         switch event.kind {
         case let .messageStart(turnID):

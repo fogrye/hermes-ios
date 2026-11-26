@@ -121,11 +121,10 @@ extension UXCase {
         if tree.exists("chat.status.indicator") { stale.append("the working indicator is still there") }
         if tree.exists("chat.delivery.steering") { stale.append("a message still says Steering…") }
         if !allowQueue, tree.exists("chat.delivery.queued") || tree.exists("composer.queue") { stale.append("a queued badge / strip is still there") }
-        if let title = tree.first("chat.title") {
-            let label = title.label.lowercased()
-            for word in ["working", "waiting for you", "connecting", "offline", "sign-in required"] where label.contains(word) {
-                stale.append("the header still says '\(word)' (\(title.label))")
-            }
+        // The header's spoken label is "Title, agent, state" (`ChatHeaderView.spokenLabel`): only its last part is the state. A
+        // chat titled "UX offline-send" is not offline.
+        if let title = tree.first("chat.title"), let state = Self.headerStateWord(in: title.label) {
+            stale.append("the header still says '\(state)' (\(title.label))")
         }
         if !allowStopped, tree.exists("chat.reply.stopped") { stale.append("a \"Response stopped\" caption is still there") }
         if !stale.isEmpty { finding("stale", "\(when): " + stale.joined(separator: "; ")) }
@@ -164,7 +163,9 @@ extension UXCase {
         guard let tree = tree() else { return }
         let rows = serverHistory(chat)
         guard !rows.isEmpty else { return finding("server-match", "\(when): the server has no stored rows for \(chat.title)") }
-        let stored = rows.filter { $0.role == "user" && !$0.text.contains("[OUT-OF-BAND USER MESSAGE") }.map { squash($0.text) }
+        // Backend-authored rows ("[System: The previous response was cut off by a network error …]", a steer's wrapper) are
+        // stored as user rows but are notes in the app, never bubbles.
+        let stored = rows.filter { $0.role == "user" && !$0.text.contains("[OUT-OF-BAND USER MESSAGE") && !$0.text.hasPrefix("[System:") }.map { squash($0.text) }
         let shown = tree.userBubbles.map { squash($0.text) }.filter { !$0.isEmpty }
         // Bubbles of the visible window must be a contiguous run of the stored list (older ones are scrolled away).
         if !shown.isEmpty, !stored.isEmpty {
@@ -231,6 +232,18 @@ extension UXCase {
         guard let tree = tree() else { return }
         checkLayout(when, tree: tree)
         checkNoDuplicates(when, tree: tree)
+    }
+}
+
+extension UXCase {
+    /// The words a chat header's state line can say besides an idle chat's nothing.
+    static let headerStateWords = ["working", "waiting for you", "connecting", "offline", "sign-in required", "paused", "disbanded"]
+
+    /// The state the header's spoken label ends with ("Title, agent, state"), lowercased; `nil` for an idle chat (its label ends
+    /// with the agent's name, or is the bare title).
+    static func headerStateWord(in label: String) -> String? {
+        guard let last = label.split(separator: ",").last?.trimmingCharacters(in: .whitespaces).lowercased() else { return nil }
+        return headerStateWords.contains(last) ? last : nil
     }
 }
 

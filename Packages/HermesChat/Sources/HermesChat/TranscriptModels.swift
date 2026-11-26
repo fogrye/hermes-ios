@@ -59,13 +59,16 @@ public struct UserMessage: Identifiable, Hashable, Sendable, Codable {
         /// `steer`), which is also how history shows it.
         case steered
         case failed(String)
+        /// Held on this device, not submitted yet: the gateway socket was down when it was sent. It goes out once, in order,
+        /// when the connection is back (the "outbox"), or the user takes it back. Not a turn, and nothing runs for it.
+        case waiting
 
         /// Whether a stored row can be in this state: only what the server holds is cached or shown after a reload. A message
         /// still on its way, held, being taken into a turn or failed exists on this device alone.
         public var isStored: Bool {
             switch self {
             case .sent, .steered: true
-            case .sending, .queued, .steering, .failed: false
+            case .sending, .queued, .steering, .failed, .waiting: false
             }
         }
 

@@ -7,6 +7,8 @@
 #   scripts/mock/audit-stack.sh dash-stop    # stop only the dashboard (the offline screens)
 #   scripts/mock/audit-stack.sh dash-start   # start it again
 #   scripts/mock/audit-stack.sh stop         # stop both
+#   scripts/mock/audit-stack.sh rotate-secret   # the phone's session is revoked: another secret and another session token (`token` is still the phone's)
+#   scripts/mock/audit-stack.sh restore-secret  # the dashboard accepts the phone's token again
 #   scripts/mock/audit-stack.sh status       # prints "up" or "down" per server
 #
 # Environment: AUDIT_ROOT (default /tmp/hermes-ios/audit: pids, logs, token, seed markers), AUDIT_DASH_PORT (18971),
@@ -34,6 +36,11 @@ token() {
         chmod 600 "$root/token"
     fi
     cat "$root/token"
+}
+
+# What the dashboard accepts as the deployment session token: the phone's own (`token`), or, after `rotate-secret`, another one.
+dash_token() {
+    if [ -s "$root/rotated" ]; then cat "$root/rotated"; else token; fi
 }
 
 alive() {
@@ -190,7 +197,7 @@ dash_start() {
         [ -s "$root/secret" ] || openssl rand -hex 32 > "$root/secret"
         HERMES_DASHBOARD_BASIC_AUTH_SECRET=$(cat "$root/secret")
         export HERMES_DASHBOARD_BASIC_AUTH_SECRET
-        HERMES_DASHBOARD_SESSION_TOKEN=$(token)
+        HERMES_DASHBOARD_SESSION_TOKEN=$(dash_token)
         export HERMES_DASHBOARD_SESSION_TOKEN
         nohup hermes dashboard --host 127.0.0.1 --port "$dash_port" --no-open --skip-build --isolated > "$root/dash.log" 2>&1 &
         echo $! > "$root/dash.pid"
@@ -212,7 +219,6 @@ dash-restart) stop_one dash; dash_start ;;
 # The whole server goes (dashboard and the gateway that runs the turns) and comes back: a crash or a deploy mid-turn.
 server-kill) stop_one dash; kill_gateways ;;
 server-restart) stop_one dash; kill_gateways; dash_start ;;
-rotate-secret) stop_one dash; rm -f "$root/secret"; dash_start ;;
 mock-stop) stop_one mock ;;
 mock-start) mock_start ;;
 stop) stop_one dash; stop_one mock; kill_gateways ;;
@@ -221,15 +227,26 @@ reset)
     stop_one dash; stop_one mock; kill_gateways
     "$here/../clean.sh" path "$home" > /dev/null
     "$here/../clean.sh" path "$scratch" > /dev/null
-    rm -f "$root"/.seeded*
+    rm -f "$root"/.seeded* "$root/rotated"
     ;;
 mock-restart) stop_one mock; mock_start ;;
+# The session the phone holds is no longer good: the dashboard restarts with another secret *and another deployment session
+# token*, so a phone's `token` (a deployment-token account never refreshes) answers 401 everywhere. `restore-secret` undoes it.
+rotate-secret)
+    stop_one dash
+    rm -f "$root/secret"
+    openssl rand -base64 33 | tr '+/' '-_' | tr -d '=\n' > "$root/rotated"
+    chmod 600 "$root/rotated"
+    dash_start
+    ;;
+restore-secret) stop_one dash; rm -f "$root/rotated" "$root/secret"; dash_start ;;
 status)
     alive mock && echo "mock up" || echo "mock down"
     alive dash && echo "dashboard up" || echo "dashboard down"
+    if [ -s "$root/rotated" ]; then echo "session rotated"; fi
     ;;
 *)
-    echo "usage: $0 start|dash-start|dash-stop|dash-restart|server-kill|server-restart|rotate-secret|mock-stop|mock-start|mock-restart|stop|status|token|reset" >&2
+    echo "usage: $0 start|dash-start|dash-stop|dash-restart|server-kill|server-restart|rotate-secret|restore-secret|mock-stop|mock-start|mock-restart|stop|status|token|reset" >&2
     exit 2
     ;;
 esac

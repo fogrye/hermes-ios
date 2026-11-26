@@ -36,6 +36,12 @@ struct UserMessageMenuTests {
         #expect(entries.first { $0.action == .edit }?.isEnabled == false)
     }
 
+    @Test func aWaitingMessageIsUnsentLikeASendingOne() {
+        let entries = actions(.waiting, canRewind: true)
+        #expect(entries.map(\.action) == [.copy, .edit, .share])
+        #expect(entries.first { $0.action == .edit }?.isEnabled == false, "the server does not have it: nothing to rewind to")
+    }
+
     @Test(arguments: [UserMessage.Delivery.queued, .steering, .steered])
     func queuedAndSteeredMessagesOfferTheDeliveredActions(_ delivery: UserMessage.Delivery) {
         #expect(actions(delivery, canRewind: true).map(\.action) == [.copy, .edit, .share])

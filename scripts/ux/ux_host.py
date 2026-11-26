@@ -10,7 +10,7 @@ file bridge in a control folder: a scenario writes `req-<id>.json` (`{"op": …}
 
 Ops:
     stack ARGS…          scripts/mock/audit-stack.sh ARGS (dash-stop, dash-start, dash-restart, server-kill, server-restart,
-                         rotate-secret, mock-stop, mock-start, mock-restart, status)
+                         rotate-secret, restore-secret, mock-stop, mock-start, mock-restart, status)
     client ARGS…         scripts/ux/ux_client.py ARGS against the stack's dashboard (the second device); "async": true returns at once
     token                the dashboard's deployment token
     sim ARGS…            xcrun simctl ARGS with the lab's udid substituted for `$UDID` (ui, openurl, push, …)

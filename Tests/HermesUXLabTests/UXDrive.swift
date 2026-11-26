@@ -17,11 +17,16 @@ extension UXCase {
 
     func waitRunning(_ timeout: TimeInterval = 20) -> Bool { wait(timeout) { self.stopButton.exists } }
 
-    /// Idle: no Stop button (the turn ended), then a moment for the reconcile with the stored history.
+    /// Idle: no Stop button (the turn ended) and no message still waiting to be sent (the outbox sends it once the connection
+    /// is back, and its turn starts then), then a moment for the reconcile with the stored history.
     func waitIdle(_ timeout: TimeInterval = 90, settle: TimeInterval = 2.5) -> Bool {
-        let ok = wait(timeout) { !self.stopButton.exists }
-        pause(settle)
-        return ok
+        let quiet = { !self.stopButton.exists && !self.element("chat.delivery.waiting").exists }
+        let deadline = Date().addingTimeInterval(timeout)
+        while true {
+            let ok = wait(max(1, deadline.timeIntervalSinceNow), quiet)
+            pause(settle)
+            if !ok || quiet() { return ok }  // a turn that began while settling is waited out too
+        }
     }
 
     // MARK: Opening

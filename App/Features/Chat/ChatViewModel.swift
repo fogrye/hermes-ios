@@ -21,6 +21,9 @@ nonisolated struct OutgoingMessage: Equatable {
     var displayText: String?
     var attachments: [PendingAttachment]
     var route: Route = .submit
+    /// An attempt to submit it ended without an answer (the socket died, the answer never came): the server may have it. It is
+    /// asked about the stored tail before it is sent again (`ChatViewModel.storedCopy`).
+    var maybeSent = false
 
     init(localID: String, text: String, displayText: String? = nil, attachments: [PendingAttachment], route: Route = .submit) {
         self.localID = localID
@@ -115,6 +118,8 @@ final class ChatViewModel {
     @ObservationIgnored var pendingEvents: [GatewayEvent] = []
     @ObservationIgnored var flushTask: Task<Void, Never>?
     @ObservationIgnored var outgoing: [String: OutgoingMessage] = [:]
+    /// Local ids of the messages sent while the socket was down and not submitted yet, oldest first (`ChatViewModel+Outbox`).
+    @ObservationIgnored var outbox: [String] = []
     @ObservationIgnored var answered: [AnsweredRequest] = []
     /// Events of this chat's session that can change its transcript (`GatewayEvent.Kind.changesTranscript`); the info,
     /// title, status and ready signals a reconnect brings do not count, or a cached chat would be dropped by every one.
@@ -264,6 +269,9 @@ final class ChatViewModel {
     var showsStatusLine: Bool {
         guard transcript.pendingRequests.isEmpty else { return false }
         guard transcript.isRunning else { return awaitsStartedTurn }
+        // A provider that stands still is what the reader has to see, also under a reply that is half written (the line
+        // below says why nothing arrives; without it the half-written reply and "working" look like progress).
+        if transcript.providerWait != nil { return true }
         switch transcript.items.last {
         case let .reasoning(block)? where block.isStreaming && preferences.showReasoning: return false
         case let .tool(tool)? where tool.status == .running && preferences.showToolActivity: return false
@@ -289,6 +297,10 @@ final class ChatViewModel {
 
     /// The words of the status line: see `StatusLabel`.
     var statusLabel: String {
+        // The gateway's note that the provider stands still wins over whatever the status line said before it.
+        if let wait = transcript.providerWait {
+            return StatusLabel.text(wait, kind: .wait, showsToolActivity: preferences.showToolActivity)
+        }
         var toolRunning = false
         if case let .tool(tool)? = transcript.items.last, tool.status == .running { toolRunning = true }
         return StatusLabel.text(
@@ -352,6 +364,7 @@ final class ChatViewModel {
         steerSettle.task?.cancel()
         steerSettle.soon?.cancel()
         flush()
+        restoreOutboxToDraft()
         restoreQueueToDraft()
         saveDraft()
         // Live events changed the chat: the cached copy is out of date and the next open fetches a fresh one.
@@ -401,9 +414,12 @@ final class ChatViewModel {
             composer.isReconnecting = isReconnecting
             switch state {
             case .connected:
-                guard needsAttach else { continue }
-                needsAttach = false
-                await attach()
+                if needsAttach {
+                    needsAttach = false
+                    await attach()
+                }
+                // What was sent while the socket was down goes out now, after the history it must not duplicate was read.
+                flushOutbox()
             case .reconnecting, .disconnected:
                 needsAttach = true
                 // The runtime id belongs to the dead socket: a send before the re-attach finishes must share its resume.
@@ -450,7 +466,7 @@ final class ChatViewModel {
             eventsAtLoad = eventCount
             // `replaceHistory` keeps local messages that are still unsent and the pending request cards.
             transcript.replaceHistory(projection)
-            let sentMeanwhile = reinstateMessagesSentDuringAttach()
+            let sentMeanwhile = reinstateMessagesSentDuringAttach(historyIsSettled: Self.isSettled(rows))
             // The turn counts from the gateway's own start (`turn_started_at`), so a chat reopened mid-turn continues the timer.
             transcript.setRunning(live.running || sentMeanwhile, at: now(), serverStart: live.turnStartedAt)
             // A steer the stored rows do not hold, in a turn that is over, was dropped (a stop clears it): it can be sent again.
@@ -479,8 +495,11 @@ final class ChatViewModel {
     /// A message submitted while the history was in flight may be missing from it (the fetch can predate the server's
     /// write) and `replaceHistory` drops sent messages as "already in the history": put the missing ones back.
     /// A message is in the history when its server row id (`row-N`) is there; without a row id the text decides.
-    /// Returns whether any message was submitted meanwhile (its turn is then running even if the resume said idle).
-    func reinstateMessagesSentDuringAttach() -> Bool {
+    /// Returns whether a turn those messages started is still running even if the resume said idle: one the history lacks
+    /// (the fetch predates it), or one it holds while its reply is not stored yet. A turn the history holds with its reply
+    /// (`historyIsSettled`) already ran and finished inside the read: its events were dropped as "already stored", so
+    /// nothing would ever end a running state set for it (Stop and "Working" for good).
+    func reinstateMessagesSentDuringAttach(historyIsSettled: Bool = false) -> Bool {
         let sent = attachBuffer.sent
         attachBuffer.sent = []
         let ids = Set(transcript.items.map(\.id))
@@ -488,19 +507,25 @@ final class ChatViewModel {
             if case let .user(message) = item, !message.id.hasPrefix("local-") { return message.text }
             return nil
         }
+        var running = false
         for (message, rowID) in sent.map({ ($0.message, $0.rowID) }) {
             if let rowID {
-                if ids.contains("row-\(rowID)") { continue }
+                if ids.contains("row-\(rowID)") {
+                    running = running || !historyIsSettled
+                    continue
+                }
             } else if let index = historyTexts.firstIndex(of: message.text) {
                 historyTexts.remove(at: index)
+                running = running || !historyIsSettled
                 continue
             }
             transcript.appendLocalUserMessage(
                 id: message.id, text: message.text, attachments: message.attachments, at: message.timestamp ?? now()
             )
             transcript.updateDelivery(of: message.id, to: .sent)
+            running = true
         }
-        return !sent.isEmpty
+        return running
     }
 
     /// `session.resume` for the stored session; concurrent callers share one request. The runtime id is adopted (and

@@ -356,4 +356,34 @@ struct LoginViewModelTests {
         model.urlText = "http://127.0.0.1:9120"
         #expect(model.errorMessage == nil)
     }
+
+    /// The expired session brings the user here with the address prefilled: the detection that starts by itself must not
+    /// wipe the reason they are looking at a sign-in screen (it did, on every expiry that is not behind a proxy).
+    @Test func noticeSurvivesTheDetectionOfThePrefilledAddress() async {
+        let model = LoginViewModel(
+            auth: FakeAuth(), presenter: FakePresenter(), proxyPresenter: FakeProxyPresenter(), initialURL: "http://127.0.0.1:9119",
+            notice: "Your session expired. Sign in again.", sleep: noSleep
+        ) { _ in }
+        model.start()
+        #expect(await eventually { model.discovery != nil })
+        #expect(model.errorMessage == "Your session expired. Sign in again.")
+        model.urlText = "http://127.0.0.1:9120"
+        #expect(model.errorMessage == nil, "editing the address is the user's answer: the notice is done")
+    }
+
+    @Test func noticeGoesWhenTheUserSignsIn() async {
+        let signedIn = SignedIn()
+        let model = LoginViewModel(
+            auth: FakeAuth(), presenter: FakePresenter(), proxyPresenter: FakeProxyPresenter(), initialURL: "http://127.0.0.1:9119",
+            notice: "Your session expired. Sign in again.", sleep: noSleep
+        ) { account in signedIn.record(account) }
+        model.start()
+        #expect(await eventually { model.discovery != nil })
+        model.username = "tester"
+        model.password = "pw"
+        await model.signInWithPassword()
+        #expect(model.errorMessage == nil)
+        await model.continueTapped()
+        #expect(model.errorMessage == nil, "a notice that was answered does not come back with the next detection")
+    }
 }

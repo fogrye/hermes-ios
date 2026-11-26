@@ -97,23 +97,29 @@ final class UXServerTests: UXCase {
 
     func testAuthExpiryMidSession() throws {
         let chat = startOnFixture("auth-expiry")
-        UXHost.stack("rotate-secret")  // every token the app holds is now invalid
-        pause(3)
-        typeDraft(marker("expired short"))
-        tapSendNow()
-        pause(5)
-        shot("after-expiry-send")
-        checkAlive("send with an expired session")
-        checkResponsive("send with an expired session")
-        // Expected: the app notices (Login with a notice, or a sign-in prompt) and does not spin or lose the user's text silently.
-        let login = app.textFields["login.url"].waitForExistence(timeout: 40) || app.buttons["login.signIn"].exists || tree()?.exists(prefix: "login.") == true
+        typeDraft(marker("expired short"))  // half-typed when the session dies
+        UXHost.stack("rotate-secret")  // the dashboard restarts and no longer accepts the phone's token: an expired session
+        let revoked = Date()
+        shot("after-rotate")
+        // The socket drops with the dashboard, its reconnect and every REST call now answer 401: the app has to notice by itself
+        // (nobody taps anything) and say why the user is looking at a sign-in screen.
+        let login = element("login.url").waitForExistence(timeout: 40)
+        let seconds = Int(Date().timeIntervalSince(revoked))
         shot("auth-expired-state")
-        note("login shown after the session expired: \(login)")
+        note("login shown \(seconds) s after the session was revoked: \(login)")
+        checkAlive("session revoked mid-chat")
         if !login {
             let tree = tree()
             if tree?.exists("chat.loading") == true { finding("stale", "the app spins on 'loading' with an expired session") }
             finding("auth", "40 s after the session was revoked the app is not at the login screen and shows no sign-in prompt (state: \(tree?.first("chat.title")?.label ?? "no chat title"))")
+        } else {
+            if seconds > 20 { finding("auth", "the session was revoked and the app took \(seconds) s to leave the chat for the sign-in screen") }
+            pause(2)  // the detection of the prefilled address runs now: it must not wipe the notice
+            if tree()?.node(labelContains: "session expired") == nil {
+                finding("auth", "the sign-in screen does not say the session expired (no notice 2 s after it appeared)")
+            }
         }
+        checkResponsive("sign-in screen after the session expired")
         _ = chat
     }
 
@@ -168,13 +174,25 @@ final class UXServerTests: UXCase {
         sendAndWait(marker("pdown drip"))
         pause(3)
         UXHost.stack("mock-stop")
-        if !wait(90, { !self.stopButton.exists }) {
-            finding("stale", "the provider went away mid-turn and the turn is still 'running' 90 s later")
-            stopButton.tap()
+        // The gateway retries by itself for minutes ("waiting on provider — retrying in 3s", "Provider temporarily unavailable —
+        // retrying automatically in 17s …"). The turn is not over, so the app must not call it finished; but a chat that only
+        // keeps saying "working" under a half-written reply hides that nothing is coming: the retry has to be on screen.
+        var status = ""
+        let surfaced = wait(40) {
+            status = self.tree()?.first("chat.status")?.label ?? ""
+            return status.lowercased().contains("provider")
         }
-        pause(2)
         shot("provider-gone")
+        note("status line while the provider is gone: \(status.isEmpty ? "none" : status)")
+        if !surfaced {
+            finding("stale", "the provider went away mid-turn and 40 s later the chat only says it is working: nothing about the provider retrying (status line: '\(status)')")
+        }
         checkChatScreen("provider went away mid-turn")
+        // The reader's way out is Stop; the turn ends at once and the chat is idle.
+        if stopButton.exists { stopButton.tap() }
+        _ = waitIdle(30)
+        shot("provider-gone-stopped")
+        checkIdle("provider gone, turn stopped")
         UXHost.stack("mock-start")
         pause(2)
         send(marker("recovered short"))
