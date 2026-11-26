@@ -15,7 +15,6 @@ struct ChatHeaderTests {
         #expect(state == .idle)
         #expect(state.line == nil)
         #expect(!state.showsLine)
-        #expect(state.spoken == nil)
     }
 
     @Test func aRunningTurnSaysWorkingAndCountsFromTheTurnsStart() {
@@ -49,13 +48,6 @@ struct ChatHeaderTests {
         #expect(ChatHeaderState.signInRequired.line == "Sign-in required")
     }
 
-    @Test func voiceOverReadsTheStateWithoutItsTimer() {
-        #expect(ChatHeaderState.working(since: Date()).spoken == "Working")
-        #expect(ChatHeaderState.waiting.spoken == "Waiting for you")
-        #expect(ChatHeaderState.connecting.spoken == "Connecting")
-        #expect(ChatHeaderState.offline.spoken == "Offline")
-    }
-
     @Test func everyLineIsAmongTheSamplesTheHeaderReservesRoomFor() {
         let all: [ChatHeaderState] = [.working(since: nil), .waiting, .connecting, .offline, .signInRequired, .paused, .disbanded]
         for state in all {
@@ -71,27 +63,29 @@ struct ChatHeaderTests {
     final class Box {
         var state: ChatHeaderState
         var title: String
-        init(_ state: ChatHeaderState, title: String = "Notes") {
+        var chevron = false
+        init(_ state: ChatHeaderState, title: String = "Notes", chevron: Bool = false) {
             self.state = state
             self.title = title
+            self.chevron = chevron
         }
     }
 
     private struct Probe: View {
         let box: Box
         var body: some View {
-            ChatHeaderView(title: box.title, state: box.state, agentName: "Hermes", showsChevron: false, titleAction: nil) { size in
+            ChatHeaderView(title: box.title, state: box.state, agentName: "Hermes", showsChevron: box.chevron, titleAction: nil) { size in
                 Color(red: 1, green: 0, blue: 1).frame(width: size, height: size)
             }
         }
     }
 
-    private func mounted(_ box: Box, width: CGFloat = 402) throws -> UIWindow {
+    private func mounted(_ box: Box, width: CGFloat = 402, category: UIContentSizeCategory? = nil) throws -> UIWindow {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: width, height: 300)
         window.overrideUserInterfaceStyle = .light
-        window.rootViewController = UIHostingController(
+        let host = UIHostingController(
             rootView: NavigationStack {
                 Color.white
                     .navigationBarTitleDisplayMode(.inline)
@@ -99,6 +93,8 @@ struct ChatHeaderTests {
                     .fitsTitleView()
             }
         )
+        if let category { host.traitOverrides.preferredContentSizeCategory = category }
+        window.rootViewController = host
         window.makeKeyAndVisible()
         window.layoutIfNeeded()
         return window
@@ -273,6 +269,41 @@ struct ChatHeaderTests {
                 #expect(view.width <= window.bounds.width, "the title view is wider than the screen")
                 if title.count < 10 {
                     #expect(abs(view.midX - window.bounds.midX) <= 1, "the short title's view is not centred in the bar")
+                }
+            }
+        }
+    }
+
+    /// Whatever the script, the title is as wide in every state: the working line arriving must not change the width the title
+    /// is laid out in (an Arabic title was 153 pt idle and 163 pt with the line). With the chevron and at the largest text size
+    /// the text stays inside its view and the chevron after it.
+    @Test func theTitleKeepsItsWidthInEveryStateForEveryScript() async throws {
+        let titles = [
+            "عنوان طويل جدا باللغة العربية لاختبار الاتجاه",
+            "A very long title that goes on and on and on past any sensible width of a navigation bar",
+            "Short",
+        ]
+        // One after the other (parameterized cases would run at the same time, with several windows on screen).
+        for title in titles {
+            for largest in [false, true] {
+                let box = Box(.idle, title: title, chevron: true)
+                let window = try mounted(box, category: largest ? .accessibilityExtraExtraExtraLarge : nil)
+                defer { window.isHidden = true }
+                try await settle(window)
+                let idle = try layout(in: window)
+                let idleTitle = try #require(idle.title)
+                #expect(idleTitle.maxX <= idle.view.width + 0.5 && idleTitle.minX >= -0.5, "the title leaves its view when idle: \(title.prefix(12)), largest \(largest)")
+                for state in [ChatHeaderState.working(since: Date().addingTimeInterval(-42)), .waiting, .offline] {
+                    box.state = state
+                    try await settle(window)
+                    let now = try layout(in: window)
+                    let nowTitle = try #require(now.title)
+                    let what = "\(title.prefix(12)), largest \(largest), \(state)"
+                    #expect(now.view.size == idle.view.size, "the title view changed size: \(what)")
+                    // The width is read off drawn pixels (the faded end of a cut title is anti-aliased): a step or two is the
+                    // measuring, the defect was 9 to 10 pt.
+                    #expect(abs(nowTitle.width - idleTitle.width) <= 2.5, "the title is \(nowTitle.width) pt wide, was \(idleTitle.width) idle: \(what)")
+                    #expect(abs(nowTitle.minX - idleTitle.minX) <= 2.5, "the title moved sideways: \(what)")
                 }
             }
         }

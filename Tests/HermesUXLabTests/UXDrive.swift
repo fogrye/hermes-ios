@@ -125,6 +125,64 @@ extension UXCase {
         return bar.exists ? bar.screenshot().pngRepresentation : Data()
     }
 
+    /// How the bar changed: the number of differing pixels and their box (points), with both pictures and a red diff written
+    /// next to the shots (`<name>-before.png`, `-after.png`, `-diff.png`); `nil` when they are identical.
+    func barChange(from before: Data, to after: Data, name: String) -> String? {
+        guard before != after else { return nil }
+        func decode(_ data: Data) -> (CGImage, [UInt8])? {
+            guard let image = UIImage(data: data)?.cgImage else { return nil }
+            var pixels = [UInt8](repeating: 0, count: image.width * image.height * 4)
+            let drawn = pixels.withUnsafeMutableBytes { raw -> Bool in
+                guard let context = CGContext(
+                    data: raw.baseAddress, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
+                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                ) else { return false }
+                context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+                return true
+            }
+            return drawn ? (image, pixels) : nil
+        }
+        try? before.write(to: URL(fileURLWithPath: "\(dir)/\(name)-before.png"))
+        try? after.write(to: URL(fileURLWithPath: "\(dir)/\(name)-after.png"))
+        guard let (lhsImage, lhs) = decode(before), let (rhsImage, rhs) = decode(after) else { return "differs (could not decode)" }
+        guard lhsImage.width == rhsImage.width, lhsImage.height == rhsImage.height else {
+            return "sizes \(lhsImage.width)x\(lhsImage.height) and \(rhsImage.width)x\(rhsImage.height)"
+        }
+        let width = lhsImage.width
+        var out = rhs
+        var count = 0, minX = Int.max, maxX = 0, minY = Int.max, maxY = 0, step = 0
+        for pixel in 0..<(lhs.count / 4) {
+            let base = pixel * 4
+            let delta = (0..<3).map { abs(Int(lhs[base + $0]) - Int(rhs[base + $0])) }.max() ?? 0
+            if delta > 0 {
+                count += 1
+                step = max(step, delta)
+                minX = min(minX, pixel % width); maxX = max(maxX, pixel % width)
+                minY = min(minY, pixel / width); maxY = max(maxY, pixel / width)
+                out[base] = 255; out[base + 1] = 0; out[base + 2] = 0; out[base + 3] = 255
+            }
+        }
+        let scale = UIScreen.main.scale
+        if let provider = CGDataProvider(data: Data(out) as CFData),
+           let diff = CGImage(
+               width: width, height: lhsImage.height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
+               space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+               provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent
+           ), let png = UIImage(cgImage: diff).pngData() {
+            try? png.write(to: URL(fileURLWithPath: "\(dir)/\(name)-diff.png"))
+        }
+        guard count > 0 else { return "the files differ but no pixel does (metadata)" }
+        let summary = "\(count) pixels differ, x \(Int(Double(minX) / scale))…\(Int(Double(maxX) / scale)) pt, y \(Int(Double(minY) / scale))…\(Int(Double(maxY) / scale)) pt, largest channel step \(step)"
+        // iOS 26.5's glass redraws the soft shadow under its capsules with a different dither each time: a few pixels, one or two
+        // levels apart, on the shadows' rims (the back swipe's red diff shows them there, nothing of ours). That is the system's
+        // own bar, not a change to it: noted, not a finding. Anything brighter or more widespread is.
+        if step <= 3, count <= 64 {
+            note("the bar's glass shadow dithers differently: \(summary)")
+            return nil
+        }
+        return summary
+    }
+
     // MARK: Text helpers
 
     /// Unique marker text for a message of this scenario run.
@@ -164,16 +222,12 @@ extension UXCase {
 }
 
 extension UXCase {
-    /// The "m:ss" of the header's "Working · m:ss" line, read from the title's text children (the spoken label leaves it out).
+    /// The "m:ss" of the header's "Working · m:ss" line (`chat.header.state`: its label carries the timer).
     func headerTimerSeconds() -> Int? {
-        guard let tree = tree(), let title = tree.first("chat.title") else { return nil }
-        for node in tree.descendants(of: title) where node.type == .staticText {
-            if let range = node.label.range(of: #"\d+:\d\d"#, options: .regularExpression) {
-                let parts = node.label[range].split(separator: ":").compactMap { Int($0) }
-                if parts.count == 2 { return parts[0] * 60 + parts[1] }
-            }
-        }
-        return nil
+        guard let tree = tree(), let state = tree.first("chat.header.state") else { return nil }
+        guard let range = state.label.range(of: #"\d+:\d\d"#, options: .regularExpression) else { return nil }
+        let parts = state.label[range].split(separator: ":").compactMap { Int($0) }
+        return parts.count == 2 ? parts[0] * 60 + parts[1] : nil
     }
 }
 // swiftlint:enable line_length

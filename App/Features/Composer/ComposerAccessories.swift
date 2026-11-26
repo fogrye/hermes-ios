@@ -330,10 +330,19 @@ struct QueueStrip: View {
     }
 
     private var resumeButton: some View {
-        Button("Resume", action: actions.resumeQueue)
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(Theme.ink)
-            .accessibilityIdentifier("composer.queue.resume")
+        Button(action: actions.resumeQueue) {
+            // A 44 pt target around the 14 pt caption: the padding that makes it is taken back outside it, so the strip's own
+            // size and the caption's place do not change.
+            Text("Resume")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Theme.ink)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 15)
+                .contentShape(.rect)
+        }
+        .padding(.horizontal, -12)
+        .padding(.vertical, -15)
+        .accessibilityIdentifier("composer.queue.resume")
     }
 }
 

@@ -42,7 +42,7 @@ struct ContextGaugeButton: View {
     let open: () -> Void
 
     var body: some View {
-        Button(action: open) { ContextGauge(meter: meter) }
+        Button(action: open) { ContextGauge(meter: meter).frame(width: 44, height: 44).contentShape(.rect) }
             .accessibilityIdentifier("chat.context")
     }
 }

@@ -21,14 +21,14 @@ final class UXHeaderTests: UXCase {
         let idle = titleFrame()
         shot("state-idle")
         checkLayout("idle header")
-        if let label = tree()?.first("chat.title")?.label, label.lowercased().contains("working") { finding("header", "an idle chat's header says '\(label)'") }
+        if let label = tree()?.first("chat.header.state")?.label { finding("header", "an idle chat's header says '\(label)'") }
         // Working.
         sendAndWait(marker("hdr drip"))
         pause(2)
         shot("state-working")
         expectSame(idle, titleFrame(), "working")
         checkLayout("working header")
-        if tree()?.first("chat.title")?.label.contains("Working") != true { finding("header", "no 'Working' line while a turn runs: \(tree()?.first("chat.title")?.label ?? "none")") }
+        if tree()?.first("chat.header.state")?.label.contains("Working") != true { finding("header", "no 'Working' line while a turn runs: \(tree()?.first("chat.header.state")?.label ?? "none")") }
         stopButton.tap()
         _ = waitIdle(30)
         expectSame(idle, titleFrame(), "idle after stop")
@@ -38,16 +38,17 @@ final class UXHeaderTests: UXCase {
         pause(1)
         shot("state-waiting")
         expectSame(idle, titleFrame(), "waiting for you")
-        if tree()?.first("chat.title")?.label.contains("Waiting") != true { finding("header", "no 'Waiting for you' line while an approval waits: \(tree()?.first("chat.title")?.label ?? "none")") }
+        if tree()?.first("chat.header.state")?.label.contains("Waiting") != true { finding("header", "no 'Waiting for you' line while an approval waits: \(tree()?.first("chat.header.state")?.label ?? "none")") }
         app.buttons["approval.once"].firstMatch.tap()
         _ = waitIdle(60)
+        shot("state-approval-answered")
         expectSame(idle, titleFrame(), "idle after the approval")
         // Offline.
         UXHost.stack("dash-stop")
         pause(8)
         shot("state-offline")
         expectSame(idle, titleFrame(), "offline")
-        note("header offline: \(tree()?.first("chat.title")?.label ?? "none")")
+        note("header offline: \(tree()?.first("chat.header.state")?.label ?? "none")")
         checkLayout("offline header")
         UXHost.stack("dash-start")
         pause(10)

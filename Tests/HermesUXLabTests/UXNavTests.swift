@@ -59,7 +59,7 @@ final class UXNavTests: UXCase {
         checkLayout("after a cancelled back swipe, keyboard up")
         checkKeyboard("after a cancelled back swipe")
         if let after = tree() { compareHeader(frames, headerFrames(after), "cancelled back swipe, keyboard up") }
-        if navBarPNG() != barBefore { finding("header", "the navigation bar's pixels differ after a cancelled back swipe (keyboard up)") }
+        if let change = barChange(from: barBefore, to: navBarPNG(), name: "bar") { finding("header", "the navigation bar's pixels differ after a cancelled back swipe (keyboard up): \(change)") }
         _ = chat
     }
 
@@ -78,7 +78,7 @@ final class UXNavTests: UXCase {
             let elapsed = Date().timeIntervalSince(started)
             if elapsed - shown > 6 { finding("timer", "the header counts \(Int(shown)) s though the turn started \(Int(elapsed)) s ago: the clock restarted when the chat opened") }
         } else {
-            finding("header", "no working timer in the header of a chat opened mid-turn: \(tree()?.first("chat.title")?.label ?? "no title")")
+            finding("header", "no working timer in the header of a chat opened mid-turn: \(tree()?.first("chat.header.state")?.label ?? "no state line")")
         }
         checkChatScreen("opened mid-turn")
         stopButton.tap()

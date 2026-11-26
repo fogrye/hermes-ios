@@ -8,6 +8,9 @@ struct ScrollToBottomButton: View {
     var hasNewCard = false
     /// Whether the streaming dot pulses (a button that has faded out stops spending frames on it).
     var pulses = true
+    /// How much the drawn button is scaled (the fade in and out shrinks it): its tap target and accessibility frame stay
+    /// the full 44 pt, a button that is fading out is not a 35 pt one.
+    var scale: CGFloat = 1
     let action: () -> Void
 
     var body: some View {
@@ -33,6 +36,8 @@ struct ScrollToBottomButton: View {
                             .transition(.scale.combined(with: .opacity))
                     }
                 }
+                .scaleEffect(scale)
+                .frame(width: 44, height: 44)
         }
         .buttonStyle(.plain)
         // On iOS 26.5 a glass effect inside a button's label made the accessibility element the 13 x 16 pt arrow alone (27.2:
@@ -102,9 +107,11 @@ struct JumpButtonLayer: View {
     var body: some View {
         GeometryReader { proxy in
             let visible = isShown && proxy.size.height >= Self.room
-            ScrollToBottomButton(isStreaming: dots.isStreaming, hasNewCard: dots.hasNewCard, pulses: live, action: action)
+            ScrollToBottomButton(
+                isStreaming: dots.isStreaming, hasNewCard: dots.hasNewCard, pulses: live,
+                scale: visible || reduceMotion ? 1 : Self.hiddenScale, action: action
+            )
                 .opacity(visible ? 1 : 0)
-                .scaleEffect(visible || reduceMotion ? 1 : Self.hiddenScale)
                 .animation(Self.fade, value: visible)
                 .allowsHitTesting(visible)
                 .accessibilityHidden(!visible)

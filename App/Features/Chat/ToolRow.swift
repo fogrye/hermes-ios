@@ -99,6 +99,8 @@ struct ToolRow: View, Equatable {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .padding(.leading, glyphWidth + Theme.Spacing.s)
+                    // The last line of a collapsed card: it needs the card's own bottom margin or it sits on the border.
+                    .padding(.bottom, carded && !isExpanded ? Theme.Spacing.m : 0)
                     .accessibilityIdentifier("chat.tool.answer")
             }
 

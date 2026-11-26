@@ -45,11 +45,6 @@ enum ChatHeaderState: Equatable {
         }
     }
 
-    /// What VoiceOver says for the state: the words without the changing timer ("Working", not "Working · 0:42").
-    var spoken: String? {
-        self == .connecting ? "Connecting" : line
-    }
-
     var showsLine: Bool { self != .idle }
 
     fileprivate var ink: Color {
@@ -165,33 +160,7 @@ struct ChatHeaderView<Lead: View>: View {
         }
     }
 
-    private var titleContent: some View {
-        HStack(spacing: 4) {
-            // Fits: its own width. Too long: it fills the room and the faded end, which `Text` draws short of the edge by the
-            // width of its ellipsis, is pulled back to the edge so the chevron hugs it.
-            ViewThatFits(in: .horizontal) {
-                titleText.fixedSize(horizontal: true, vertical: false)
-                titleText.padding(.trailing, -Self.ellipsisWidth)
-            }
-            if showsChevron {
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(Theme.ink2)
-            }
-        }
-    }
-
-    private var titleText: some View {
-        Text(title)
-            .font(.headline)
-            .fadeTruncation()
-            .lineLimit(1)
-            .contentTransition(.opacity)
-    }
-
-    private static var ellipsisWidth: CGFloat {
-        ("\u{2026}" as NSString).size(withAttributes: [.font: UIFont.preferredFont(forTextStyle: .headline)]).width
-    }
+    private var titleContent: some View { FadingTitle(title: title, showsChevron: showsChevron) }
 
     private var line: some View {
         HStack(spacing: 5) {
@@ -204,14 +173,15 @@ struct ChatHeaderView<Lead: View>: View {
         }
         .font(Font.meta(.caption2))
         .foregroundStyle(state.ink)
-        .accessibilityHidden(true)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("chat.header.state")
     }
 
     private static var dotSize: CGFloat { 6 }
 
-    /// "Title, agent, state" for VoiceOver.
+    /// "Title, agent" for VoiceOver; the state line is its own element (`chat.header.state`).
     private var spokenLabel: String {
-        [title, agentName, state.spoken].compactMap { $0 }.joined(separator: ", ")
+        [title, agentName].compactMap { $0 }.joined(separator: ", ")
     }
 
     /// Invisible, laid out like the largest the header gets: the avatar row and every line the header can show. It gives
@@ -237,7 +207,116 @@ struct ChatHeaderView<Lead: View>: View {
     }
 }
 
-/// The title's VoiceOver element: one header, read "Title, agent, state".
+/// The title and its chevron. A title that fits is its own width; a longer one fills the room the bar leaves and its end fades
+/// out *inside its own frame* (never wider than its view: at any text size the frame is the view). `Text` draws that fade
+/// where its ellipsis would be, so the last `ellipsis` points of the frame are empty; the chevron moves back over half of them
+/// (the cleared part: the fade is gone by the middle of the ellipsis) so it hugs the faded end instead of floating after a gap,
+/// and never over a glyph. One formula for every width (`ChevronAfterTitle`): no choice between two layouts that a hair of
+/// difference in the proposed width could flip, so the title is laid out the same in every state.
+private struct FadingTitle: View {
+    let title: String
+    let showsChevron: Bool
+
+    /// The size the header's cap leaves (this view is inside it): the ellipsis is measured at the size it is drawn.
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.layoutDirection) private var direction
+
+    var body: some View {
+        if showsChevron {
+            ChevronAfterTitle(spacing: 4, overlap: ellipsisWidth / 2, rightToLeft: direction == .rightToLeft) {
+                text
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(Theme.ink2)
+            }
+        } else {
+            text
+        }
+    }
+
+    private var text: some View {
+        Text(title)
+            .font(.headline)
+            .fadeTruncation()
+            .lineLimit(1)
+            .contentTransition(.opacity)
+    }
+
+    private var ellipsisWidth: CGFloat {
+        let traits = UITraitCollection(preferredContentSizeCategory: Self.category(typeSize))
+        let font = UIFont.preferredFont(forTextStyle: .headline, compatibleWith: traits)
+        return ("\u{2026}" as NSString).size(withAttributes: [.font: font]).width
+    }
+
+    private static func category(_ size: DynamicTypeSize) -> UIContentSizeCategory {
+        switch size {
+        case .xSmall: .extraSmall
+        case .small: .small
+        case .medium: .medium
+        case .large: .large
+        case .xLarge: .extraLarge
+        case .xxLarge: .extraExtraLarge
+        case .xxxLarge: .extraExtraExtraLarge
+        case .accessibility1: .accessibilityMedium
+        case .accessibility2: .accessibilityLarge
+        case .accessibility3: .accessibilityExtraLarge
+        case .accessibility4: .accessibilityExtraExtraLarge
+        case .accessibility5: .accessibilityExtraExtraExtraLarge
+        @unknown default: .large
+        }
+    }
+}
+
+/// Title text, then its chevron, `spacing` apart: as wide as the two together, or as the room it is given when that is less.
+/// Short of room the text is narrowed and the chevron slides back over the cleared end of the text's fade, by as much as the
+/// room is short, up to `overlap`; further short, the text is truncated. So nothing jumps where the text stops fitting.
+private struct ChevronAfterTitle: Layout {
+    let spacing: CGFloat
+    let overlap: CGFloat
+    let rightToLeft: Bool
+
+    private struct Plan {
+        let size: CGSize
+        let text: CGSize
+        let chevron: CGSize
+        /// The chevron's distance from the text's leading edge.
+        let chevronOffset: CGFloat
+    }
+
+    private func plan(width proposed: CGFloat?, _ subviews: Subviews) -> Plan {
+        let text = subviews[0].sizeThatFits(.unspecified)
+        let chevron = subviews[1].sizeThatFits(.unspecified)
+        let natural = text.width + spacing + chevron.width
+        let total = min(natural, proposed ?? natural)
+        let used = min(overlap, max(0, natural - total))
+        let textWidth = total - chevron.width - spacing + used
+        return Plan(
+            size: CGSize(width: total, height: max(text.height, chevron.height)),
+            text: CGSize(width: max(0, textWidth), height: text.height), chevron: chevron,
+            chevronOffset: max(0, textWidth) + spacing - used
+        )
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        plan(width: proposal.width, subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let plan = plan(width: bounds.width, subviews)
+        let textX = rightToLeft ? bounds.maxX - plan.text.width : bounds.minX
+        let chevronX = rightToLeft ? bounds.maxX - plan.chevronOffset - plan.chevron.width : bounds.minX + plan.chevronOffset
+        subviews[0].place(
+            at: CGPoint(x: textX, y: bounds.midY - plan.text.height / 2), anchor: .topLeading,
+            proposal: ProposedViewSize(width: plan.text.width, height: plan.text.height)
+        )
+        subviews[1].place(
+            at: CGPoint(x: chevronX, y: bounds.midY - plan.chevron.height / 2), anchor: .topLeading,
+            proposal: ProposedViewSize(plan.chevron)
+        )
+    }
+}
+
+/// The title's VoiceOver element: one header, "Title, agent" (the state line is `chat.header.state`).
 private struct Spoken: ViewModifier {
     let label: String
     let identifier: String

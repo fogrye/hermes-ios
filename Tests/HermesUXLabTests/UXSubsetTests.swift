@@ -66,7 +66,7 @@ final class UXSubsetTests: UXCase {
             edgeSwipe(to: 0.2, hold: 0.6)
             pause(1.5)
             checkLayout("after a cancelled back swipe \(side)")
-            if navBarPNG() != barBefore { finding("header", "the navigation bar changed after a cancelled back swipe in \(side)") }
+            if let change = barChange(from: barBefore, to: navBarPNG(), name: "bar-\(side)") { finding("header", "the navigation bar changed after a cancelled back swipe in \(side): \(change)") }
             tap(app.buttons["chat.context"], "the context gauge")
             _ = element("context.sheet").waitForExistence(timeout: 6)
             shot("context-\(side)")

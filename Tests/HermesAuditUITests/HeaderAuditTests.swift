@@ -58,14 +58,14 @@ final class HeaderAuditTests: AuditCase {
             _ = app.buttons["composer.stop"].waitForExistence(timeout: 20)
             pause(2.5)
             snapBoth("\(name)-working")
-            expectLabel(of: "chat.title", contains: "Working")
+            expectLabel(of: "chat.header.state", contains: "Working")
             stopTurn()
             snapBoth("\(name)-idle-again", landscape: false)
             expectLabel(of: "chat.title", contains: "Hdr", excludes: ["Working", "Waiting"])
             send("clarify please")
             pause(3.0)
             snapBoth("\(name)-waiting")
-            expectLabel(of: "chat.title", contains: "Waiting for you")
+            expectLabel(of: "chat.header.state", contains: "Waiting for you")
             stopTurn()
             popToRoot("chats.list")
         }
@@ -136,7 +136,7 @@ final class HeaderAuditTests: AuditCase {
         pause(8.0)
         snapBoth("short-offline")
         // A stopped server leaves the socket reconnecting: "Connecting…" ("Offline" is a disconnected socket, no retry).
-        expectLabel(of: "chat.title", contains: "Connecting")
+        expectLabel(of: "chat.header.state", contains: "Connecting")
         hostCommand("dash-start")
         for step in 1...3 {
             pause(2.0)
@@ -147,7 +147,7 @@ final class HeaderAuditTests: AuditCase {
         expectLabel(of: "chat.title", contains: "Hdr", excludes: ["Offline", "Connecting"])
     }
 
-    /// What VoiceOver reads for the header: "Title, agent, state".
+    /// What VoiceOver reads for the header: "Title, agent" on the title, the state on its own element.
     private func expectLabel(of identifier: String, contains word: String, excludes: [String] = []) {
         let label = element(identifier).label
         XCTAssertTrue(label.contains(word), "the header reads '\(label)', expected '\(word)'")
