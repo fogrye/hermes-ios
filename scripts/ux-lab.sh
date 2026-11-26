@@ -128,7 +128,7 @@ fi
 # MARK: Run
 
 selection=""
-if [ "$subset" = 1 ] && [ -z "$only" ]; then only="UXSubset"; fi
+if [ "$subset" = 1 ] && [ -z "$only" ]; then only="UXSubsetTests"; fi
 if [ -n "$only" ]; then
     for item in $(echo "$only" | tr ',' ' '); do selection="$selection -only-testing:HermesUXLabTests/$item"; done
 fi
