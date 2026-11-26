@@ -127,6 +127,10 @@ final class ChatViewModel {
     @ObservationIgnored var attachBuffer = AttachBuffer()
     /// What other clients added to this chat, read from the stored rows (see `ChatViewModel+OtherClients`).
     @ObservationIgnored var otherClients = OtherClientSync()
+    /// The look at the server's open requests a turn that moves on past an open card asks for (see `requestsMayBeAnswered`).
+    @ObservationIgnored var requestLook = RequestLook()
+    /// The chat list's title for this chat, as last seen: a rename made elsewhere reaches the header through it.
+    @ObservationIgnored var listTitle = ListTitleFollow()
     /// Steers waiting for the running turn to take them, read from the stored rows (see `ChatViewModel+Steering`).
     @ObservationIgnored var steerSettle = SteerSettle()
     @ObservationIgnored var hasLoadedHistory = false
@@ -336,10 +340,13 @@ final class ChatViewModel {
         let requests = gateway.serverRequests()
         let states = gateway.connectionStates()
         needsAttach = true
+        startFollowingListTitle()
         async let eventLoop: Void = consume(events)
         async let requestLoop: Void = consume(requests)
         async let stateLoop: Void = consume(states)
         _ = await (eventLoop, requestLoop, stateLoop)
+        stopFollowingListTitle()
+        requestLook.task?.cancel()
         otherClients.probe?.cancel()
         otherClients.task?.cancel()
         steerSettle.task?.cancel()

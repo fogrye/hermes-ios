@@ -80,4 +80,20 @@ struct ChatTranscriptOtherClientTests {
         var transcript = running(ChatTranscript(history: rows()))
         #expect(transcript.adoptStoredUserMessages(from: ProjectedHistory(rows: rows())) == .upToDate)
     }
+
+    @Test("a user message the stored rows no longer hold (edited or truncated elsewhere) asks for a reload, even while a turn runs")
+    func editedElsewhereAsksForReload() {
+        let edited = [
+            RawMessage(rowID: 7, role: .user, content: "edited", timestamp: base.addingTimeInterval(20)),
+            RawMessage(rowID: 8, role: .assistant, content: "again", timestamp: base.addingTimeInterval(21)),
+        ]
+        var busy = running(ChatTranscript(history: rows()))
+        #expect(busy.adoptStoredUserMessages(from: ProjectedHistory(rows: edited), tailIsComplete: true) == .needsReload)
+        #expect(busy.userTexts == ["first"], "nothing is guessed into place")
+        var idle = ChatTranscript(history: rows())
+        #expect(idle.adoptStoredUserMessages(from: ProjectedHistory(rows: edited), tailIsComplete: true) == .needsReload)
+        // A tail that does not reach back to the transcript's rows says nothing about them.
+        var window = ChatTranscript(history: rows())
+        #expect(window.adoptStoredUserMessages(from: ProjectedHistory(rows: [edited[1]]), tailIsComplete: false) == .upToDate)
+    }
 }

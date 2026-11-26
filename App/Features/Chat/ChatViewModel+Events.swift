@@ -18,6 +18,7 @@ extension ChatViewModel {
             // steer the turn took in is stored now.
             steersMayBeStored()
             sessionsChanged()
+            requestsMayBeAnswered()
             return
         default:
             break
@@ -94,8 +95,10 @@ extension ChatViewModel {
         var toolFinished = false
         var modelResumed = false
         var turnStarted = false
+        var turnMovedOn = false
         var sessionInfoWithoutWindow = false
         for event in batch {
+            if event.kind.movesTurnPastRequest { turnMovedOn = true }
             if let usage = event.usage { controls.apply(usage: usage) }
             switch event.kind {
             case let .sessionTitle(_, newTitle):
@@ -124,6 +127,7 @@ extension ChatViewModel {
             updateTranscript { $0.apply(event, at: date) }
         }
         transcriptDidChange()
+        if turnMovedOn { requestsMayBeAnswered() }
         noteSteerSignals(toolFinished: toolFinished, modelResumed: modelResumed, turnEnd: turnEnd)
         // A turn this device did not send brings a user message the events do not carry.
         if turnStarted { noteTurnStarted() }

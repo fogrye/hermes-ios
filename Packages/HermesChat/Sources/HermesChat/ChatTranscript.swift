@@ -141,8 +141,9 @@ public struct ChatTranscript: Sendable, Equatable {
     /// The turn counted from the moment this device first saw it run; the message's own time is the better start (the gateway
     /// writes the row at submit), so it takes over, unless the gateway already named the start.
     public mutating func adoptStoredUserMessages(
-        from history: ProjectedHistory, knownRowIDs: Set<Int> = [], at now: Date = Date()
+        from history: ProjectedHistory, knownRowIDs: Set<Int> = [], tailIsComplete: Bool = false, at now: Date = Date()
     ) -> StoredUserSync {
+        if holdsUserRowsStoredHistoryLacks(history, tailIsComplete: tailIsComplete) { return .needsReload }
         let present = Set(items.map(\.id))
         var local: [LocalUser] = items.compactMap { item in
             guard case let .user(message) = item, !message.id.hasPrefix("row-") else { return nil }
@@ -181,6 +182,18 @@ public struct ChatTranscript: Sendable, Equatable {
 
     private static func rowNumber(of itemID: String) -> Int? {
         itemID.hasPrefix("row-") ? Int(itemID.dropFirst(4)) : nil
+    }
+
+    /// Another client edited or truncated the chat: a stored user message this transcript shows is no longer in the stored
+    /// rows. Only the part of the history the rows cover can tell: all of it when `tailIsComplete` (the read returned fewer
+    /// rows than it asked for), else from the oldest row read on. Messages with a temporary id are this device's own.
+    private func holdsUserRowsStoredHistoryLacks(_ history: ProjectedHistory, tailIsComplete: Bool) -> Bool {
+        let stored = Set(history.items.compactMap { Self.rowNumber(of: $0.id) })
+        guard let oldest = stored.min() else { return false }
+        return items.contains { item in
+            guard case .user = item, let row = Self.rowNumber(of: item.id) else { return false }
+            return (tailIsComplete || row >= oldest) && !stored.contains(row)
+        }
     }
 
     /// A local user message as the matching against stored rows sees it.
