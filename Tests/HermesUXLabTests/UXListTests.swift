@@ -134,7 +134,8 @@ final class UXListTests: UXCase {
 
     func testDeleteChatWhileItStreams() throws {
         let chat = startOnFixture("delete-streaming")
-        sendAndWait(marker("deltest drip"))
+        // `hold`: a turn that never ends on its own, so the server refuses to delete the chat unless the app stops it first.
+        sendAndWait(marker("deltest hold"))
         pause(2)
         tap(element("chat.menu"), "the chat menu")
         let sub = app.buttons["chat.menu.chat"].firstMatch
@@ -163,8 +164,12 @@ final class UXListTests: UXCase {
         shot("after-delete")
         checkAlive("deleted a streaming chat")
         checkResponsive("deleted a streaming chat")
-        if !element("chats.list").waitForExistence(timeout: 10) { finding("navigation", "after deleting the open chat the app is not back on the list") }
-        pause(3)
+        let onList = element("chats.list").waitForExistence(timeout: 10) || app.staticTexts["No chats yet"].exists
+        if !onList { finding("navigation", "after deleting the open chat the app is not back on the list") }
+        // The toast's window is 5 s, then the stop and the delete: wait it out.
+        pause(9)
+        shot("after-window")
+        if app.staticTexts["Delete failed"].exists { finding("delete", "the app says 'Delete failed' for a streaming chat") }
         if row(chat).exists { finding("stale", "the deleted chat is still in the list") }
         if serverRow(chat) != nil { finding("data", "the server still lists the chat the app deleted") }
         // A stray turn must not resurrect it.

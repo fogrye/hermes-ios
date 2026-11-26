@@ -127,6 +127,9 @@ final class AppSession {
             snapshot: cache.map { ListSnapshotPersistence(name: "Chats", cache: $0) }
         )
         awaitingInput = AwaitingInput(gateway: gateway)
+        chatList.isTurnRunning = { [weak awaitingInput] session in
+            awaitingInput?.isWorking(session.id, serverActive: session.isActive) ?? session.isActive
+        }
         bots = BotsViewModel(
             gateway: gateway, sections: BotSectionStore(server: server, defaults: defaults),
             looks: cache.map(AgentLookPersistence.init(cache:)), sleep: sleep

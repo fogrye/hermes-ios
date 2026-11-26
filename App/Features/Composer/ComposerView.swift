@@ -234,7 +234,7 @@ struct ComposerView: View {
                 .accessibilityHidden(!showsPills)
                 HStack(spacing: Theme.Spacing.s) {
                     if collapsesQueue, !controls.queue.isEmpty { queueBadge }
-                    if showsQueueButton { queueButton }
+                    if showsQueueButton { stopSlot; queueButton }
                     primaryButton
                 }
             }
@@ -339,6 +339,32 @@ struct ComposerView: View {
         .accessibilityIdentifier("composer.addToQueue")
         .frame(height: controlHeight)
         .transition(.scale(scale: 0.6).combined(with: .opacity))
+    }
+
+    /// While a turn runs, left of "Add to queue": Stop stays reachable with a draft in the field (the primary button is Send
+    /// then). With an empty field Stop is the primary button, and this slot keeps its width empty, so the field and the
+    /// pills never change width when the first character is typed.
+    @ViewBuilder
+    private var stopSlot: some View {
+        if model.primaryAction == .stop {
+            Color.clear
+                .frame(width: controlHeight, height: controlHeight)
+                .accessibilityHidden(true)
+        } else {
+            Button(action: actions.stop) {
+                Image(systemName: Self.symbol(for: .stop))
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.ink)
+                    .frame(width: circleSize, height: circleSize)
+                    .background(Theme.fill, in: Circle())
+                    .frame(width: controlHeight, height: controlHeight)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Self.label(for: .stop))
+            .accessibilityIdentifier(Self.identifier(for: .stop))
+            .frame(height: controlHeight)
+        }
     }
 
     private func primaryGlyph(_ action: ComposerViewModel.PrimaryAction) -> some View {

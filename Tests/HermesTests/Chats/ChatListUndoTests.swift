@@ -173,4 +173,63 @@ struct ChatListUndoTests {
         await rig.model.undoWindow.flush()
         #expect(!rig.dashboard.calls.contains("delete(remote)"))
     }
+
+    // MARK: A chat whose turn runs is stopped first
+
+    private func runningRig() async -> (model: ChatListViewModel, dashboard: FakeDashboard, gateway: FakeGateway, sleeper: ManualSleeper) {
+        let dashboard = FakeDashboard()
+        let sessions = abc()
+        dashboard.update { $0.sessionsResult = .success(SessionPage(sessions: sessions, total: sessions.count)) }
+        let gateway = FakeGateway()
+        gateway.update { $0.activeSessions = [ActiveSession(runtimeID: "rt-b", storedID: "b", status: "working")] }
+        let sleeper = ManualSleeper()
+        let model = ChatListViewModel(
+            dashboard: dashboard, gateway: gateway, pins: .isolated(), sleep: sleeper.sleep, now: { testNow }, calendar: .testUTC
+        )
+        model.isTurnRunning = { $0.id == "b" }
+        await model.loadIfNeeded()
+        return (model, dashboard, gateway, sleeper)
+    }
+
+    @Test func deletingAChatThatStreamsStopsItAtOnceAndDeletesOnceTheTurnIsOver() async {
+        let rig = await runningRig()
+        rig.model.delete(rig.model.sessions[1])
+        #expect(rig.model.undoWindow.notice?.message == "Reply stopped · chat deleted")
+        #expect(await eventually { rig.gateway.calls.contains("interrupt(rt-b)") }, "stopped at the tap, not when the window ends")
+        #expect(!rig.dashboard.calls.contains("delete(b)"))
+
+        // The window ends while the turn still runs: the delete waits for the turn.
+        #expect(await eventually { rig.sleeper.pendingCount == 2 })
+        rig.sleeper.releaseAll()
+        await drainMainActor()
+        #expect(!rig.dashboard.calls.contains("delete(b)"), "the turn is still running")
+
+        rig.gateway.update { $0.activeSessions = [] }
+        #expect(await eventually { rig.sleeper.pendingCount > 0 })
+        rig.sleeper.releaseAll()
+        #expect(await eventually { rig.dashboard.calls.contains("delete(b)") })
+        #expect(rig.model.sessions.map(\.id) == ["a", "c"])
+        #expect(rig.model.toast == nil)
+    }
+
+    @Test func undoAfterTheStopRestoresTheChatAndSendsNoDelete() async {
+        let rig = await runningRig()
+        rig.model.delete(rig.model.sessions[1])
+        #expect(await eventually { rig.gateway.calls.contains("interrupt(rt-b)") })
+        rig.model.undoWindow.undo()
+        #expect(rig.model.sessions.map(\.id) == ["a", "b", "c"])
+        rig.gateway.update { $0.activeSessions = [] }
+        rig.sleeper.releaseAll()
+        await drainMainActor()
+        #expect(!rig.dashboard.calls.contains("delete(b)"))
+    }
+
+    @Test func aChatThatDoesNotRunIsDeletedWithoutAStop() async {
+        let rig = await runningRig()
+        rig.model.delete(rig.model.sessions[0])
+        #expect(rig.model.undoWindow.notice?.message == "Chat deleted")
+        await rig.model.undoWindow.flush()
+        #expect(rig.dashboard.calls.contains("delete(a)"))
+        #expect(!rig.gateway.calls.contains { $0.hasPrefix("interrupt") })
+    }
 }

@@ -228,6 +228,37 @@ final class UXSendTests: UXCase {
         verify(chat, "steer then stop settled", unique: [steer])
     }
 
+    /// A draft typed during a turn must not take Stop away (README: busy sending is Send plus Add to queue), and typing it
+    /// must not move or resize the field.
+    func testDraftDuringTurnThenStop() throws {
+        let chat = openFixture("draft-then-stop")
+        sendAndWait(marker("drafthost hold"))
+        XCTAssertTrue(stopButton.waitForExistence(timeout: 10), "no Stop while the turn runs")
+        let emptyField = composerField.frame
+        let emptyStop = stopButton.frame
+        shot("busy-empty")
+        typeDraft(marker("unsent draft"))
+        pause(0.8)
+        shot("busy-with-draft")
+        if !sendButton.exists { finding("composer", "no Send while a turn runs and the field has text") }
+        if !queueButton.exists { finding("composer", "no Add to queue while a turn runs and the field has text") }
+        guard stopButton.exists else { return finding("composer", "Stop disappeared while the field has text during a turn") }
+        if abs(composerField.frame.width - emptyField.width) > 1 || abs(composerField.frame.minX - emptyField.minX) > 1 {
+            finding("layout", "the field changed from \(emptyField) to \(composerField.frame) when the draft was typed during a turn")
+        }
+        if stopButton.frame.width < 36 || stopButton.frame.height < 36 {
+            finding("tap-target", "Stop with a draft is \(stopButton.frame.size)")
+        }
+        note("Stop frame: empty field \(emptyStop), with a draft \(stopButton.frame); Send \(sendButton.frame)")
+        stopButton.tap()
+        pause(3)
+        checkChatScreen("draft then stop")
+        XCTAssertTrue(waitIdle(30), "the turn did not end after Stop with a draft")
+        let draft = composerField.value as? String ?? ""
+        if !draft.contains("unsent draft") { finding("draft", "Stop cleared the draft: '\(draft)'") }
+        verify(chat, "draft then stop settled")
+    }
+
     // MARK: Edit and branch while streaming
 
     func testEditAndResendWhileStreaming() throws {

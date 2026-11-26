@@ -29,6 +29,9 @@ final class ChatListViewModel {
         var undoWindow: Duration = .seconds(5)
         /// A chat screen's pop transition (a deleted chat leaves its row after it).
         var closeDelay: Duration = .milliseconds(350)
+        /// How long a delete waits for the chat's running turn to end after stopping it, and how often it looks.
+        var stopTimeout: Duration = .seconds(10)
+        var stopPoll: Duration = .milliseconds(300)
     }
 
     // MARK: Observable state
@@ -61,9 +64,12 @@ final class ChatListViewModel {
 
     // MARK: Dependencies
 
-    @ObservationIgnored private let dashboard: any DashboardServicing
-    @ObservationIgnored private let configuration: Configuration
-    @ObservationIgnored private let sleep: Sleep
+    @ObservationIgnored let dashboard: any DashboardServicing
+    @ObservationIgnored let gateway: any GatewayServicing
+    /// Whether a chat's turn runs (the live status; the server's flag until it is known). Set by the session.
+    @ObservationIgnored var isTurnRunning: (SessionSummary) -> Bool = { $0.isActive }
+    @ObservationIgnored let configuration: Configuration
+    @ObservationIgnored let sleep: Sleep
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let calendar: Calendar
     /// Pins of this account; the chat screen shares it (`AppSession.makeChatViewModel`).
@@ -120,6 +126,7 @@ final class ChatListViewModel {
         loadedRows = lastLaunchRows
         writtenRows = lastLaunchRows
         self.dashboard = dashboard
+        self.gateway = gateway
         self.configuration = configuration
         self.sleep = sleep
         self.now = now
@@ -474,14 +481,6 @@ final class ChatListViewModel {
         }
     }
 
-    /// As `archive`, for "Chat deleted · Undo". A chat the list has not loaded (opened from a link, a project or the
-    /// header of its own screen) is deleted the same way; there is just no row to hide.
-    func delete(_ session: SessionSummary) {
-        remove(session, message: "Chat deleted", failure: "Delete failed") { [dashboard] in
-            try await dashboard.deleteSession(sessionID: session.id, profile: session.profile)
-        }
-    }
-
     /// `delete(_:)` for a chat known by its key (the chat screen's own Delete).
     func delete(key: SessionKey) {
         delete(knownSession(key) ?? SessionSummary(id: key.id, profile: key.profile.isEmpty ? nil : key.profile))
@@ -561,7 +560,7 @@ final class ChatListViewModel {
         let searchIndex: Int?
     }
 
-    private func remove(
+    func remove(
         _ session: SessionSummary, message: String, failure: String, request: @escaping @Sendable () async throws -> Void
     ) {
         let staged = stage(removing: session)
