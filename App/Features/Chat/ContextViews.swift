@@ -37,12 +37,18 @@ struct ContextGauge: View {
 }
 
 /// The gauge as the chat's toolbar button: enabled with and without a reading (the sheet shows what the server has told).
+///
+/// Sized as the system sizes a bar item, so the trailing group (gauge and "…") is the platter of a stock two-item group: the
+/// ring sits in a 22 pt box, which makes the item 36 × 36 pt (the system adds 7 pt on each side), the smallest item the bar
+/// gives (its own "…" is 38 × 36). A 44 pt frame here made the item 58 pt wide and the platter 120 pt instead of 98 (measured
+/// on 26.5 and 27.2). Only the item's own frame takes touches (a `contentShape` beyond it is clipped by the bar), so the
+/// target is the 36 pt of every system bar button, not more.
 struct ContextGaugeButton: View {
     let meter: ContextMeter?
     let open: () -> Void
 
     var body: some View {
-        Button(action: open) { ContextGauge(meter: meter).frame(width: 44, height: 44).contentShape(.rect) }
+        Button(action: open) { ContextGauge(meter: meter).frame(width: 22, height: 22) }
             .accessibilityIdentifier("chat.context")
     }
 }

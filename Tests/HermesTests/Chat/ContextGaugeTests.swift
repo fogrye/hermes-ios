@@ -95,6 +95,44 @@ struct ContextGaugeTests {
         #expect(titleView(in: window)?.frame == title, "the title's slot changed when the reading arrived")
     }
 
+    /// A bar with two trailing items (the first one `gauge`, then a "…" menu) and a short title; returns its trailing platter.
+    private func pairPlatter<Gauge: View>(@ViewBuilder _ gauge: () -> Gauge) async throws -> CGRect {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
+        let first = gauge()
+        window.rootViewController = UIHostingController(
+            rootView: NavigationStack {
+                Color.clear
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .principal) { Text("Title") }
+                        ToolbarItem(placement: .topBarTrailing) { first }
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Menu { Button("One") {} } label: { Image(systemName: "ellipsis") }
+                        }
+                    }
+            }
+        )
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        window.layoutIfNeeded()
+        try await settle(window)
+        return try #require(platter(in: window), "the bar never showed the trailing platter")
+    }
+
+    /// The gauge's item had a 44 pt frame and the platter of gauge and "…" was 120 pt wide. A stock two-item group is 98 pt
+    /// with the ring as a plain label and 102 pt with an SF Symbol in its place (measured on 26.5 and 27.2). Now it is 98: the
+    /// same height, and no wider than the stock group with the symbol.
+    @Test func theGaugeAndMenuPlatterIsNoWiderThanAStockTwoItemGroup() async throws {
+        let ours = try await pairPlatter { ContextGaugeButton(meter: nil) {} }
+        let stock = try await pairPlatter {
+            Button { } label: { Image(systemName: "gauge.with.dots.needle.33percent") }.accessibilityLabel("Gauge")
+        }
+        #expect(ours.height == stock.height, "platter height \(ours.height) against \(stock.height)")
+        #expect(ours.width <= stock.width, "platter width \(ours.width) against a stock two-item group's \(stock.width)")
+    }
+
     /// What the button's style sees: whether the button is enabled in its environment, and the way to press it.
     @MainActor
     final class Probe {
