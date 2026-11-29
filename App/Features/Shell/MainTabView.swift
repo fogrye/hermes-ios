@@ -13,6 +13,7 @@ struct MainTabView: View {
     /// A tap on a notification waits here until this shell exists (a cold start opens the app first).
     private let notificationRouter = NotificationRouter.shared
     @State private var selection: AppTab = .chats
+    @State private var tabFade = TabSwitchFade()
     @State private var chatsPath = NavigationPath()
     @State private var botsPath = NavigationPath()
     @State private var scheduledPath = NavigationPath()
@@ -50,6 +51,8 @@ struct MainTabView: View {
                 }
                 .environment(\.chatStack, chatsLedger)
                 .tint(Theme.ink)
+                // Inside a tab, so the anchor's controller sits below the tab bar controller.
+                .tabSwitchFade(tabFade)
             }
             .badge(badges.chats)
             .accessibilityIdentifier("tab.chats")
@@ -108,6 +111,7 @@ struct MainTabView: View {
             }
             .accessibilityIdentifier("tab.settings")
         }
+        .onChange(of: selection) { _, _ in tabFade.commit() }
         .tabBarMinimizeBehavior(.never)
         // Selected tab item in signal ink; each tab's contents re-tint to ink above.
         .tint(Theme.signalInk)
