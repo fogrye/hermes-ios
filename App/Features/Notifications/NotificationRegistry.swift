@@ -2,7 +2,7 @@ import Foundation
 import HermesCore
 import Observation
 
-/// What the app owes the server's plugin for regular notifications (`server-plugin/hermes-live-activity`, README
+/// What the app owes the server's plugin for regular notifications (`fogrye/hermes-live-activity` (https://fj.kuvsh.pro/fogrye/hermes-live-activity), README
 /// "Notifications"): this device's APNs token with its four switches while notifications are allowed and wanted, and a
 /// foreground lease naming the chats in front of the user so that none is sent for them.
 ///

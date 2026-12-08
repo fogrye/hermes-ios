@@ -1,7 +1,7 @@
 import Foundation
 
 /// How a server stands towards background Live Activity updates: the Hermes server plugin
-/// (`server-plugin/hermes-live-activity`) sends them through APNs, so without it an activity only updates while the app runs.
+/// (`fogrye/hermes-live-activity` (https://fj.kuvsh.pro/fogrye/hermes-live-activity)) sends them through APNs, so without it an activity only updates while the app runs.
 public enum LiveActivityPushAvailability: Hashable, Sendable {
     /// Not asked yet (or the server could not be reached): nothing is claimed either way.
     case unknown

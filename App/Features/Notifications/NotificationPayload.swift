@@ -2,7 +2,7 @@ import Foundation
 import UserNotifications
 
 /// What a push from the server's plugin carries for the app: the `hermes` dictionary next to `aps`
-/// (`server-plugin/hermes-live-activity/hermes_la/notify.py`, `build_payload`).
+/// (`hermes_la/notify.py` in `fogrye/hermes-live-activity`, `build_payload`).
 nonisolated struct NotificationPayload: Equatable, Sendable {
     enum Event: String, Sendable {
         case needsInput = "needs_input"

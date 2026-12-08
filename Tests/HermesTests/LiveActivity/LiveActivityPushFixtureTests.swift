@@ -3,7 +3,7 @@ import HermesCore
 import Testing
 @testable import Hermes
 
-/// `server-plugin/hermes-live-activity/tests/fixtures/content-state.json` is shared with the plugin's own tests
+/// `Tests/HermesTests/Fixtures/content-state.json` is shared with the plugin repo `fogrye/hermes-live-activity` and kept identical to its `tests/fixtures/content-state.json`
 /// (`tests/test_content.py` builds every `state` from a turn and compares). Here the app's `ContentState` reads each one the
 /// way ActivityKit reads a push's `content-state`: if either side changes a key or a phase, one of the two suites fails.
 private final class BundleAnchor {}

@@ -29,7 +29,7 @@ public struct NotificationEventPreferences: Hashable, Sendable, Codable {
     public var isAllOff: Bool { !(needsInput || finished || otherClient || schedule) }
 }
 
-/// How a server stands towards notifications: the Hermes server plugin (`server-plugin/hermes-live-activity`) sends them
+/// How a server stands towards notifications: the Hermes server plugin (`fogrye/hermes-live-activity` (https://fj.kuvsh.pro/fogrye/hermes-live-activity)) sends them
 /// through APNs when its status route says so.
 public enum NotificationAvailability: Hashable, Sendable {
     /// Not asked yet (or the server could not be reached): nothing is claimed either way.

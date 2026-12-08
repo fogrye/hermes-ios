@@ -6,7 +6,7 @@ import UserNotifications
 
 private final class BundleAnchor {}
 
-/// `server-plugin/hermes-live-activity/tests/fixtures/notification-categories.json` is shared with the plugin's own tests
+/// `Tests/HermesTests/Fixtures/notification-categories.json` is shared with the plugin repo `fogrye/hermes-live-activity` and kept identical to its `tests/fixtures/notification-categories.json`
 /// (`test_notify.py` checks that every category the server names is in it).
 private struct CategoryFixture: Decodable {
     struct Action: Decodable {

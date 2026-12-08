@@ -3,7 +3,7 @@ import HermesCore
 import Observation
 
 /// Tells the server's Live Activity plugin which activities may be pushed to, so a turn keeps updating on the Lock Screen
-/// while the app is suspended (`server-plugin/hermes-live-activity`, README "Live Activities").
+/// while the app is suspended (`fogrye/hermes-live-activity` (https://fj.kuvsh.pro/fogrye/hermes-live-activity), README "Live Activities").
 ///
 /// **Who updates the activity.** While the app is open it does (local `Activity.update`, as before) and says so with a
 /// *presence* lease that the server honours: it stays quiet for 45 s after each announcement, which this registry renews

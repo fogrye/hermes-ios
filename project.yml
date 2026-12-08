@@ -221,10 +221,10 @@ targets:
     sources:
       - path: Tests/HermesTests
         type: group
-      # Shared with the Live Activity server plugin's own tests: the content-state JSON both sides must agree on.
-      - path: server-plugin/hermes-live-activity/tests/fixtures/content-state.json
+      # Kept identical to the plugin repo (fogrye/hermes-live-activity) tests/fixtures copies: the JSON both sides must agree on.
+      - path: Tests/HermesTests/Fixtures/content-state.json
         buildPhase: resources
-      - path: server-plugin/hermes-live-activity/tests/fixtures/notification-categories.json
+      - path: Tests/HermesTests/Fixtures/notification-categories.json
         buildPhase: resources
     settings:
       base:
