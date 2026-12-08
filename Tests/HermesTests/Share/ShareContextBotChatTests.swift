@@ -49,9 +49,33 @@ struct ShareContextBotChatTests {
         #expect(context.botChats.map(\.profile) == ["busy", nil, "pinned", "idle"], "Bot Chats are recent first")
     }
 
-    @Test func aHiddenAgentHasNoBotChatInTheSheet() {
-        let context = context(bots: [bot("default", isDefault: true), bot("secret", hiddenFor: true)])
-        #expect(context.botChats.map(\.profile) == [nil])
+    @Test func aHiddenAgentKeepsItsBotChatAfterTheVisibleOnes() {
+        let bots = [bot("default", isDefault: true, active: 1), bot("secret", hiddenFor: true, active: 99), bot("ops", active: 5)]
+        let context = context(bots: bots)
+        #expect(context.botChats.map(\.profile) == ["ops", nil, "secret"], "hiding is a Bots-list choice; hidden agents come last")
+    }
+
+    @Test func theHiddenDefaultAgentStillOffersANewChatAndItsBotChat() {
+        let context = context(bots: [bot("default", isDefault: true, hiddenFor: true), bot("ops")])
+        #expect(context.agents.first?.profile == nil && context.agents.first?.title == "Hermes")
+        #expect(context.agents.map(\.profile) == [nil, "ops"])
+        #expect(context.botChats.map(\.profile).contains(nil))
+    }
+
+    @Test func hiddenAgentsAreOfferedForNewChatsInTheNewChatPickersOrder() {
+        let bots = [
+            bot("default", isDefault: true, hiddenFor: true), bot("quiet", hiddenFor: true, active: 90), bot("pinned", pinned: true),
+            bot("busy", active: 50),
+        ]
+        let context = context(bots: bots)
+        #expect(context.agents.map(\.profile) == NewChatAgentSheet.ordered(bots).map { ProfileScope.normalized($0.name) })
+        #expect(context.agents.map(\.profile) == [nil, "pinned", "quiet", "busy"])
+    }
+
+    @Test func theDefaultAgentIsOfferedEvenWhenTheListHoldsNone() {
+        let context = context(bots: [bot("ops")])
+        #expect(context.agents.map(\.profile) == [nil, "ops"])
+        #expect(context.agents.first?.title == "Hermes")
     }
 
     @Test func aBotChatCarriesTheAgentsTitleAndLook() {
@@ -98,7 +122,6 @@ struct ShareContextBotChatTests {
             faces: ["secret": "secret.png"]
         )
         #expect(context.groupChats.first?.members.last?.avatarFile == "secret.png")
-        #expect(!context.botChats.contains { $0.profile == "secret" }, "but it has no Bot Chat of its own in the sheet")
     }
 
     @Test func aMemberWhoseBotIsGoneShowsItsHandle() {

@@ -35,6 +35,15 @@ struct ShareContextBuilderTests {
         #expect(context.chats.first?.profile == nil)
     }
 
+    @Test func aChatOfAHiddenAgentStillNamesItsAgent() {
+        let hidden = BotProfile(name: "secret", meta: BotMeta(pinned: false, hidden: true))
+        let sessions = [SessionSummary(id: "s", title: "Hush", profile: "secret", lastActive: Date(timeIntervalSince1970: 3))]
+        let context = ShareContextBuilder.build(
+            serverName: nil, bots: [bot("default", isDefault: true), hidden], sessions: sessions, avatarFile: { _ in nil }
+        )
+        #expect(context.chats.first?.agentTitle == "secret")
+    }
+
     @Test func aChatWithoutTitleFallsBackToItsPreview() {
         let sessions = [SessionSummary(id: "a", preview: "What about tides?"), SessionSummary(id: "b")]
         let context = ShareContextBuilder.build(serverName: nil, bots: [], sessions: sessions, avatarFile: { _ in nil })

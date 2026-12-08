@@ -137,6 +137,7 @@ private struct ShareForm: View {
                     .background(SharePalette.surface, in: .rect(cornerRadius: 14))
                     .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(SharePalette.hairline, lineWidth: 1) }
                     .accessibilityIdentifier("share.message")
+                if showsChosenDestination { chosen }
                 agents
                 chats
                 Button("Open in Hermes instead") { Task { await model.hand(autoSend: false) } }
@@ -154,6 +155,36 @@ private struct ShareForm: View {
         .scrollDismissesKeyboard(.interactively)
         .background(SharePalette.ground)
         .disabled(model.isSending)
+    }
+
+    /// A Bot Chat, a group chat or an older chat picked under "More" is not among the agents or the three recents above,
+    /// so the form would show no choice at all: it says where the share goes.
+    private var showsChosenDestination: Bool {
+        switch model.destination {
+        case .newChat: false
+        case let .chat(chat): !recents.contains { $0.id == chat.id }
+        case .botChat, .room: true
+        }
+    }
+
+    private var chosen: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            SectionTitle("Sending to").padding(.horizontal, 4)
+            NavigationLink(value: ShareRoute.destination) {
+                HStack {
+                    DestinationLabel(choice: model.destination, container: model.container, showsNewChatTitle: false)
+                        .foregroundStyle(SharePalette.ink)
+                    Spacer(minLength: 8)
+                    Image(systemName: "checkmark").font(.system(size: 14, weight: .semibold)).foregroundStyle(SharePalette.ink)
+                }
+                .padding(.horizontal, 14)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .background(SharePalette.surface, in: .rect(cornerRadius: 16))
+            .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(SharePalette.hairline, lineWidth: 1) }
+            .accessibilityIdentifier("share.chosen")
+        }
     }
 
     private var agents: some View {

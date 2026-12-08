@@ -13,10 +13,12 @@ enum ShareContextBuilder {
     static let maxBotChats = 40
     static let maxGroupChats = 40
 
-    /// The default agent first, then pinned agents and the most recently active; hidden agents are not offered. Bot Chats
-    /// are those agents again, the most recently active first (the order of the Bots tab's "recent"). Group chats are the
-    /// rooms the Bots tab lists, newest activity first, each with the faces of its members. Chats are the listed ones (no
-    /// archived or hidden row, no Bot Chat), newest first.
+    /// New chats: the default agent first (always, hidden or not, as in the app's New Chat picker), then the other agents
+    /// as the Bots tab orders them. Hiding an agent in the Bots tab is a choice about that list only, so hidden agents
+    /// stay in the sheet, in the order `NewChatAgentSheet` gives them. Bot Chats are the agents' own (the most recently
+    /// active first, visible ones before hidden ones). Group chats are the rooms the Bots tab lists, newest activity
+    /// first, each with the faces of its members. Chats are the listed ones (no archived or hidden row, no Bot Chat),
+    /// newest first.
     static func build(
         serverName: String?,
         serverID: String? = nil,
@@ -26,20 +28,14 @@ enum ShareContextBuilder {
         avatarFile: (BotProfile) -> String?,
         now: Date = Date()
     ) -> ShareContext {
-        let visible = bots.filter { $0.meta?.hidden != true }
-        let ordered = visible.sorted { lhs, rhs in
-            if lhs.isDefault != rhs.isDefault { return lhs.isDefault }
-            let (lp, rp) = (lhs.meta?.pinned == true, rhs.meta?.pinned == true)
-            if lp != rp { return lp }
-            let (la, ra) = (lhs.activity ?? .distantPast, rhs.activity ?? .distantPast)
-            if la != ra { return la > ra }
-            return lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
-        }
+        let ordered = NewChatAgentSheet.ordered(bots)
         func agent(_ bot: BotProfile) -> ShareContext.Agent {
             ShareContext.Agent(profile: ProfileScope.normalized(bot.name), title: bot.title, avatarFile: avatarFile(bot))
         }
         let agents = ordered.map(agent)
-        let botChats = visible.sorted { lhs, rhs in
+        let botChats = bots.sorted { lhs, rhs in
+            let (lh, rh) = (lhs.meta?.hidden == true, rhs.meta?.hidden == true)
+            if lh != rh { return rh }
             let (la, ra) = (lhs.activity ?? .distantPast, rhs.activity ?? .distantPast)
             if la != ra { return la > ra }
             return lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
