@@ -12,6 +12,7 @@ extension ChatListView {
                 ForEach(layout.pinned, id: \.key) { session in
                     chatRow(session, placeholder: placeholder, loadsMore: false, forkParentTitle: forkTitles[session.key])
                         .rowDivider(isLast: session.key == layout.pinned.last?.key)
+                        .listRowInsets(.vertical, Theme.Spacing.xs)
                 }
             } header: {
                 Text("Pinned")
@@ -37,7 +38,7 @@ extension ChatListView {
                             .listRowInsets(.vertical, 0)
                     }
                 }
-                if section.rows.isEmpty {
+                if section.rows.isEmpty, section.noun == nil {
                     Text("No chats yet")
                         .font(.subheadline)
                         .foregroundStyle(Theme.ink2)
@@ -50,7 +51,8 @@ extension ChatListView {
                 }
             } header: {
                 ProjectSectionHeader(
-                    header: section.header, total: section.total, isDefault: projects.lists[""]?.activeID == section.id,
+                    header: section.header, total: section.total, noun: section.noun,
+                    isDefault: projects.lists[""]?.activeID == section.id,
                     open: { openNode(for: section.header) },
                     newChat: { startChat(in: section.header) },
                     makeDefault: { Task { await projects.setActive(section.header.isDeclared ? section.id : nil, profile: nil) } }
@@ -117,13 +119,17 @@ extension ChatListView {
 struct ProjectSectionHeader: View {
     let header: ProjectHeader
     let total: Int
+    /// What a status chip keeps ("waiting"): the header counts those rows, not the project's chats.
+    let noun: String?
     let isDefault: Bool
     let open: () -> Void
     let newChat: () -> Void
     let makeDefault: () -> Void
 
-    /// "3 chats · 2 branches": the chats the project has and, for a git project, its branches and worktrees.
+    /// "3 chats · 2 branches": the chats the project has and, for a git project, its branches and worktrees; "2 waiting" while a
+    /// status chip narrows the list (the rows under the header are exactly these).
     private var meta: String {
+        if let noun { return "\(total) \(noun)" }
         var text = total == 1 ? "1 chat" : "\(total) chats"
         if header.branchCount > 0 { text += " · \(header.branchCount) \(header.branchCount == 1 ? "branch" : "branches")" }
         return text
@@ -149,6 +155,8 @@ struct ProjectSectionHeader: View {
                         .foregroundStyle(Theme.ink3)
                         .lineLimit(1)
                         .fadeTruncation()
+                        // Narrowed by a chip, the count is what the header is for: a long name gives way to it.
+                        .layoutPriority(noun == nil ? 0 : 2)
                     Spacer(minLength: 0)
                 }
                 .contentShape(.rect)

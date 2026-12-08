@@ -23,10 +23,10 @@ struct ChatListView: View {
     /// The idle list's (offset, top inset), taken when search opens; put back once the bar's inset is back too.
     @State private var idleScroll: CGPoint?
     @State private var scrollNow = CGPoint.zero
-    /// The chip above the rows.
-    @State private var filter = ChatFilter.all
-    /// A project chip ("infra/") that is on: the tree node whose chats the list keeps. Exclusive with the status chips.
-    @State private var projectFilter: String?
+    /// The status chip above the rows and the project chip ("infra/"): `projects.filter`, kept per server and read in the first
+    /// frame. Exclusive: a chip of one kind switches the other off.
+    var filter: ChatFilter { projects.filter.status }
+    var projectFilter: String? { projects.activeProjectFilter }
     /// 0...1, in steps of 1/20, as the header row's "Chats" scrolls under the bar: the big title fades out while the bar's own
     /// fades in and slides up (`TitleCollapse`), following the finger. Read only by those two small views, not by this body.
     @State private var titleProgress: CGFloat = 0
@@ -36,7 +36,7 @@ struct ChatListView: View {
     @Environment(\.chatPreviews) var previews
     @Environment(\.runningTools) var runningTools
     @Environment(\.openProject) var openProject
-    @Environment(\.connectionStatus) private var connectionStatus
+    @Environment(\.connectionStatus) var connectionStatus
 
     var body: some View {
         content
@@ -46,6 +46,9 @@ struct ChatListView: View {
             .transaction(value: isSearching) { $0.animation = nil }
             .animation(.easeOut(duration: 0.2), value: stateKey)
             .animation(.default, value: projects.grouping)
+            // The other grouping is another list, with no place of the reader's in it: it opens at its top, not wherever the offset
+            // happens to land in it.
+            .onChange(of: projects.grouping) { scroll.scrollTo(edge: .top) }
             // The title stays "Chats" whatever the connection does. It is drawn by `titleHeader`, the first row of the list,
             // because the connection sits on its baseline, on the right, which no system title offers; the bar's inline "Chats"
             // (the principal item) fades in once that row has scrolled under the bar, as the system's does. The navigation
@@ -232,39 +235,12 @@ struct ChatListView: View {
         if case .failed = model.loadState, !model.hasRows { return 1 }
         if model.hasRows, !bots.firstPaintReleased, !bots.avatarsReady(forProfiles: model.sessions.map(\.profile)) { return 0 }
         if model.hasRows, groupsByProject, projects.tree == nil, projects.loadState == .idle || projects.loadState == .loading { return 0 }
-        return model.isEmpty || ((filter != .all || projectFilter != nil) && filteredSessions(model.visibleSessions).isEmpty) ? 2 : 3
-    }
-
-    // MARK: Filter
-
-    private func isWaiting(_ session: SessionSummary) -> Bool { awaitingInput?.isAwaiting(session.id) ?? false }
-
-    private func isRunning(_ session: SessionSummary) -> Bool {
-        awaitingInput?.isWorking(session.id, serverActive: session.isActive) ?? session.isActive
-    }
-
-    private func inProject(_ session: SessionSummary) -> Bool {
-        projectFilter == nil || projects.index?.nodeID(for: session) == projectFilter
-    }
-
-    private func filteredSessions(_ rows: [SessionSummary]) -> [SessionSummary] {
-        let kept = filter.apply(to: rows, waiting: isWaiting, running: isRunning)
-        return projectFilter == nil ? kept : kept.filter(inProject)
-    }
-
-    private func filteredSections(_ sections: [SessionSection]) -> [SessionSection] {
-        let kept = filter.apply(to: sections, waiting: isWaiting, running: isRunning)
-        guard projectFilter != nil else { return kept }
-        return kept.compactMap { section in
-            var section = section
-            section.sessions = section.sessions.filter(inProject)
-            return section.sessions.isEmpty ? nil : section
-        }
-    }
-
-    /// The project chips after the status chips: the projects that have chats, as "infra/" in mono.
-    private var projectChips: [ProjectHeader] {
-        (projects.tree?.projects ?? []).filter { !$0.isNoProject && $0.sessionCount > 0 }.map(ProjectHeader.init)
+        // A persisted Waiting / Running chip needs the live status (the server's flags would show the wrong rows for a
+        // moment): the loading state, the last launch's rows, holds until `session.active_list` has answered.
+        if model.hasRows, filter == .waiting || filter == .running, liveStatusPending { return 0 }
+        // No chat at all, or a search nothing of which survives the chip (the search board has no chips to look at): the
+        // full-screen empty state. A chip that leaves nothing in the plain list is a row of the list itself (`filterEmptyRow`).
+        return model.isEmpty || (model.isSearching && filteredSessions(model.visibleSessions).isEmpty) ? 2 : 3
     }
 
     /// "All, Waiting 2, Running 1, then the projects": a row of chips with the same height from the first frame on; counts change in
@@ -274,62 +250,6 @@ struct ChatListView: View {
             titleHeader.modifier(TitleFade(progress: $titleProgress))
             chipRow
         }
-    }
-
-    /// The status chips; Unread is a filter of the model but not a chip on the board.
-    private static let chips: [ChatFilter] = [.all, .waiting, .running]
-
-    private var chipRow: some View {
-        let rows = model.sessions
-        return ScrollView(.horizontal) {
-            HStack(spacing: Theme.Spacing.s) {
-                ForEach(Self.chips, id: \.self) { chip in
-                    let count = switch chip {
-                    case .waiting: rows.count(where: isWaiting)
-                    case .running: rows.count(where: isRunning)
-                    default: 0
-                    }
-                    let isOn = filter == chip && projectFilter == nil
-                    Button {
-                        filter = chip
-                        projectFilter = nil
-                    } label: {
-                        HStack(spacing: Theme.Spacing.xs + 2) {
-                            if count > 0 { Circle().fill(chip == .waiting ? Theme.needsInput : Theme.working).frame(width: 8, height: 8) }
-                            Text(count > 0 ? "\(chip.title) \(count)" : chip.title)
-                        }
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(isOn ? Color(.systemBackground) : Theme.ink)
-                            .padding(.horizontal, Theme.Spacing.m)
-                            .padding(.vertical, Theme.Spacing.s)
-                            .background(isOn ? Theme.ink : Theme.fill, in: .capsule)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(isOn ? .isSelected : [])
-                    .accessibilityIdentifier("chats.filter.\(chip.rawValue)")
-                }
-                ForEach(projectChips, id: \.id) { project in
-                    let isOn = projectFilter == project.id
-                    Button {
-                        projectFilter = isOn ? nil : project.id
-                        filter = .all
-                    } label: {
-                        Text("\(project.label)/")
-                            .font(Font.meta(.footnote).weight(.medium))
-                            .foregroundStyle(isOn ? Color(.systemBackground) : Theme.ink)
-                            .padding(.horizontal, Theme.Spacing.m)
-                            .padding(.vertical, Theme.Spacing.s)
-                            .background(isOn ? Theme.ink : Theme.fill, in: .capsule)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(isOn ? .isSelected : [])
-                    .accessibilityIdentifier("chats.filter.project.\(project.id)")
-                }
-            }
-            .padding(.horizontal, Theme.Spacing.l)
-        }
-        .scrollIndicators(.hidden)
-        .accessibilityIdentifier("chats.filters")
     }
 
     /// The loading state is the list itself with the last launch's rows (`placeholderRows`), so the list, its scroll view and
@@ -362,6 +282,17 @@ struct ChatListView: View {
         if model.isSearching {
             if model.isSearchingServer {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let title = filterTitle, !model.isEmpty {
+                // Chats match the words, the chip hides them: say so and offer them (the board has no chips to turn off).
+                ContentUnavailableView {
+                    Label("No Results for “\(model.searchText)”", systemImage: "magnifyingglass")
+                } description: {
+                    Text("Only \(title) chats are searched.")
+                } actions: {
+                    Button("Search All Chats") { clearFilter() }
+                        .accessibilityIdentifier("chats.searchClearFilter")
+                }
+                .accessibilityIdentifier("chats.emptySearch")
             } else {
                 ContentUnavailableView.search(text: model.searchText)
                     .accessibilityIdentifier("chats.emptySearch")
@@ -389,10 +320,16 @@ struct ChatListView: View {
         let placeholder = stateKey == 0 ? Placeholder(model.placeholderRows(now: now)) : nil
         let layout = (groupsByProject
             ? placeholder.map({ projects.layout(rows: $0.rows, pinned: $0.rows.filter(\.pinned)) })
-                ?? projects.layout(rows: filteredSessions(model.sessions), pinned: filteredSessions(model.pinnedRows))
+                ?? projects.layout(rows: filteredSessions(model.sessions), pinned: filteredSessions(model.pinnedRows), narrowing: narrowing)
             : nil).map(scoped)
         let sections = layout == nil
             ? placeholder.map { model.placeholderSections($0.rows, now: now) } ?? filteredSections(model.sections(now: now)) : []
+        let nothingShown = placeholder == nil && isFiltering && !model.isSearching
+            && (layout.map { $0.pinned.isEmpty && $0.sections.allSatisfy { $0.rows.isEmpty } } ?? sections.isEmpty)
+        // Switching the grouping or a chip gives every row a new identity: the old rows fade out and the new ones fade in, in
+        // place (rows that keep an identity slid across the rows that left, over one another). What changes within one grouping
+        // and chip (a chat archived, a new message, a section opened) keeps its identities and animates as before.
+        let epoch = "\(layout == nil ? "date" : "project")|\(filter.rawValue)|\(projectFilter ?? "")"
         // One list, one scroll view, for both groupings: switching the grouping from the view-options menu changes its rows
         // only, so the navigation bar's title and search field stay where they are (two lists made the bar re-lay out).
         List {
@@ -403,12 +340,17 @@ struct ChatListView: View {
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
             }
-            if model.isSearching, placeholder == nil { searchStatusLine }
-            if let layout {
-                projectRows(layout, placeholder: placeholder)
-            } else {
-                dateRows(sections, placeholder: placeholder)
+            // Typed, or open with a chip on (the board has no chips: the status line says what narrows it, and undoes it).
+            if model.isSearching || (isSearching && isFiltering), placeholder == nil { searchStatusLine }
+            Group {
+                if nothingShown { filterEmptyRow }
+                if let layout {
+                    projectRows(layout, placeholder: placeholder)
+                } else {
+                    dateRows(sections, placeholder: placeholder)
+                }
             }
+            .id(epoch)
         }
         .listStyle(.plain)
         .environment(\.defaultMinListHeaderHeight, 0)
@@ -459,7 +401,18 @@ struct ChatListView: View {
 
     /// "3 chats · 2 agents" above the results of a search; present from the search's first frame, so the rows never move.
     private var searchStatusLine: some View {
-        Text(ChatListViewModel.searchStatus(rows: filteredSessions(model.visibleSessions), searching: model.isSearchingServer))
+        let rows = filteredSessions(model.visibleSessions)
+        return HStack(spacing: Theme.Spacing.s) {
+            Text(ChatListViewModel.searchStatus(rows: rows, searching: model.isSearchingServer, filter: filterTitle))
+                .lineLimit(1)
+            Spacer(minLength: 0)
+            if isFiltering {
+                Button("Show All") { clearFilter() }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.ink)
+                    .accessibilityIdentifier("chats.searchClearFilter")
+            }
+        }
             .font(Font.meta(.caption))
             .foregroundStyle(Theme.ink2)
             .lineLimit(1)

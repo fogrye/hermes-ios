@@ -39,6 +39,20 @@ final class ProjectsModel {
         didSet { if grouping != oldValue { groupingStore.save(grouping) } }
     }
 
+    /// The chip the Chats list is narrowed by (a status, or one project), kept per server like `grouping` and read in the
+    /// first frame, so the list opens as it was left. Whatever grouping is on, it narrows the rows first.
+    var filter: ChatListFilter {
+        didSet { if filter != oldValue { filterStore.save(filter) } }
+    }
+
+    nonisolated static let filterPrefix = "chats.filter."
+
+    /// The project chip that is on: a chip whose project is gone (deleted, archived, another account's) is inert, and so is
+    /// every project chip until the tree is known.
+    var activeProjectFilter: String? {
+        filter.projectID.flatMap { id in node(id: id).map(\.id) }
+    }
+
     nonisolated static let groupingPrefix = "projects.grouping."
     /// Where the choice was kept before it was per server: one value for every account.
     nonisolated static let legacyGroupingKey = "preferences.chatGrouping"
@@ -60,6 +74,7 @@ final class ProjectsModel {
     @ObservationIgnored let serverHost: String?
     @ObservationIgnored private let gateway: any GatewayServicing
     @ObservationIgnored private let groupingStore: PerServerDefaults<ChatGrouping>
+    @ObservationIgnored private let filterStore: PerServerDefaults<ChatListFilter>
     @ObservationIgnored private let persistence: ListSnapshotPersistence<ProjectsSnapshot>?
     @ObservationIgnored private let live: LiveRefresh
     /// Profiles whose list is being fetched, so a burst of callers asks once.
@@ -82,6 +97,9 @@ final class ProjectsModel {
         self.gateway = gateway
         serverHost = URL(string: server)?.host(percentEncoded: false)
         let groupingStore = PerServerDefaults<ChatGrouping>(prefix: Self.groupingPrefix, server: server, defaults: defaults)
+        let filterStore = PerServerDefaults<ChatListFilter>(prefix: Self.filterPrefix, server: server, defaults: defaults)
+        self.filterStore = filterStore
+        filter = filterStore.load() ?? ChatListFilter()
         self.groupingStore = groupingStore
         grouping = Self.storedGrouping(groupingStore, defaults: defaults)
         self.persistence = persistence
@@ -192,10 +210,12 @@ final class ProjectsModel {
     // MARK: The grouped list
 
     /// The grouped layout of the loaded chats; `nil` while there is no tree to group by.
-    func layout(rows: [SessionSummary], pinned: [SessionSummary]) -> ProjectLayout? {
+    func layout(rows: [SessionSummary], pinned: [SessionSummary], narrowing: StatusNarrowing? = nil) -> ProjectLayout? {
         _ = placementRevision
         guard let tree, let index else { return nil }
-        return ProjectGrouping.layout(tree: tree, index: index, rows: rows, pinned: pinned, expanded: expanded)
+        return ProjectGrouping.layout(
+            tree: tree, index: index, rows: rows, pinned: pinned, expanded: expanded, narrowing: narrowing
+        )
     }
 
     func toggleExpanded(_ id: String) {

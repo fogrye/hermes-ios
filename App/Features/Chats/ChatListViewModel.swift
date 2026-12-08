@@ -633,7 +633,7 @@ final class ChatListViewModel {
 
 /// The chips above the Chats list. Waiting and running come from live status the view reads (`AwaitingInput`), so the
 /// filter is a pure function of the rows and two predicates.
-nonisolated enum ChatFilter: String, CaseIterable, Sendable {
+nonisolated enum ChatFilter: String, CaseIterable, Codable, Sendable {
     case all, waiting, running, unread
 
     var title: String {
@@ -642,6 +642,30 @@ nonisolated enum ChatFilter: String, CaseIterable, Sendable {
         case .waiting: "Waiting"
         case .running: "Running"
         case .unread: "Unread"
+        }
+    }
+
+    /// What a project's header counts while the filter is on ("2 waiting"); `nil` for the filter that keeps every chat.
+    var noun: String? {
+        self == .all ? nil : title.lowercased()
+    }
+
+    /// What the list says when nothing passes the filter.
+    var emptyTitle: String {
+        switch self {
+        case .all: "No chats yet"
+        case .waiting: "Nothing waiting"
+        case .running: "Nothing running"
+        case .unread: "Nothing unread"
+        }
+    }
+
+    var emptyMessage: String {
+        switch self {
+        case .all: ""
+        case .waiting: "No chat is waiting for your answer."
+        case .running: "No chat has a reply running."
+        case .unread: "Every chat is read."
         }
     }
 
@@ -674,6 +698,27 @@ nonisolated enum ChatFilter: String, CaseIterable, Sendable {
     }
 }
 
+/// What narrows the Chats list: one status chip, or one project chip (the two are exclusive, the board's chip row). It
+/// applies first, to the pinned rows and every other row alike; grouping, search and the counts all read the result.
+nonisolated struct ChatListFilter: Codable, Equatable, Sendable {
+    var status: ChatFilter = .all
+    /// The tree node whose chats the list keeps.
+    var projectID: String?
+
+    var isOn: Bool { status != .all || projectID != nil }
+
+    /// `rows` that pass `status` and, when `projectID` is set, `inProject`.
+    func apply(
+        to rows: [SessionSummary],
+        waiting: (SessionSummary) -> Bool,
+        running: (SessionSummary) -> Bool,
+        inProject: (SessionSummary) -> Bool
+    ) -> [SessionSummary] {
+        let kept = status.apply(to: rows, waiting: waiting, running: running)
+        return projectID == nil ? kept : kept.filter(inProject)
+    }
+}
+
 extension ChatListViewModel {
     /// Where `query` occurs in `text`, as the search matches it but also ignoring diacritics (the marks drawn in a result).
     nonisolated static func highlightRanges(in text: String, query: String) -> [Range<String.Index>] {
@@ -690,10 +735,12 @@ extension ChatListViewModel {
     }
 
     /// "3 chats · 2 agents" over the rows the search shows, with " · searching…" while the agents' answers are on their way
-    /// (the merged search answers for all agents at once, so which agent is still out is not known).
-    nonisolated static func searchStatus(rows: [SessionSummary], searching: Bool) -> String {
+    /// (the merged search answers for all agents at once, so which agent is still out is not known). `filter` names the chip
+    /// that narrows the results ("· Waiting"), so a search never hides chats silently.
+    nonisolated static func searchStatus(rows: [SessionSummary], searching: Bool, filter: String? = nil) -> String {
         let agents = Set(rows.map { ProfileScope.normalized($0.profile) ?? "" }).count
-        let text = "\(rows.count) \(rows.count == 1 ? "chat" : "chats") · \(agents) \(agents == 1 ? "agent" : "agents")"
+        var text = "\(rows.count) \(rows.count == 1 ? "chat" : "chats") · \(agents) \(agents == 1 ? "agent" : "agents")"
+        if let filter { text += " · \(filter)" }
         return searching ? text + " · searching…" : text
     }
 }

@@ -24,7 +24,8 @@ nonisolated struct ProjectHeader: Hashable, Sendable {
         isNoProject = node.isNoProject
         isGit = node.isGit
         path = node.path
-        branchCount = node.lanes.count { $0.isGit && !$0.isKanban }
+        // Home is not a repository: its lanes are a bookkeeping detail, never "1 branch".
+        branchCount = node.isNoProject ? 0 : node.lanes.count { $0.isGit && !$0.isKanban }
     }
 
     /// A stored project (not an auto-discovered repo, not Home).
@@ -35,14 +36,25 @@ nonisolated struct ProjectHeader: Hashable, Sendable {
 nonisolated struct ProjectSection: Identifiable, Hashable, Sendable {
     var header: ProjectHeader
     var rows: [SessionSummary]
-    /// Every chat of the project that is not pinned (the server's count, or the rows when more are known).
+    /// Every chat of the project that is not pinned (the server's count, or the rows when more are known). Under a status
+    /// filter (`noun` set) it is the number of matching rows, so the header and the rows always agree.
     var total: Int
     var isExpanded: Bool
+    /// What a status filter calls the rows kept ("waiting", "running"); `nil` when the list is not narrowed by status.
+    var noun: String?
 
     var id: String { header.id }
 
     /// Chats the collapsed project does not show ("Show all 9").
     var hiddenCount: Int { max(0, total - rows.count) }
+}
+
+/// A status filter laid over the project layout (Desktop's one predicate for the flat list and the project lanes): only the
+/// loaded rows that pass it are grouped (the tree's own preview rows and chat counts know nothing of the live status), every
+/// match is shown (no "Show all"), and a project left without a match has no section.
+nonisolated struct StatusNarrowing {
+    var noun: String
+    var keep: (SessionSummary) -> Bool
 }
 
 /// The Chats list in project grouping: the pinned rows first (as in date grouping), then one section per project.
@@ -129,14 +141,24 @@ nonisolated enum ProjectGrouping {
     /// The layout of `rows` (the loaded chats, newest first, pins applied) over `tree`. A project's rows are the loaded
     /// chats that belong to it plus the preview rows the tree carries (the newest few, which may be older than anything
     /// loaded); pinned chats stay in the pinned list and out of their project.
+    ///
+    /// With `narrowing` (a status filter) the same predicate first narrows the pinned rows and the loaded rows; the tree's
+    /// previews and counts are left out (they cannot tell a waiting chat from an idle one), every match of a project is
+    /// shown and its count is the number of rows, and projects without a match are dropped, in the tree's order.
     static func layout(
-        tree: ProjectTree, index: ProjectIndex, rows: [SessionSummary], pinned: [SessionSummary], expanded: Set<String>
+        tree: ProjectTree,
+        index: ProjectIndex,
+        rows: [SessionSummary],
+        pinned: [SessionSummary],
+        expanded: Set<String>,
+        narrowing: StatusNarrowing? = nil
     ) -> ProjectLayout {
+        let pinned = narrowing.map { narrowing in pinned.filter(narrowing.keep) } ?? pinned
         let pinnedKeys = Set(pinned.map(\.key))
         var byNode: [String: [SessionSummary]] = [:]
         var seen = Set<SessionKey>()
         for row in rows where !pinnedKeys.contains(row.key) && !row.pinned && !row.hidden && !row.archived {
-            guard seen.insert(row.key).inserted, let node = index.nodeID(for: row) else { continue }
+            guard narrowing?.keep(row) ?? true, seen.insert(row.key).inserted, let node = index.nodeID(for: row) else { continue }
             byNode[node, default: []].append(row)
         }
         var pinnedPerNode: [String: Int] = [:]
@@ -146,6 +168,14 @@ nonisolated enum ProjectGrouping {
         var sections: [ProjectSection] = []
         for node in tree.projects {
             var members = byNode[node.id] ?? []
+            if let narrowing {
+                guard !members.isEmpty else { continue }
+                members = sortedByActivity(members)
+                sections.append(ProjectSection(
+                    header: ProjectHeader(node), rows: members, total: members.count, isExpanded: false, noun: narrowing.noun
+                ))
+                continue
+            }
             for preview in node.previewSessions where !preview.hidden && !preview.archived && !pinnedKeys.contains(preview.key) {
                 if seen.insert(preview.key).inserted { members.append(preview) }
             }
@@ -154,7 +184,7 @@ nonisolated enum ProjectGrouping {
             if total == 0, !node.isDeclared { continue }
             let isExpanded = expanded.contains(node.id)
             let visible = isExpanded ? members : Array(members.prefix(previewLimit))
-            sections.append(ProjectSection(header: ProjectHeader(node), rows: visible, total: total, isExpanded: isExpanded))
+            sections.append(ProjectSection(header: ProjectHeader(node), rows: visible, total: total, isExpanded: isExpanded, noun: nil))
         }
         return ProjectLayout(pinned: pinned, sections: sections)
     }
