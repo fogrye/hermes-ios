@@ -111,7 +111,6 @@ struct MainTabView: View {
             }
             .accessibilityIdentifier("tab.settings")
         }
-        .onChange(of: selection) { _, _ in tabFade.commit() }
         .tabBarMinimizeBehavior(.never)
         // Selected tab item in signal ink; each tab's contents re-tint to ink above.
         .tint(Theme.signalInk)

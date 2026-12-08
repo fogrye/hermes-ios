@@ -4,30 +4,44 @@ import UIKit
 /// Cross-fades the content (navigation bar, toolbar items, title and body) when the selected tab changes.
 ///
 /// `UITabBarController` swaps its child controllers without a transition, so each tab's navigation bar and toolbar
-/// appear instantly. A touch on the tab bar lays a snapshot of the tab being left over the content container (it is
-/// pixel-identical to what it covers); once the selection has changed (`commit()`), the snapshot fades out and the
-/// incoming tab shows through. The tab bar itself is not covered. A touch that does not change the tab removes the
-/// snapshot again.
+/// appear instantly, and it announces the change only after it has happened. A touch on the tab bar therefore takes a
+/// picture of the tab being left and keeps it detached: nothing is covered while the finger is down, so tapping the
+/// selected tab (pop to root, scroll to top) or dragging off the bar changes nothing on screen. When the selection
+/// really changes, the picture is laid over the incoming tab in the same turn, before anything is drawn, and fades
+/// out. It goes below the tab bar's wrapper, which is never covered or faded.
 @MainActor
 final class TabSwitchFade: NSObject, UIGestureRecognizerDelegate {
     fileprivate weak var tabBarController: UITabBarController? {
         didSet {
-            guard let bar = tabBarController?.tabBar, bar !== installedOn else { return }
-            installedOn = bar
+            guard let tabs = tabBarController, tabs !== oldValue else { return }
+            observation = tabs.observe(\.selectedIndex, options: []) { [weak self] tabs, _ in
+                MainActor.assumeIsolated { self?.fade(over: tabs) }
+            }
             let press = UILongPressGestureRecognizer(target: self, action: #selector(touched(_:)))
             press.minimumPressDuration = 0
             press.cancelsTouchesInView = false
             press.delaysTouchesBegan = false
             press.delegate = self
-            bar.addGestureRecognizer(press)
+            tabs.tabBar.addGestureRecognizer(press)
         }
     }
-    private weak var installedOn: UITabBar?
-    private var pending: UIView?
+    private var observation: NSKeyValueObservation?
+    /// The tab being left, as of the last touch on the tab bar.
+    private var captured: UIView?
+    private weak var fading: UIView?
     private static let duration: TimeInterval = 0.28
 
     @objc private func touched(_ press: UILongPressGestureRecognizer) {
-        if press.state == .began { capture() }
+        switch press.state {
+        case .began: capture()
+        case .ended, .cancelled, .failed:
+            // The selection changes as the finger lifts; a touch that changed nothing leaves nothing behind.
+            guard let stale = captured else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+                if self?.captured === stale { self?.captured = nil }
+            }
+        default: break
+        }
     }
 
     nonisolated func gestureRecognizer(
@@ -35,40 +49,38 @@ final class TabSwitchFade: NSObject, UIGestureRecognizerDelegate {
     ) -> Bool { true }
 
     private func capture() {
-        pending?.removeFromSuperview()
-        pending = nil
-        // The controller's view sits in per-tab wrappers that are removed on the switch, so the snapshot goes in
-        // the tab bar controller's own view, under the tab bar.
+        captured = nil
         guard !UIAccessibility.isReduceMotionEnabled, let tabs = tabBarController,
               let leaving = tabs.selectedViewController?.view,
               let snapshot = leaving.snapshotView(afterScreenUpdates: false)
         else { return }
-        let container = tabs.view!
-        snapshot.frame = container.convert(leaving.bounds, from: leaving)
+        snapshot.frame = tabs.view.convert(leaving.bounds, from: leaving)
         snapshot.isUserInteractionEnabled = false
-        if tabs.tabBar.superview === container {
-            container.insertSubview(snapshot, belowSubview: tabs.tabBar)
-        } else {
-            container.addSubview(snapshot)
-        }
-        pending = snapshot
-        // A touch that does not change the tab (the selected tab again, a drag off the bar) leaves nothing behind.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self, weak snapshot] in
-            guard let snapshot, self?.pending === snapshot else { return }
-            snapshot.removeFromSuperview()
-            self?.pending = nil
-        }
+        captured = snapshot
     }
 
-    /// The selection changed: fade the captured tab away over the new one.
-    func commit() {
-        guard let snapshot = pending else { return }
-        pending = nil
-        UIView.animate(
-            withDuration: Self.duration, delay: 0, options: [.curveEaseInOut, .allowUserInteraction],
-            animations: { snapshot.alpha = 0 },
-            completion: { _ in snapshot.removeFromSuperview() }
-        )
+    /// The selection changed: lay the captured tab over the new one, under the tab bar, and fade it away.
+    private func fade(over tabs: UITabBarController) {
+        fading?.removeFromSuperview()
+        guard let snapshot = captured, let container = tabs.view, var bar = tabs.tabBar.superview else { return }
+        captured = nil
+        // The tab bar sits in wrappers of its own inside the container.
+        while let up = bar.superview, up !== container { bar = up }
+        guard bar.superview === container else { return }
+        container.insertSubview(snapshot, belowSubview: bar)
+        fading = snapshot
+        // Core Animation directly: UIKit changes the selection with UIView animations disabled, so `UIView.animate`
+        // started here would finish at once.
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 1
+        fade.toValue = 0
+        fade.duration = Self.duration
+        fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { MainActor.assumeIsolated { snapshot.removeFromSuperview() } }
+        snapshot.layer.opacity = 0
+        snapshot.layer.add(fade, forKey: "fade")
+        CATransaction.commit()
     }
 }
 
