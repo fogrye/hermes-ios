@@ -8,13 +8,22 @@ import UIKit
 @Observable
 final class BotsViewModel {
     private(set) var bots: [BotProfile] = [] {
-        didSet { schedulePersistLooks() }
+        didSet {
+            schedulePersistLooks()
+            if bots != oldValue { onRosterChanged?() }
+        }
     }
     var loadState: LoadState { live.state }
     /// Decoded, downsampled avatar thumbnails by profile name, ready for the rows.
     private(set) var avatarImages: [String: UIImage] = [:] {
-        didSet { schedulePersistLooks() }
+        didSet {
+            schedulePersistLooks()
+            onRosterChanged?()
+        }
     }
+    /// The agents or their pictures changed (the first load, a new, renamed, hidden or re-faced agent): the share sheet's
+    /// snapshot follows, whichever tab is on screen (`ShareContextPublisher`).
+    @ObservationIgnored var onRosterChanged: (() -> Void)?
     /// How each agent looked when the last launch saw it, by name: what rows draw until the list has loaded, so the first
     /// frame already shows the final avatar. Seeded once, synchronously, when the model is created.
     private(set) var cachedLooks: [String: AgentLookSnapshot] = [:]

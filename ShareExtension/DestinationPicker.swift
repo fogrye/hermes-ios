@@ -15,7 +15,7 @@ struct DestinationPicker: View {
     }
 
     private var botChats: [ShareContext.Agent] {
-        needle.isEmpty ? model.context.botChats : model.context.botChats.filter { $0.title.localizedStandardContains(needle) }
+        needle.isEmpty ? model.context.botChatAgents : model.context.botChatAgents.filter { $0.title.localizedStandardContains(needle) }
     }
 
     private var groupChats: [ShareContext.GroupChat] {
@@ -152,17 +152,17 @@ struct AgentAvatar: View {
     }
 }
 
-/// A group chat's picture: the faces of up to three of its bots, overlapping, in the same 34-point square every other
-/// destination has, so the rows keep one column. Which face goes where is fixed by the member count in the snapshot.
+/// A group chat's picture: the faces of up to three of its bots, overlapping, in the same square every other destination
+/// has (34 points in a list row, 44 in the sheet's row of agents), so the rows keep one column. Which face goes where is
+/// fixed by the member count in the snapshot.
 struct GroupAvatar: View {
     let members: [ShareContext.GroupChat.Member]
     let container: ShareContainer?
-
-    private static let side: CGFloat = 34
+    var side: CGFloat = 34
 
     var body: some View {
         let faces = Array(members.prefix(3))
-        let layout = Self.layout(count: faces.count)
+        let layout = Self.layout(count: faces.count, side: side)
         ZStack(alignment: .topLeading) {
             ForEach(Array(faces.enumerated()), id: \.offset) { index, member in
                 AgentAvatar(file: member.avatarFile, name: member.title, container: container, size: layout.size)
@@ -170,19 +170,21 @@ struct GroupAvatar: View {
                     .offset(layout.offsets[index])
             }
         }
-        .frame(width: Self.side, height: Self.side, alignment: .topLeading)
+        .frame(width: side, height: side, alignment: .topLeading)
         .accessibilityHidden(true)
     }
 
-    /// Face size and the top-left corner of each face inside the square.
-    static func layout(count: Int) -> (size: CGFloat, offsets: [CGSize]) {
+    /// Face size and the top-left corner of each face inside the square (laid out for 34 points, scaled to `side`).
+    static func layout(count: Int, side: CGFloat) -> (size: CGFloat, offsets: [CGSize]) {
+        let scale = side / 34
+        func at(_ x: CGFloat, _ y: CGFloat) -> CGSize { CGSize(width: x * scale, height: y * scale) }
         switch count {
         case 0, 1:
             return (side, [.zero])
         case 2:
-            return (22, [.zero, CGSize(width: 12, height: 12)])
+            return (22 * scale, [.zero, at(12, 12)])
         default:
-            return (20, [CGSize(width: 7, height: 0), CGSize(width: 0, height: 14), CGSize(width: 14, height: 14)])
+            return (20 * scale, [at(7, 0), at(0, 14), at(14, 14)])
         }
     }
 }

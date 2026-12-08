@@ -105,8 +105,8 @@ private struct SavedNotice: View {
     }
 }
 
-/// What is shared, the message, and where it goes: the agents for a new chat, the recent chats, and the quiet way to open
-/// the app instead.
+/// What is shared, the message, and where it goes: the agents and group chats (a new chat or the agent's Bot Chat), the
+/// recent chats, and the quiet way to open the app instead.
 private struct ShareForm: View {
     @Bindable var model: ShareModel
     @FocusState private var messageFocused: Bool
@@ -138,7 +138,7 @@ private struct ShareForm: View {
                     .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(SharePalette.hairline, lineWidth: 1) }
                     .accessibilityIdentifier("share.message")
                 if showsChosenDestination { chosen }
-                agents
+                destinations
                 chats
                 Button("Open in Hermes instead") { Task { await model.hand(autoSend: false) } }
                     .font(.system(.subheadline, weight: .medium))
@@ -157,14 +157,11 @@ private struct ShareForm: View {
         .disabled(model.isSending)
     }
 
-    /// A Bot Chat, a group chat or an older chat picked under "More" is not among the agents or the three recents above,
-    /// so the form would show no choice at all: it says where the share goes.
+    /// An older chat picked under "More" is not among the three recents below, so the form would show no choice at all: it
+    /// says where the share goes. Agents, Bot Chats and group chats always show in the row of destinations.
     private var showsChosenDestination: Bool {
-        switch model.destination {
-        case .newChat: false
-        case let .chat(chat): !recents.contains { $0.id == chat.id }
-        case .botChat, .room: true
-        }
+        guard case let .chat(chat) = model.destination else { return false }
+        return !recents.contains { $0.id == chat.id }
     }
 
     private var chosen: some View {
@@ -187,34 +184,70 @@ private struct ShareForm: View {
         }
     }
 
-    private var agents: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionTitle("New chat with").padding(.horizontal, 4)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    ForEach(model.context.agents) { agent in
-                        let choice = DestinationChoice.newChat(agent)
-                        let isOn = model.destination == choice
-                        Button { model.choose(choice) } label: {
-                            VStack(spacing: 6) {
+    /// Where it goes: the agents and the group chats as faces in one row, and under it what kind of chat with the picked
+    /// agent (a new one, or its Bot Chat). The row and the control keep their height whatever is picked.
+    private var destinations: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            SectionTitle("Send to").padding(.horizontal, 4)
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(model.context.agents) { agent in
+                            DestinationTile(title: agent.title, isOn: model.destination.agent?.id == agent.id) {
+                                model.chooseAgent(agent)
+                            } face: {
                                 AgentAvatar(file: agent.avatarFile, name: agent.title, container: model.container, size: 44)
-                                Text(agent.title)
-                                    .font(.system(.caption, weight: .medium))
-                                    .foregroundStyle(SharePalette.ink)
-                                    .lineLimit(1)
                             }
-                            .frame(width: 76)
-                            .padding(.vertical, 8)
-                            .background(isOn ? SharePalette.fill : Color.clear, in: .rect(cornerRadius: 14))
-                            .contentShape(.rect)
+                            .id(Self.tileID(for: .newChat(agent)))
+                            .accessibilityIdentifier("share.agent.\(agent.id)")
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(isOn ? .isSelected : [])
-                        .accessibilityIdentifier(choice.rowIdentifier)
+                        ForEach(model.context.groupChats) { room in
+                            DestinationTile(title: room.name, isOn: model.destination == .room(room)) {
+                                model.choose(.room(room))
+                            } face: {
+                                GroupAvatar(members: room.members, container: model.container, side: 44)
+                            }
+                            .id(Self.tileID(for: .room(room)))
+                            .accessibilityIdentifier("share.room.\(room.roomID)")
+                        }
                     }
                 }
+                .onAppear { proxy.scrollTo(Self.tileID(for: model.destination), anchor: .center) }
+            }
+            modeRow
+        }
+    }
+
+    private static func tileID(for choice: DestinationChoice) -> String {
+        switch choice {
+        case let .newChat(agent), let .botChat(agent): "agent.\(agent.id)"
+        case let .room(room): "room.\(room.roomID)"
+        case .chat: "chat"
+        }
+    }
+
+    /// New chat | Bot Chat for the picked agent. Under a group chat it says what the group is instead; under an older chat
+    /// neither segment is selected.
+    private var modeRow: some View {
+        Group {
+            if case let .room(room) = model.destination {
+                Text(room.subtitle)
+                    .font(.system(.subheadline, weight: .medium))
+                    .foregroundStyle(SharePalette.ink2)
+                    .frame(maxWidth: .infinity)
+            } else {
+                Picker("Kind of chat", selection: Binding(
+                    get: { model.destination.agentMode },
+                    set: { if let mode = $0 { model.chooseMode(mode) } }
+                )) {
+                    ForEach(AgentMode.allCases, id: \.self) { Text($0.title).tag(Optional($0)) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .accessibilityIdentifier("share.mode")
             }
         }
+        .frame(height: 36)
     }
 
     private var chats: some View {
@@ -270,5 +303,33 @@ struct SectionTitle: View {
 
     var body: some View {
         Text(text).font(.system(.footnote, weight: .semibold)).foregroundStyle(SharePalette.ink2).textCase(nil)
+    }
+}
+
+/// One face of the row of destinations with its name under it: an agent or a group chat. A fixed width, so the row never
+/// changes size when a tile is picked.
+private struct DestinationTile<Face: View>: View {
+    let title: String
+    let isOn: Bool
+    let action: () -> Void
+    @ViewBuilder let face: Face
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                face
+                Text(title)
+                    .font(.system(.caption, weight: .medium))
+                    .foregroundStyle(SharePalette.ink)
+                    .lineLimit(1)
+            }
+            .frame(width: 76)
+            .padding(.vertical, 8)
+            .background(isOn ? SharePalette.fill : Color.clear, in: .rect(cornerRadius: 14))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }

@@ -2,12 +2,73 @@ import Foundation
 import HermesShare
 import Observation
 
+/// How a share to an agent is delivered: a new chat with it, or its one standing conversation.
+enum AgentMode: Hashable, CaseIterable {
+    case newChat
+    case botChat
+
+    var title: String {
+        switch self {
+        case .newChat: "New chat"
+        case .botChat: "Bot Chat"
+        }
+    }
+}
+
 /// Where the sheet will send the share: a new chat with an agent, an existing chat, an agent's Bot Chat or a group chat.
 enum DestinationChoice: Hashable {
     case newChat(ShareContext.Agent)
     case chat(ShareContext.Chat)
     case botChat(ShareContext.Agent)
     case room(ShareContext.GroupChat)
+
+    /// The agent a new chat or a Bot Chat goes to.
+    var agent: ShareContext.Agent? {
+        switch self {
+        case let .newChat(agent), let .botChat(agent): agent
+        case .chat, .room: nil
+        }
+    }
+
+    /// New chat or Bot Chat; `nil` for an older chat or a group chat.
+    var agentMode: AgentMode? {
+        switch self {
+        case .newChat: .newChat
+        case .botChat: .botChat
+        case .chat, .room: nil
+        }
+    }
+
+    static func choice(_ agent: ShareContext.Agent, _ mode: AgentMode) -> Self {
+        switch mode {
+        case .newChat: .newChat(agent)
+        case .botChat: .botChat(agent)
+        }
+    }
+
+    /// The choice a remembered one stands for in `context` (`ShareLastChoice.initial` has made sure it exists).
+    static func choice(_ last: ShareLastChoice, in context: ShareContext) -> Self {
+        func agent(_ profile: String?) -> ShareContext.Agent {
+            context.agents.first { $0.profile == profile } ?? context.defaultAgent
+        }
+        switch last {
+        case let .newChat(profile): return .newChat(agent(profile))
+        case let .botChat(profile): return .botChat(agent(profile))
+        case let .room(id):
+            guard let room = context.groupChats.first(where: { $0.roomID == id }) else { return .newChat(context.defaultAgent) }
+            return .room(room)
+        }
+    }
+
+    /// What the next share starts from; an older chat is not remembered.
+    var lastChoice: ShareLastChoice? {
+        switch self {
+        case let .newChat(agent): .newChat(profile: agent.profile)
+        case let .botChat(agent): .botChat(profile: agent.profile)
+        case let .room(room): .room(room.roomID)
+        case .chat: nil
+        }
+    }
 
     /// The destination as the app reads it, stamped with the gateway the choice was made from.
     func shareDestination(serverID: String?) -> ShareDestination {
@@ -106,6 +167,10 @@ final class ShareModel {
     /// `nil` until the share is read.
     private(set) var content: ShareContent?
     private(set) var destination: DestinationChoice
+    /// The agent the avatars and the mode control act on: the one of the latest new chat or Bot Chat pick.
+    private(set) var agent: ShareContext.Agent
+    /// The kind of chat an avatar tap goes to when an older chat or a group chat is the destination.
+    @ObservationIgnored private var lastMode: AgentMode
     var message = ""
     private(set) var isSending = false
     /// The share is saved for the app but the app could not be opened from here.
@@ -125,7 +190,11 @@ final class ShareModel {
         case let snapshot? where snapshot.signedIn: .ready
         default: .signedOut
         }
-        destination = .newChat(Self.defaultAgent(in: context, remembered: defaults?.string(forKey: Self.lastAgentKey)))
+        let remembered = defaults?.string(forKey: ShareLastChoice.defaultsKey)
+        let start = DestinationChoice.choice(ShareLastChoice.initial(in: context, remembered: remembered), in: context)
+        destination = start
+        agent = start.agent ?? context.defaultAgent
+        lastMode = start.agentMode ?? (defaults?.bool(forKey: Self.lastModeIsBotChatKey) == true ? .botChat : .newChat)
     }
 
     // MARK: Reading
@@ -186,16 +255,24 @@ final class ShareModel {
 
     // MARK: Choosing
 
+    /// Whether the last new chat or Bot Chat was a Bot Chat: what an avatar tap means after a group chat was the last pick.
+    private static let lastModeIsBotChatKey = "share.lastModeIsBotChat"
+
+    /// Any pick: an agent's new chat or Bot Chat also becomes the agent the mode control switches.
     func choose(_ choice: DestinationChoice) {
         destination = choice
+        if let picked = choice.agent { agent = picked }
+        if let mode = choice.agentMode { lastMode = mode }
     }
 
-    static let lastAgentKey = "share.lastAgent"
+    /// An agent's avatar was tapped: its new chat or its Bot Chat, whichever kind the sheet was on.
+    func chooseAgent(_ picked: ShareContext.Agent) {
+        choose(.choice(picked, destination.agentMode ?? lastMode))
+    }
 
-    /// The agent the last share went to when it is still there, else the default agent.
-    static func defaultAgent(in context: ShareContext, remembered: String?) -> ShareContext.Agent {
-        if let remembered, let agent = context.agents.first(where: { ($0.profile ?? "") == remembered }) { return agent }
-        return context.agents.first { $0.profile == nil } ?? context.agents.first ?? ShareContext.Agent(profile: nil, title: "Hermes")
+    /// The New chat / Bot Chat control: the same agent, the other kind of chat.
+    func chooseMode(_ mode: AgentMode) {
+        choose(.choice(agent, mode))
     }
 
     // MARK: Sending
@@ -216,7 +293,8 @@ final class ShareModel {
             isSending = false
             return
         }
-        if case let .newChat(agent) = destination { defaults?.set(agent.profile ?? "", forKey: Self.lastAgentKey) }
+        if let last = destination.lastChoice { defaults?.set(last.rawValue, forKey: ShareLastChoice.defaultsKey) }
+        if let mode = destination.agentMode { defaults?.set(mode == .botChat, forKey: Self.lastModeIsBotChatKey) }
         if await host.openApp(ShareDeepLink.url(forShare: shareID)) {
             host.complete()
         } else {

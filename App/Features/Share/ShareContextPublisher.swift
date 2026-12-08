@@ -15,8 +15,9 @@ enum ShareContextBuilder {
 
     /// New chats: the default agent first (always, hidden or not, as in the app's New Chat picker), then the other agents
     /// as the Bots tab orders them. Hiding an agent in the Bots tab is a choice about that list only, so hidden agents
-    /// stay in the sheet, in the order `NewChatAgentSheet` gives them. Bot Chats are the agents' own (the most recently
-    /// active first, visible ones before hidden ones). Group chats are the rooms the Bots tab lists, newest activity
+    /// stay in the sheet, in the order `NewChatAgentSheet` gives them. Bot Chats are those same agents' own, whether or not
+    /// the server has created the conversation yet (the first message creates it): the most recently active first, visible
+    /// ones before hidden ones. Group chats are the rooms the Bots tab lists, newest activity
     /// first, each with the faces of its members. Chats are the listed ones (no archived or hidden row, no Bot Chat),
     /// newest first.
     static func build(
@@ -33,7 +34,7 @@ enum ShareContextBuilder {
             ShareContext.Agent(profile: ProfileScope.normalized(bot.name), title: bot.title, avatarFile: avatarFile(bot))
         }
         let agents = ordered.map(agent)
-        let botChats = bots.sorted { lhs, rhs in
+        let botChats = ordered.sorted { lhs, rhs in
             let (lh, rh) = (lhs.meta?.hidden == true, rhs.meta?.hidden == true)
             if lh != rh { return rh }
             let (la, ra) = (lhs.activity ?? .distantPast, rhs.activity ?? .distantPast)
@@ -87,6 +88,7 @@ final class ShareContextPublisher {
     private weak var bots: BotsViewModel?
     private weak var rooms: RoomsViewModel?
     private var avatarFiles: [String: String] = [:]
+    private let sleep: Sleep
     /// Avatars rendered for the snapshot being built, not written yet.
     private var newAvatars: [String: Data] = [:]
     /// Snapshot writes run one after the other, off the main actor.
@@ -100,7 +102,8 @@ final class ShareContextPublisher {
         serverID: String?,
         chatList: ChatListViewModel,
         bots: BotsViewModel,
-        rooms: RoomsViewModel?
+        rooms: RoomsViewModel?,
+        sleep: @escaping Sleep = Sleeper.real
     ) {
         store = ShareContextStore(container: container)
         self.serverName = serverName
@@ -108,15 +111,18 @@ final class ShareContextPublisher {
         self.chatList = chatList
         self.bots = bots
         self.rooms = rooms
-        // The group chats the sheet offers follow the Bots tab's list.
+        self.sleep = sleep
+        // Agents (and with them every Bot Chat) follow the roster, whichever tab is on screen: the first load, a new,
+        // renamed, hidden or re-faced agent. The group chats the sheet offers follow the Bots tab's list.
+        bots.onRosterChanged = { [weak self] in self?.schedule() }
         rooms?.onListChanged = { [weak self] in self?.schedule() }
     }
 
     /// Writes soon, once for any number of calls in the next two seconds.
     func schedule() {
         guard !isStopped, scheduled == nil else { return }
-        scheduled = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(2))
+        scheduled = Task { [weak self, sleep] in
+            try? await sleep(.seconds(2))
             guard !Task.isCancelled else { return }
             self?.publishNow()
         }

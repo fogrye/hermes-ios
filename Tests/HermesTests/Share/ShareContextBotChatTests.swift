@@ -158,14 +158,74 @@ struct ShareContextBotChatTests {
         #expect(context.avatarFiles == ["default.png", "ops.png", "scout.png"])
     }
 
-    @Test func aPickInTheSheetBecomesADestinationStampedWithTheServer() {
+    @Test func aPickInTheSheetBecomesADestinationStampedWithTheServer() throws {
         let context = context(bots: [bot("ops")], rooms: [row("r1")])
-        let agent = context.botChats[0]
+        let agent = try #require(context.botChats.first { $0.profile == "ops" })
         let botDestination = agent.botChatDestination(serverID: context.serverID)
         #expect(botDestination == ShareDestination(profile: "ops", botChat: true, serverID: "gw-digest"))
         let room = context.groupChats[0]
         #expect(room.destination(serverID: context.serverID) == ShareDestination(roomID: "r1", serverID: "gw-digest"))
         #expect(agent.newChatDestination(serverID: nil) == ShareDestination(profile: "ops"))
+    }
+
+    // MARK: The real server's roster
+
+    /// `profiles.list` as the real server sends it (shape only): the default profile with its Bot Chat (a session titled
+    /// "Bot Chat", hidden from the chat list, resolved to its lineage tip), an agent whose Bot Chat was never created
+    /// (`canonical_session: null`, `last_session: null`) and a hidden agent with metadata.
+    private static let realRoster = """
+    {"profiles": [
+      {"name": "default", "path": "/h", "is_default": true, "model": "m", "provider": "auto", "description": "",
+       "display_name": "", "skill_count": 3, "previous_names": [],
+       "last_session": {"id": "s1", "title": "A chat", "preview": "hi", "started_at": 100.5, "last_active": 200.5,
+                        "message_count": 2, "live_message_count": 2},
+       "worker_session": null,
+       "canonical_session": {"id": "local-aa", "resolved_id": "local-bb", "root_title": "Bot Chat", "title": "Bot Chat",
+                             "preview": "", "started_at": 50.0, "last_active": 150.0, "message_count": 0,
+                             "live_message_count": 0},
+       "ui_meta_revisions": {}, "has_avatar": false},
+      {"name": "fresh", "path": "/h/profiles/fresh", "is_default": false, "model": "m", "provider": "auto",
+       "description": "never opened", "display_name": "", "skill_count": 0, "previous_names": [],
+       "last_session": null, "worker_session": null, "canonical_session": null,
+       "ui_meta_revisions": {}, "has_avatar": false},
+      {"name": "quiet", "path": "/h/profiles/quiet", "is_default": false, "model": "m", "provider": "auto",
+       "description": "", "display_name": "Quiet", "skill_count": 0, "previous_names": [],
+       "last_session": null, "worker_session": null,
+       "canonical_session": {"id": "local-cc", "resolved_id": "local-cc", "title": "Bot Chat", "preview": "",
+                             "started_at": 60.0, "last_active": 90.0, "message_count": 4},
+       "ui_meta_revisions": {"hermes-bots": 2},
+       "ui_meta": {"hermes-bots": {"hidden": true, "pinned": false, "title": "Quiet one"}}, "has_avatar": true}
+    ], "bot_mode_protocol": true, "install_id": "x"}
+    """
+
+    private func realBots() throws -> [BotProfile] {
+        struct Envelope: Decodable { var profiles: [BotProfile] }
+        return try JSONDecoder().decode(Envelope.self, from: Data(Self.realRoster.utf8)).profiles
+    }
+
+    @Test func theRealRosterOffersEveryAgentsBotChatWhetherOrNotTheServerHasCreatedIt() throws {
+        let bots = try realBots()
+        #expect(bots.map { $0.canonicalSession != nil } == [true, false, true], "the shape under test")
+        let context = context(bots: bots)
+        #expect(context.agents.first?.profile == nil, "the default agent first")
+        #expect(Set(context.agents.map(\.profile)) == [nil, "fresh", "quiet"])
+        #expect(Set(context.botChats.map(\.profile)) == [nil, "fresh", "quiet"])
+        #expect(context.botChatAgents.count == 3)
+        #expect(context.botChats.last?.profile == "quiet", "the hidden agent's Bot Chat comes last")
+        #expect(context.botChats.first { $0.profile == "quiet" }?.title == "Quiet one")
+    }
+
+    @Test func aRosterWithoutTheDefaultRowStillOffersTheDefaultAgentsBotChat() throws {
+        let bots = try realBots().filter { !$0.isDefault }
+        let context = context(bots: bots)
+        #expect(context.agents.first?.profile == nil)
+        #expect(context.botChats.contains { $0.profile == nil && $0.title == "Hermes" })
+    }
+
+    @Test func anEmptyRosterStillOffersTheDefaultAgentsBotChat() {
+        let context = context(bots: [])
+        #expect(context.agents.map(\.profile) == [nil])
+        #expect(context.botChats.map(\.profile) == [nil])
     }
 
     // MARK: The publisher
@@ -186,9 +246,10 @@ struct ShareContextBotChatTests {
             service.seed(RoomEventFixture.room("r1", name: "Launch", members: ["ops", "scout"]))
         }
 
-        func makePublisher(rooms: RoomsViewModel) -> ShareContextPublisher {
+        func makePublisher(rooms: RoomsViewModel, sleep: @escaping Sleep = Sleeper.real) -> ShareContextPublisher {
             ShareContextPublisher(
-                container: ShareContainer(root: root), serverName: "gw", serverID: "digest", chatList: chatList, bots: bots, rooms: rooms
+                container: ShareContainer(root: root), serverName: "gw", serverID: "digest", chatList: chatList, bots: bots, rooms: rooms,
+                sleep: sleep
             )
         }
 
@@ -281,5 +342,31 @@ struct ShareContextBotChatTests {
         #expect(changes == before + 1)
         rooms.remove(roomID: "r1")
         #expect(changes == before + 2)
+    }
+
+    @Test func theSnapshotFollowsTheRosterWithoutAnyoneOpeningTheBotsTab() async {
+        let rig = PublisherRig()
+        defer { rig.remove() }
+        let publisher = rig.makePublisher(rooms: rig.makeRooms(), sleep: noSleep)
+
+        // Nothing publishes by hand: the agents arrive, as they do in the warm-up of a cold launch.
+        await rig.bots.loadIfNeeded()
+        #expect(await eventually { rig.store.read()?.botChats.map(\.profile) == [nil, "ops", "scout"] })
+        #expect(rig.store.read()?.agents.map(\.profile) == [nil, "ops", "scout"])
+        await publisher.stop()
+    }
+
+    @Test func aRosterChangeTellsThePublisherButTheSameRosterDoesNot() async {
+        let rig = PublisherRig()
+        defer { rig.remove() }
+        var changes = 0
+        rig.bots.onRosterChanged = { changes += 1 }
+        await rig.bots.loadIfNeeded()
+        #expect(changes >= 1, "the first roster is news")
+        let before = changes
+        await rig.bots.refresh()
+        #expect(changes == before, "the same roster is not")
+        rig.bots.applyLocally("ops") { $0.meta = BotMeta(hidden: true) }
+        #expect(changes == before + 1)
     }
 }
