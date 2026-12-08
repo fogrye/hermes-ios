@@ -17,12 +17,29 @@ struct ArtifactPictureView: View {
 
     /// When the host last changed the file; a later change than the one the picture was loaded for loads it again.
     let modified: Date?
+    /// The file as the loading state names it.
+    private let entry: FileEntry
+    private let store: FilesStore?
     @State private var load: PictureLoad
     @State private var attempt = 0
 
     init(source: Source, modified: Date? = nil) {
         self.modified = modified
-        _load = State(initialValue: PictureLoad { try await Self.fetch(source) })
+        switch source {
+        case let .host(entry, store):
+            self.entry = entry
+            self.store = store
+            // A picture shown before and unchanged on the host is on the page in the first frame.
+            _load = State(initialValue: PictureLoad(cached: store.cachedPicture(for: entry)) {
+                let picture = try await Self.fetch(source)
+                store.cache(picture, for: entry)
+                return picture
+            })
+        case let .file(url):
+            entry = FileEntry(name: url.lastPathComponent, path: url.path, isDirectory: false)
+            store = nil
+            _load = State(initialValue: PictureLoad { try await Self.fetch(source) })
+        }
     }
 
     var body: some View {
@@ -30,14 +47,8 @@ struct ArtifactPictureView: View {
             Theme.surface
             switch load.phase {
             case .loading:
-                VStack(spacing: Theme.Spacing.m) {
-                    ProgressView()
-                    Text("Loading picture…")
-                        .font(.footnote)
-                        .foregroundStyle(Theme.ink3)
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("artifacts.detail.picture.loading")
+                FileLoadingView(entry: entry, progress: store?.downloads[entry.path]?.progress)
+                    .accessibilityIdentifier("artifacts.detail.picture.loading")
             case let .loaded(picture):
                 PictureStage(picture: picture)
                     .id(ObjectIdentifier(picture))
@@ -46,7 +57,7 @@ struct ArtifactPictureView: View {
                 ContentUnavailableView {
                     Label("Can't Load Picture", systemImage: "photo")
                 } description: {
-                    Text(message)
+                    Text("\(entry.name)\n\(message)")
                 } actions: {
                     Button("Try Again") { attempt += 1 }
                         .accessibilityIdentifier("artifacts.detail.picture.retry")

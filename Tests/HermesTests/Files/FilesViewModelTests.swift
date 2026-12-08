@@ -194,6 +194,51 @@ struct FilesStoreTests {
         await #expect(throws: CancellationError.self) { _ = try await task.value }
         #expect(!store.isDownloading(entry.path))
     }
+
+    @Test("a download that was cancelled is not joined: the next ask starts a new one and the row stays until it is done")
+    func cancelledDownloadIsNotJoined() async throws {
+        let (store, fake) = makeStore()
+        let gate = AsyncGate()
+        fake.update { $0.downloadGate = gate }
+        let entry = FileEntry(name: "a.pdf", path: "/x/a.pdf", isDirectory: false, size: 10)
+        let first = Task { try await store.download(entry) }
+        while gate.waiterCount < 1 { await Task.yield() }
+        store.cancelDownload(entry.path)
+        let second = Task { try await store.download(entry) }
+        while fake.calls(prefix: "download").count < 2 { await Task.yield() }
+        gate.open()
+        await #expect(throws: CancellationError.self) { _ = try await first.value }
+        let url = try await second.value
+        #expect(fake.calls(prefix: "download").count == 2)
+        #expect(try Data(contentsOf: url) == Data("downloaded".utf8))
+        try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+    }
+
+    @Test("a kept file reopens only while the host's file is unchanged, and never without a modification time")
+    func keptFiles() throws {
+        let (store, _) = makeStore()
+        let modified = Date(timeIntervalSince1970: 1_000)
+        let entry = FileEntry(name: "a.pdf", path: "/x/a.pdf", isDirectory: false, size: 10, modified: modified)
+        func staged() throws -> URL {
+            let directory = FileStaging.makeDirectory()
+            let url = directory.appendingPathComponent("a.pdf")
+            try Data("pdf".utf8).write(to: url)
+            return url
+        }
+        let kept = store.keep(try staged(), for: entry)
+        #expect(store.keptFile(for: entry) == kept)
+        var changed = entry
+        changed.modified = Date(timeIntervalSince1970: 2_000)
+        #expect(store.keptFile(for: changed) == nil)
+        var undated = entry
+        undated.modified = nil
+        let loose = try staged()
+        #expect(store.keep(loose, for: undated) == loose)
+        #expect(store.keptFile(for: undated) == nil)
+        store.stop()
+        #expect(!FileManager.default.fileExists(atPath: kept.path))
+        try? FileManager.default.removeItem(at: loose.deletingLastPathComponent())
+    }
 }
 
 @MainActor

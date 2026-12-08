@@ -2,6 +2,7 @@ import HermesChat
 import HermesCore
 import HermesMarkdown
 import HermesMarkdownUI
+import PDFKit
 import QuickLook
 import SwiftUI
 import UIKit
@@ -167,7 +168,10 @@ struct ArtifactDetailView: View {
                 }
                 .accessibilityIdentifier("artifacts.detail.text")
             } else if let pageKind, HTMLSandbox.isPreviewable(language: artifact.textLanguage, source: source) {
-                CanvasPageFill(source: source, kind: pageKind)
+                CanvasPageFill(
+                    source: source, kind: pageKind,
+                    cover: PageCover(entry: FileEntry(name: artifact.title, path: artifact.title, isDirectory: false))
+                )
                     .id(version?.id)
                     .accessibilityIdentifier("artifacts.detail.text")
             } else {
@@ -383,19 +387,13 @@ private struct ArtifactTextFile: View {
         Group {
             switch model.content {
             case .loading:
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                FileLoadingView(entry: model.entry)
             case let .document(document):
                 FileDocumentView(document: document)
             case .binary:
                 ArtifactFileCard(artifact: artifact, entry: model.entry, operations: operations, state: state)
             case let .failed(message):
-                ContentUnavailableView {
-                    Label("Can't Open File", systemImage: "exclamationmark.triangle")
-                } description: {
-                    Text(message)
-                } actions: {
-                    Button("Try Again") { Task { await model.load() } }
-                }
+                FileFailureView(entry: model.entry, message: message) { Task { await model.load() } }
             }
         }
         .task { await model.load() }
@@ -430,18 +428,22 @@ private struct ArtifactMarkupFile: View {
 
     @State private var text: String?
     @State private var failure: String?
+    @State private var attempt = 0
 
     var body: some View {
         Group {
             if let text {
-                CanvasPageFill(source: text, kind: HTMLSandbox.kind(forLanguage: kind) ?? .html)
+                CanvasPageFill(source: text, kind: HTMLSandbox.kind(forLanguage: kind) ?? .html, cover: PageCover(entry: entry))
             } else if let failure {
-                ContentUnavailableView("Can't Open File", systemImage: "exclamationmark.triangle", description: Text(failure))
+                FileFailureView(entry: entry, message: failure) {
+                    self.failure = nil
+                    attempt += 1
+                }
             } else {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                FileLoadingView(entry: entry)
             }
         }
-        .task {
+        .task(id: attempt) {
             guard text == nil else { return }
             do {
                 text = try await store.service.readText(path: entry.path, profile: profile).text
@@ -527,47 +529,45 @@ private struct ArtifactDownloadedQuickLook: View {
     @State private var failure: String?
     @State private var attempt = 0
 
+    /// A file the store still holds from an earlier opening is on the page in the first frame, with no loader.
+    init(entry: FileEntry, store: FilesStore) {
+        self.entry = entry
+        self.store = store
+        _file = State(initialValue: store.keptFile(for: entry))
+    }
+
     var body: some View {
         Group {
             if let url = file {
-                InlineQuickLook(url: url)
-                    .ignoresSafeArea(edges: .bottom)
+                InlineDocument(url: url, entry: entry)
             } else if let failure {
-                ContentUnavailableView {
-                    Label("Can't Open File", systemImage: "exclamationmark.triangle")
-                } description: {
-                    Text(failure)
-                } actions: {
-                    Button("Try Again") {
-                        self.failure = nil
-                        attempt += 1
-                    }
+                FileFailureView(entry: entry, message: failure) {
+                    self.failure = nil
+                    attempt += 1
                 }
             } else {
-                VStack(spacing: Theme.Spacing.m) {
-                    if let fraction = store.downloads[entry.path]?.progress?.fraction {
-                        ProgressView(value: fraction).frame(maxWidth: 220)
-                    } else {
-                        ProgressView()
-                    }
-                    Button("Cancel", role: .cancel) { store.cancelDownload(entry.path) }
-                        .font(.footnote)
+                FileLoadingView(entry: entry, progress: store.downloads[entry.path]?.progress) {
+                    store.cancelDownload(entry.path)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .task(id: attempt) {
             guard file == nil, failure == nil else { return }
             do {
                 let url = try await store.download(entry)
-                folder = TempFolder(url.deletingLastPathComponent())
-                file = url
+                guard !Task.isCancelled else { return }
+                let kept = store.keep(url, for: entry)
+                if kept == url { folder = TempFolder(url.deletingLastPathComponent()) }
+                file = kept
             } catch is CancellationError {
+                guard !Task.isCancelled else { return }
                 failure = "The download was cancelled."
             } catch {
                 failure = FilesErrorText.describe(error)
             }
         }
+        // Closing the page stops the download it was waiting for.
+        .onDisappear { if file == nil { store.cancelDownload(entry.path) } }
         .accessibilityIdentifier("artifacts.detail.quicklook")
     }
 }
@@ -607,6 +607,66 @@ private struct InlineQuickLook: UIViewControllerRepresentable {
     }
 }
 
+/// A downloaded document on the page. A PDF is drawn by PDFKit: it is there in the frame the file is (Quick Look shows a blank
+/// page for as long as it takes to start). Any other document goes to Quick Look, whose first moments are covered by the
+/// loading page, so the page is never blank.
+private struct InlineDocument: View {
+    let url: URL
+    let entry: FileEntry
+
+    @State private var pdf: PDFDocument?
+    @State private var covered = true
+
+    @MainActor private static var hasOpened = false
+
+    init(url: URL, entry: FileEntry) {
+        self.url = url
+        self.entry = entry
+        if FilePaths.extension(of: entry.name) == "pdf", let document = PDFDocument(url: url), !document.isLocked {
+            _pdf = State(initialValue: document)
+        }
+    }
+
+    var body: some View {
+        if let pdf {
+            InlinePDF(document: pdf)
+                .ignoresSafeArea(edges: .bottom)
+        } else {
+            InlineQuickLook(url: url)
+                .ignoresSafeArea(edges: .bottom)
+                .overlay {
+                    if covered {
+                        FileLoadingView(entry: entry, caption: "Opening…")
+                            .background(Theme.ground)
+                            .transition(.opacity)
+                    }
+                }
+                .task {
+                    // Quick Look gives no signal when it has drawn: its first start in a run takes longest.
+                    try? await Task.sleep(for: .seconds(Self.hasOpened ? 0.8 : 1.8))
+                    Self.hasOpened = true
+                    withAnimation(.smooth(duration: 0.25)) { covered = false }
+                }
+        }
+    }
+}
+
+private struct InlinePDF: UIViewRepresentable {
+    let document: PDFDocument
+
+    func makeUIView(context: Context) -> PDFView {
+        let view = PDFView()
+        view.document = document
+        view.autoScales = true
+        view.displayMode = .singlePageContinuous
+        view.displayDirection = .vertical
+        view.backgroundColor = UIColor(Theme.surface)
+        return view
+    }
+
+    func updateUIView(_ view: PDFView, context: Context) {}
+}
+
 // MARK: - A file on this device
 
 /// A file that has no host path yet (an attachment just sent): the same page, from the copy kept on this device.
@@ -641,8 +701,7 @@ private struct ArtifactLocalFile: View {
             if ArtifactPictureView.isPicture(entry) {
                 ArtifactPictureView(source: .file(url))
             } else {
-                InlineQuickLook(url: url)
-                    .ignoresSafeArea(edges: .bottom)
+                InlineDocument(url: url, entry: entry)
                     .accessibilityIdentifier("artifacts.detail.quicklook")
             }
         case .downloadOnly, .none:
@@ -657,13 +716,16 @@ private struct ArtifactLocalFile: View {
             } else if case .failed = text {
                 ArtifactFileCard(artifact: artifact, entry: entry, operations: operations, state: nil)
             } else {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                FileLoadingView(entry: entry)
             }
         } else {
             switch text {
-            case .loading: ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            case .loading: FileLoadingView(entry: entry)
             case let .document(document): FileDocumentView(document: document)
-            case let .page(source): CanvasPageFill(source: source, kind: HTMLSandbox.kind(forLanguage: artifact.textLanguage) ?? .html)
+            case let .page(source):
+                CanvasPageFill(
+                    source: source, kind: HTMLSandbox.kind(forLanguage: artifact.textLanguage) ?? .html, cover: PageCover(entry: entry)
+                )
             case .failed:
                 ArtifactFileCard(artifact: artifact, entry: entry, operations: operations, state: nil)
             }
@@ -691,5 +753,15 @@ private struct ArtifactLocalFile: View {
                 name: entry.name, kind: entry.kind, text: string, isTruncated: false, byteSize: Int64(data.count)
             ))
         }.value
+    }
+}
+
+/// What covers a page while its web view starts: the file's tile and name, as the loader shows them.
+private struct PageCover: View {
+    let entry: FileEntry
+
+    var body: some View {
+        FileLoadingView(entry: entry, caption: "Opening page…")
+            .background(Theme.ground)
     }
 }

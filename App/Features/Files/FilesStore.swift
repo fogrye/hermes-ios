@@ -35,7 +35,11 @@ final class FilesStore {
     /// Requested path → canonical path, for folders the server resolved to another name (`/tmp` → `/private/tmp`).
     @ObservationIgnored private var aliases: [String: String] = [:]
     @ObservationIgnored private var order: [String] = []
-    @ObservationIgnored private var downloadTasks: [String: Task<URL, any Error>] = [:]
+    @ObservationIgnored private var downloadTasks: [String: (id: UUID, task: Task<URL, any Error>)] = [:]
+    /// Files the viewer downloaded and still holds, newest last (by path); a file reopens from here without a download.
+    @ObservationIgnored private var keptFiles: [String: KeptFile] = [:]
+    @ObservationIgnored private var keptOrder: [String] = []
+    @ObservationIgnored private let pictureCache = NSCache<NSString, Picture>()
     @ObservationIgnored private let cacheLimit: Int
     @ObservationIgnored private let pictures: (@Sendable (String) async throws -> Data)?
 
@@ -180,39 +184,107 @@ final class FilesStore {
     // MARK: Downloads
 
     /// Downloads `entry` into its own temporary folder and returns the file. A download already running for the same file is
-    /// joined. Cancelling the caller does not stop it; `cancelDownload` does.
+    /// joined. Cancelling the caller does not stop it; `cancelDownload` does (a download that was cancelled is never joined:
+    /// the next ask starts a new one).
     func download(_ entry: FileEntry) async throws -> URL {
-        if let running = downloadTasks[entry.path] { return try await running.value }
+        if let running = downloadTasks[entry.path], !running.task.isCancelled { return try await running.task.value }
         downloads[entry.path] = FileDownload()
         let service = service
+        let id = UUID()
         let task = Task { [weak self] in
             let directory = FileStaging.makeDirectory()
             do {
                 return try await service.download(entry, into: directory) { progress in
-                    Task { @MainActor in self?.downloadProgressed(entry.path, progress) }
+                    Task { @MainActor in self?.downloadProgressed(entry.path, progress, id: id) }
                 }
             } catch {
                 try? FileManager.default.removeItem(at: directory)
                 throw error
             }
         }
-        downloadTasks[entry.path] = task
+        downloadTasks[entry.path] = (id, task)
         defer {
-            downloadTasks[entry.path] = nil
-            downloads[entry.path] = nil
+            if downloadTasks[entry.path]?.id == id {
+                downloadTasks[entry.path] = nil
+                downloads[entry.path] = nil
+            }
         }
         return try await task.value
     }
 
-    private func downloadProgressed(_ path: String, _ progress: TransferProgress) {
+    private func downloadProgressed(_ path: String, _ progress: TransferProgress, id: UUID) {
         // Progress arrives in bursts; a row only needs to move when the fraction visibly does.
-        guard let current = downloads[path] else { return }
+        guard downloadTasks[path]?.id == id, let current = downloads[path] else { return }
         if let new = progress.fraction, let before = current.progress?.fraction, new - before < 0.01 { return }
         downloads[path] = FileDownload(progress: progress)
     }
 
     func cancelDownload(_ path: String) {
-        downloadTasks[path]?.cancel()
+        downloadTasks[path]?.task.cancel()
+    }
+
+    // MARK: Kept files and pictures
+
+    private struct KeptFile {
+        var url: URL
+        var modified: Date
+        var bytes: Int64
+    }
+
+    private static let keptFileCount = 6
+    private static let keptByteLimit: Int64 = 128 * 1024 * 1024
+
+    /// The copy of `entry` the viewer kept, if the host's file has not changed since (a file without a modification time is
+    /// never trusted).
+    func keptFile(for entry: FileEntry) -> URL? {
+        guard let modified = entry.modified, let kept = keptFiles[entry.path], kept.modified == modified,
+              FileManager.default.fileExists(atPath: kept.url.path) else { return nil }
+        keptOrder.removeAll { $0 == entry.path }
+        keptOrder.append(entry.path)
+        return kept.url
+    }
+
+    /// Keeps a downloaded file for the next opening and returns where it lives now (the file moves into the store's own
+    /// folder; the caller must not delete it). A file that cannot be kept stays where it was, and `nil` modified time keeps nothing.
+    func keep(_ url: URL, for entry: FileEntry) -> URL {
+        guard let modified = entry.modified else { return url }
+        let directory = FileStaging.makeDirectory()
+        let destination = directory.appendingPathComponent(url.lastPathComponent)
+        guard (try? FileManager.default.moveItem(at: url, to: destination)) != nil else {
+            try? FileManager.default.removeItem(at: directory)
+            return url
+        }
+        try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+        forget(entry.path)
+        let bytes = (try? destination.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
+        keptFiles[entry.path] = KeptFile(url: destination, modified: modified, bytes: bytes)
+        keptOrder.append(entry.path)
+        while keptOrder.count > Self.keptFileCount || keptBytes > Self.keptByteLimit, keptOrder.count > 1 {
+            forget(keptOrder[0])
+        }
+        return destination
+    }
+
+    private var keptBytes: Int64 { keptFiles.values.reduce(0) { $0 + $1.bytes } }
+
+    private func forget(_ path: String) {
+        keptOrder.removeAll { $0 == path }
+        if let kept = keptFiles.removeValue(forKey: path) {
+            try? FileManager.default.removeItem(at: kept.url.deletingLastPathComponent())
+        }
+    }
+
+    private func pictureKey(_ entry: FileEntry) -> NSString? {
+        entry.modified.map { "\(entry.path)|\($0.timeIntervalSince1970)|\(entry.size ?? -1)" as NSString }
+    }
+
+    /// The decoded picture of `entry` if the viewer showed it before and the host's file has not changed.
+    func cachedPicture(for entry: FileEntry) -> Picture? {
+        pictureKey(entry).flatMap { pictureCache.object(forKey: $0) }
+    }
+
+    func cache(_ picture: Picture, for entry: FileEntry) {
+        if let key = pictureKey(entry) { pictureCache.setObject(picture, forKey: key) }
     }
 
     /// The bytes of a picture on the host. The routes the chat's thumbnails use come first (the same answer, whoever wrote the
@@ -239,9 +311,11 @@ final class FilesStore {
     /// old server afterwards.
     func stop() {
         uploads.stop()
-        downloadTasks.values.forEach { $0.cancel() }
+        downloadTasks.values.forEach { $0.task.cancel() }
         downloadTasks = [:]
         downloads = [:]
+        Array(keptFiles.keys).forEach(forget)
+        pictureCache.removeAllObjects()
     }
 
     func isDownloading(_ path: String) -> Bool { downloads[path] != nil }

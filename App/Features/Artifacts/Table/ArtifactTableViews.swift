@@ -30,34 +30,21 @@ struct ArtifactHostTable: View {
         Group {
             switch phase {
             case .loading:
-                VStack(spacing: Theme.Spacing.m) {
-                    if let fraction = store.downloads[entry.path]?.progress?.fraction {
-                        ProgressView(value: fraction).frame(maxWidth: 220)
-                    } else {
-                        ProgressView()
-                    }
-                    if store.downloads[entry.path] != nil {
-                        Button("Cancel", role: .cancel) { store.cancelDownload(entry.path) }
-                            .font(.footnote)
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                let download = store.downloads[entry.path]
+                FileLoadingView(entry: entry, progress: download?.progress, onCancel: download == nil ? nil : {
+                    store.cancelDownload(entry.path)
+                })
             case let .table(table, cut):
                 CSVTableView(table: table, cut: cut) { Task { await operations.share(artifact, state: state) } }
             case let .failed(message):
-                ContentUnavailableView {
-                    Label("Can't Open File", systemImage: "exclamationmark.triangle")
-                } description: {
-                    Text(message)
-                } actions: {
-                    Button("Try Again") {
-                        phase = .loading
-                        attempt += 1
-                    }
+                FileFailureView(entry: entry, message: message) {
+                    phase = .loading
+                    attempt += 1
                 }
             }
         }
         .task(id: attempt) { await load() }
+        .onDisappear { store.cancelDownload(entry.path) }
         .accessibilityIdentifier("artifacts.detail.file")
     }
 

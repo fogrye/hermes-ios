@@ -79,20 +79,50 @@ public extension EnvironmentValues {
 
 /// A page that fills the space it is given, for places that show a page without the canvas viewer (an html file of the
 /// chat's folder in the Artifacts list): the same web view, key and notice as everywhere, no box of its own height.
+/// `cover` is drawn over the page from the first frame until the web view has loaded it, so the page is never a blank white
+/// box while WebKit starts; it goes away in place (a fade, no change of layout).
 public struct CanvasPageFill: View {
     private let source: String
     private let kind: HTMLSandbox.Kind
+    private let cover: AnyView?
     @State private var controller = CanvasWebController()
+    @State private var readiness = PageReadiness()
     @Environment(\.themesHTMLPage) private var themed
 
     public init(source: String, kind: HTMLSandbox.Kind) {
         self.source = source
         self.kind = kind
+        cover = nil
+    }
+
+    public init(source: String, kind: HTMLSandbox.Kind, cover: some View) {
+        self.source = source
+        self.kind = kind
+        self.cover = AnyView(cover)
     }
 
     public var body: some View {
         CanvasPageView(source: source, kind: kind, controller: controller, interactive: true, underneath: .bottom, themed: themed)
             .accessibilityLabel(kind == .svg ? "SVG page" : "HTML page")
+            .overlay {
+                if let cover, !readiness.isLoaded {
+                    cover
+                        .transition(.opacity)
+                }
+            }
+            .animation(.smooth(duration: 0.2), value: readiness.isLoaded)
+            .onAppear {
+                guard cover != nil else { return }
+                let readiness = readiness
+                controller.onFinished = { readiness.isLoaded = true }
+            }
     }
+}
+
+/// Whether the web view has finished its first load. Holds nothing of the view or the controller.
+@MainActor
+@Observable
+private final class PageReadiness {
+    var isLoaded = false
 }
 #endif
