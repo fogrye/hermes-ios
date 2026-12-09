@@ -178,6 +178,25 @@ struct ChatListSearchTests {
         #expect(h.model.visibleSessions.map(\.id) == ["d1"])
     }
 
+    @Test func clearingTheQueryListsEveryChatAtOnceAndAnAnswerStillOnItsWayIsDropped() async {
+        let h = await makeHarness(sessions: [
+            makeSession("a", title: "Alpha"), makeSession("b", title: "Beta"), makeSession("c", title: "Gamma"),
+        ])
+        let gate = AsyncGate()
+        h.dashboard.update { $0.searchResult = .success([makeSession("old", title: "Alpine")]); $0.searchGates = ["": gate] }
+        await search("alp", in: h)
+        #expect(await eventually { h.dashboard.calls.contains("search(alp)") })
+        #expect(h.model.visibleSessions.map(\.id) == ["a"])
+
+        h.model.searchText = ""
+        #expect(h.model.visibleSessions.map(\.id) == ["a", "b", "c"], "every chat, at once")
+        #expect(!h.model.isSearching && !h.model.isSearchingServer && !h.model.searchFailed)
+        gate.open()
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(h.model.visibleSessions.map(\.id) == ["a", "b", "c"], "the answer to the old query shows nothing")
+        #expect(!h.model.isSearchingServer)
+    }
+
     @Test func aNewKeystrokeLeavesNoRowOfTheOldQueryBehindAndAFailureIsForgotten() async {
         let h = await makeHarness(sessions: [makeSession("a", title: "Alpha")])
         h.dashboard.update { $0.searchResult = .failure(DashboardError.unreachable("down")) }

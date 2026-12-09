@@ -210,6 +210,8 @@ final class UXSearchTests: UXCase {
     func testClearCloseAndTheKeyboard() throws {
         let t = runTag
         let chat = fixtureChat("harbor", send: "short hello", title: "Harbor\(t) plan")
+        // A fresh stack has no other chats: make sure there are several to come back.
+        let others = [fixtureChat("other1", send: "short hello", title: "Other one \(t)"), fixtureChat("other2", send: "short hello", title: "Other two \(t)")]
         openBoard()
         let found = search("harbor\(t)", until: { $0.has(chat) })
         if !found.has(chat) { finding("search", "'harbor\(t)' does not find the chat") }
@@ -219,7 +221,9 @@ final class UXSearchTests: UXCase {
         if ((field.value as? String) ?? "") != "Search sessions" { finding("clear", "the x left '\((field.value as? String) ?? "")' in the field") }
         if !keyboardUp { finding("clear", "the x took the keyboard away") }
         let all = board()
-        if all.rows.count < 3 { finding("clear", "with the text cleared the board lists \(all.rows.count) chats, not all of them") }
+        if all.rows.count < 3 || !others.allSatisfy({ all.has($0) }) {
+            finding("clear", "with the text cleared the board lists \(all.rows.count) chats, not all of them (\(all.status))")
+        }
         shot("cleared")
         // Return puts the keyboard away and keeps the results.
         _ = search("harbor\(t)", until: { $0.has(chat) })
@@ -273,12 +277,15 @@ final class UXSearchTests: UXCase {
     func testSearchWithAChipAndByProject() throws {
         let t = runTag
         let chat = fixtureChat("harbor", send: "short hello", title: "Harbor\(t) plan")
+        // The Running chip is only there while a chat runs: `hold` is a turn that never ends on its own.
+        let busy = fixtureChat("busy", send: "hold \(t)", wait: false, title: "Busy \(t)")
+        addTeardownBlock { UXHost.client("stop", busy.storedID) }
         start()
         XCTAssertTrue(element("chats.list").waitForExistence(timeout: 30))
         pause(2)
         // A chip that keeps nothing: the search says so and offers every chat.
         let running = app.buttons["chats.filter.running"]
-        XCTAssertTrue(running.waitForExistence(timeout: 10))
+        XCTAssertTrue(running.waitForExistence(timeout: 20), "the Running chip did not appear for a running chat")
         running.tap()
         pause(1)
         app.buttons["chats.search"].tap()
