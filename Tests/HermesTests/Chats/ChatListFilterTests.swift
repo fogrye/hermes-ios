@@ -208,6 +208,16 @@ struct ChatListFilterTests {
         mine.filter = ChatListFilter(projectID: "p_docs")
         #expect(mine.activeProjectFilter == "p_docs")
     }
+
+    @Test func statusChipsShowOnlyWithEligibleChatsOrWhenSelected() {
+        #expect(ChatFilter.chipIsVisible(.all, count: 0, selected: false))
+        #expect(!ChatFilter.chipIsVisible(.waiting, count: 0, selected: false))
+        #expect(!ChatFilter.chipIsVisible(.running, count: 0, selected: false))
+        #expect(ChatFilter.chipIsVisible(.waiting, count: 1, selected: false))
+        #expect(ChatFilter.chipIsVisible(.running, count: 3, selected: false))
+        #expect(ChatFilter.chipIsVisible(.waiting, count: 0, selected: true))
+        #expect(ChatFilter.chipIsVisible(.running, count: 0, selected: true))
+    }
 }
 
 private enum ModelIDs {

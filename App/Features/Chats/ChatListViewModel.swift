@@ -684,6 +684,12 @@ nonisolated enum ChatFilter: String, CaseIterable, Codable, Sendable {
         }
     }
 
+    /// Whether a chip of the board's row is shown: All always; Waiting and Running only with at least one eligible chat
+    /// (`count` is 0 while the live status is unknown) or while selected, so the control in use never vanishes.
+    static func chipIsVisible(_ chip: Self, count: Int, selected: Bool) -> Bool {
+        chip == .all || selected || count > 0
+    }
+
     /// `rows` the filter keeps, in their order.
     func apply(
         to rows: [SessionSummary], waiting: (SessionSummary) -> Bool, running: (SessionSummary) -> Bool

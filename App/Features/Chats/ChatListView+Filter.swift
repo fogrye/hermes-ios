@@ -71,16 +71,32 @@ extension ChatListView {
     /// The status chips; Unread is a filter of the model but not a chip on the board.
     private static let chips: [ChatFilter] = [.all, .waiting, .running]
 
+    /// The status chips on show: All always, Waiting / Running when something is eligible or the chip is selected.
+    private var visibleChips: [ChatFilter] {
+        let rows = model.sessions
+        return Self.chips.filter { chip in
+            ChatFilter.chipIsVisible(
+                chip,
+                count: chipCount(chip, rows: rows),
+                selected: filter == chip && projectFilter == nil)
+        }
+    }
+
+    private func chipCount(_ chip: ChatFilter, rows: [SessionSummary]) -> Int {
+        switch chip {
+        case .waiting: rows.count(where: isWaiting)
+        case .running: liveStatusPending ? 0 : rows.count(where: isRunning)
+        default: 0
+        }
+    }
+
     var chipRow: some View {
         let rows = model.sessions
+        let chips = visibleChips
         return ScrollView(.horizontal) {
             HStack(spacing: Theme.Spacing.s) {
-                ForEach(Self.chips, id: \.self) { chip in
-                    let count = switch chip {
-                    case .waiting: rows.count(where: isWaiting)
-                    case .running: liveStatusPending ? 0 : rows.count(where: isRunning)
-                    default: 0
-                    }
+                ForEach(chips, id: \.self) { chip in
+                    let count = chipCount(chip, rows: rows)
                     let isOn = filter == chip && projectFilter == nil
                     Button {
                         projects.filter = ChatListFilter(status: chip)
@@ -98,6 +114,7 @@ extension ChatListView {
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(isOn ? .isSelected : [])
                     .accessibilityIdentifier("chats.filter.\(chip.rawValue)")
+                    .transition(.opacity)
                 }
                 ForEach(projectChips, id: \.id) { project in
                     let isOn = projectFilter == project.id
@@ -120,6 +137,7 @@ extension ChatListView {
         }
         .scrollIndicators(.hidden)
         .accessibilityIdentifier("chats.filters")
+        .animation(.easeInOut(duration: 0.2), value: chips)
     }
 
     /// The chip leaves no chat: one row under the chips, the same in both groupings (the list, its chips and its scroll view
