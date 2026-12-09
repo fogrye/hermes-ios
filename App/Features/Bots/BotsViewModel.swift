@@ -146,6 +146,13 @@ final class BotsViewModel {
         return bots.first(where: \.isDefault).map(AgentLookSnapshot.init)
     }
 
+    /// What an agent is called where its chats are named or searched: its title (the default agent's own, "Hermes" until it is
+    /// known), the handle for an agent nobody knows.
+    func agentName(forProfile profile: String?) -> String {
+        let scope = ProfileScope.normalized(profile)
+        return lookSnapshot(forProfile: scope)?.title ?? scope ?? "Hermes"
+    }
+
     /// Whether rows of these agents (`nil`: the default agent) can draw their final avatars now. A cold start with
     /// nothing cached answers no until the list and the pictures it announced have arrived (or `firstPaintReleased`), so
     /// the list shows its skeleton for that moment instead of rows whose avatars then change.

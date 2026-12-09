@@ -5,7 +5,7 @@
 #
 #     --only Suite[/testName][,…]   run only these (suites: UXSendTests, UXNavTests, UXLifecycleTests, UXServerTests,
 #                                   UXSecondClientTests, UXContentTests, UXListTests, UXHeaderTests, UXGroupTests,
-#                                   UXAttachmentTests, UXSubsetTests); default all
+#                                   UXAttachmentTests, UXSearchTests, UXSubsetTests); default all
 #     --subset                      the small-phone subset (UXSubset: portrait and landscape checks of the layout-sensitive scenarios)
 #     --run NAME                    run folder name (default: a timestamp); the same name from several devices fills one report
 #     --keep-stack                  do not reset the isolated stack first (quick re-runs)

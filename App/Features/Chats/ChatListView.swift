@@ -56,6 +56,9 @@ struct ChatListView: View {
             .navigationTitle("Chats")
             .navigationBarTitleDisplayMode(.inline)
             .onChange(of: model.searchRequests) { openSearch() }
+            // Another query is another list of rows: the line counts decided for the last one (an agent's name under a result,
+            // a message's snippet) are decided again, instead of keeping a row on screen as it was before the typing.
+            .onChange(of: model.searchText) { shapes = RowShapes() }
             // Open, search is its own screen (the Search board): no navigation bar, no tab bar, the field row directly under the
             // status bar (custom glass, not `.searchable`, whose minimized field cannot be closed).
             .toolbar(isSearching ? .hidden : .automatic, for: .navigationBar)
@@ -238,9 +241,11 @@ struct ChatListView: View {
         // A persisted Waiting / Running chip needs the live status (the server's flags would show the wrong rows for a
         // moment): the loading state, the last launch's rows, holds until `session.active_list` has answered.
         if model.hasRows, filter == .waiting || filter == .running, liveStatusPending { return 0 }
-        // No chat at all, or a search nothing of which survives the chip (the search board has no chips to look at): the
-        // full-screen empty state. A chip that leaves nothing in the plain list is a row of the list itself (`filterEmptyRow`).
-        return model.isEmpty || (model.isSearching && filteredSessions(model.visibleSessions).isEmpty) ? 2 : 3
+        // No chat at all: the full-screen empty state. A chip that leaves nothing in the plain list is a row of the list itself
+        // (`filterEmptyRow`). The open search board never swaps its list for another screen when the results run out: the
+        // field above it would lose the keyboard with it (reproduced: a query that only older chats answer, typed letter by
+        // letter, dropped the keyboard at the second letter). Its empty states are drawn over the list (`searchEmptyState`).
+        return isSearching ? 3 : (model.isEmpty ? 2 : 3)
     }
 
     /// "All, Waiting 2, Running 1, then the projects": a row of chips with the same height from the first frame on; counts change in
@@ -269,7 +274,7 @@ struct ChatListView: View {
             .transition(.opacity)
         case 2:
             VStack(spacing: 0) {
-                if !isSearching { filterChips.padding(.vertical, Theme.Spacing.s) }
+                filterChips.padding(.vertical, Theme.Spacing.s)
                 emptyState
             }
             .transition(.opacity)
@@ -278,37 +283,57 @@ struct ChatListView: View {
         }
     }
 
+    private var noChats: some View {
+        EmptyStateView(
+            symbol: "bubble.left", title: "No chats yet",
+            message: "Start one with Hermes, or long-press the compose button to pick another agent.",
+            primary: .init(title: "New Chat", identifier: "chats.emptyNew") { open(projects.newChatTarget(profile: nil)) },
+            mark: AnyView(AvatarView(badge: bots.avatarBadge(forProfile: nil), size: 56))
+        )
+    }
+
     @ViewBuilder private var emptyState: some View {
-        if model.isSearching {
-            if model.isSearchingServer {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if let title = filterTitle, !model.isEmpty {
-                // Chats match the words, the chip hides them: say so and offer them (the board has no chips to turn off).
-                ContentUnavailableView {
-                    Label("No Results for “\(model.searchText)”", systemImage: "magnifyingglass")
-                } description: {
-                    Text("Only \(title) chats are searched.")
-                } actions: {
-                    Button("Search All Chats") { clearFilter() }
-                        .accessibilityIdentifier("chats.searchClearFilter")
-                }
-                .accessibilityIdentifier("chats.emptySearch")
-            } else {
-                ContentUnavailableView.search(text: model.searchText)
-                    .accessibilityIdentifier("chats.emptySearch")
-            }
-        } else {
-            // A scroll container is required for pull-to-refresh to work on an empty state.
-            ScrollView {
-                EmptyStateView(
-                    symbol: "bubble.left", title: "No chats yet",
-                    message: "Start one with Hermes, or long-press the compose button to pick another agent.",
-                    primary: .init(title: "New Chat", identifier: "chats.emptyNew") { open(projects.newChatTarget(profile: nil)) },
-                    mark: AnyView(AvatarView(badge: bots.avatarBadge(forProfile: nil), size: 56))
-                )
-                .containerRelativeFrame(.vertical)
-            }
+        // A scroll container is required for pull-to-refresh to work on an empty state.
+        ScrollView { noChats.containerRelativeFrame(.vertical) }
             .refreshable { await model.refresh() }
+    }
+
+    /// What the search board says when it has no row to show, over its (empty) list: the search still on its way, a search the
+    /// server could not do, a chip hiding the matches, nothing found, or (nothing typed yet) no chat at all.
+    @ViewBuilder private var searchEmptyState: some View {
+        if !model.isSearching {
+            noChats
+        } else if model.isSearchingServer {
+            VStack(spacing: Theme.Spacing.m) {
+                ProgressView()
+                Text("Searching…").font(.subheadline).foregroundStyle(Theme.ink2)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("chats.searchProgress")
+        } else if model.searchFailed {
+            ContentUnavailableView {
+                Label("Couldn't Search", systemImage: "wifi.exclamationmark")
+            } description: {
+                Text("No loaded chat matches “\(model.searchText)”, and the server did not answer.")
+            } actions: {
+                Button("Try Again") { model.retrySearch() }
+                    .accessibilityIdentifier("chats.searchRetry")
+            }
+            .accessibilityIdentifier("chats.searchFailed")
+        } else if let title = filterTitle, !model.visibleSessions.isEmpty {
+            // Chats match the words, the chip hides them: say so and offer them (the board has no chips to turn off).
+            ContentUnavailableView {
+                Label("No Results for “\(model.searchText)”", systemImage: "magnifyingglass")
+            } description: {
+                Text("Only \(title) chats are searched.")
+            } actions: {
+                Button("Search All Chats") { clearFilter() }
+                    .accessibilityIdentifier("chats.searchClearFilter")
+            }
+            .accessibilityIdentifier("chats.emptySearch")
+        } else {
+            ContentUnavailableView.search(text: model.searchText)
+                .accessibilityIdentifier("chats.emptySearch")
         }
     }
 
@@ -388,6 +413,12 @@ struct ChatListView: View {
         )
         // Search and the idle list are two lists (a new scroll view starts at the top, not where the results were scrolled to).
         .id(isSearching)
+        .overlay {
+            // Under the status line: a search with no row to show says why, over the list that stays mounted.
+            if isSearching, placeholder == nil, filteredSessions(model.visibleSessions).isEmpty {
+                searchEmptyState.padding(.top, 44).padding(.horizontal, Theme.Spacing.l)
+            }
+        }
         .tracksListWidth()
         .accessibilityIdentifier("chats.list")
     }
@@ -403,9 +434,18 @@ struct ChatListView: View {
     private var searchStatusLine: some View {
         let rows = filteredSessions(model.visibleSessions)
         return HStack(spacing: Theme.Spacing.s) {
-            Text(ChatListViewModel.searchStatus(rows: rows, searching: model.isSearchingServer, filter: filterTitle))
+            Text(ChatListViewModel.searchStatus(
+                rows: rows, searching: model.isSearchingServer, filter: filterTitle, limit: model.configuration.searchLimit,
+                failed: model.searchFailed
+            ))
                 .lineLimit(1)
             Spacer(minLength: 0)
+            if model.searchFailed, !filteredSessions(model.visibleSessions).isEmpty {
+                Button("Retry") { model.retrySearch() }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.ink)
+                    .accessibilityIdentifier("chats.searchRetry")
+            }
             if isFiltering {
                 Button("Show All") { clearFilter() }
                     .font(.caption.weight(.semibold))
@@ -487,8 +527,9 @@ struct ChatListView: View {
         }
     }
 
-    /// Pull to refresh reloads the chats and the project tree together.
+    /// Pull to refresh reloads the chats and the project tree together; on the search board it asks the search again too.
     func refreshAll() async {
+        model.retrySearch()
         async let chats: Void = model.refresh()
         async let tree: Void = projects.refresh()
         _ = await (chats, tree)
@@ -499,19 +540,28 @@ struct ChatListView: View {
     static let groupedIndent: CGFloat = 36
 
     func row(for session: SessionSummary, now: Date, loadsMore: Bool, forkParentTitle: String?, grouped: Bool = false) -> some View {
-        SessionListRow(
+        let words = model.isSearching ? ChatSearch.words(model.searchText) : []
+        return SessionListRow(
             session: session, now: now, agent: bots.avatarBadge(forProfile: session.profile),
             awaitingInput: awaitingInput?.isAwaiting(session.id) ?? false,
             isWorking: awaitingInput?.isWorking(session.id, serverActive: session.isActive) ?? session.isActive,
             forkParentTitle: forkParentTitle,
-            last: previews?.preview(for: session.key),
+            last: ChatSearch.resultPreview(for: session, last: previews?.preview(for: session.key), words: words),
             query: model.isSearching ? model.searchText : nil,
+            agentNote: agentNote(for: session, words: words),
             workspace: groupsByProject ? nil : projects.workspaceInfo(for: session),
             tools: runningTools, shapes: shapes, loadsMore: loadsMore,
             canMove: projects.isSupported, grouped: grouped,
             model: model, renaming: $renaming, moving: $moving
         )
         .equatable()
+    }
+
+    /// The name of the chat's agent while a search matched it, so a result found by "scout" says whose chat it is.
+    private func agentNote(for session: SessionSummary, words: [String]) -> String? {
+        guard !words.isEmpty else { return nil }
+        let name = bots.agentName(forProfile: session.profile)
+        return words.contains(where: { ChatSearch.matches(words: [$0], in: [name]) }) ? name : nil
     }
 
     /// Hermes first, then the other agents as the Bots tab orders them.
@@ -544,6 +594,8 @@ struct SessionListRow: View, Equatable {
     let last: ChatPreview?
     /// The text of an active search, whose matches the row marks.
     var query: String?
+    /// The agent's name, while a search matched it (nothing else on the row says whose chat it is but the avatar).
+    var agentNote: String?
     /// The project and branch the chat runs in (the date-grouped list only), drawn under the preview.
     let workspace: ChatWorkspaceInfo?
     /// What running turns do (the live line): a stable reference, read by the row only while the chat is active.
@@ -568,15 +620,15 @@ struct SessionListRow: View, Equatable {
             && SessionRow.age(of: lhs.session, now: lhs.now) == SessionRow.age(of: rhs.session, now: rhs.now)
             && lhs.awaitingInput == rhs.awaitingInput && lhs.isWorking == rhs.isWorking
             && lhs.forkParentTitle == rhs.forkParentTitle && lhs.last == rhs.last && lhs.workspace == rhs.workspace
-            && lhs.query == rhs.query
+            && lhs.query == rhs.query && lhs.agentNote == rhs.agentNote
     }
 
     var body: some View {
-        NavigationLink(value: ChatTarget.session(session)) {
+        NavigationLink(value: ChatTarget.session(session.withoutSearchMatch)) {
             SessionRow(
                 session: session, now: now, agent: agent, awaitingInput: awaitingInput, isWorking: isWorking,
                 forkParentTitle: forkParentTitle, last: last, workspace: workspace,
-                tools: tools, shapes: shapes, query: query,
+                tools: tools, shapes: shapes, query: query, agentNote: agentNote,
                 avatarBase: grouped ? ChatListView.groupedAvatar : RowAvatar.defaultSize
             )
             .padding(.leading, grouped ? ChatListView.groupedIndent : 0)

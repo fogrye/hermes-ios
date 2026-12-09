@@ -92,6 +92,8 @@ struct SessionRow: View, Equatable {
     var shapes: RowShapes<SessionKey, SessionRowShape>?
     /// The text of an active search: its matches in the title and the preview are marked.
     var query: String?
+    /// The agent's name, shown with the project line while a search matched it (its avatar does not say the name).
+    var agentNote: String?
     /// The avatar's diameter at the default text size: 46 in the lists, 28 under a project header (the board's grouped rows).
     var avatarBase: CGFloat = RowAvatar.defaultSize
     var formatter = RelativeTimeFormatter()
@@ -100,7 +102,7 @@ struct SessionRow: View, Equatable {
     /// changes every tick).
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.session == rhs.session && lhs.agent == rhs.agent && lhs.age == rhs.age && lhs.query == rhs.query
-            && lhs.avatarBase == rhs.avatarBase && lhs.awaitingInput == rhs.awaitingInput
+            && lhs.agentNote == rhs.agentNote && lhs.avatarBase == rhs.avatarBase && lhs.awaitingInput == rhs.awaitingInput
             && lhs.isWorking == rhs.isWorking
             && lhs.forkParentTitle == rhs.forkParentTitle && lhs.last == rhs.last && lhs.workspace == rhs.workspace
     }
@@ -145,7 +147,7 @@ struct SessionRow: View, Equatable {
                     VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                         title.lineLimit(shape.title, reservesSpace: true)
                         if shape.subtitle > 0 { subtitle(preview, live: live, lines: shape.subtitle) }
-                        if shape.meta > 0, let workspace { workspaceLine(workspace) }
+                        if shape.meta > 0 { metaLine }
                     }
                 }
             } else {
@@ -165,7 +167,7 @@ struct SessionRow: View, Equatable {
                             subtitle(preview, live: live, lines: shape.subtitle)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        if shape.meta > 0, let workspace { workspaceLine(workspace) }
+                        if shape.meta > 0 { metaLine }
                     }
                 }
             }
@@ -207,7 +209,7 @@ struct SessionRow: View, Equatable {
             subtitle = RowText.lines(text, font: RowText.subheadline(), width: subtitleWidth, limit: limit)
         }
         if awaitingInput || live != nil { subtitle = max(subtitle, 1) }
-        return SessionRowShape(title: max(title, 1), subtitle: subtitle, meta: workspace == nil ? 0 : 1)
+        return SessionRowShape(title: max(title, 1), subtitle: subtitle, meta: workspace == nil && agentNote == nil ? 0 : 1)
     }
 
     /// The width the preview has: the row beside the avatar (the marks sit on the title's line).
@@ -326,18 +328,37 @@ struct SessionRow: View, Equatable {
         forkParentTitle.map { "Forked from \($0)" } ?? "Forked chat"
     }
 
+    /// The line under the preview that says where the chat lives: the agent (only while a search matched its name), then the
+    /// project and branch. The row reserves it from its first frame (`SessionRowShape.meta`).
+    @ViewBuilder private var metaLine: some View {
+        if workspace != nil || agentNote != nil {
+            HStack(spacing: Theme.Spacing.xs) {
+                if let agentNote {
+                    Image(systemName: "person.crop.circle").foregroundStyle(Theme.ink2)
+                    Text(Self.highlighted(agentNote, query: query))
+                        .foregroundStyle(Theme.ink2)
+                        .fadeTruncation()
+                        .lineLimit(1)
+                        .layoutPriority(1)
+                        .accessibilityIdentifier("chat.row.agent.note")
+                }
+                if let workspace { workspaceLine(workspace) }
+            }
+            .font(.caption)
+        }
+    }
+
     /// "Beacon · feature/retry": the project's glyph in its colour, then its name and the branch, in the smallest text the row
-    /// has. The row reserves the line from its first frame (`SessionRowShape.meta`).
+    /// has.
     private func workspaceLine(_ info: ChatWorkspaceInfo) -> some View {
         HStack(spacing: Theme.Spacing.xs) {
             Image(systemName: ProjectAppearance.symbol(glyph: info.icon, isAuto: info.isAuto, isNoProject: false, isGit: info.isGit))
                 .foregroundStyle(ProjectAppearance.color(info.color))
-            Text(Self.workspaceText(info))
+            Text(Self.highlighted(Self.workspaceText(info), query: query))
                 .foregroundStyle(Theme.ink2)
                 .fadeTruncation()
                 .lineLimit(1)
         }
-        .font(.caption)
         .accessibilityIdentifier("chat.row.workspace")
     }
 

@@ -42,6 +42,8 @@ final class FakeDashboard: DashboardServicing, ProxySessionRenewing {
         var searchResult: Result<[SessionSummary], any Error> = .success([])
         /// Per-profile override of `searchResult` (`""` = the default profile).
         var searchByProfile: [String: Result<[SessionSummary], any Error>] = [:]
+        /// Per-profile gate (`""` = the default profile): that profile's search suspends (after recording the call) until it opens.
+        var searchGates: [String: AsyncGate] = [:]
         /// `profile` of every `listSessions` / `searchSessions` call, in order.
         var listProfiles: [String?] = []
         var searchProfiles: [String?] = []
@@ -181,7 +183,9 @@ final class FakeDashboard: DashboardServicing, ProxySessionRenewing {
 
     func searchSessions(query: String, profile: String?, limit: Int) async throws -> [SessionSummary] {
         state.withLock { $0.searchProfiles.append(profile) }
-        return try record("search(\(query))") { $0.searchByProfile[profile ?? ""] ?? $0.searchResult }
+        let answer = try record("search(\(query))") { $0.searchByProfile[profile ?? ""] ?? $0.searchResult }
+        await state.withLock { $0.searchGates[profile ?? ""] }?.wait()
+        return answer
     }
 
     func messages(sessionID: String, profile: String?) async throws -> [RawMessage] {

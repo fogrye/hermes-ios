@@ -209,7 +209,7 @@ struct ChatListViewModelTests {
 
         #expect(h.searchCalls == ["search(fru)"], "keystrokes inside the window collapse into one request")
         #expect(Set(h.model.visibleSessions.map(\.id)) == ["a", "remote"])
-        #expect(h.sleeper.requestedDurations.last == .milliseconds(300))
+        #expect(h.sleeper.requestedDurations.last == .milliseconds(200))
     }
 
     @Test func theListMergesEveryProfileAndSearchAsksEachAgentSeparately() async {
@@ -268,6 +268,7 @@ struct ChatListViewModelTests {
         #expect(await eventually { h.sleeper.pendingCount == 1 })
         h.sleeper.releaseAll()
         #expect(await eventually { !h.model.isSearchingServer })
+        #expect(h.model.searchFailed, "said, so the board can tell a failed search from an empty one")
         #expect(h.model.visibleSessions.map(\.id) == ["a"])
         #expect(h.model.toast == nil)
     }

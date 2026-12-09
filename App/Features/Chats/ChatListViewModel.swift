@@ -18,8 +18,9 @@ extension SessionSummary {
 final class ChatListViewModel {
     struct Configuration {
         var pageSize = 40
-        var searchLimit = 50
-        var searchDebounce: Duration = .milliseconds(300)
+        /// How many chats one agent's search may answer with (the server's own ceiling is 100).
+        var searchLimit = 100
+        var searchDebounce: Duration = .milliseconds(200)
         var refreshCoalescing: Duration = .milliseconds(400)
         /// Rows from the last N of the displayed (date-grouped) list trigger loading the next page.
         var prefetchDistance = 5
@@ -50,6 +51,9 @@ final class ChatListViewModel {
     private(set) var isLoadingMore = false
     private(set) var canLoadMore = false
     private(set) var isSearchingServer = false
+    /// The server could not answer the search for the text typed (every agent's request failed or ran out of time): what the
+    /// list shows are the loaded chats that match, not every chat. Cleared by the next keystroke and by `retrySearch()`.
+    private(set) var searchFailed = false
     var toast: ToastMessage?
 
     /// Bumped by ⌘K / ⌘F: the list opens its search field.
@@ -61,6 +65,9 @@ final class ChatListViewModel {
 
     /// Server search result for `query`. Rows here may not be in `sessions` (old sessions), and are still actionable.
     @ObservationIgnored private var serverSearch: (query: String, rows: [SessionSummary])?
+    /// What a chat is searched by besides its own title and preview: its agent's name, its project, the last message the
+    /// transcript cache holds. Set by the session (the list model knows none of these).
+    @ObservationIgnored var searchFields: (SessionSummary) -> [String] = { _ in [] }
 
     // MARK: Dependencies
 
@@ -144,20 +151,27 @@ final class ChatListViewModel {
 
     // MARK: Derived
 
-    /// The rows the list shows: all loaded sessions, or the search result while a query is typed.
+    /// The rows the list shows: all loaded sessions, or the search result while a query is typed: the server's matches in its
+    /// order (each with the snippet it found the words in), then the loaded chats that match as well (what the server's
+    /// index does not cover: a project, an agent, the last message).
     var visibleSessions: [SessionSummary] {
         let loaded = sessions
-        let query = trimmedQuery
-        guard !query.isEmpty else { return loaded }
-        let local = loaded.filter { Self.matches($0, query: query) }
-        guard let serverSearch, serverSearch.query == query else { return local }
+        let words = ChatSearch.words(trimmedQuery)
+        guard !words.isEmpty else { return loaded }
+        let local = loaded.filter {
+            ChatSearch.matches(words: words, in: ChatSearch.fields(of: $0, words: words, extra: searchFields($0)))
+        }
+        guard let serverSearch, serverSearch.query == trimmedQuery else { return local }
         let byKey = Dictionary(loaded.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
         var seen = Set<SessionKey>()
         var merged: [SessionSummary] = []
         for row in serverSearch.rows + local {
             let key = row.key
             guard seen.insert(key).inserted else { continue }
-            merged.append(byKey[key] ?? pins.applying(to: row))
+            var shown = byKey[key] ?? pins.applying(to: row)
+            shown.matchSnippet = row.matchSnippet
+            shown.matchRole = row.matchRole
+            merged.append(shown)
         }
         return merged
     }
@@ -207,11 +221,6 @@ final class ChatListViewModel {
     var isEmpty: Bool { visibleSessions.isEmpty }
 
     private var trimmedQuery: String { searchText.trimmingCharacters(in: .whitespacesAndNewlines) }
-
-    nonisolated static func matches(_ session: SessionSummary, query: String) -> Bool {
-        let needle = query.lowercased()
-        return session.displayTitle.lowercased().contains(needle) || (session.preview ?? "").lowercased().contains(needle)
-    }
 
     // MARK: Lifecycle
 
@@ -381,60 +390,57 @@ final class ChatListViewModel {
 
     // MARK: Search
 
-    private func searchTextDidChange() {
+    private func searchTextDidChange() { startSearch(debounced: true) }
+
+    /// Asks every agent again for the text typed, at once: after "Couldn't search", or for a list that was dropped.
+    func retrySearch() { startSearch(debounced: false) }
+
+    private func startSearch(debounced: Bool) {
         searchTask?.cancel()
-        searchTask = nil
+        searchFailed = false
         let query = trimmedQuery
+        isSearchingServer = !query.isEmpty
         guard !query.isEmpty else {
             serverSearch = nil
-            isSearchingServer = false
+            searchTask = nil
             return
         }
-        isSearchingServer = true
         searchTask = Task { [weak self] in
             guard let self else { return }
-            do {
-                try await sleep(configuration.searchDebounce)
-                let rows = try await searchEveryProfile(query)
-                guard !Task.isCancelled, trimmedQuery == query else { return }
-                serverSearch = (query, visibleRows(from: rows))
-            } catch {
-                // Cancelled by a newer keystroke, or the server search failed: the local filter keeps working.
+            if debounced {
+                do { try await sleep(configuration.searchDebounce) } catch { return }
             }
-            if !Task.isCancelled, trimmedQuery == query { isSearchingServer = false }
+            await searchEveryProfile(query)
         }
     }
 
-    /// Searches the default profile and every other agent (the server's search is per profile) and interleaves the
-    /// answers by rank, so each profile's own relevance order survives. A profile that fails to answer is skipped; the
-    /// search fails only when none answers.
-    private func searchEveryProfile(_ query: String) async throws -> [SessionSummary] {
+    /// Searches the default profile and every other agent (the server's search is per profile). The rows follow each agent's
+    /// answer as it comes (a slow agent never holds the others back), interleaved by rank so each profile's own relevance
+    /// order survives. An agent that fails to answer is skipped; the search has failed only when none answers.
+    private func searchEveryProfile(_ query: String) async {
         let scopes: [String?] = [nil] + agentProfiles().compactMap(ProfileScope.normalized).map { Optional($0) }
         let limit = configuration.searchLimit
         let dashboard = dashboard
-        let answers = await withTaskGroup(of: (Int, Result<[SessionSummary], any Error>).self) { group in
+        var answers: [Int: [SessionSummary]] = [:]
+        await withTaskGroup(of: (Int, [SessionSummary]?).self) { group in
             for (index, scope) in scopes.enumerated() {
-                group.addTask {
-                    do {
-                        return (index, .success(try await dashboard.searchSessions(query: query, profile: scope, limit: limit)))
-                    } catch {
-                        return (index, .failure(error))
-                    }
-                }
+                group.addTask { (index, try? await dashboard.searchSessions(query: query, profile: scope, limit: limit)) }
             }
-            var collected: [(Int, Result<[SessionSummary], any Error>)] = []
-            for await answer in group { collected.append(answer) }
-            return collected.sorted { $0.0 < $1.0 }.map(\.1)
+            for await (index, rows) in group {
+                // A newer keystroke (or the end of the search) came: nothing of this query is shown any more.
+                guard !Task.isCancelled, trimmedQuery == query else {
+                    group.cancelAll()
+                    return
+                }
+                guard let rows else { continue }
+                answers[index] = rows
+                let lists = answers.sorted { $0.key < $1.key }.map(\.value)
+                serverSearch = (query, visibleRows(from: ChatSearch.interleaved(lists, limit: limit)))
+            }
         }
-        let lists = answers.compactMap { try? $0.get() }
-        if lists.isEmpty, case let .failure(error)? = answers.first(where: { if case .failure = $0 { true } else { false } }) {
-            throw error
-        }
-        var merged: [SessionSummary] = []
-        for rank in 0..<(lists.map(\.count).max() ?? 0) {
-            for list in lists where rank < list.count { merged.append(list[rank]) }
-        }
-        return Array(merged.prefix(limit))
+        guard !Task.isCancelled, trimmedQuery == query else { return }
+        searchFailed = answers.isEmpty
+        isSearchingServer = false
     }
 
     // MARK: Mutations (optimistic; all but pins roll back with a toast on failure)
@@ -619,7 +625,7 @@ final class ChatListViewModel {
         for overlay in overlays where overlay.key == key && !overlay.removes { overlay.edit(&row) }
         if overlays.contains(where: { $0.key == key && $0.removes }) { return }
         if let loadedIndex, !loadedRows.contains(where: { $0.key == key }) {
-            loadedRows.insert(row, at: min(loadedIndex, loadedRows.count))
+            loadedRows.insert(row.withoutSearchMatch, at: min(loadedIndex, loadedRows.count))
         }
         if let searchIndex, let rows = serverSearch?.rows, !rows.contains(where: { $0.key == key }) {
             serverSearch?.rows.insert(row, at: min(searchIndex, rows.count))
@@ -720,27 +726,23 @@ nonisolated struct ChatListFilter: Codable, Equatable, Sendable {
 }
 
 extension ChatListViewModel {
-    /// Where `query` occurs in `text`, as the search matches it but also ignoring diacritics (the marks drawn in a result).
+    /// Where the words of `query` occur in `text` (case and accents ignored): the marks drawn in a result.
     nonisolated static func highlightRanges(in text: String, query: String) -> [Range<String.Index>] {
-        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !needle.isEmpty else { return [] }
-        var ranges: [Range<String.Index>] = []
-        var from = text.startIndex
-        while from < text.endIndex,
-              let found = text.range(of: needle, options: [.caseInsensitive, .diacriticInsensitive], range: from..<text.endIndex) {
-            ranges.append(found)
-            from = found.upperBound
-        }
-        return ranges
+        ChatSearch.ranges(of: ChatSearch.words(query), in: text)
     }
 
-    /// "3 chats · 2 agents" over the rows the search shows, with " · searching…" while the agents' answers are on their way
-    /// (the merged search answers for all agents at once, so which agent is still out is not known). `filter` names the chip
-    /// that narrows the results ("· Waiting"), so a search never hides chats silently.
-    nonisolated static func searchStatus(rows: [SessionSummary], searching: Bool, filter: String? = nil) -> String {
+    /// "3 chats · 2 agents" over the rows the search shows, with " · searching…" while the agents' answers are on their way.
+    /// `filter` names the chip that narrows the results ("· Waiting"), so a search never hides chats silently; `limit` is the
+    /// most chats one search brings ("100+ chats": more may exist); `failed` says the server could not search every chat, so
+    /// these are the ones already loaded.
+    nonisolated static func searchStatus(
+        rows: [SessionSummary], searching: Bool, filter: String? = nil, limit: Int? = nil, failed: Bool = false
+    ) -> String {
         let agents = Set(rows.map { ProfileScope.normalized($0.profile) ?? "" }).count
-        var text = "\(rows.count) \(rows.count == 1 ? "chat" : "chats") · \(agents) \(agents == 1 ? "agent" : "agents")"
+        let count = limit.map { rows.count >= $0 } == true ? "\(rows.count)+" : "\(rows.count)"
+        var text = "\(count) \(rows.count == 1 ? "chat" : "chats") · \(agents) \(agents == 1 ? "agent" : "agents")"
         if let filter { text += " · \(filter)" }
+        if failed { text += " · loaded chats only" }
         return searching ? text + " · searching…" : text
     }
 }

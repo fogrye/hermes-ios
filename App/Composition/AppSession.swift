@@ -241,6 +241,20 @@ final class AppSession {
         return (inbox, publisher)
     }
 
+    /// What the Chats search reads besides a chat's title and preview: whose chat it is, which project it runs in, and the last
+    /// message of its cached transcript (what its row says under the title).
+    private static func searchFields(
+        bots: BotsViewModel, projects: ProjectsModel, previews: ChatPreviewStore
+    ) -> (SessionSummary) -> [String] {
+        { session in
+            var fields = [bots.agentName(forProfile: session.profile)]
+            if let handle = ProfileScope.normalized(session.profile) { fields.append(handle) }
+            if let workspace = projects.workspaceInfo(for: session) { fields.append(workspace.name) }
+            if let last = previews.preview(for: session.key) { fields.append(last.text) }
+            return fields
+        }
+    }
+
     /// Opens the gateway and starts the long-lived subscriptions, then warms everything the tabs show (chat list,
     /// bots with avatars, settings facts, the newest transcripts) so no tab starts empty. Idempotent.
     func begin() {
@@ -261,6 +275,7 @@ final class AppSession {
             }
         }
         chatList.agentProfiles = { [bots] in bots.bots.filter { !$0.isDefault }.map(\.name) }
+        chatList.searchFields = Self.searchFields(bots: bots, projects: projects, previews: transcripts.previews)
         chatList.onSessionsLoaded = { [weak self] sessions in
             guard let self else { return }
             let changed = transcripts.sessionsListed(sessions)

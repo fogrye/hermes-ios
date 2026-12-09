@@ -81,6 +81,32 @@ struct FixtureDecodingTests {
         #expect(row.messageCount == 0)  // a malformed count does not fail the whole row
     }
 
+    @Test("a search hit carries the matched message's snippet (the server's markers taken out) and who said it; a listed row has none")
+    func searchHitSnippet() throws {
+        // The shape `/api/sessions/search` answers with (0.23.x, captured from an isolated dashboard).
+        let hit = #"""
+        {"snippet":"Please review the  spreadsheet about the >>>zebrafish<<<\ngrant","role":"user","source":"gui","model":"mock-model",
+         "session_id":"20261208_235153_771fe4","lineage_root":"20261208_235153_771fe4","profile":"default","is_default_profile":true,
+         "id":"20261208_235153_771fe4","title":"Quarterly budget review","started_at":1796771064.4,"is_active":false,"message_count":2,
+         "preview":"Please review the spreadsheet about the zebrafish grant","archived":false}
+        """#
+        let row = try JSONDecoder().decode(SessionSummary.self, from: Data(hit.utf8))
+        #expect(row.id == "20261208_235153_771fe4")
+        #expect(row.matchSnippet == "Please review the spreadsheet about the zebrafish grant")
+        #expect(row.matchRole == "user")
+        #expect(row.preview == "Please review the spreadsheet about the zebrafish grant")
+        #expect(row.withoutSearchMatch.matchSnippet == nil && row.withoutSearchMatch.matchRole == nil)
+
+        let listed = try JSONDecoder().decode(SessionSummary.self, from: Data(#"{"id":"a","title":"t"}"#.utf8))
+        #expect(listed.matchSnippet == nil && listed.matchRole == nil)
+        // A title-only hit has no message: the snippet is the preview or empty, never markers.
+        let bare = try JSONDecoder().decode(SessionSummary.self, from: Data(#"{"id":"a","snippet":">>><<<","role":null}"#.utf8))
+        #expect(bare.matchSnippet == nil)
+        // What is stored for the next launch never carries it.
+        let stored = try JSONDecoder().decode(SessionSummary.self, from: JSONEncoder().encode(row))
+        #expect(stored.matchSnippet == nil && stored.matchRole == nil)
+    }
+
     @Test("a branched chat names its parent; a /new reset, a plain parent link and an empty marker do not")
     func sessionRowForkParent() throws {
         func row(_ json: String) throws -> SessionSummary {

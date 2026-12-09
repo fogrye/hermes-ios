@@ -133,6 +133,10 @@ public struct SessionSummary: Hashable, Sendable, Codable, Identifiable {
     public var cwd: String?
     public var gitBranch: String?
     public var gitRepoRoot: String?
+    /// Search only (`/api/sessions/search`): the stretch of the matched message the server found the words in, its highlight
+    /// markers (`>>>`, `<<<`) taken out, and who said it (`user`, `assistant`). Never stored: a listing carries neither.
+    public var matchSnippet: String?
+    public var matchRole: String?
 
     public init(
         id: String,
@@ -153,7 +157,9 @@ public struct SessionSummary: Hashable, Sendable, Codable, Identifiable {
         forkParentID: String? = nil,
         cwd: String? = nil,
         gitBranch: String? = nil,
-        gitRepoRoot: String? = nil
+        gitRepoRoot: String? = nil,
+        matchSnippet: String? = nil,
+        matchRole: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -174,6 +180,8 @@ public struct SessionSummary: Hashable, Sendable, Codable, Identifiable {
         self.cwd = cwd
         self.gitBranch = gitBranch
         self.gitRepoRoot = gitRepoRoot
+        self.matchSnippet = matchSnippet
+        self.matchRole = matchRole
     }
 
     enum CodingKeys: String, CodingKey {
@@ -190,6 +198,7 @@ public struct SessionSummary: Hashable, Sendable, Codable, Identifiable {
         case cwd
         case gitBranch = "git_branch"
         case gitRepoRoot = "git_repo_root"
+        case snippet, role
     }
 
     public init(from decoder: any Decoder) throws {
@@ -220,6 +229,8 @@ public struct SessionSummary: Hashable, Sendable, Codable, Identifiable {
         cwd = (try? c.decodeIfPresent(String.self, forKey: .cwd))?.nonEmptyTrimmed
         gitBranch = (try? c.decodeIfPresent(String.self, forKey: .gitBranch))?.nonEmptyTrimmed
         gitRepoRoot = (try? c.decodeIfPresent(String.self, forKey: .gitRepoRoot))?.nonEmptyTrimmed
+        matchSnippet = (try? c.decodeIfPresent(String.self, forKey: .snippet)).flatMap(Self.cleanSnippet)
+        matchRole = (try? c.decodeIfPresent(String.self, forKey: .role))?.nonEmptyTrimmed
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -243,6 +254,22 @@ public struct SessionSummary: Hashable, Sendable, Codable, Identifiable {
         try c.encodeIfPresent(cwd, forKey: .cwd)
         try c.encodeIfPresent(gitBranch, forKey: .gitBranch)
         try c.encodeIfPresent(gitRepoRoot, forKey: .gitRepoRoot)
+    }
+
+    /// The same chat without what a search said about it (what is opened, pinned, renamed… never carries it).
+    public var withoutSearchMatch: Self {
+        guard matchSnippet != nil || matchRole != nil else { return self }
+        var plain = self
+        plain.matchSnippet = nil
+        plain.matchRole = nil
+        return plain
+    }
+
+    /// The server's snippet as plain text: SQLite's highlight delimiters out (Desktop strips them the same way), white space
+    /// collapsed; `nil` when nothing is left.
+    static func cleanSnippet(_ raw: String) -> String? {
+        let plain = raw.replacingOccurrences(of: ">>>", with: "").replacingOccurrences(of: "<<<", with: "")
+        return plain.split(whereSeparator: \.isWhitespace).joined(separator: " ").nonEmptyTrimmed
     }
 }
 

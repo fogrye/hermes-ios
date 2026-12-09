@@ -34,6 +34,8 @@ public actor DashboardClient: DashboardServicing, CronServicing, MemoryServicing
 
     private static let defaultTimeout: TimeInterval = 30
     private static let transcribeTimeout: TimeInterval = 120
+    /// A search the user is waiting on while they type: a server that does not answer in this time has failed it.
+    private static let searchTimeout: TimeInterval = 12
     private static let messagePageSize = 500
     private static let maxMessagePages = 200
 
@@ -112,12 +114,16 @@ public actor DashboardClient: DashboardServicing, CronServicing, MemoryServicing
 
     public func searchSessions(query: String, profile: String?, limit: Int) async throws -> [SessionSummary] {
         struct Envelope: Decodable { var results: [SessionSummary] }
-        let envelope: Envelope = try await getJSON("/api/sessions/search", query: [
-            URLQueryItem(name: "q", value: query),
-            URLQueryItem(name: "limit", value: String(limit)),
-            Self.excludeCronItem,
-            profileItem(profile),
-        ])
+        let envelope: Envelope = try await decoded(Call(
+            method: .get, path: "/api/sessions/search",
+            query: [
+                URLQueryItem(name: "q", value: query),
+                URLQueryItem(name: "limit", value: String(limit)),
+                Self.excludeCronItem,
+                profileItem(profile),
+            ],
+            timeout: Self.searchTimeout
+        ))
         return envelope.results
     }
 

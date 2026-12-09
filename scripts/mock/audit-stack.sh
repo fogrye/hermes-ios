@@ -7,6 +7,8 @@
 #   scripts/mock/audit-stack.sh dash-stop    # stop only the dashboard (the offline screens)
 #   scripts/mock/audit-stack.sh dash-start   # start it again
 #   scripts/mock/audit-stack.sh stop         # stop both
+#   scripts/mock/audit-stack.sh dash-freeze  # the dashboard stays but stops answering (SIGSTOP): requests hang until dash-thaw
+#   scripts/mock/audit-stack.sh dash-thaw    # (SIGCONT) it answers again
 #   scripts/mock/audit-stack.sh rotate-secret   # the phone's session is revoked: another secret and another session token (`token` is still the phone's)
 #   scripts/mock/audit-stack.sh restore-secret  # the dashboard accepts the phone's token again
 #   scripts/mock/audit-stack.sh status       # prints "up" or "down" per server
@@ -216,6 +218,8 @@ start) mkdir -p "$home" "$scratch"; mock_start; dash_start ;;
 dash-start) dash_start ;;
 dash-stop) stop_one dash ;;
 dash-restart) stop_one dash; dash_start ;;
+dash-freeze) alive dash && kill -STOP "$(cat "$root/dash.pid")" ;;
+dash-thaw) alive dash && kill -CONT "$(cat "$root/dash.pid")" ;;
 # The whole server goes (dashboard and the gateway that runs the turns) and comes back: a crash or a deploy mid-turn.
 server-kill) stop_one dash; kill_gateways ;;
 server-restart) stop_one dash; kill_gateways; dash_start ;;
@@ -246,7 +250,7 @@ status)
     if [ -s "$root/rotated" ]; then echo "session rotated"; fi
     ;;
 *)
-    echo "usage: $0 start|dash-start|dash-stop|dash-restart|server-kill|server-restart|rotate-secret|restore-secret|mock-stop|mock-start|mock-restart|stop|status|token|reset" >&2
+    echo "usage: $0 start|dash-start|dash-stop|dash-restart|dash-freeze|dash-thaw|server-kill|server-restart|rotate-secret|restore-secret|mock-stop|mock-start|mock-restart|stop|status|token|reset" >&2
     exit 2
     ;;
 esac
