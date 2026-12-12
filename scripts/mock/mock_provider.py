@@ -156,6 +156,8 @@ def write_fixtures():
 def scenario(u):
     """keyword -> (tool steps, final text); a step is (tool name, arguments)."""
     n = next(COUNTER)
+    if u == "compactsummary":
+        return [], "Summary of the earlier conversation: the user asked for long and short replies about numbered topics and the assistant answered each in turn."
     if "mcpenable" in u:   # the connection card: Hermes asks before it enables a configured MCP server (audit-stack.sh seeds `audit-mcp`)
         return [("manage_connections", {"action": "enable", "connectors": [{"name": "audit-mcp", "mcp": True}]})], "The MCP server is on."
     if "sudoask" in u:   # the terminal tool asks for the sudo password (a masked input card)
@@ -262,6 +264,8 @@ class Handler(BaseHTTPRequestHandler):
             if message.get("role") == "tool":
                 tools_done += 1
         u = user.lower()
+        if "turns to summarize" in u:   # the context compressor's own request (`/compress`, auto-compaction): a plain summary, whatever words the history holds ("hold" in "threshold" would stall it)
+            u = "compactsummary"
         print("request: tools_done=%d stream=%s user=%r roles=%s last=%r" % (
             tools_done, bool(req.get("stream")), u[:90], [m.get("role") for m in req.get("messages", [])],
             json.dumps(req.get("messages", [])[-1])[:300] if req.get("messages") else ""), flush=True)

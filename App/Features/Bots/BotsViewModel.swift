@@ -24,6 +24,9 @@ final class BotsViewModel {
     /// The agents or their pictures changed (the first load, a new, renamed, hidden or re-faced agent): the share sheet's
     /// snapshot follows, whichever tab is on screen (`ShareContextPublisher`).
     @ObservationIgnored var onRosterChanged: (() -> Void)?
+    /// The agent list was fetched from the server (not the seeded roster of the last launch): the session's transcript cache
+    /// reads each agent's Bot Chat from it (hidden sessions the chat list never reports). Cleared when the session stops.
+    @ObservationIgnored var onRosterLoaded: (([BotProfile]) -> Void)?
     /// How each agent looked when the last launch saw it, by name: what rows draw until the list has loaded, so the first
     /// frame already shows the final avatar. Seeded once, synchronously, when the model is created.
     private(set) var cachedLooks: [String: AgentLookSnapshot] = [:]
@@ -359,6 +362,7 @@ final class BotsViewModel {
 
     func stop() {
         live.stop()
+        onRosterLoaded = nil
         undoTask?.cancel()
         undoTask = nil
         graceTask?.cancel()
@@ -409,6 +413,7 @@ final class BotsViewModel {
             dropStaleAvatars(for: profiles)
             fetchAvatars(for: profiles)
             releaseIfSettled()
+            onRosterLoaded?(profiles)
         } catch {
             live.fail(error, message: "Couldn't load bots", hasData: !bots.isEmpty)
         }

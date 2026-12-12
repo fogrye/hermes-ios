@@ -285,6 +285,7 @@ final class AppSession {
             transcripts.previews.reconcile(listed: sessions, dropping: changed.subtracting(candidates.map(\.key)))
             prefetcher.prefetch(candidates)
         }
+        wireBotChatCache()
         chatList.start()
         projects.onSessionMoved = { [weak chatList] session, move in chatList?.applyWorkspace(move, to: session) }
         projects.start()
@@ -325,6 +326,16 @@ final class AppSession {
             async let projectTree: Void = projects.loadIfNeeded()
             _ = await (list, botList, facts, modelOptions, jobs, projectTree)
             await rooms?.loadIfNeeded()
+        }
+    }
+
+    /// A Bot Chat is a hidden session: the chat list never reports it, so the roster says when its saved copy is out of date
+    /// and which ones to keep warm (the pinned agents' and the most recently active).
+    private func wireBotChatCache() {
+        bots.onRosterLoaded = { [weak self] roster in
+            guard let self else { return }
+            transcripts.botChatsListed(roster)
+            prefetcher.prefetch(keys: HistoryPrefetcher.botChatCandidates(in: roster))
         }
     }
 

@@ -25,7 +25,8 @@ extension ChatSessionContext {
         knownSession: @escaping @MainActor (SessionKey) -> SessionSummary? = { _ in nil },
         markRead: @escaping @MainActor (SessionKey) async -> Bool = { _ in true },
         deleteSession: @escaping @MainActor (SessionKey) -> Void = { _ in },
-        positions: TranscriptPositionStore = TranscriptPositionStore()
+        positions: TranscriptPositionStore = TranscriptPositionStore(),
+        refetchTranscript: @escaping @MainActor (SessionKey) -> Void = { _ in }
     ) -> ChatSessionContext {
         let defaults = TestDefaults.make(prefix: "hermes.tests")
         let server = "http://127.0.0.1:1"
@@ -42,7 +43,8 @@ extension ChatSessionContext {
             knownSession: knownSession,
             markRead: markRead,
             deleteSession: deleteSession,
-            positions: positions
+            positions: positions,
+            refetchTranscript: refetchTranscript
         )
     }
 }
@@ -54,6 +56,11 @@ final class SessionCreations {
 
 /// The chats a screen asked the list to delete.
 final class DeletedChats {
+    var keys: [SessionKey] = []
+}
+
+/// The chats whose saved copy a screen dropped and asked to have fetched again (`ChatSessionContext.refetchTranscript`).
+final class RefetchedChats {
     var keys: [SessionKey] = []
 }
 
@@ -85,6 +92,8 @@ final class ChatHarness {
     private let creations: SessionCreations
     /// The chats this screen handed to the list for deletion (`ChatViewModel.requestDelete()`).
     let deletedChats = DeletedChats()
+    /// The chats whose saved copy this screen dropped on leaving and asked to have fetched again.
+    let refetchedChats = RefetchedChats()
     /// What the list says of the chat and the reads the chat reported.
     let readMarks = ReadMarks()
     private var runTask: Task<Void, Never>?
@@ -126,7 +135,8 @@ final class ChatHarness {
             knownSession: { [readMarks] key in knownSession(key) ?? readMarks.row },
             markRead: { [readMarks] key in readMarks.markRead(key) },
             deleteSession: { [deletedChats] key in deletedChats.keys.append(key) },
-            positions: positions
+            positions: positions,
+            refetchTranscript: { [refetchedChats] key in refetchedChats.keys.append(key) }
         )
         readMarks.row = listedUnread.flatMap { unread in
             target.storedID.map { SessionSummary(id: $0, unread: unread, profile: target.profile) }

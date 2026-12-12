@@ -30,4 +30,7 @@ struct ChatSessionContext {
     var deleteSession: @MainActor (SessionKey) -> Void = { _ in }
     /// Where the reader left each chat that was left in the middle (kept on disk with the transcripts): the chat opens there.
     var positions = TranscriptPositionStore()
+    /// The chat's saved copy was dropped because live events outdated it: fetches it again now (see
+    /// `HistoryPrefetcher.refetch`), so the chat opens from the cache next time.
+    var refetchTranscript: @MainActor (SessionKey) -> Void = { _ in }
 }

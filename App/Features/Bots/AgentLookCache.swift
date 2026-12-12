@@ -57,8 +57,11 @@ nonisolated struct BotRowSnapshot: Codable, Equatable, Sendable {
     var name: String
     var description: String?
     var model: String?
-    /// The bot chat's id, newest message and its time.
+    /// The bot chat's registry id, the live session it resolves to (the compression tip, which is the one the chat opens and
+    /// is cached under), its newest message and its time. A roster written before `resolvedSessionID` existed has none: the
+    /// registry id stands in until the next list load writes it.
     var sessionID: String?
+    var resolvedSessionID: String?
     var preview: String?
     var lastActive: Date?
     var created: Double?
@@ -72,6 +75,7 @@ nonisolated struct BotRowSnapshot: Codable, Equatable, Sendable {
         description = [bot.meta?.description, bot.description].compactMap { $0 }.first { !$0.isEmpty }
         model = bot.model
         sessionID = bot.canonicalSession?.id
+        resolvedSessionID = bot.canonicalSession?.resolvedID
         preview = bot.canonicalSession?.preview
         lastActive = bot.lastActive
         created = bot.meta?.created
@@ -86,7 +90,9 @@ nonisolated struct BotRowSnapshot: Codable, Equatable, Sendable {
         BotProfile(
             name: name, displayName: look?.title, description: description, model: model, isDefault: look?.isDefault ?? false,
             lastSession: sessionID == nil ? lastActive.map { BotSessionRef(id: "", lastActive: $0) } : nil,
-            canonicalSession: sessionID.map { BotSessionRef(id: $0, preview: preview, lastActive: lastActive) },
+            canonicalSession: sessionID.map {
+                BotSessionRef(id: $0, resolvedID: resolvedSessionID, preview: preview, lastActive: lastActive)
+            },
             meta: BotMeta(pinned: pinned, hidden: hidden, sectionID: sectionID, sectionName: sectionName, created: created)
         )
     }

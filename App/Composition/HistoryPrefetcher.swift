@@ -2,7 +2,8 @@ import HermesChat
 import HermesCore
 
 /// Fills the `TranscriptCache` in the background: after the chat list loads, the pinned chats and the newest few are
-/// fetched so that opening them is instant. Low priority, at most `maxConcurrent` requests at a time. Stopped for good
+/// fetched so that opening them is instant, and after the Bots list loads the same is done for the agents' Bot Chats
+/// (hidden sessions the chat list never holds). Low priority, at most `maxConcurrent` requests at a time. Stopped for good
 /// when the session ends (`stop()`): what is queued is dropped, what is loading is cancelled and its answer discarded,
 /// and nothing is queued afterwards. A request already handed to the dashboard is refused there once it is closed.
 @MainActor
@@ -35,10 +36,32 @@ final class HistoryPrefetcher {
         Array(sessions.filter(\.pinned).prefix(pinnedLimit)) + Array(sessions.filter { !$0.pinned }.prefix(recentLimit))
     }
 
+    /// The Bot Chats worth warming for a roster, as `candidates(in:)` does for the chat list: the pinned agents' first, then
+    /// the most recently active, each group newest first. A hidden agent's Bot Chat is cached when it is opened.
+    nonisolated static func botChatCandidates(in bots: [BotProfile]) -> [SessionKey] {
+        let chats = bots.filter { !($0.meta?.hidden ?? false) }.compactMap(TranscriptCache.ListedChat.init(botChatOf:))
+        let newestFirst = chats.sorted { ($0.lastActive ?? .distantPast) > ($1.lastActive ?? .distantPast) }
+        return (newestFirst.filter(\.pinned).prefix(pinnedLimit) + newestFirst.filter { !$0.pinned }.prefix(recentLimit)).map(\.key)
+    }
+
     /// Queues every session that is neither cached nor already queued or loading. Nothing after `stop()`.
     func prefetch(_ sessions: [SessionSummary]) {
+        prefetch(keys: sessions.map(\.key))
+    }
+
+    /// `prefetch(_:)` for chats named by their keys (the Bot Chats of the roster).
+    func prefetch(keys: [SessionKey]) {
         guard !isStopped, !cache.isPrefetchSuspended else { return }
-        for session in sessions where !cache.contains(session.key) { enqueue(session.key) }
+        for key in keys where !cache.contains(key) { enqueue(key) }
+        pump()
+    }
+
+    /// A chat screen closed after live events made its copy out of date and dropped it: the copy is fetched again now, not at
+    /// the next list refresh (which may come after the app is gone), so the chat opens from the cache next time. It was
+    /// opened, so it is stored whatever "Clear Saved Chats" said about the background prefetch.
+    func refetch(_ key: SessionKey) {
+        guard !isStopped, !cache.contains(key) else { return }
+        enqueue(key)
         pump()
     }
 

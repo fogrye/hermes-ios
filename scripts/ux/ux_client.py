@@ -6,7 +6,7 @@ server's stored history over REST to compare it with what the app shows.
     ux_client.py --server http://127.0.0.1:19251 --token T <command> [args]
 
 Commands (each prints one JSON document on stdout):
-    create [--profile P] [--title T] [--send TEXT]   a new chat (optionally with a first message); prints the stored id
+    create [--profile P] [--title T] [--send TEXT] [--hidden]   a new chat (optionally with a first message); prints the stored id; --hidden --title "Bot Chat" makes the agent's Bot Chat
     send ID TEXT [--wait]                            prompt.submit (the id is the stored id); --wait blocks until the turn ends
     steer ID TEXT | stop ID                          session.steer / session.interrupt
     edit ID ROW_ID TEXT                              prompt.submit with truncate_before_row_id (edit & resend, regenerate)
@@ -240,12 +240,15 @@ class Gateway:
         self._send_frame(1, (json.dumps({"jsonrpc": "2.0", "id": request_id, "result": result}) + "\n").encode())
 
     # MARK: chats
-    def create(self, profile=None, title=None):
+    def create(self, profile=None, title=None, hidden=False):
         params = {"source": "gui"}
         if profile:
             params["profile"] = profile
         if title:
             params["title"] = title
+        if hidden:  # an agent's Bot Chat: hidden from the chat list, the profile's canonical session when titled "Bot Chat"
+            params["hidden"] = True
+            params["follow_profile_config"] = True
         result = self.call("session.create", params)
         return result["session_id"], result.get("stored_session_id", result["session_id"])
 
@@ -304,7 +307,7 @@ def main():
     parser.add_argument("--token", default=os.environ.get("UX_TOKEN"))
     parser.add_argument("--profile", default=None)
     sub = parser.add_subparsers(dest="cmd", required=True)
-    s = sub.add_parser("create"); s.add_argument("--title"); s.add_argument("--send")
+    s = sub.add_parser("create"); s.add_argument("--title"); s.add_argument("--send"); s.add_argument("--hidden", action="store_true")
     for name in ("send", "steer", "edit", "answer", "rename"):
         s = sub.add_parser(name); s.add_argument("id")
         if name == "edit":
@@ -342,7 +345,7 @@ def main():
     gateway = Gateway(rest).connect()
     try:
         if args.cmd == "create":
-            runtime, stored = gateway.create(args.profile, args.title)
+            runtime, stored = gateway.create(args.profile, args.title, args.hidden)
             if args.send:
                 gateway.call("prompt.submit", {"session_id": runtime, "text": args.send})
             return emit({"stored_id": stored, "runtime_id": runtime})

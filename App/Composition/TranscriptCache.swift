@@ -246,10 +246,53 @@ final class TranscriptCache {
     /// fetched again instead of opening with an old copy. Returns the chats whose activity changed.
     @discardableResult
     func sessionsListed(_ sessions: [SessionSummary]) -> Set<SessionKey> {
+        chatsListed(sessions.map(ListedChat.init))
+    }
+
+    /// The Bots list was fetched: an agent's Bot Chat is a hidden session the chat list never reports, so the roster is what
+    /// tells its cached copy is out of date (as `sessionsListed` does for the chats the list holds).
+    @discardableResult
+    func botChatsListed(_ bots: [BotProfile]) -> Set<SessionKey> {
+        chatsListed(bots.compactMap(ListedChat.init(botChatOf:)))
+    }
+
+    /// What a list reported of one chat: all the cache needs to tell a copy is out of date and whether the chat is pinned.
+    nonisolated struct ListedChat: Equatable, Sendable {
+        var key: SessionKey
+        var lastActive: Date?
+        var messageCount: Int
+        var pinned: Bool
+
+        init(key: SessionKey, lastActive: Date?, messageCount: Int, pinned: Bool) {
+            self.key = key
+            self.lastActive = lastActive
+            self.messageCount = messageCount
+            self.pinned = pinned
+        }
+
+        init(_ session: SessionSummary) {
+            self.init(key: session.key, lastActive: session.lastActive, messageCount: session.messageCount, pinned: session.pinned)
+        }
+
+        /// The agent's Bot Chat as the roster states it: the live session the chat opens (`BotSessionRef.openID`, the
+        /// compression tip), under the agent's profile. `nil` for an agent that has none yet.
+        init?(botChatOf bot: BotProfile) {
+            guard let chat = bot.canonicalSession, !chat.openID.isEmpty else { return nil }
+            self.init(
+                key: SessionKey(id: chat.openID, profile: bot.name), lastActive: chat.lastActive,
+                messageCount: chat.messageCount ?? 0, pinned: bot.meta?.pinned ?? false
+            )
+        }
+    }
+
+    /// A list was fetched: every listed chat's stamp is remembered, a cached copy whose stamp changed is dropped, and a
+    /// chat's disk entry follows its pin. Returns the chats whose activity changed.
+    @discardableResult
+    func chatsListed(_ chats: [ListedChat]) -> Set<SessionKey> {
         var changed: Set<SessionKey> = []
-        for session in sessions {
-            let key = session.key
-            let stamp = Stamp(lastActive: session.lastActive, messageCount: session.messageCount)
+        for chat in chats {
+            let key = chat.key
+            let stamp = Stamp(lastActive: chat.lastActive, messageCount: chat.messageCount)
             let known = stamps[key]
             stamps[key] = stamp
             let adopted = adopting.remove(key) != nil
@@ -261,8 +304,8 @@ final class TranscriptCache {
                 remove(key)
                 if !adopted { changed.insert(key) }
             }
-            if var entry = diskIndex[key], entry.pinned != session.pinned {
-                entry.pinned = session.pinned
+            if var entry = diskIndex[key], entry.pinned != chat.pinned {
+                entry.pinned = chat.pinned
                 diskIndex[key] = entry
                 indexIsDirty = true
                 scheduleDiskFlush()

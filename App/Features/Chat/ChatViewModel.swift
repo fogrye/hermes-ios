@@ -367,8 +367,12 @@ final class ChatViewModel {
         restoreOutboxToDraft()
         restoreQueueToDraft()
         saveDraft()
-        // Live events changed the chat: the cached copy is out of date and the next open fetches a fresh one.
-        if let key = cacheKey, eventCount > eventsAtLoad { context.transcripts.remove(key) }
+        // Live events changed the chat: the cached copy is out of date. It is dropped and fetched again at once (a Bot Chat is
+        // never in the chat list, so no list refresh would ever bring it back), and the next open shows the fresh one.
+        if let key = cacheKey, eventCount > eventsAtLoad {
+            context.transcripts.remove(key)
+            context.refetchTranscript(key)
+        }
     }
 
     /// The stored transcript ends with a finished assistant message (or is empty): no turn was mid-flight when it was read.

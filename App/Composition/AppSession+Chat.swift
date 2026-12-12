@@ -22,7 +22,8 @@ extension AppSession {
             knownSession: { [weak chatList] in chatList?.knownSession($0) },
             markRead: { [weak chatList] in await chatList?.markRead($0) ?? false },
             deleteSession: { [weak chatList] in chatList?.delete(closing: $0) },
-            positions: positions
+            positions: positions,
+            refetchTranscript: { [weak prefetcher] in prefetcher?.refetch($0) }
         )
         let model = ChatViewModel(
             target: target,
