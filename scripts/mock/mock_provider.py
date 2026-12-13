@@ -158,6 +158,31 @@ def scenario(u):
     n = next(COUNTER)
     if u == "compactsummary":
         return [], "Summary of the earlier conversation: the user asked for long and short replies about numbered topics and the assistant answered each in turn."
+    if u.startswith("[async delegation"):   # Hermes tells the parent a child ended (the message quotes goals and summaries): a plain answer
+        return [], "Noted, thanks."
+    # delegate_task: the parent spawns four children; each child's own model call is told apart by its goal (the child's
+    # first user message), so the four end differently: fast, slow through a few tools, failed, and one that runs until stopped.
+    if "spawnagents calm" in u:   # a second delegation whose two agents both complete: its card folds
+        return [("delegate_task", {"tasks": [
+            {"goal": "Summarise the README in desktop/", "context": "Two sentences."},
+            {"goal": "Summarise the changelog in desktop/", "context": "Two sentences."},
+        ]})], "Two agents are on it."
+    if "spawnagents" in u:
+        return [("delegate_task", {"tasks": [
+            {"goal": "Summarise the README in desktop/", "context": "Two sentences."},
+            {"goal": "Find prompt.queue calls in hermes-ios/", "context": "Search the sources."},
+            {"goal": "Check the published docs for prompt.queue examples", "context": "Look at the docs site."},
+            {"goal": "Check the CLI and the TUI for prompt.queue examples", "context": "Both terminal front ends."},
+        ]})], "Four agents are on it, I will report when they finish."
+    if "summarise the readme in desktop" in u:
+        return [], "The README covers setup and the audit flow."
+    if "summarise the changelog in desktop" in u:
+        return [], "The changelog lists three releases."
+    if "find prompt.queue calls in hermes-ios" in u:
+        return [("search_files", {"pattern": "prompt.queue", "path": S}), ("search_files", {"pattern": "queue", "path": S}),
+                ("search_files", {"pattern": "landscape", "path": S})], "Found 4 calls in 2 files."
+    if "check the cli and the tui" in u:
+        return [], "Both front ends still call prompt.queue."
     if "mcpenable" in u:   # the connection card: Hermes asks before it enables a configured MCP server (audit-stack.sh seeds `audit-mcp`)
         return [("manage_connections", {"action": "enable", "connectors": [{"name": "audit-mcp", "mcp": True}]})], "The MCP server is on."
     if "sudoask" in u:   # the terminal tool asks for the sudo password (a masked input card)
@@ -272,6 +297,15 @@ class Handler(BaseHTTPRequestHandler):
         if "boom" in u and tools_done == 0:   # the provider fails: the turn stops with an error card
             self._json({"error": {"message": "The provider timed out after 120 s.", "type": "invalid_request_error"}}, 400)
             return
+        if u.startswith("context:") and "published docs for prompt.queue" in u and tools_done == 0:   # a child whose provider fails: the agent ends as failed
+            self._json({"error": {"message": "The docs provider rejected the request (HTTP 400).", "type": "invalid_request_error"}}, 400)
+            return
+        if "summarise the readme in desktop" in u or "summarise the changelog in desktop" in u:
+            time.sleep(6)
+        if "find prompt.queue calls in hermes-ios" in u:   # every model call of the slow child takes a few seconds
+            time.sleep(4)
+        if "check the cli and the tui" in u and tools_done == 0:   # the child that stays running for a good while (stoppable meanwhile)
+            time.sleep(40)
         # Keyed by the prompt: a concurrent request of another chat (the title generator, a second client's turn) must not swap
         # the script of a turn that is between its tool calls.
         if tools_done == 0 or u not in self.server.cache:

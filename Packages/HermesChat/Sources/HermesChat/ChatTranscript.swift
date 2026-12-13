@@ -477,7 +477,7 @@ public struct ChatTranscript: Sendable, Equatable {
         case let .approvalCancelled(requestIDs):
             cancelApprovals(requestIDs)
 
-        case .gatewayReady, .sessionTitle, .sessionsChanged, .cronChanged, .sideComplete, .sessionControl, .unknown:
+        case .gatewayReady, .sessionTitle, .sessionsChanged, .cronChanged, .sideComplete, .sessionControl, .subagent, .unknown:
             break
         }
     }

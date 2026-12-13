@@ -284,6 +284,7 @@ final class ChatViewModel {
     /// and that event's status takes this row over in place (same row id, same height).
     var showsStatusLine: Bool {
         guard transcript.pendingRequests.isEmpty else { return false }
+        if isWaitingOnAgents { return true }
         guard transcript.isRunning else { return awaitsStartedTurn }
         // A provider that stands still is what the reader has to see, also under a reply that is half written (the line
         // below says why nothing arrives; without it the half-written reply and "working" look like progress).
@@ -296,23 +297,18 @@ final class ChatViewModel {
         }
     }
 
-    /// A message is on its way and is the newest row: the turn it starts has not been announced yet. A failed or queued
-    /// delivery leaves `.sending`, which takes the line away together with the failure handling.
-    var awaitsStartedTurn: Bool {
-        guard case let .user(message)? = transcript.items.last else { return false }
-        return message.delivery == .sending
-    }
-
     /// When the status line's timer starts: the turn's start, or the message's own time while the turn is not announced
     /// yet (the timer then does not appear a moment later).
     var statusStartedAt: Date? {
         if let started = transcript.turnStartedAt { return started }
+        if isWaitingOnAgents { return controls.agents.oldestActiveStart }
         guard awaitsStartedTurn, case let .user(message)? = transcript.items.last else { return nil }
         return message.timestamp
     }
 
     /// The words of the status line: see `StatusLabel`.
     var statusLabel: String {
+        if isWaitingOnAgents { return waitingOnAgentsText }
         // The gateway's note that the provider stands still wins over whatever the status line said before it.
         if let wait = transcript.providerWait {
             return StatusLabel.text(wait, kind: .wait, showsToolActivity: preferences.showToolActivity)
@@ -600,7 +596,7 @@ final class ChatViewModel {
         // appears in the transcript with the answer, so one task is never drawn twice.
         let finishedSide = controls.side.tasks.filter { !$0.isRunning }
         presentation.update(
-            items: transcript.items, answered: answered, sideTasks: finishedSide,
+            items: transcript.items, answered: answered, sideTasks: finishedSide, agentGroups: controls.agents.groups,
             requests: transcript.pendingRequests, display: display, pinsWindow: hasLoadedHistory, isRunning: transcript.isRunning,
             cwd: workspaceFolder, replyStartItemID: transcript.replyStartID
         )

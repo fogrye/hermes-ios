@@ -56,6 +56,8 @@ public struct GatewayEvent: Hashable, Sendable {
         /// `session.control.update`: the goal state of the session changed.
         case sessionControl(SessionControl)
         case approvalCancelled(requestIDs: [String])
+        /// Any `subagent.*` event of a `delegate_task` call: the agent's state after it (merged into its card by the board).
+        case subagent(DelegateAgent)
         case unknown(type: String)
 
         /// Whether the event can add to or change the stored transcript. The ready, info, title, status, control and
@@ -64,7 +66,7 @@ public struct GatewayEvent: Hashable, Sendable {
         public var changesTranscript: Bool {
             switch self {
             case .gatewayReady, .sessionInfo, .sessionTitle, .sessionsChanged, .cronChanged, .statusUpdate, .thinkingStatus,
-                 .sessionControl, .unknown:
+                 .sessionControl, .subagent, .unknown:
                 false
             default:
                 true
@@ -392,7 +394,7 @@ public enum GatewayError: Error, Equatable, Sendable {
 
 /// Realtime chat API for one account. One WebSocket shared by the whole app; reconnects automatically
 /// (exponential backoff 1·2ⁿ s with jitter, capped at 30 s; fresh ticket each attempt).
-public protocol GatewayServicing: Sendable, ChatControlServicing, SideTurnServicing {
+public protocol GatewayServicing: Sendable, ChatControlServicing, SideTurnServicing, SubagentServicing {
     func start() async
     func stop() async
     /// The network probably changed (app foregrounded, path update). Connected: pings now and reconnects at once when

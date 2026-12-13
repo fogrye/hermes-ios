@@ -75,7 +75,7 @@ nonisolated struct AttachBuffer {
              .thinkingStatus, .toolGenerating, .toolStart, .toolProgress, .toolComplete, .statusUpdate, .error:
             true
         case .gatewayReady, .sessionTitle, .sessionInfo, .sessionsChanged, .cronChanged, .requestCancelled, .approvalCancelled,
-             .sideComplete, .sessionControl, .unknown:
+             .sideComplete, .sessionControl, .subagent, .unknown:
             false
         }
     }

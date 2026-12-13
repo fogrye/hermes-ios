@@ -26,6 +26,8 @@ nonisolated enum ChatRow: Identifiable, Hashable {
     case answered(AnsweredRequest)
     /// A side question or background task (`SideTaskBoard`), under the item it was asked at.
     case side(SideTask)
+    /// One delegation's agents (`delegate_task`): the group card, or its one-line fold once every agent completed.
+    case agents(SubagentGroup)
     /// The action row under a finished turn (Branch, Copy, Regenerate, …).
     case turn(TurnActions)
     /// "Response stopped" under the reply (the id of its row) whose turn was stopped. It is a line of that reply, not an item of
@@ -43,6 +45,7 @@ nonisolated enum ChatRow: Identifiable, Hashable {
         case let .request(request): "request-\(request.id)"
         case let .answered(note): "answered-\(note.id)"
         case let .side(task): "side-\(task.id)"
+        case let .agents(group): "agents-\(group.id)"
         case let .turn(turn): turn.id
         case let .stopped(replyID): "stopped-\(replyID)"
         }
@@ -56,6 +59,7 @@ nonisolated enum ChatRow: Identifiable, Hashable {
         items: [TranscriptItem],
         answered: [AnsweredRequest],
         sideTasks: [SideTask] = [],
+        agentGroups: [SubagentGroup] = [],
         requests: [ServerRequest],
         gated: [String: String]? = nil,
         aliases: [String: String] = [:],
@@ -71,21 +75,18 @@ nonisolated enum ChatRow: Identifiable, Hashable {
         var tools: [ToolActivity] = []
         var pendingNotes: [AnsweredRequest] = []
         var pendingSide: [SideTask] = []
+        var pendingAgents: [SubagentGroup] = []
         // A card sits under the item it was asked at (a re-keyed item answers to its first-seen id too); one whose item
         // is gone (undo, a rewind) closes the list instead of vanishing.
         let knownItemIDs = Set(items.flatMap { [$0.id, aliases[$0.id] ?? $0.id] })
-        func appendSide(after item: TranscriptItem?) {
-            for task in sideTasks {
-                guard let anchor = task.afterItemID else {
-                    if item == nil { pendingSide.append(task) }
-                    continue
-                }
-                if let item, anchor == item.id || anchor == aliases[item.id] { pendingSide.append(task) }
-            }
-        }
-
         func appendNotes(after itemID: String?) {
             for note in layout.notes where note.afterItemID == itemID { pendingNotes.append(note) }
+        }
+
+        func appendAnchored(after item: TranscriptItem?) {
+            appendNotes(after: item?.id)
+            Self.pick(sideTasks, \.afterItemID, item, aliases, &pendingSide)
+            Self.pick(agentGroups, \.afterItemID, item, aliases, &pendingAgents)
         }
 
         func flushTools() {
@@ -95,17 +96,20 @@ nonisolated enum ChatRow: Identifiable, Hashable {
             pendingNotes = []
             rows.append(contentsOf: pendingSide.map(Self.side))
             pendingSide = []
+            rows.append(contentsOf: pendingAgents.map(Self.agents))
+            pendingAgents = []
         }
 
-        appendNotes(after: nil)
-        appendSide(after: nil)
+        appendAnchored(after: nil)
         flushTools()
         for item in items {
             if case var .tool(tool) = item {
-                tool.answer = layout.answers[tool.id]
-                tools.append(tool)
-                appendNotes(after: tool.id)
-                appendSide(after: item)
+                // The delegation card says what the call did: its own row is left out unless the call failed.
+                if tool.name != "delegate_task" || tool.status == .failed || agentGroups.isEmpty {
+                    tool.answer = layout.answers[tool.id]
+                    tools.append(tool)
+                }
+                appendAnchored(after: item)
                 continue
             }
             flushTools()
@@ -131,15 +135,28 @@ nonisolated enum ChatRow: Identifiable, Hashable {
             case let .notice(notice): rows.append(.notice(notice))
             case .tool: break
             }
-            appendNotes(after: item.id)
-            appendSide(after: item)
+            appendAnchored(after: item)
             flushTools()
         }
         flushTools()
         let orphans = sideTasks.filter { task in task.afterItemID.map { !knownItemIDs.contains($0) } ?? false }
         rows.append(contentsOf: orphans.map(Self.side))
+        rows.append(contentsOf: agentGroups.filter { $0.afterItemID.map { !knownItemIDs.contains($0) } ?? false }.map(Self.agents))
         rows.append(contentsOf: layout.unpaired.map(Self.request))
         return rows
+    }
+
+    /// The entries anchored under `item` (`nil` = the start of the transcript); a re-keyed item answers to its first-seen id too.
+    private static func pick<T>(
+        _ all: [T], _ anchor: (T) -> String?, _ item: TranscriptItem?, _ aliases: [String: String], _ pending: inout [T]
+    ) {
+        for entry in all {
+            guard let id = anchor(entry) else {
+                if item == nil { pending.append(entry) }
+                continue
+            }
+            if let item, id == item.id || id == aliases[item.id] { pending.append(entry) }
+        }
     }
 
     /// A run of tool calls as rows, in order. A call waiting for its approval stands alone with its card, and the calls
@@ -279,6 +296,7 @@ nonisolated struct RowPresentation {
         items: [TranscriptItem],
         answered: [AnsweredRequest],
         sideTasks: [SideTask] = [],
+        agentGroups: [SubagentGroup] = [],
         requests: [ServerRequest],
         display: Display,
         pinsWindow: Bool,
@@ -292,8 +310,8 @@ nonisolated struct RowPresentation {
             items: items, requests: requests, claimed: Set(answered.compactMap(\.toolID)), pinned: gated
         )
         let built = ChatRow.build(
-            items: items, answered: answered, sideTasks: sideTasks, requests: requests, gated: gated, aliases: aliases,
-            isRunning: isRunning, revealedTurns: expandedIDs, cwd: cwd, turnCache: turnCache
+            items: items, answered: answered, sideTasks: sideTasks, agentGroups: agentGroups, requests: requests, gated: gated,
+            aliases: aliases, isRunning: isRunning, revealedTurns: expandedIDs, cwd: cwd, turnCache: turnCache
         )
         for row in built where knownIDs.insert(row.id).inserted && animatesNewRows {
             freshIDs.insert(row.id)
@@ -387,6 +405,11 @@ nonisolated struct RowPresentation {
     /// The disclosure id of an approval card's other answers ("More options").
     static func approvalMoreKey(_ requestID: String) -> String { "approval-more-\(requestID)" }
 
+    /// The disclosure id of a delegation card's fold. The phase is part of it: a choice made while the agents run is not carried
+    /// over to the card they settle into (a card that was shut by hand does not spring open when the last agent completes).
+    /// Toggling it flips the phase's default: open while live or after a failure, folded when everything completed.
+    static func agentsFoldKey(_ group: SubagentGroup) -> String { "agents-fold-\(group.id)-\(group.phase.rawValue)" }
+
     /// The disclosure id of one target's "Details" in a connection card.
     static func connectionDetailsKey(_ operationID: String, target: String) -> String { "connection-details-\(operationID)-\(target)" }
 
@@ -400,6 +423,8 @@ nonisolated struct RowPresentation {
             expandedIDs.contains(block.id) ? [block.id] : []
         case let .request(.approval(request)):
             expandedIDs.contains(Self.approvalMoreKey(request.id)) ? [Self.approvalMoreKey(request.id)] : []
+        case let .agents(group):
+            expandedIDs.contains(Self.agentsFoldKey(group)) ? [Self.agentsFoldKey(group)] : []
         case let .request(.connection(request)):
             expandedIDs.intersection(request.targets.map { Self.connectionDetailsKey(request.opID, target: $0.name) })
         default:

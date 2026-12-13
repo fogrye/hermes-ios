@@ -59,6 +59,16 @@ nonisolated enum Theme {
     /// Destructive actions (swipe Delete): #C4281C.
     static var danger: Color { dynamic(light: 0xC4281C, dark: 0xFF5A4F) }
 
+    // Delegate agents (the group card in the transcript).
+    /// The group card's border (the row dividers are `hairline`).
+    static var agentCardLine: Color { dynamic(light: 0xE6E6E3, dark: 0x232327) }
+    /// The fill of a completed or stopped agent's mark.
+    static var agentMarkFill: Color { dynamic(light: 0xF1F1EF, dark: 0x232327) }
+    /// The track of a running agent's ring.
+    static var agentRingTrack: Color { dynamic(light: 0xDCE6FB, dark: 0x1F2B47) }
+    static var agentFailed: Color { dynamic(light: 0xC4281C, dark: 0xF2665A) }
+    static var agentFailedFill: Color { dynamic(light: 0xFDF1EF, dark: 0x2E1715) }
+
     /// One colour per appearance, `0xRRGGBB`. Nonisolated: UIKit and SwiftUI's renderer resolve dynamic colours off the
     /// main thread, so the provider closure must not inherit the main actor (it would trap there).
     /// Every light/dark colour in the app goes through these: a `UIColor { traits in … }` written inside main-actor code

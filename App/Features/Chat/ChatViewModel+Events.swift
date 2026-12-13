@@ -48,7 +48,7 @@ extension ChatViewModel {
         if event.kind.changesTranscript { eventCount += 1 }
         pendingEvents.append(event)
         switch event.kind {
-        case .messageDelta, .reasoningDelta, .thinkingStatus, .toolProgress:
+        case .messageDelta, .reasoningDelta, .thinkingStatus, .toolProgress, .subagent:
             scheduleFlush()
         default:
             flush()
@@ -111,6 +111,8 @@ extension ChatViewModel {
                 if controls.meter == nil { sessionInfoWithoutWindow = true }
             case let .sideComplete(completion):
                 receiveSideCompletion(completion, at: date)
+            case let .subagent(update):
+                controls.agents.apply(update, afterItemID: transcript.items.last?.id, at: date)
             case let .sessionControl(control):
                 controls.goal = control.goal
             case .messageStart:

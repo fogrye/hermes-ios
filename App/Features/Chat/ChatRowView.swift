@@ -13,6 +13,8 @@ struct ChatRowActions {
     var regenerate: (String) -> Void
     var answerApproval: (ApprovalRequest, ApprovalChoice) -> Void
     var dismissSide: (String) -> Void
+    /// A tap on a delegate agent's row (the detail sheet; nothing opens it yet).
+    var openAgent: (DelegateAgent) -> Void = { _ in }
     var branchTurn: (TurnActions) -> Void
     /// The text of the turn that ends with this item (Copy and Share), worked out on the tap.
     var turnText: (String) -> String
@@ -133,6 +135,9 @@ struct ChatRowView: View, Equatable {
                 onArtifacts: { actions.showArtifacts(turn.number) }
             )
             .equatable()
+        case let .agents(group):
+            SubagentCard(group: group, expansion: expansion, onToggle: actions.toggle, onOpen: actions.openAgent)
+                .equatable()
         case let .side(task):
             SideTaskCard(task: task, onDismiss: { actions.dismissSide(task.id) }, onRetry: { actions.retrySide(task.id) })
                 .equatable()

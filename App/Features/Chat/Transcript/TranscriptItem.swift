@@ -15,7 +15,7 @@ nonisolated struct TranscriptCellItem: Identifiable, Equatable {
         /// of a reply that arrived after the chat was loaded.
         case block(messageID: String, block: MarkdownBlock?, isStreaming: Bool, isLast: Bool, fadesIn: Bool)
         /// The shimmering "Thinking" line under the newest row, with the working indicator the user picked before it.
-        case status(text: String, startedAt: Date?, indicator: WorkingIndicatorStyle)
+        case status(text: String, startedAt: Date?, indicator: WorkingIndicatorStyle, pill: Bool)
         /// A row of a group chat (`RoomCell`); the transcript of a room is this controller too, so a send follows the end the
         /// same way. `RoomCellContext` (names, faces, actions) is the same for the life of the screen and never compared.
         case room(RoomCell, RoomCellContext)
@@ -50,6 +50,8 @@ nonisolated struct TranscriptStatus: Equatable {
     var text: String
     var startedAt: Date?
     var indicator: WorkingIndicatorStyle = .off
+    /// "Waiting on 2 agents": drawn as a pill under the delegation card.
+    var pill = false
 }
 
 extension TranscriptCellItem {
@@ -93,7 +95,7 @@ extension TranscriptCellItem {
         if let status {
             items.append(Self(
                 id: statusID, gap: items.isEmpty ? 0 : TranscriptEntry.rowGap,
-                content: .status(text: status.text, startedAt: status.startedAt, indicator: status.indicator)
+                content: .status(text: status.text, startedAt: status.startedAt, indicator: status.indicator, pill: status.pill)
             ))
         }
         return items

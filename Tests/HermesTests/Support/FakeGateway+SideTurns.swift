@@ -37,3 +37,15 @@ extension FakeGateway {
         }
     }
 }
+
+extension FakeGateway {
+    func steerSubagent(runtimeID: String, subagentID: String, text: String) async throws -> Bool {
+        state.withLock { $0.calls.append("steerSubagent(\(runtimeID),\(subagentID),\(text))") }
+        return true
+    }
+
+    func interruptSubagent(runtimeID: String, subagentID: String) async throws -> Bool {
+        state.withLock { $0.calls.append("interruptSubagent(\(runtimeID),\(subagentID))") }
+        return true
+    }
+}

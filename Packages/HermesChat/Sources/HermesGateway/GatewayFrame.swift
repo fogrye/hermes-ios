@@ -136,7 +136,9 @@ enum GatewayEventDecoder {
         if session?.isEmpty == true { session = nil }
         let seq = params["seq"]?.intValue
         return GatewayEvent(
-            sessionID: session, seq: seq, kind: kind(type: type, payload: payload),
+            sessionID: session, seq: seq, kind: type.hasPrefix("subagent.")
+                ? .subagent(DelegateAgent.update(fromEvent: type, payload: payload, sessionID: session))
+                : kind(type: type, payload: payload),
             offset: type == "message.delta" ? payload["offset"]?.intValue : nil,
             usage: usage(type: type, payload: payload)
         )
