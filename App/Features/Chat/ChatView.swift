@@ -352,7 +352,7 @@ private struct ChatToolbarTitle: View {
     private var state: ChatHeaderState {
         .of(
             awaitingInput: model.composer.isAwaitingRequest, running: model.isRunningMirror, since: model.composer.turnStartedAt,
-            connection: connectionStatus?.display
+            connection: connectionStatus?.display, agents: model.controls.agents.activeCount
         )
     }
 

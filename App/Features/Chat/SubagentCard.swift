@@ -296,30 +296,3 @@ struct SubagentMark: View {
         Circle().fill(fill).overlay { glyph() }
     }
 }
-
-/// "Waiting on 2 agents" with the turn timer, in a pill under the card (the status line's pill).
-struct AgentWaitingLine: View {
-    let text: String
-    let startedAt: Date?
-
-    var body: some View {
-        HStack(spacing: 10) {
-            ProgressView().controlSize(.small).tint(Theme.working)
-            Text(text).font(.subheadline).foregroundStyle(Theme.ink).lineLimit(1).fadeTruncation()
-            if let startedAt {
-                TimelineView(.periodic(from: startedAt, by: 1)) { context in
-                    Text(ChatFormat.clock(context.date.timeIntervalSince(startedAt)))
-                        .font(Font.meta(.caption)).monospacedDigit().foregroundStyle(Theme.ink3)
-                }
-            }
-        }
-        .padding(.horizontal, Theme.Spacing.m)
-        .frame(minHeight: 38)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.medium, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: Theme.Radius.medium, style: .continuous).strokeBorder(Theme.agentCardLine, lineWidth: 1) }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(text)
-        .accessibilityIdentifier("chat.status")
-    }
-}

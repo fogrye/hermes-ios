@@ -38,7 +38,8 @@ struct BotChatHeader: View {
     private var state: ChatHeaderState {
         .of(
             awaitingInput: model.composer.isAwaitingRequest, running: model.isRunningMirror || current.isWorking,
-            since: model.composer.turnStartedAt, connection: connectionStatus?.display
+            since: model.composer.turnStartedAt, connection: connectionStatus?.display,
+            agents: model.controls.agents.activeCount
         )
     }
 }

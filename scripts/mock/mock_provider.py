@@ -175,7 +175,7 @@ def scenario(u):
             {"goal": "Find prompt.queue calls in hermes-ios/", "context": "Search the sources."},
             {"goal": "Check the published docs for prompt.queue examples", "context": "Look at the docs site."},
             {"goal": "Check the CLI and the TUI for prompt.queue examples", "context": "Both terminal front ends."},
-        ]})], "Four agents are on it, I will report when they finish."
+        ]})], "Four agents are on it. I'll report back when they finish."
     if "summarise the readme in desktop" in u:
         return [], "The README covers setup and the audit flow."
     if "summarise the changelog in desktop" in u:

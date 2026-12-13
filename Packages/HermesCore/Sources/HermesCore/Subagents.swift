@@ -237,8 +237,6 @@ public struct SubagentBoard: Sendable, Equatable {
 
     public var isEmpty: Bool { agents.isEmpty }
     public var activeCount: Int { agents.count { $0.status.isActive } }
-    /// The first start among the agents that still run (the waiting line's timer when no turn runs).
-    public var oldestActiveStart: Date? { agents.filter { $0.status.isActive }.compactMap(\.startedAt).min() }
 
     /// Folds one `subagent.*` update in. `afterItemID`: the transcript's newest item, where a new card is anchored.
     public mutating func apply(_ update: DelegateAgent, afterItemID: String?, at date: Date) {

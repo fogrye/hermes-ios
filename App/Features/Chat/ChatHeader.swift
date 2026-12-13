@@ -6,6 +6,8 @@ enum ChatHeaderState: Equatable {
     case idle
     /// A turn runs (`since`: when it began, `ChatTranscript.turnStartedAt`; `nil` while the start is not known yet).
     case working(since: Date?)
+    /// The parent's turn has ended while this many delegate agents still run (queued or running).
+    case agents(Int)
     /// An approval, a question or a prompt waits for the user.
     case waiting
     /// The gateway socket has been unhealthy for longer than `ConnectionStatus`'s grace delay.
@@ -20,7 +22,9 @@ enum ChatHeaderState: Equatable {
     /// The state of a chat from what its screen knows. A lost connection wins over everything (the turn or the card it
     /// shows is stale, and nothing can be answered), then a question for the user over a running turn (the turn is blocked
     /// on it).
-    static func of(awaitingInput: Bool, running: Bool, since: Date?, connection: ConnectionStatus.Display?) -> Self {
+    static func of(
+        awaitingInput: Bool, running: Bool, since: Date?, connection: ConnectionStatus.Display?, agents: Int = 0
+    ) -> Self {
         switch connection {
         case .connecting: return .connecting
         case .waitingForNetwork: return .offline
@@ -28,7 +32,8 @@ enum ChatHeaderState: Equatable {
         case nil: break
         }
         if awaitingInput { return .waiting }
-        return running ? .working(since: since) : .idle
+        if running { return .working(since: since) }
+        return agents > 0 ? .agents(agents) : .idle
     }
 
     /// The words of the second line (a running turn's timer is drawn after them); `nil` when there is no second line.
@@ -36,6 +41,7 @@ enum ChatHeaderState: Equatable {
         switch self {
         case .idle: nil
         case .working: "Working"
+        case let .agents(count): count == 1 ? "hermes · 1 agent working" : "hermes · \(count) agents working"
         case .waiting: "Waiting for you"
         case .connecting: "Connecting…"
         case .offline: "Offline"
@@ -49,7 +55,7 @@ enum ChatHeaderState: Equatable {
 
     fileprivate var ink: Color {
         switch self {
-        case .working: Theme.working
+        case .working, .agents: Theme.working
         case .waiting: Theme.waitingInk
         default: Theme.ink3
         }
@@ -57,7 +63,7 @@ enum ChatHeaderState: Equatable {
 
     fileprivate var dot: Color? {
         switch self {
-        case .working: Theme.working
+        case .working, .agents: Theme.working
         case .waiting: Theme.needsInput
         default: nil
         }
@@ -65,7 +71,10 @@ enum ChatHeaderState: Equatable {
 
     /// Every line the header can ever show, the timer at its widest: the header reserves the widest of them, so the width of
     /// the title view (and with it the position of the title in the bar) is the same in every state.
-    static let samples = ["Working · 88:88", "Waiting for you", "Connecting…", "Offline", "Sign-in required", "Paused", "Disbanded"]
+    static let samples = [
+        "Working · 88:88", "hermes · 88 agents working", "Waiting for you", "Connecting…", "Offline", "Sign-in required", "Paused",
+        "Disbanded",
+    ]
 }
 
 /// The title of a chat in the navigation bar: a small avatar before the title (a tap opens the agent's page), the title
@@ -164,7 +173,7 @@ struct ChatHeaderView<Lead: View>: View {
 
     private var line: some View {
         HStack(spacing: 5) {
-            if let dot = state.dot { StatusDot(color: dot, pulsing: state.isWorking, size: Self.dotSize) }
+            if let dot = state.dot { StatusDot(color: dot, pulsing: state.isWorking || state.isAgents, size: Self.dotSize) }
             if case let .working(since) = state {
                 WorkingLabel(since: since)
             } else if let text = state.line {
@@ -351,6 +360,10 @@ struct ChatHeaderFrameKey: PreferenceKey {
 }
 
 extension ChatHeaderState {
+    var isAgents: Bool {
+        if case .agents = self { true } else { false }
+    }
+
     var isWorking: Bool {
         if case .working = self { true } else { false }
     }

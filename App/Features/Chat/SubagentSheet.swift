@@ -165,7 +165,8 @@ private struct SubagentDetail: View {
                 .padding(.horizontal, 4)
             VStack(spacing: 0) {
                 if lines.isEmpty {
-                    Text("Waiting for its first step").font(.system(size: 14)).foregroundStyle(Theme.ink3)
+                    Text(agent.status == .queued ? "Queued" : "Waiting for its first step")
+                        .font(.system(size: 14)).foregroundStyle(Theme.ink3)
                         .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading).padding(.horizontal, 12)
                 }
                 ForEach(lines) { line in
@@ -195,19 +196,29 @@ private struct SubagentDetail: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityIdentifier("agent.note")
         case .completed:
-            result(agent.summary.flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "Done"), color: Theme.ink)
+            result(agent.summary.flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "Done"), failed: false)
         case .failed:
-            result(agent.failureReason.flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "Failed"), color: Theme.agentFailed)
+            result(
+                agent.failureReason.flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "Failed"),
+                failed: true
+            )
         case .interrupted:
-            if let summary = agent.summary, !summary.isEmpty { result(summary, color: Theme.ink) }
+            EmptyView()
         }
     }
 
-    private func result(_ text: String, color: Color) -> some View {
+    /// "Result", or "Why it failed" with a small red "!": only the label and the mark are red, the body is primary text.
+    private func result(_ text: String, failed: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(agent.status == .failed ? "Reason" : "Result")
-                .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.ink2)
-            Text(text).font(.system(size: 15)).foregroundStyle(color).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 6) {
+                if failed {
+                    Text("!").font(.system(size: 9, weight: .heavy)).foregroundStyle(Theme.agentFailed)
+                        .frame(width: 14, height: 14).background(Theme.agentFailedFill, in: Circle())
+                }
+                Text(failed ? "Why it failed" : "Result")
+                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(failed ? Theme.agentFailed : Theme.ink2)
+            }
+            Text(text).font(.system(size: 15)).foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
         }
         .padding(.top, 18)

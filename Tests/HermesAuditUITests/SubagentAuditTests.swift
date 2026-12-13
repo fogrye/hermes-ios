@@ -63,6 +63,7 @@ final class SubagentAuditTests: AuditCase {
             "the sheet never read Stopped"
         )
         XCTAssertFalse(element("agent.stop").exists, "Stop stays on a stopped agent")
+        XCTAssertFalse(element("agent.result").exists, "a stopped agent shows no result block")
         snap("agent-stopped-sheet")
         element("agent.done").tap()
         pause(1.0)
@@ -99,5 +100,23 @@ final class SubagentAuditTests: AuditCase {
         pause(7)
         snap("agent-tools")
         element("agent.done").tap()
+    }
+
+    /// The parent's turn has ended and agents still run: the header says so, the composer is idle (no Stop), the card has no pill.
+    func testSubagentHeaderAfterTurn() throws {
+        launch()
+        startNewChat()
+        send("spawnagents please")
+        XCTAssertTrue(element("chat.agents.header").waitForExistence(timeout: 90), "the delegation card did not appear")
+        let state = element("chat.header.state")
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 60) { state.exists && state.label.contains("agents working") },
+            "the header never said agents are working"
+        )
+        dragKeyboardAway()
+        XCTAssertFalse(element("composer.stop").exists, "Stop shows while only agents run")
+        XCTAssertTrue(element("composer.dictate").exists, "the composer is not idle")
+        XCTAssertFalse(element("chat.status").exists, "a status pill is still there")
+        snap("agents-header")
     }
 }

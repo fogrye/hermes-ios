@@ -26,6 +26,14 @@ struct ChatHeaderTests {
         #expect(ChatHeaderState.of(awaitingInput: false, running: true, since: nil, connection: nil) == .working(since: nil))
     }
 
+    @Test func agentsRunningAfterTheTurnSayHowManyAndAWorkingTurnWins() {
+        let idle = ChatHeaderState.of(awaitingInput: false, running: false, since: nil, connection: nil, agents: 2)
+        #expect(idle == .agents(2) && idle.line == "hermes · 2 agents working")
+        #expect(ChatHeaderState.agents(1).line == "hermes · 1 agent working")
+        #expect(ChatHeaderState.of(awaitingInput: false, running: true, since: nil, connection: nil, agents: 2) == .working(since: nil))
+        #expect(ChatHeaderState.of(awaitingInput: false, running: false, since: nil, connection: .waitingForNetwork, agents: 2) == .offline)
+    }
+
     @Test func aQuestionForTheUserWinsOverARunningTurn() {
         for running in [false, true] {
             let state = ChatHeaderState.of(awaitingInput: true, running: running, since: nil, connection: nil)

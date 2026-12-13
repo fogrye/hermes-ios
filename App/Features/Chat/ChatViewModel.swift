@@ -284,7 +284,6 @@ final class ChatViewModel {
     /// and that event's status takes this row over in place (same row id, same height).
     var showsStatusLine: Bool {
         guard transcript.pendingRequests.isEmpty else { return false }
-        if isWaitingOnAgents { return true }
         guard transcript.isRunning else { return awaitsStartedTurn }
         // A provider that stands still is what the reader has to see, also under a reply that is half written (the line
         // below says why nothing arrives; without it the half-written reply and "working" look like progress).
@@ -301,14 +300,12 @@ final class ChatViewModel {
     /// yet (the timer then does not appear a moment later).
     var statusStartedAt: Date? {
         if let started = transcript.turnStartedAt { return started }
-        if isWaitingOnAgents { return controls.agents.oldestActiveStart }
         guard awaitsStartedTurn, case let .user(message)? = transcript.items.last else { return nil }
         return message.timestamp
     }
 
     /// The words of the status line: see `StatusLabel`.
     var statusLabel: String {
-        if isWaitingOnAgents { return waitingOnAgentsText }
         // The gateway's note that the provider stands still wins over whatever the status line said before it.
         if let wait = transcript.providerWait {
             return StatusLabel.text(wait, kind: .wait, showsToolActivity: preferences.showToolActivity)

@@ -86,7 +86,7 @@ struct ChatTranscriptView: View {
     private func transcript(_ rows: [ChatRow], hasEarlier: Bool) -> some View {
         let status = model.showsStatusLine
             ? TranscriptStatus(
-                text: model.statusLabel, startedAt: model.statusStartedAt, indicator: model.workingIndicator, pill: model.isWaitingOnAgents
+                text: model.statusLabel, startedAt: model.statusStartedAt, indicator: model.workingIndicator
             ) : nil
         let items = TranscriptCellItem.items(
             entries: model.entries, presentation: model.presentation, answeringIDs: model.answeringRequestIDs,
