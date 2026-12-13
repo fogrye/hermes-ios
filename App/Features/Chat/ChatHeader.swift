@@ -117,7 +117,7 @@ struct ChatHeaderView<Lead: View>: View {
 
     var body: some View {
         ScaledSize { size in
-            ZStack {
+            CentredInSizer {
                 sizer(size)
                 VStack(spacing: Self.gap) {
                     row(size)
@@ -338,6 +338,29 @@ private struct Spoken: ViewModifier {
             .accessibilityHint(hint ?? "")
             .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier(identifier)
+    }
+}
+
+/// Lays out its two children in the same box, the first (the invisible sizer) giving the box its size, the second centred in
+/// it, like a `ZStack`, except that the vertical offset is a whole number of points. The row sits half the line's height
+/// below the top while the chat is idle, a fraction of a pixel at most screens' scales; at a fractional offset the avatar,
+/// the title and the chevron are rasterised differently idle than with a line under them (anti-aliasing: the chevron's
+/// darkest pixels, and with them the width it is drawn at, change), though they have not moved by more than a hair. A whole
+/// point is a whole pixel at every scale, so the row is drawn the same in every state.
+private struct CentredInSizer: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizer = subviews[0].sizeThatFits(proposal)
+        let content = subviews[1].sizeThatFits(proposal)
+        return CGSize(width: max(sizer.width, content.width), height: max(sizer.height, content.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let fill = ProposedViewSize(bounds.size)
+        subviews[0].place(at: CGPoint(x: bounds.midX, y: bounds.midY), anchor: .center, proposal: fill)
+        let content = subviews[1].sizeThatFits(fill)
+        subviews[1].place(
+            at: CGPoint(x: bounds.midX, y: bounds.minY + ((bounds.height - content.height) / 2).rounded()), anchor: .top, proposal: fill
+        )
     }
 }
 
