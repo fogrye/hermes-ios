@@ -16,7 +16,7 @@ extension VoiceConversation {
         caption = ""
         heardSpeech = false
         lastActivity = now()
-        pipeline.send(.playing(false))
+        setPipelinePlaying(false)
         applyListeningInput()
     }
 
@@ -99,7 +99,7 @@ extension VoiceConversation {
         guard !isEnding else { return }
         switch report {
         case .level(let level):
-            levels.input = level
+            if levels.input != level { levels.input = level }
             if level >= tuning.speechLevel, isCapturing { noteSpeech() }
         case .partial(let text):
             guard isCapturing else { return }

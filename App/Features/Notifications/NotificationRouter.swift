@@ -135,6 +135,9 @@ final class HermesAppDelegate: NSObject, UIApplicationDelegate {
         _ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
         guard !LaunchOptions.current.isHostingUnitTests else { return true }
+        #if DEBUG
+        StallMeter.startIfRequested()
+        #endif
         let center = UNUserNotificationCenter.current()
         center.delegate = NotificationCenterDelegate.shared
         // Registered at every launch: a notification that arrives while the app is not running uses the categories registered last.

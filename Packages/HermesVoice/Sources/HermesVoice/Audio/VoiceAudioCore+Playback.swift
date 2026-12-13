@@ -2,9 +2,19 @@
 import AVFAudio
 import Foundation
 
-extension VoiceAudioEngine {
-    /// Queues s16le mono PCM. A chunk at a different rate drops what is still queued and reconnects the player.
-    public func play(_ pcm: Data, sampleRate: Double) {
+extension VoiceAudioCore {
+    /// Queues s16le mono PCM. A chunk at a different rate (or after a `stopPlayback`) drops what is still queued; the
+    /// engine's mirror already counted it that way (`generation`), this is the audio side of the same decision.
+    func play(_ pcm: Data, sampleRate: Double, generation: Int, seq: Int) {
+        defer {
+            processedSeq = seq
+            if buffers.isEmpty { playbackEnded() }
+        }
+        if generation != commandGeneration {
+            commandGeneration = generation
+            clearQueue()
+            byteCarry.reset()
+        }
         guard isRunning, !isInterrupted, player != nil, sampleRate > 0 else { return }
         if abs(sampleRate - outputRate) >= 0.5 {
             clearQueue()
@@ -17,13 +27,8 @@ extension VoiceAudioEngine {
         schedule(buffer)
     }
 
-    /// Returns when everything queued has played (or a watchdog fires 10 s after it should have ended).
-    public func drained() async {
-        guard !queue.isEmpty else { return }
-        await withCheckedContinuation { drainWaiters.append($0) }
-    }
-
-    public func stopPlayback() {
+    func stopPlayback(generation: Int) {
+        commandGeneration = generation
         clearQueue()
         byteCarry.reset()
         player?.stop()
@@ -47,57 +52,58 @@ extension VoiceAudioEngine {
         guard let player else { return }
         let id = nextBufferID
         nextBufferID += 1
-        let current = generation
-        queue.append(QueuedBuffer(id: id, buffer: buffer))
+        let current = epoch
+        buffers.append(QueuedBuffer(id: id, buffer: buffer))
         mic.setPlaying(true)
         let now = ContinuousClock.now
         scheduledEnd = max(now, scheduledEnd).advanced(by: .seconds(Double(buffer.frameLength) / buffer.format.sampleRate))
         player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { @Sendable [weak self] _ in
-            Task { @MainActor [weak self] in self?.bufferPlayed(id: id, generation: current) }
+            Task { await self?.bufferPlayed(id: id, epoch: current) }
         }
         if !player.isPlaying { player.play() }
         armWatchdog()
     }
 
-    private func bufferPlayed(id: Int, generation played: Int) {
-        guard played == generation else { return }
-        queue.removeAll { $0.id == id }
-        if queue.isEmpty { playbackEnded() }
+    private func bufferPlayed(id: Int, epoch played: Int) {
+        guard played == epoch else { return }
+        buffers.removeAll { $0.id == id }
+        if buffers.isEmpty { playbackEnded() }
     }
 
     /// Invalidates every buffer in flight; their completions are ignored.
     func clearQueue() {
-        generation += 1
-        queue.removeAll()
+        epoch += 1
+        buffers.removeAll()
         scheduledEnd = ContinuousClock.now
     }
 
-    /// Nothing is queued any more: release the half-duplex gate, zero the meter, wake `drained()`.
+    /// Nothing is queued any more: release the half-duplex gate and tell the main actor (it zeroes the meter and wakes
+    /// `drained()`).
     func playbackEnded() {
-        guard queue.isEmpty else { return }
+        guard buffers.isEmpty else { return }
         drainWatchdog?.cancel()
         drainWatchdog = nil
         mic.setPlaying(false)
-        levels?.output = 0
-        let waiters = drainWaiters
-        drainWaiters.removeAll()
-        for waiter in waiters { waiter.resume() }
+        hub.publishIdle(generation: commandGeneration, through: processedSeq)
     }
 
     private func armWatchdog() {
         guard drainWatchdog == nil else { return }
         let grace = tuning.drainGrace
-        drainWatchdog = Task { [weak self] in
-            while let deadline = self?.scheduledEnd.advanced(by: grace) {
-                try? await ContinuousClock().sleep(until: deadline)
-                guard !Task.isCancelled, let self else { return }
-                if ContinuousClock.now >= self.scheduledEnd.advanced(by: grace) {
-                    voiceAudioLogger.error("Playback never reported completion; releasing drain waiters")
-                    self.drainWatchdog = nil
-                    self.clearQueue()
-                    self.playbackEnded()
-                    return
-                }
+        drainWatchdog = Task { [weak self] in await self?.watch(grace: grace) }
+    }
+
+    /// Releases a queue that never reported completion, `grace` after the scheduled audio should have ended.
+    private func watch(grace: Duration) async {
+        while !Task.isCancelled {
+            try? await ContinuousClock().sleep(until: scheduledEnd.advanced(by: grace))
+            guard !Task.isCancelled else { return }
+            if ContinuousClock.now >= scheduledEnd.advanced(by: grace) {
+                voiceAudioLogger.error("Playback never reported completion; releasing drain waiters")
+                drainWatchdog = nil
+                clearQueue()
+                playbackEnded()
+                return
             }
         }
     }
@@ -116,8 +122,8 @@ extension VoiceAudioEngine {
 
     /// Rebuilds the engine after a route / configuration change and re-schedules the unplayed buffers of the same format.
     func rebuildEngine() throws {
-        let hadPending = !queue.isEmpty
-        let carried = queue.map(\.buffer).filter { abs($0.format.sampleRate - outputRate) < 0.5 }
+        let hadPending = !buffers.isEmpty
+        let carried = buffers.map(\.buffer).filter { abs($0.format.sampleRate - outputRate) < 0.5 }
         clearQueue()
         try startEngine()
         for buffer in carried { schedule(buffer) }

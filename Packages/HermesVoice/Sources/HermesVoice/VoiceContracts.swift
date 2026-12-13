@@ -143,7 +143,9 @@ public protocol VoiceAudio: AnyObject {
     func stopPlayback()
     var isPlaying: Bool { get }
     func setInputMuted(_ muted: Bool)
-    func resume() throws
+    /// Re-applies the audio session and restarts the engine after an interruption or a failure. Takes as long as the
+    /// system takes; never blocks the main thread.
+    func resume() async throws
 }
 
 public protocol VoiceUtterance: Sendable {

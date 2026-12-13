@@ -5,84 +5,67 @@ import HermesCore
 
 /// Full-duplex voice audio: echo-cancelled microphone capture (16 kHz s16le frames) and queued PCM playback on one engine.
 /// `VoiceAudioEngine(playbackOnly: true)` is the Read aloud configuration: no input node, no voice processing.
+///
+/// This is the main-actor face of the engine. Every call returns at once: the work (session activation, voice processing,
+/// building and starting engines, PCM conversion and scheduling) happens in `VoiceAudioCore` on a queue of its own, fed
+/// through one ordered command channel. What the callers read back (`isPlaying`, the output level, `drained()`) is a
+/// mirror the core updates through `VoiceAudioHub`, one coalesced main-actor turn per burst of changes.
 @MainActor
 public final class VoiceAudioEngine: VoiceAudio {
     /// Set by the owner; the engine writes the output level here (≤ 20 Hz).
     public var levels: VoiceLevels?
 
-    let playbackOnly: Bool
-    let tuning: VoiceTuning
-    var duplex: VoiceDuplex = .full
-    var engine: AVAudioEngine?
-    var player: AVAudioPlayerNode?
-    var outputRate: Double
-    let mic: VoiceMicTap
-    var isRunning = false
-    var isInterrupted = false
-    var isInputMuted = false
-    var forcedBuiltInMicrophone = false
-    var eventContinuation: AsyncStream<VoiceAudioEvent>.Continuation?
-    var sessionObservers: [NSObjectProtocol] = []
-    var configurationObserver: NSObjectProtocol?
-    var pendingRebuild: Task<Void, Never>?
+    private let tuning: VoiceTuning
+    private let mic: VoiceMicTap
+    private let hub = VoiceAudioHub()
+    private let commands: AsyncStream<VoiceAudioCommand>.Continuation
+    private var reportTask: Task<Void, Never>?
 
-    // Playback state (see +Playback).
-    var queue: [QueuedBuffer] = []
-    var nextBufferID = 0
-    var generation = 0
-    var scheduledEnd = ContinuousClock.now
-    var drainWaiters: [CheckedContinuation<Void, Never>] = []
-    var drainWatchdog: Task<Void, Never>?
-    var byteCarry = PCMByteCarry()
-
-    struct QueuedBuffer {
-        let id: Int
-        let buffer: AVAudioPCMBuffer
-    }
+    // Playback mirror. `generation` counts the times everything queued was dropped (stop, new rate); `seq` numbers the
+    // chunks; the core reports the newest chunk after which nothing is queued (`idleThrough`).
+    private var generation = 0
+    private var nextSeq = 0
+    private var idleThrough = -1
+    private var outputRate: Double
+    private var drainWaiters: [CheckedContinuation<Void, Never>] = []
 
     public init(playbackOnly: Bool = false, tuning: VoiceTuning = .standard) {
-        self.playbackOnly = playbackOnly
         self.tuning = tuning
         outputRate = tuning.defaultSpeechSampleRate
         mic = VoiceMicTap(tuning: tuning)
+        let (stream, sink) = AsyncStream.makeStream(of: VoiceAudioCommand.self, bufferingPolicy: .unbounded)
+        commands = sink
+        let core = VoiceAudioCore(playbackOnly: playbackOnly, tuning: tuning, hub: hub, mic: mic)
+        Task { await core.run(stream) }
+        let wakeups = hub.wakeups
+        reportTask = Task { [weak self] in
+            for await _ in wakeups {
+                guard let self else { return }
+                self.applyReport()
+            }
+        }
+    }
+
+    deinit {
+        commands.finish()
+        hub.finish()
     }
 
     // MARK: VoiceAudio
 
-    public var isPlaying: Bool { !queue.isEmpty }
+    public var isPlaying: Bool { idleThrough < nextSeq - 1 }
 
     public func start(duplex: VoiceDuplex) async throws {
-        guard !isRunning else { return }
-        do {
-            if !playbackOnly { try await Self.requireMicrophonePermission() }
-            self.duplex = duplex
-            if case let .half(tail) = duplex { mic.setHalfDuplexTail(tail) } else { mic.setHalfDuplexTail(nil) }
-            try applySession()
-            try startEngine()
-        } catch {
-            tearDownEngine()
-            releaseSession()
-            throw Self.dictationError(error)
+        try await withCheckedThrowingContinuation { (reply: CheckedContinuation<Void, any Error>) in
+            commands.yield(.start(duplex, reply))
         }
-        isRunning = true
-        isInterrupted = false
-        observeSession()
     }
 
     public func stop() {
-        pendingRebuild?.cancel()
-        pendingRebuild = nil
-        for token in sessionObservers { NotificationCenter.default.removeObserver(token) }
-        sessionObservers.removeAll()
-        let wasRunning = isRunning
-        isRunning = false
-        clearQueue()
-        tearDownEngine()
+        commands.yield(.stop)
         mic.setContinuation(nil)
-        eventContinuation?.finish()
-        eventContinuation = nil
-        levels?.output = 0
-        if wasRunning { releaseSession() }
+        hub.setEvents(nil)
+        dropPlayback()
     }
 
     public func microphone() -> AsyncStream<VoiceMicFrame> {
@@ -93,190 +76,67 @@ public final class VoiceAudioEngine: VoiceAudio {
 
     public func events() -> AsyncStream<VoiceAudioEvent> {
         let (stream, continuation) = AsyncStream<VoiceAudioEvent>.makeStream()
-        eventContinuation?.finish()
-        eventContinuation = continuation
+        hub.setEvents(continuation)
         return stream
     }
 
     public func setInputMuted(_ muted: Bool) {
-        isInputMuted = muted
         mic.setMuted(muted)
-        applyVoiceProcessingMute()
+        commands.yield(.setInputMuted(muted))
     }
 
     /// Re-applies the session and rebuilds the engine (after an interruption or a failure).
-    public func resume() throws {
-        guard isRunning else { throw DictationError.failed("Audio isn't running.") }
-        do {
-            try applySession()
-            try startEngine()
-        } catch {
-            throw Self.dictationError(error)
-        }
-        isInterrupted = false
-    }
-
-    // MARK: Engine
-
-    func emit(_ event: VoiceAudioEvent) {
-        eventContinuation?.yield(event)
-    }
-
-    func applyVoiceProcessingMute() {
-        guard !playbackOnly, case .full = duplex, let engine else { return }
-        engine.inputNode.isVoiceProcessingInputMuted = isInputMuted
-    }
-
-    /// One rendering lifetime: a new engine, with voice processing first (it swaps both I/O nodes), the player, the taps.
-    func buildAndStartEngine() throws {
-        let engine = AVAudioEngine()
-        do {
-            if !playbackOnly, case .full = duplex {
-                try engine.inputNode.setVoiceProcessingEnabled(true)
-            }
-            let player = AVAudioPlayerNode()
-            engine.attach(player)
-            guard let format = AVAudioFormat(standardFormatWithSampleRate: outputRate, channels: 1) else {
-                throw DictationError.failed("Unsupported audio format.")
-            }
-            engine.connect(player, to: engine.mainMixerNode, format: format)
-            if !playbackOnly { try installMicrophoneTap(on: engine) }
-            installOutputTap(on: player)
-            engine.prepare()
-            try engine.start()
-            self.engine = engine
-            self.player = player
-            observeConfiguration(of: engine)
-            applyVoiceProcessingMute()
-        } catch {
-            if !playbackOnly { engine.inputNode.removeTap(onBus: 0) }
-            engine.stop()
-            throw error
+    public func resume() async throws {
+        try await withCheckedThrowingContinuation { (reply: CheckedContinuation<Void, any Error>) in
+            commands.yield(.resume(reply))
         }
     }
 
-    private func installMicrophoneTap(on engine: AVAudioEngine) throws {
-        let input = engine.inputNode
-        let hardware = input.inputFormat(forBus: 0)
-        guard hardware.sampleRate > 0, hardware.channelCount > 0 else { throw VoiceAudioInputFormatUnavailable() }
-        let format = VoiceAudioEngineRecovery.tapFormat(nodeOutput: input.outputFormat(forBus: 0), hardware: hardware)
-        let tap = mic
-        // Runs on the audio thread: @Sendable keeps the closure off the main actor.
-        input.installTap(onBus: 0, bufferSize: tuning.tapBufferSize, format: format) { @Sendable buffer, _ in
-            tap.process(buffer)
+    // MARK: Playback
+
+    /// Queues s16le mono PCM. A chunk at a different rate drops what is still queued.
+    public func play(_ pcm: Data, sampleRate: Double) {
+        guard sampleRate > 0 else { return }
+        if abs(sampleRate - outputRate) >= 0.5 {
+            outputRate = sampleRate
+            generation += 1
+            idleThrough = nextSeq - 1
         }
+        commands.yield(.play(pcm, sampleRate: sampleRate, generation: generation, seq: nextSeq))
+        nextSeq += 1
     }
 
-    func installOutputTap(on player: AVAudioPlayerNode) {
-        let meter = VoiceOutputLevelTap(tuning: tuning)
-        player.installTap(onBus: 0, bufferSize: tuning.tapBufferSize, format: nil) { @Sendable [weak self] buffer, _ in
-            guard let level = meter.process(buffer) else { return }
-            Task { @MainActor [weak self] in self?.levels?.output = level }
-        }
+    /// Returns when everything queued has played (or the core's watchdog released it 10 s after it should have ended).
+    public func drained() async {
+        guard isPlaying else { return }
+        await withCheckedContinuation { drainWaiters.append($0) }
     }
 
-    func tearDownEngine() {
-        if let configurationObserver {
-            NotificationCenter.default.removeObserver(configurationObserver)
-            self.configurationObserver = nil
-        }
-        player?.removeTap(onBus: 0)
-        player?.stop()
-        if let engine {
-            if !playbackOnly { engine.inputNode.removeTap(onBus: 0) }
-            engine.stop()
-        }
-        player = nil
-        engine = nil
+    public func stopPlayback() {
+        generation += 1
+        commands.yield(.stopPlayback(generation: generation))
+        dropPlayback()
     }
 
-    // MARK: Notifications
-
-    private func observeConfiguration(of engine: AVAudioEngine) {
-        configurationObserver = NotificationCenter.default.addObserver(
-            forName: .AVAudioEngineConfigurationChange,
-            object: engine,
-            queue: nil
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.scheduleRebuild(resetSession: false) }
-        }
+    /// Everything submitted so far counts as played or dropped.
+    private func dropPlayback() {
+        idleThrough = nextSeq - 1
+        if levels?.output != 0 { levels?.output = 0 }
+        wakeDrainWaiters()
     }
 
-    private func observeSession() {
-        let center = NotificationCenter.default
-        let session = AVAudioSession.sharedInstance()
-        sessionObservers.append(center.addObserver(
-            forName: AVAudioSession.interruptionNotification,
-            object: session,
-            queue: nil
-        ) { [weak self] note in
-            let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
-            Task { @MainActor [weak self] in self?.handleInterruption(typeRaw: raw) }
-        })
-        sessionObservers.append(center.addObserver(
-            forName: AVAudioSession.routeChangeNotification,
-            object: session,
-            queue: nil
-        ) { [weak self] note in
-            let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
-            guard raw != AVAudioSession.RouteChangeReason.categoryChange.rawValue else { return }
-            Task { @MainActor [weak self] in self?.scheduleRebuild(resetSession: false) }
-        })
-        sessionObservers.append(center.addObserver(
-            forName: AVAudioSession.mediaServicesWereResetNotification,
-            object: session,
-            queue: nil
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.scheduleRebuild(resetSession: true) }
-        })
+    private func applyReport() {
+        let report = hub.snapshot()
+        if let levels, levels.output != report.outputLevel { levels.output = report.outputLevel }
+        if report.generation == generation, report.idleThrough > idleThrough { idleThrough = report.idleThrough }
+        wakeDrainWaiters()
     }
 
-    private func handleInterruption(typeRaw: UInt?) {
-        guard isRunning, let typeRaw, let type = AVAudioSession.InterruptionType(rawValue: typeRaw) else { return }
-        switch type {
-        case .began:
-            isInterrupted = true
-            pendingRebuild?.cancel()
-            pendingRebuild = nil
-            clearQueue()
-            tearDownEngine()
-            emit(.interruptionBegan)
-        case .ended:
-            emit(.interruptionEnded)
-        @unknown default:
-            break
-        }
-    }
-
-    private func scheduleRebuild(resetSession: Bool) {
-        guard isRunning, !isInterrupted, pendingRebuild == nil else { return }
-        let debounce = tuning.rebuildDebounce
-        pendingRebuild = Task { [weak self] in
-            try? await ContinuousClock().sleep(for: debounce)
-            guard !Task.isCancelled, let self else { return }
-            self.pendingRebuild = nil
-            self.rebuildAfterChange(resetSession: resetSession)
-        }
-    }
-
-    private func rebuildAfterChange(resetSession: Bool) {
-        guard isRunning, !isInterrupted else { return }
-        do {
-            if resetSession { try applySession() }
-            try rebuildEngine()
-            emit(.engineRestarted)
-        } catch {
-            emit(.failed(Self.dictationErrorMessage(error)))
-        }
-    }
-
-    static func dictationErrorMessage(_ error: Error) -> String {
-        switch dictationError(error) {
-        case let .failed(message), let .transcriptionUnavailable(message): message
-        case .microphonePermissionDenied: "Microphone access is denied."
-        case .noMicrophone: "No microphone is available."
-        case .noSpeechDetected: "No speech detected."
-        }
+    private func wakeDrainWaiters() {
+        guard !isPlaying, !drainWaiters.isEmpty else { return }
+        let waiters = drainWaiters
+        drainWaiters.removeAll()
+        for waiter in waiters { waiter.resume() }
     }
 }
 #endif

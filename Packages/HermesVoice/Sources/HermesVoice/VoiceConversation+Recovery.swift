@@ -36,7 +36,7 @@ extension VoiceConversation {
         resumeTask = nil
         if reason != .offline {
             audio.stopPlayback()
-            pipeline.send(.playing(false))
+            setPipelinePlaying(false)
         }
         holding = false
         caption = ""
@@ -66,7 +66,7 @@ extension VoiceConversation {
                 }
                 guard !Task.isCancelled, !isEnding else { break }
                 do {
-                    try audio.resume()
+                    try await audio.resume()
                     resumeTask = nil
                     restoreFromPause()
                     return

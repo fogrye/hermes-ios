@@ -122,13 +122,23 @@ extension VoiceSessionCoordinator {
 
     // MARK: Live Activity
 
-    func startActivity(for controller: VoiceChatController) {
+    /// Starts the voice activity (the system answers off the main actor). A session that ended while it was starting
+    /// takes the activity down again.
+    func startActivity(for controller: VoiceChatController, generation mine: Int) async {
         guard preferences.liveActivitiesEnabled, let host = activityHost, host.isAllowed else { return }
         let who = identity(controller.storedSessionID, controller.title)
         let attributes = VoiceActivityAttributes(title: who.title, agentName: who.agentName, avatarFile: who.avatarFile)
         activityStartedAt = Date()
-        activityID = try? host.start(attributes: attributes, state: activityState())
-        lastActivityPush = activityID == nil ? nil : now()
+        let initial = activityState()
+        guard let id = try? await host.start(attributes: attributes, state: initial) else { return }
+        guard generation == mine else {
+            await host.end(id: id)
+            return
+        }
+        activityID = id
+        lastActivityPush = now()
+        // The session moved on while the system was answering: the new state follows.
+        if activityState() != initial { schedulePush() }
     }
 
     private func activityState() -> VoiceActivityAttributes.ContentState {

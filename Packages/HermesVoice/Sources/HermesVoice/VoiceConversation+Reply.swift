@@ -59,7 +59,7 @@ extension VoiceConversation {
             guard !isPaused else { return }
             thinking.stop()
             audio.play(pcm, sampleRate: sampleRate)
-            pipeline.send(.playing(true))
+            setPipelinePlaying(true)
             if phase == .thinking { phase = .speaking }
         case .finished:
             await replyFinished(epoch: epoch)
@@ -74,7 +74,7 @@ extension VoiceConversation {
         session = nil
         speechTask = nil
         awaitingReply = false
-        pipeline.send(.playing(false))
+        setPipelinePlaying(false)
         switch phase {
         case .thinking, .speaking, .waitingForUser: settleAfterReply()
         default: break
@@ -86,7 +86,7 @@ extension VoiceConversation {
         session = nil
         speechTask = nil
         thinking.stop()
-        pipeline.send(.playing(false))
+        setPipelinePlaying(false)
         guard !isPaused else { return }
         playEarcon(.error)
         post(notice: Self.speakFailedNotice)
@@ -154,7 +154,7 @@ extension VoiceConversation {
         replyEpoch += 1
         awaitingReply = false
         stopSession()
-        pipeline.send(.playing(false))
+        setPipelinePlaying(false)
         if host?.isTurnRunning == true {
             Task { [weak self] in await self?.host?.interrupt() }
         }

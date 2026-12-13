@@ -43,7 +43,7 @@ enum VoiceAudioEngineRecovery {
 
     /// Rebuilds and starts; on a recoverable failure re-applies the session and retries once; on a second failure
     /// `switchMicrophone` (Bluetooth input → built-in microphone) gets one more attempt.
-    @MainActor
+    /// Runs on the audio core's queue (every closure is isolated to it).
     static func startFresh(
         rebuild: () -> Void,
         reassert: () throws -> Void,
@@ -74,7 +74,7 @@ enum VoiceAudioEngineRecovery {
     }
 }
 
-extension VoiceAudioEngine {
+extension VoiceAudioCore {
     /// Conversation: `.playAndRecord` / `.voiceChat`; Read aloud: `.playback` / `.spokenAudio` ducking other audio.
     func applySession() throws {
         let session = AVAudioSession.sharedInstance()

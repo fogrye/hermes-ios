@@ -4,6 +4,24 @@ import HermesVoice
 import UIKit
 @preconcurrency import WebRTC
 
+/// Where the blocking audio-session calls of a GPT-Live call run. Activating the session, switching its category and
+/// starting or stopping WebRTC's audio unit each wait on the system's audio daemon (tens to hundreds of milliseconds, more
+/// on Bluetooth routes), so none of them runs on the main actor. One serial queue for every call: they apply in the order
+/// they were asked for.
+nonisolated enum LiveAudioSessionQueue {
+    private static let queue = DispatchQueue(label: "xyz.kuvshynov.hermes.live-audio-session", qos: .userInitiated)
+
+    static func run(_ work: @escaping @Sendable () throws -> Void) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+            queue.async { continuation.resume(with: Result { try work() }) }
+        }
+    }
+
+    static func post(_ work: @escaping @Sendable () -> Void) {
+        queue.async(execute: work)
+    }
+}
+
 /// Owns the shared audio session for a GPT-Live call. WebRTC runs in manual-audio mode: this link
 /// activates the session, tells WebRTC when it may use it, and pauses/resumes around interruptions
 /// and route changes. A pause never ends the call.
@@ -23,9 +41,10 @@ final class LiveAudioLink {
         self.tuning = tuning
     }
 
-    func start() throws {
+    func start() async throws {
         guard !isRunning else { return }
-        try applySession(activate: true)
+        try await LiveAudioSessionQueue.run { try Self.applySession(activate: true, firstRun: true) }
+        guard !isRunning else { return }
         isRunning = true
         isPaused = false
         enableWebRTCAudio()
@@ -42,12 +61,13 @@ final class LiveAudioLink {
         isRunning = false
         isPaused = false
         disableWebRTCAudio()
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        LiveAudioSessionQueue.post { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
     }
 
     // MARK: Session
 
-    private func applySession(activate: Bool) throws {
+    /// Blocking: only ever called on `LiveAudioSessionQueue`.
+    nonisolated private static func applySession(activate: Bool, firstRun: Bool) throws {
         let options: AVAudioSession.CategoryOptions = [.allowBluetoothHFP, .defaultToSpeaker]
         let configuration = RTCAudioSessionConfiguration.webRTC()
         configuration.category = AVAudioSession.Category.playAndRecord.rawValue
@@ -56,7 +76,7 @@ final class LiveAudioLink {
         RTCAudioSessionConfiguration.setWebRTC(configuration)
         let rtc = RTCAudioSession.sharedInstance()
         rtc.useManualAudio = true
-        if !isRunning { rtc.isAudioEnabled = false }
+        if firstRun { rtc.isAudioEnabled = false }
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(.playAndRecord, mode: .voiceChat, options: options)
         if activate { try session.setActive(true) }
@@ -65,17 +85,21 @@ final class LiveAudioLink {
     private func enableWebRTCAudio() {
         guard !isWebRTCAudioOn else { return }
         isWebRTCAudioOn = true
-        let rtc = RTCAudioSession.sharedInstance()
-        rtc.audioSessionDidActivate(AVAudioSession.sharedInstance())
-        rtc.isAudioEnabled = true
+        LiveAudioSessionQueue.post {
+            let rtc = RTCAudioSession.sharedInstance()
+            rtc.audioSessionDidActivate(AVAudioSession.sharedInstance())
+            rtc.isAudioEnabled = true
+        }
     }
 
     private func disableWebRTCAudio() {
         guard isWebRTCAudioOn else { return }
         isWebRTCAudioOn = false
-        let rtc = RTCAudioSession.sharedInstance()
-        rtc.isAudioEnabled = false
-        rtc.audioSessionDidDeactivate(AVAudioSession.sharedInstance())
+        LiveAudioSessionQueue.post {
+            let rtc = RTCAudioSession.sharedInstance()
+            rtc.isAudioEnabled = false
+            rtc.audioSessionDidDeactivate(AVAudioSession.sharedInstance())
+        }
     }
 
     // MARK: Notifications
@@ -114,7 +138,10 @@ final class LiveAudioLink {
     /// Resumes whether or not the system says it should; a failed resume is retried shortly.
     private func tryResume() {
         guard isRunning, isPaused else { return }
-        if !resume() { scheduleResume() }
+        Task { [weak self] in
+            guard let self, await resume() == false else { return }
+            scheduleResume()
+        }
     }
 
     private func routeChanged(_ reason: AVAudioSession.RouteChangeReason?) {
@@ -123,11 +150,14 @@ final class LiveAudioLink {
             tryResume()
             return
         }
-        do {
-            try applySession(activate: true)
-        } catch {
-            pause()
-            scheduleResume()
+        Task { [weak self] in
+            do {
+                try await LiveAudioSessionQueue.run { try Self.applySession(activate: true, firstRun: false) }
+            } catch {
+                guard let self, isRunning, !isPaused else { return }
+                pause()
+                scheduleResume()
+            }
         }
     }
 
@@ -138,13 +168,14 @@ final class LiveAudioLink {
     }
 
     @discardableResult
-    private func resume() -> Bool {
+    private func resume() async -> Bool {
         guard isRunning, isPaused else { return true }
         do {
-            try applySession(activate: true)
+            try await LiveAudioSessionQueue.run { try Self.applySession(activate: true, firstRun: false) }
         } catch {
             return false
         }
+        guard isRunning, isPaused else { return true }
         resumeTask?.cancel()
         resumeTask = nil
         isPaused = false
@@ -160,7 +191,7 @@ final class LiveAudioLink {
             for delay in delays {
                 try? await Task.sleep(for: delay)
                 guard let self, !Task.isCancelled, self.isRunning, self.isPaused else { return }
-                if self.resume() { return }
+                if await self.resume() { return }
             }
         }
     }

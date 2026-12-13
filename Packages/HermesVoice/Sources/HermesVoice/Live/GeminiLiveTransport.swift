@@ -439,7 +439,7 @@ extension GeminiLiveTransport {
         }
         let events = audio.events()
         audioEventsTask = Task { [weak self] in
-            for await event in events { self?.audioEvent(event) }
+            for await event in events { await self?.audioEvent(event) }
         }
     }
 
@@ -451,7 +451,7 @@ extension GeminiLiveTransport {
         send(GeminiLiveProtocol.audio(frame.pcm, sampleRate: frame.sampleRate))
     }
 
-    private func audioEvent(_ event: VoiceAudioEvent) {
+    private func audioEvent(_ event: VoiceAudioEvent) async {
         guard !finished else { return }
         switch event {
         case .interruptionBegan:
@@ -459,9 +459,11 @@ extension GeminiLiveTransport {
             onEvent?(.audioPaused(true))
         case .interruptionEnded:
             do {
-                try audio.resume()
+                try await audio.resume()
+                guard !finished else { return }
                 onEvent?(.audioPaused(false))
             } catch {
+                guard !finished else { return }
                 onEvent?(.notice(error.localizedDescription))
             }
         case .engineRestarted:

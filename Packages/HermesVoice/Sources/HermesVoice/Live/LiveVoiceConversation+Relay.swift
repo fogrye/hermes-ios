@@ -11,6 +11,9 @@ struct LiveRelayState {
     var lastToolLabel: String?
     var turnObserved = false
     var noticedPendingInput = false
+    /// The reply text `sanitized` was made from: sanitizing walks the whole reply, so it runs only when the text changed.
+    var sanitizedSource = ""
+    var sanitized: [Character] = []
 }
 
 extension LiveVoiceConversation {
@@ -19,11 +22,11 @@ extension LiveVoiceConversation {
         let sleep = self.sleep
         let interval = tuning.liveRelayInterval
         relayTask = Task { [weak self] in
-            self?.relayTick()
+            await self?.relayTick()
             while !Task.isCancelled {
                 do { try await sleep(interval) } catch { return }
                 guard !Task.isCancelled, let self else { return }
-                relayTick()
+                await relayTick()
             }
         }
     }
@@ -45,7 +48,7 @@ extension LiveVoiceConversation {
 
     /// Drives the reply back into the voice: sentence-chunked commentary as Hermes writes, quiet tool progress as
     /// thinking appends, and the delegation is cleared when the turn settles.
-    func relayTick() {
+    func relayTick() async {
         guard isActive, var state = relay, let host else { return }
         let id = state.delegationID
         let running = host.isTurnRunning
@@ -66,7 +69,16 @@ extension LiveVoiceConversation {
             return
         }
         state.turnObserved = true
-        let spoken = Array(SpeechText.sanitize(segments.map(\.text).joined(separator: "\n\n")))
+        let source = segments.map(\.text).joined(separator: "\n\n")
+        if source != state.sanitizedSource {
+            // Sanitizing is a dozen regular expressions over the whole reply (milliseconds on a long one): off the main actor.
+            let spoken = await Self.speakable(source)
+            // The delegation may have ended or been replaced while the text was prepared.
+            guard isActive, relay?.delegationID == id else { return }
+            state.sanitizedSource = source
+            state.sanitized = spoken
+        }
+        let spoken = state.sanitized
         state.spokenLength = min(state.spokenLength, spoken.count)
         if running || segments.contains(where: \.isStreaming) {
             // Only completed sentences while streaming; the tail lands when the turn settles.
@@ -100,6 +112,12 @@ extension LiveVoiceConversation {
         }
         relay = state
         refreshPhase()
+    }
+
+    /// The speakable characters of a reply (`SpeechText.sanitize`): linear in the length of the reply, so never on the main actor.
+    @concurrent
+    static func speakable(_ text: String) async -> [Character] {
+        Array(SpeechText.sanitize(text))
     }
 
     /// The end (exclusive) of the last complete sentence (`". "` boundary) past `spokenLength`, else `spokenLength`.

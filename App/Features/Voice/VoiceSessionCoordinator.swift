@@ -136,7 +136,10 @@ final class VoiceSessionCoordinator {
         session = conversation
         liveEngineName = transport?.engineName
         begin(conversation, for: controller, generation: mine, notices: notices)
+        // The activity request waits on the system: it runs beside the (equally slow) audio start, never ahead of it.
+        async let activity: Void = startActivity(for: controller, generation: mine)
         await conversation.start()
+        await activity
     }
 
     /// The live engine for the server's mode; `nil` for the standard conversation.
@@ -190,7 +193,7 @@ final class VoiceSessionCoordinator {
         noticesTask = Task { [weak controller] in
             for await message in notices { controller?.notify(message, isInfo: true) }
         }
-        startActivity(for: controller)
+        // (The voice activity starts beside the conversation, see `start(_:)`.)
         trackSession(generation: mine)
     }
 

@@ -14,20 +14,22 @@ public final class SystemSpeech: VoiceSpeaking {
     public func prepare() async {}
 
     public func begin() async -> any VoiceSpeechSession {
-        let synthesizer = await SystemSpeechSynthesizer()
+        let synthesizer = SystemSpeechSynthesizer(tuning: tuning)
         return SystemSpeechSession(synthesizer: synthesizer, language: language, tuning: tuning)
     }
 }
 
-/// Tells whether an utterance produced any audio; written on the synthesizer's callback queue.
-private final class SpeechProbe: @unchecked Sendable { // guarded by `lock`
+/// Tells whether an utterance produced any audio, and merges the synthesizer's tiny buffers into chunks worth a main-actor
+/// turn. Written on the synthesizer's callback queue.
+private final class SpeechCallbackState: @unchecked Sendable { // guarded by `lock`
     private let lock = NSLock()
+    private let minimumSeconds: Double
     private var produced = false
+    private var pending = Data()
+    private var pendingRate = 0.0
 
-    func mark() {
-        lock.lock()
-        produced = true
-        lock.unlock()
+    init(minimum: Duration) {
+        minimumSeconds = Double(minimum.components.seconds) + Double(minimum.components.attoseconds) / 1e18
     }
 
     var didProduce: Bool {
@@ -35,14 +37,51 @@ private final class SpeechProbe: @unchecked Sendable { // guarded by `lock`
         defer { lock.unlock() }
         return produced
     }
+
+    /// The chunks that became ready with this buffer (a change of rate completes the pending one first).
+    func add(_ data: Data, rate: Double) -> [(pcm: Data, rate: Double)] {
+        lock.lock()
+        defer { lock.unlock() }
+        produced = true
+        var ready: [(pcm: Data, rate: Double)] = []
+        if !pending.isEmpty, pendingRate != rate {
+            ready.append((pending, pendingRate))
+            pending = Data()
+        }
+        pendingRate = rate
+        pending.append(data)
+        if Double(pending.count) >= rate * 2 * minimumSeconds {
+            ready.append((pending, rate))
+            pending = Data()
+        }
+        return ready
+    }
+
+    /// What is still pending at the end of the utterance.
+    func flush() -> (pcm: Data, rate: Double)? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !pending.isEmpty else { return nil }
+        defer { pending = Data() }
+        return (pending, pendingRate)
+    }
 }
 
-/// `AVSpeechSynthesizer` is driven from the main actor; its buffer callbacks arrive on an arbitrary queue.
-@MainActor
-final class SystemSpeechSynthesizer {
-    private let synthesizer = AVSpeechSynthesizer()
+/// `AVSpeechSynthesizer` on a queue of its own: starting an utterance loads the voice and can take tens of milliseconds,
+/// which the main actor must not wait for. Its buffer callbacks arrive on an arbitrary queue.
+actor SystemSpeechSynthesizer {
+    nonisolated private let queue = DispatchSerialQueue(label: "xyz.kuvshynov.hermes.system-speech", qos: .userInitiated)
+    nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
 
-    /// `onAudio` gets s16le mono per buffer; `onDone` runs after the last buffer with whether any audio was produced.
+    private let synthesizer = AVSpeechSynthesizer()
+    private let tuning: VoiceTuning
+
+    init(tuning: VoiceTuning) {
+        self.tuning = tuning
+    }
+
+    /// `onAudio` gets s16le mono in chunks of at least `tuning.speechChunkMinimum`; `onDone` runs after the last buffer
+    /// (the rest is flushed first) with whether any audio was produced.
     func speak(
         _ text: String,
         language: String,
@@ -51,14 +90,21 @@ final class SystemSpeechSynthesizer {
     ) {
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = AVSpeechSynthesisVoice(language: language)
-        let probe = SpeechProbe()
+        let state = SpeechCallbackState(minimum: tuning.speechChunkMinimum)
+        let queue = queue
+        // The synthesizer delivers its buffers on the main queue: hand each one to this actor's queue at once (in order) and
+        // convert, merge and forward them there.
         synthesizer.write(utterance) { @Sendable buffer in
             guard let pcm = buffer as? AVAudioPCMBuffer else { return }
-            if pcm.frameLength == 0 {
-                onDone(probe.didProduce)
-            } else if let data = PCMBufferConversion.monoS16LE(pcm) {
-                probe.mark()
-                onAudio(data, pcm.format.sampleRate)
+            let handoff = SpeechBufferHandoff(pcm)
+            queue.async {
+                let pcm = handoff.buffer
+                if pcm.frameLength == 0 {
+                    if let rest = state.flush() { onAudio(rest.pcm, rest.rate) }
+                    onDone(state.didProduce)
+                } else if let data = PCMBufferConversion.monoS16LE(pcm) {
+                    for chunk in state.add(data, rate: pcm.format.sampleRate) { onAudio(chunk.pcm, chunk.rate) }
+                }
             }
         }
     }
@@ -152,5 +198,14 @@ actor SystemSpeechSession: VoiceSpeechSession {
         isEnded = true
         continuation.yield(event)
         continuation.finish()
+    }
+}
+
+/// Carries a synthesizer buffer from its callback to our queue.
+private struct SpeechBufferHandoff: @unchecked Sendable { // the synthesizer gives each buffer away and never touches it again
+    let buffer: AVAudioPCMBuffer
+
+    init(_ buffer: AVAudioPCMBuffer) {
+        self.buffer = buffer
     }
 }

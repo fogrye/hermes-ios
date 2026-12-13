@@ -42,6 +42,9 @@ public final class VoiceConversation: VoiceSessionControlling {
     @ObservationIgnored var spokenText = ""
     @ObservationIgnored var fedLengths: [String: Int] = [:]
     @ObservationIgnored var lastFedSegment: String?
+    /// What the pipeline was last told about playback (it only needs the changes, not one command per audio chunk).
+    @ObservationIgnored var pipelinePlaying = false
+    @ObservationIgnored var earcons: [VoiceEarcon: Data] = [:]
 
     // Lifecycle.
     @ObservationIgnored var pausedFrom = VoicePhase.listening
@@ -280,6 +283,15 @@ public final class VoiceConversation: VoiceSessionControlling {
 
     func playEarcon(_ earcon: VoiceEarcon) {
         guard options.sounds else { return }
-        audio.play(VoiceTones.earcon(earcon, tuning: tuning), sampleRate: Double(tuning.tonesSampleRate))
+        let tone = earcons[earcon] ?? VoiceTones.earcon(earcon, tuning: tuning)
+        earcons[earcon] = tone
+        audio.play(tone, sampleRate: Double(tuning.tonesSampleRate))
+    }
+
+    /// Tells the input pipeline whether the reply is audible; only changes are sent (audio arrives in many small chunks).
+    func setPipelinePlaying(_ playing: Bool) {
+        guard playing != pipelinePlaying else { return }
+        pipelinePlaying = playing
+        pipeline.send(.playing(playing))
     }
 }

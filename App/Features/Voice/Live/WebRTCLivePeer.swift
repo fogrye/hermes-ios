@@ -23,10 +23,17 @@ final class WebRTCLivePeer: NSObject, LiveVoicePeer {
     var onAudioPaused: (@MainActor (Bool) -> Void)?
     var onSpeakingChanged: (@MainActor (Bool) -> Void)?
 
-    private static let factory: RTCPeerConnectionFactory = {
+    /// One factory for the process, as before: it owns WebRTC's worker, signaling and network threads and its audio device
+    /// module, and is never torn down.
+    private static var sharedFactory: RTCPeerConnectionFactory?
+
+    /// Creating the factory starts those threads and the audio device module: tens of milliseconds that must not stall the
+    /// main actor.
+    @concurrent
+    nonisolated private static func makeFactory() async -> RTCPeerConnectionFactory {
         RTCInitializeSSL()
         return RTCPeerConnectionFactory()
-    }()
+    }
 
     private let tuning: VoiceTuning
     private let link: LiveAudioLink
@@ -51,11 +58,18 @@ final class WebRTCLivePeer: NSObject, LiveVoicePeer {
     }
 
     func makeOffer() async throws -> String {
-        try link.start()
+        try await link.start()
+        let factory: RTCPeerConnectionFactory
+        if let shared = Self.sharedFactory {
+            factory = shared
+        } else {
+            factory = await Self.makeFactory()
+            Self.sharedFactory = factory
+        }
         let configuration = RTCConfiguration()
         configuration.sdpSemantics = .unifiedPlan
         let none = RTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: nil)
-        guard let connection = Self.factory.peerConnection(with: configuration, constraints: none, delegate: self) else {
+        guard let connection = factory.peerConnection(with: configuration, constraints: none, delegate: self) else {
             throw LivePeerError.offerFailed
         }
         self.connection = connection
@@ -65,8 +79,8 @@ final class WebRTCLivePeer: NSObject, LiveVoicePeer {
             "googAutoGainControl": "true",
             "googNoiseSuppression": "true"
         ])
-        let source = Self.factory.audioSource(with: audioConstraints)
-        let track = Self.factory.audioTrack(with: source, trackId: "hermes-microphone")
+        let source = factory.audioSource(with: audioConstraints)
+        let track = factory.audioTrack(with: source, trackId: "hermes-microphone")
         track.isEnabled = isMicrophoneEnabled
         connection.add(track, streamIds: ["hermes"])
         microphone = track
@@ -140,7 +154,8 @@ final class WebRTCLivePeer: NSObject, LiveVoicePeer {
         microphone?.isEnabled = false
         microphone = nil
         connection?.delegate = nil
-        connection?.close()
+        // Closing waits for WebRTC's signaling thread: it runs before the audio session is released, on the queue that does that.
+        if let closing = connection { LiveAudioSessionQueue.post { closing.close() } }
         connection = nil
         link.stop()
         setSpeaking(false)

@@ -159,7 +159,9 @@ nonisolated final class ScriptedVoiceScript: Sendable {
 @MainActor
 final class ScriptedVoiceInput: VoiceAudio {
     private let script: ScriptedVoiceScript
-    private let output = VoiceAudioEngine(playbackOnly: true)
+    /// Plays through a playback-only engine; `HERMES_UITEST_VOICE_FULL_DUPLEX=1` uses the real conversation engine
+    /// (voice processing, microphone tap) so its main-thread cost can be profiled on a simulator.
+    private let output = VoiceAudioEngine(playbackOnly: ProcessInfo.processInfo.environment["HERMES_UITEST_VOICE_FULL_DUPLEX"] != "1")
     private let frames: AsyncStream<VoiceMicFrame>
     private let continuation: AsyncStream<VoiceMicFrame>.Continuation
     private var generator: Task<Void, Never>?
@@ -202,7 +204,7 @@ final class ScriptedVoiceInput: VoiceAudio {
     func drained() async { await output.drained() }
     func stopPlayback() { output.stopPlayback() }
     func setInputMuted(_ muted: Bool) {}
-    func resume() throws { try output.resume() }
+    func resume() async throws { try await output.resume() }
 }
 
 /// Utterances that answer with the script's lines in order.

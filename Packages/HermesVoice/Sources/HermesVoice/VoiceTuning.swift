@@ -105,6 +105,9 @@ public struct VoiceTuning: Sendable {
     /// Bound for preparing on-device speech assets.
     public var assetPreparation: Duration = .seconds(15)
     public var socketMaxMessageBytes = 16 * 1024 * 1024
+    /// On-device speech arrives in buffers of a few milliseconds; they are merged into chunks of at least this much audio
+    /// before they reach the main actor.
+    public var speechChunkMinimum: Duration = .milliseconds(100)
 
     // MARK: Chained conversation
 
