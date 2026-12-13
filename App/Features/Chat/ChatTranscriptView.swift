@@ -31,6 +31,11 @@ struct ChatTranscriptView: View {
                     isStreaming: model.isRunning, hasNewCard: scroll.hasNewCard
                 ) { scroll.jumpToBottom() }
             }
+            .onChange(of: model.voice.readAloud?.errorMessage) { _, message in
+                guard let message else { return }
+                showToast(.error(message))
+                model.voice.readAloud?.errorMessage = nil
+            }
     }
 
     // MARK: Transcript
@@ -148,6 +153,8 @@ struct ChatTranscriptView: View {
             branchTurn: { [weak model] in model?.branchTurn($0) },
             turnText: { [weak model] in model?.turnText(endingAt: $0) ?? "" },
             showArtifacts: { [weak model] in model?.showArtifacts(turn: $0) },
+            readAloud: model.voice.isAvailable ? { [weak model] in model?.toggleReadAloud(turnItem: $0) } : nil,
+            readingAloudItemID: { [weak model] in model?.readingAloudItemID },
             retrySide: { [weak model] in model?.retrySideTask(id: $0) },
             answerClarify: { [weak model] in model?.answer($0, answers: $1) },
             answerConnection: { [weak model] in model?.answer($0, with: $1) },

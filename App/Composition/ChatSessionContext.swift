@@ -33,4 +33,6 @@ struct ChatSessionContext {
     /// The chat's saved copy was dropped because live events outdated it: fetches it again now (see
     /// `HistoryPrefetcher.refetch`), so the chat opens from the cache next time.
     var refetchTranscript: @MainActor (SessionKey) -> Void = { _ in }
+    /// The app's voice sessions (`nil` where voice mode does not exist: tests, previews).
+    var voice: VoiceSessionCoordinator?
 }

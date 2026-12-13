@@ -30,11 +30,16 @@ struct SettingsView: View {
                     // Landscape: the account and Agents / Models / Files on the left, Chat on the right, 46pt rows.
                     HStack(alignment: .top, spacing: 16) {
                         VStack(spacing: 14) { leftColumn }.frame(maxWidth: .infinity)
-                        chatGroup.frame(maxWidth: .infinity)
+                        VStack(spacing: 14) {
+                            chatGroup
+                            VoiceSettingsSection(preferences: preferences)
+                        }
+                        .frame(maxWidth: .infinity)
                     }
                 } else {
                     leftColumn
                     chatGroup
+                    VoiceSettingsSection(preferences: preferences)
                 }
 
                 NotificationSettingsGroup(preferences: preferences)

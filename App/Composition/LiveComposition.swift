@@ -4,6 +4,7 @@ import HermesGateway
 import HermesMedia
 import HermesNetworking
 import HermesShare
+import HermesVoice
 
 /// Builds the production object graph. The only place that knows the concrete service types.
 enum LiveComposition {
@@ -28,7 +29,7 @@ enum LiveComposition {
             let gateway = GatewayClient(connectionRequest: { try await dashboard.gatewayConnectionRequest() })
             let cache = ServerCache(server: account.server.description)
             if options.resetState { cache.resetNow() }
-            return AppSession(
+            let session = AppSession(
                 account: account,
                 dashboard: dashboard,
                 gateway: gateway,
@@ -42,9 +43,15 @@ enum LiveComposition {
                 shareContainer: .live(),
                 signOut: hooks.signOut
             )
+            session.voice.makeAudio = { VoiceAudioEngine() }
+            session.voice.makePeer = { WebRTCLivePeer() }
+            session.voice.activityHost = VoiceActivityKitHost()
+            return session
         }
         // The Lock Screen's Allow Once / Deny buttons run in this process and answer through the session.
         LiveActivityIntentBridge.install(model: model)
+        // The voice Live Activity's Mute and End buttons and "Talk to Hermes" run in this process as well.
+        VoiceIntentBridge.install(model: model)
         // A notification's buttons (Allow Once, Deny, a choice, a typed answer) run in this process too.
         NotificationActionBridge.install(model: model)
         return model

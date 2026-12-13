@@ -5,5 +5,6 @@ import WidgetKit
 struct HermesWidgetsBundle: WidgetBundle {
     var body: some Widget {
         TurnLiveActivity()
+        VoiceLiveActivity()
     }
 }

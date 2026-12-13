@@ -78,7 +78,7 @@ struct ComposerView: View {
             }
             // The suggestions grow upward from the field and share its glass.
             VStack(spacing: Theme.Spacing.s) {
-                if let suggestions = model.suggestions, suggestions.isVisible, model.dictationState == .idle {
+                if let suggestions = model.suggestions, suggestions.isVisible, model.dictationState == .idle, !isVoiceActive {
                     VStack(spacing: 0) {
                         MeasuredSuggestionList(
                             items: suggestions.items, highlighted: highlightedSuggestion, screen: room, fieldBlock: fieldBlock,
@@ -116,6 +116,7 @@ struct ComposerView: View {
         .animation(.smooth(duration: 0.25), value: controls.editing != nil)
         .animation(.smooth(duration: 0.25), value: showsQueueButton)
         .animation(.smooth(duration: 0.25), value: showsPills)
+        .animation(.smooth(duration: 0.25), value: model.voice?.isActive)
         .animation(.smooth(duration: 0.2), value: model.suggestions?.items.count ?? 0)
         .onChange(of: model.modelPickerRequests) { showsModelPicker = true }
         .onChange(of: model.suggestions?.items.map(\.id) ?? []) { _, ids in
@@ -143,6 +144,9 @@ struct ComposerView: View {
         }
         .animation(.smooth(duration: 0.25), value: model.notice)
         .animation(.smooth(duration: 0.25), value: model.attachmentError)
+        .onChange(of: model.notice) { _, notice in
+            if notice != nil, isVoiceActive { model.haptics.warning() }
+        }
         .animation(.smooth(duration: 0.25), value: model.dictationState)
         .photosPicker(isPresented: $showsPhotoPicker, selection: $photoItems, maxSelectionCount: 10, matching: .images)
         .fileImporter(isPresented: $showsFileImporter, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
@@ -211,14 +215,33 @@ struct ComposerView: View {
     /// The model and workspace pills sit in the controls row under the field (on its side, in the field's one row), except
     /// while a card waits for its answer on a phone on its side: the card needs the room more than the pills do.
     private var showsPills: Bool {
-        guard model.dictationState == .idle else { return false }
+        guard model.dictationState == .idle, !isVoiceActive else { return false }
         guard model.modelControls != nil || workspace?.isVisible == true else { return false }
         // On its side the pills share the one row with the field (the board's landscape composer shows the model pill).
         return !(isCompact && requestWaiting)
     }
 
+    /// A voice conversation runs in this chat: the voice bar stands in for the field row.
+    private var isVoiceActive: Bool { model.voice?.isActive == true }
+
+    /// The waveform button shows whether or not text is typed (so the field's width never depends on the draft), except
+    /// while a turn runs (the queue buttons take the room) or an edit is under way.
+    private var showsVoiceButton: Bool {
+        !showsQueueButton && controls.editing == nil && model.voice?.isAvailable == true
+    }
+
     @ViewBuilder
     private var inputRow: some View {
+        if let voice = model.voice, voice.isActive {
+            VoiceBar(voice: voice, haptics: model.haptics)
+                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+        } else {
+            dictationRow
+        }
+    }
+
+    @ViewBuilder
+    private var dictationRow: some View {
         switch model.dictationState {
         case .idle:
             ComposerLayout(isTight: isCompact, showsPills: showsPills, controlsHeight: circleSize, spacing: Theme.Spacing.s) {
@@ -235,6 +258,7 @@ struct ComposerView: View {
                 HStack(spacing: Theme.Spacing.s) {
                     if collapsesQueue, !controls.queue.isEmpty { queueBadge }
                     if showsQueueButton { stopSlot; queueButton }
+                    if showsVoiceButton { voiceButton }
                     primaryButton
                 }
             }
@@ -271,6 +295,26 @@ struct ComposerView: View {
         }
         .accessibilityLabel("Attach")
         .accessibilityIdentifier("composer.attach")
+        .frame(height: controlHeight)
+    }
+
+    private var voiceButton: some View {
+        Button {
+            guard !model.isBurstTap() else { return }
+            model.haptics.recordStart()
+            model.voice?.start()
+        } label: {
+            Image(systemName: "waveform")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(Theme.ink)
+                .frame(width: circleSize, height: circleSize)
+                .background(Theme.fill, in: Circle())
+                .frame(width: controlHeight, height: controlHeight)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Voice Mode")
+        .accessibilityIdentifier("composer.voice")
         .frame(height: controlHeight)
     }
 
@@ -454,7 +498,7 @@ struct ComposerView: View {
         switch action {
         case .send: "arrow.up"
         case .stop: "stop.fill"
-        case .dictate: "waveform"
+        case .dictate: "mic"
         }
     }
 

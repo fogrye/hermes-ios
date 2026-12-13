@@ -107,6 +107,8 @@ final class ComposerViewModel {
     private(set) var dictationState: DictationState = .idle
     /// The chat's model, reasoning level and speed (the pills above the input and their picker); `nil` in previews.
     @ObservationIgnored var modelControls: ModelControls?
+    /// This chat's voice conversation (the waveform button and the voice bar); `nil` in previews.
+    @ObservationIgnored var voice: VoiceChatController?
     /// Incremented every time a transcript lands in the draft (the view restores keyboard focus).
     private(set) var insertionCount = 0
     /// Bumped by `/model`: the composer opens its model picker.

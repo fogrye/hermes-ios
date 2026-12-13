@@ -10,10 +10,37 @@ struct TurnActionsRow: View, Equatable {
     let text: () -> String
     let onBranch: () -> Void
     let onRegenerate: () -> Void
+    /// Nil when Read aloud is unavailable (no voice support on this server): the button is then not drawn.
+    let onReadAloud: (() -> Void)?
+    let isReadingAloud: Bool
     let onArtifacts: () -> Void
+    /// Whether `onReadAloud` is set, kept as a value so `==` can compare it off the main actor.
+    private let offersReadAloud: Bool
+
+    init(
+        turn: TurnActions,
+        canRewind: Bool,
+        text: @escaping () -> String,
+        onBranch: @escaping () -> Void,
+        onRegenerate: @escaping () -> Void,
+        onReadAloud: (() -> Void)?,
+        isReadingAloud: Bool,
+        onArtifacts: @escaping () -> Void
+    ) {
+        self.turn = turn
+        self.canRewind = canRewind
+        self.text = text
+        self.onBranch = onBranch
+        self.onRegenerate = onRegenerate
+        self.onReadAloud = onReadAloud
+        self.isReadingAloud = isReadingAloud
+        self.onArtifacts = onArtifacts
+        offersReadAloud = onReadAloud != nil
+    }
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.turn == rhs.turn && lhs.canRewind == rhs.canRewind
+        lhs.turn == rhs.turn && lhs.canRewind == rhs.canRewind && lhs.isReadingAloud == rhs.isReadingAloud
+            && lhs.offersReadAloud == rhs.offersReadAloud
     }
 
     var body: some View {
@@ -23,6 +50,13 @@ struct TurnActionsRow: View, Equatable {
                 isEnabled: turn.rowID != nil || turn.isLast, action: onBranch
             )
             MessageCopyButton(text: text, identifier: "chat.turn.copy")
+            if let onReadAloud {
+                MessageActionButton(
+                    symbol: isReadingAloud ? "stop.circle" : "speaker.wave.2",
+                    label: isReadingAloud ? "Stop reading" : "Read aloud", identifier: "chat.turn.readAloud",
+                    action: onReadAloud
+                )
+            }
             MessageActionButton(
                 symbol: "arrow.clockwise", label: "Regenerate", identifier: "chat.turn.regenerate", isEnabled: canRewind,
                 action: onRegenerate

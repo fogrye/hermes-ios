@@ -80,6 +80,8 @@ final class LiveActivityCoordinator {
     @ObservationIgnored private var tokenTasks: [String: Task<Void, Never>] = [:]
     /// Loads what naming and attributing a chat needs when nothing knows it yet (cold start); set by the composition root.
     @ObservationIgnored var prepareIdentity: @MainActor (_ storedID: String) async -> Void = { _ in }
+    /// A voice conversation in a chat shows its own activity: that chat's turns get none (runtime id). Set by the composition root.
+    @ObservationIgnored var suppresses: @MainActor (_ runtimeID: String) -> Bool = { _ in false }
     /// An approval was answered from outside the app (or found already answered): `(request id, stored session id)`.
     @ObservationIgnored var onAnswered: ((_ requestID: String, _ storedID: String) -> Void)?
 
@@ -296,7 +298,7 @@ final class LiveActivityCoordinator {
     // MARK: Starting
 
     private func scheduleStart(_ runtime: String) {
-        guard isEnabled else { return }
+        guard isEnabled, !suppresses(runtime) else { return }
         startTasks[runtime]?.cancel()
         startTasks[runtime] = Task { [weak self, sleep, startDelay] in
             do { try await sleep(startDelay) } catch { return }
@@ -304,16 +306,8 @@ final class LiveActivityCoordinator {
         }
     }
 
-    /// The user leaves while a turn runs: ActivityKit only starts activities for an app in front, so this is the last chance.
-    private func startDueActivities() {
-        for runtime in tracker.turns.keys where activityByRuntime[runtime] == nil {
-            startTasks[runtime]?.cancel()
-            startTasks[runtime] = Task { [weak self] in await self?.startActivity(runtime) }
-        }
-    }
-
     private func startActivity(_ runtime: String) async {
-        guard isEnabled, canStart(), activityByRuntime[runtime] == nil,
+        guard isEnabled, !suppresses(runtime), canStart(), activityByRuntime[runtime] == nil,
               activityByRuntime.count < Self.maxActivities, tracker.turn(runtimeID: runtime) != nil else { return }
         if storedID(of: runtime) == nil { await learnSessions() }
         if let stored = storedID(of: runtime) { await prepareIdentity(stored) }
@@ -792,6 +786,14 @@ extension LiveActivityCoordinator {
         }
         state.notice = notices[runtime]
         return state
+    }
+
+    /// The user leaves while a turn runs: ActivityKit only starts activities for an app in front, so this is the last chance.
+    private func startDueActivities() {
+        for runtime in tracker.turns.keys where activityByRuntime[runtime] == nil {
+            startTasks[runtime]?.cancel()
+            startTasks[runtime] = Task { [weak self] in await self?.startActivity(runtime) }
+        }
     }
 
     private func alert(for state: TurnActivityAttributes.ContentState) -> ActivityAlert? {

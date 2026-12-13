@@ -81,7 +81,7 @@ nonisolated struct ComposerSuggestion: Identifiable, Hashable {
 /// `rankSkillCommands` and adds instant local filtering of the catalog.
 nonisolated enum SlashRanking {
     /// Desktop dispositions that hide a command (terminal-only, messaging-only, settings-owned, …).
-    static let hiddenDispositions: Set<String> = ["terminal", "messaging", "settings", "advanced", "hidden", "composer-voice"]
+    static let hiddenDispositions: Set<String> = ["terminal", "messaging", "settings", "advanced", "hidden"]
     /// Commands whose answer arrives as a separate event this app does not show.
     static let unsupported: Set<String> = ["/reload-mcp", "/reload_mcp", "/wake", "/pet", "/hatch"]
 

@@ -33,7 +33,6 @@ nonisolated struct SlashCommandLine: Equatable {
         case "terminal": "\(command) is only available in the terminal interface."
         case "messaging": "\(command) is only used from messaging platforms."
         case "settings": "\(command) is managed from the app's settings."
-        case "composer-voice": "Voice chat is not available in this app."
         case "advanced": "\(command) is not shown in the app. Use the relevant control or the terminal interface instead."
         default: nil
         }

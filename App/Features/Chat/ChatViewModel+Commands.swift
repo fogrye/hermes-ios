@@ -63,6 +63,8 @@ extension ChatViewModel {
             composer.draft = "/"
         case "resume":
             notify("Open another chat from the Chats tab.")
+        case "voice":
+            await runVoiceCommand(argument: line.argument)
         default:
             await runOnServer(line)
         }
@@ -116,7 +118,9 @@ extension ChatViewModel {
     }
 
     private func runOnServer(_ line: SlashCommandLine, depth: Int = 0) async {
-        if let entry = composer.suggestions?.entry(for: "/" + line.name), let disposition = entry.desktopDisposition,
+        let entry = composer.suggestions?.entry(for: "/" + line.name)
+        if entry?.desktopDisposition == "composer-voice" { return await runVoiceCommand(argument: line.argument) }
+        if let entry, let disposition = entry.desktopDisposition,
            let message = SlashCommandLine.unavailableMessage(command: entry.command, disposition: disposition) {
             return notify(message)
         }

@@ -67,6 +67,8 @@ final class ChatViewModel {
     let images: MediaImageLoader
     /// Model, reasoning level and speed of this chat (the composer's pills and picker).
     let modelControls: ModelControls
+    /// Voice mode of this chat: its state for the composer and the voice bar, and the chat side of a conversation.
+    let voice: VoiceChatController
     /// Context usage, busy-turn policy, the local queue, an edit in progress, command output and confirmations.
     let controls = ChatControlState()
     /// The project and branch the header chip shows, and whether a move is under way.
@@ -186,6 +188,8 @@ final class ChatViewModel {
         self.coalescingInterval = coalescingInterval
         self.now = now
         composer = ComposerViewModel(makeRecorder: makeRecorder, makeTranscriber: makeTranscriber, haptics: haptics)
+        let voice = VoiceChatController(coordinator: context.voice)
+        self.voice = voice
         images = MediaImageLoader(dashboard: dashboard, profile: target.profile)
         modelControls = ModelControls(
             catalog: context.catalog, filter: context.modelFilter,
@@ -252,6 +256,8 @@ final class ChatViewModel {
             agents: { [context] in context.roster() }
         )
         if let key = draftKey, let draft = context.drafts.draft(for: key) { composer.draft = draft }
+        composer.voice = voice
+        voice.attach(self)
     }
 
     // MARK: Derived state
@@ -362,6 +368,10 @@ final class ChatViewModel {
         let requests = gateway.serverRequests()
         let states = gateway.connectionStates()
         needsAttach = true
+        if voice.startsWhenReady {
+            voice.startsWhenReady = false
+            voice.start()
+        }
         startFollowingListTitle()
         async let eventLoop: Void = consume(events)
         async let requestLoop: Void = consume(requests)
@@ -374,6 +384,7 @@ final class ChatViewModel {
         steerSettle.task?.cancel()
         steerSettle.soon?.cancel()
         flush()
+        await voice.endAndWait()
         restoreOutboxToDraft()
         restoreQueueToDraft()
         saveDraft()

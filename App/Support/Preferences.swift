@@ -36,6 +36,65 @@ enum BusySendBehavior: String, CaseIterable, Identifiable {
     }
 }
 
+/// How a voice conversation takes the user's turn.
+enum VoiceTalkMode: String, CaseIterable, Identifiable {
+    /// Listens all the time; a pause ends the message.
+    case handsFree
+    /// Speech is captured only while the talk button is held.
+    case holdToTalk
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .handsFree: "Hands-Free"
+        case .holdToTalk: "Hold to Talk"
+        }
+    }
+}
+
+/// How long a pause ends the user's message in hands-free mode.
+enum VoicePauseLength: String, CaseIterable, Identifiable {
+    case short
+    case normal
+    case long
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .short: "Short"
+        case .normal: "Normal"
+        case .long: "Long"
+        }
+    }
+
+    var duration: Duration {
+        switch self {
+        case .short: .milliseconds(800)
+        case .normal: .milliseconds(1250)
+        case .long: .seconds(2)
+        }
+    }
+}
+
+/// Whose voice reads the replies aloud.
+enum VoiceSpeechSource: String, CaseIterable, Identifiable {
+    /// The Hermes host's text-to-speech; falls back to this iPhone's voice when it can't speak.
+    case server
+    /// This iPhone's system voice.
+    case onDevice
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .server: "Hermes server"
+        case .onDevice: "On this iPhone"
+        }
+    }
+}
+
 /// Typed, persisted user preferences. One instance per app process.
 @Observable
 final class Preferences {
@@ -45,6 +104,11 @@ final class Preferences {
         static let dictationEngine = "preferences.dictationEngine"
         static let liveActivitiesEnabled = "preferences.liveActivitiesEnabled"
         static let busySend = "preferences.busySend"
+        static let voiceTalkMode = "preferences.voice.talkMode"
+        static let voicePause = "preferences.voice.pause"
+        static let voiceBargeIn = "preferences.voice.bargeIn"
+        static let voiceSpeechSource = "preferences.voice.speech"
+        static let voiceSounds = "preferences.voice.sounds"
         static let workingIndicator = "preferences.workingIndicator"
         static let notifyNeedsInput = "preferences.notify.needsInput"
         static let notifyFinished = "preferences.notify.finished"
@@ -108,6 +172,28 @@ final class Preferences {
         didSet { defaults.set(busySend.rawValue, forKey: Key.busySend) }
     }
 
+    var voiceTalkMode: VoiceTalkMode {
+        didSet { defaults.set(voiceTalkMode.rawValue, forKey: Key.voiceTalkMode) }
+    }
+
+    var voicePause: VoicePauseLength {
+        didSet { defaults.set(voicePause.rawValue, forKey: Key.voicePause) }
+    }
+
+    /// Speaking over a reply interrupts it.
+    var voiceBargeIn: Bool {
+        didSet { defaults.set(voiceBargeIn, forKey: Key.voiceBargeIn) }
+    }
+
+    var voiceSpeechSource: VoiceSpeechSource {
+        didSet { defaults.set(voiceSpeechSource.rawValue, forKey: Key.voiceSpeechSource) }
+    }
+
+    /// Short tones when listening starts, a reply needs the user, and the conversation ends.
+    var voiceSounds: Bool {
+        didSet { defaults.set(voiceSounds, forKey: Key.voiceSounds) }
+    }
+
     /// What Return does on a hardware keyboard (the composer reads the same key through `@AppStorage`).
     var returnKey: ReturnKeyMode {
         didSet { defaults.set(returnKey.rawValue, forKey: ReturnKeyMode.storageKey) }
@@ -120,6 +206,11 @@ final class Preferences {
         dictationEngine = defaults.string(forKey: Key.dictationEngine).flatMap(DictationEngine.init(rawValue:)) ?? .onDevice
         liveActivitiesEnabled = defaults.object(forKey: Key.liveActivitiesEnabled) as? Bool ?? true
         busySend = defaults.string(forKey: Key.busySend).flatMap(BusySendBehavior.init(rawValue:)) ?? .deliverNow
+        voiceTalkMode = defaults.string(forKey: Key.voiceTalkMode).flatMap(VoiceTalkMode.init(rawValue:)) ?? .handsFree
+        voicePause = defaults.string(forKey: Key.voicePause).flatMap(VoicePauseLength.init(rawValue:)) ?? .normal
+        voiceBargeIn = defaults.object(forKey: Key.voiceBargeIn) as? Bool ?? true
+        voiceSpeechSource = defaults.string(forKey: Key.voiceSpeechSource).flatMap(VoiceSpeechSource.init(rawValue:)) ?? .server
+        voiceSounds = defaults.object(forKey: Key.voiceSounds) as? Bool ?? true
         workingIndicator = defaults.string(forKey: Key.workingIndicator).flatMap(WorkingIndicatorStyle.init(rawValue:)) ?? .kaomoji
         notifyNeedsInput = defaults.object(forKey: Key.notifyNeedsInput) as? Bool ?? true
         notifyFinished = defaults.object(forKey: Key.notifyFinished) as? Bool ?? true

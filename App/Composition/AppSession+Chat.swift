@@ -23,7 +23,8 @@ extension AppSession {
             markRead: { [weak chatList] in await chatList?.markRead($0) ?? false },
             deleteSession: { [weak chatList] in chatList?.delete(closing: $0) },
             positions: positions,
-            refetchTranscript: { [weak prefetcher] in prefetcher?.refetch($0) }
+            refetchTranscript: { [weak prefetcher] in prefetcher?.refetch($0) },
+            voice: voice
         )
         let model = ChatViewModel(
             target: target,
@@ -42,6 +43,7 @@ extension AppSession {
             let inbox = shareInbox
             model.prefill(with: share) { inbox.finish(share.shareID) }
         }
+        if case .newChat = target { model.voice.startsWhenReady = voice.takePendingStart() }
         shareInbox.attach(model, key: ShareOpening.key(of: target))
         return model
     }

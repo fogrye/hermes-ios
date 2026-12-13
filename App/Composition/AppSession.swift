@@ -23,6 +23,8 @@ final class AppSession {
     let liveActivity: LiveActivityCoordinator
     /// Names and attributes chats for activities and links (which agent owns a stored session).
     let identities: LiveActivityIdentityResolver
+    /// Voice conversations (one at a time), their Live Activity and Read aloud.
+    let voice: VoiceSessionCoordinator
     /// What names this server in a notification (`ServerCache.digest`): a tap on another server's notification is not opened here.
     let serverID: String
     /// Which chats and group chats are in front of the user (no notification is wanted for them).
@@ -183,6 +185,12 @@ final class AppSession {
             identity: { identities.identity(storedID: $0, title: $1) }
         )
         liveActivity.prepareIdentity = { await identities.prepare(storedID: $0) }
+        let voice = VoiceSessionCoordinator(
+            dashboard: dashboard, preferences: preferences, identity: { identities.identity(storedID: $0, title: $1) }
+        )
+        self.voice = voice
+        // The voice session speaks for its chat: that chat's turns get no activity of their own meanwhile.
+        liveActivity.suppresses = { [weak voice] runtimeID in voice?.active?.runtimeID == runtimeID }
         // Regular notifications (the server's plugin sends them): this device's token and switches, and who answers a button.
         let serverDigest = ServerCache.digest(server: server)
         serverID = serverDigest
@@ -477,6 +485,7 @@ final class AppSession {
     /// client is closed, so nothing reaches the old server afterwards, and the server's cached lists leave the disk.
     func end() async {
         isEnding = true
+        await voice.endActive()
         // The warm-up's requests stop first (it is cancelled and waited for: nothing it still had to ask goes out later).
         warmUpTask?.cancel()
         await warmUpTask?.value

@@ -18,6 +18,10 @@ struct ChatRowActions {
     var turnText: (String) -> String
     /// Opens the artifacts of the turn with this number.
     var showArtifacts: (Int) -> Void
+    /// Reads the turn aloud; nil when the server has no voice support (the row then hides the button).
+    var readAloud: ((String) -> Void)?
+    /// The item being read aloud now; read in the row's body so only the rows that show it re-render.
+    var readingAloudItemID: () -> String? = { nil }
     var retrySide: (String) -> Void
     var answerClarify: (ClarifyRequest, [String: String]?) -> Void
     var answerConnection: (ConnectionRequest, ConnectionAnswer) -> Void = { _, _ in }
@@ -123,7 +127,10 @@ struct ChatRowView: View, Equatable {
         case let .turn(turn):
             TurnActionsRow(
                 turn: turn, canRewind: canRewind, text: { actions.turnText(turn.itemID) }, onBranch: { actions.branchTurn(turn) },
-                onRegenerate: { actions.regenerate(turn.itemID) }, onArtifacts: { actions.showArtifacts(turn.number) }
+                onRegenerate: { actions.regenerate(turn.itemID) },
+                onReadAloud: actions.readAloud.map { readAloud in { readAloud(turn.itemID) } },
+                isReadingAloud: actions.readingAloudItemID() == turn.itemID,
+                onArtifacts: { actions.showArtifacts(turn.number) }
             )
             .equatable()
         case let .side(task):

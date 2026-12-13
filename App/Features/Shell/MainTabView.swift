@@ -127,11 +127,14 @@ struct MainTabView: View {
             if phase == .background { session.sceneEnteredBackground() }
         }
         .onOpenURL { openLink($0) }
+        // Siri, the Action button or `hermes://voice`: a new chat that starts in voice mode.
+        .onChange(of: session.voice.startRequestCount) { _, _ in openVoiceChat() }
         // A tap on a notification (the router holds it until a shell exists).
         .onChange(of: notificationRouter.pending) { _, _ in openNotificationLink() }
         // A share that waited while the app was signed out or closed.
         .task {
             openShare(id: nil)
+            if session.voice.hasPendingStart { openVoiceChat() }
             openNotificationLink()
         }
         .focusedSceneValue(\.shellKeys, shellKeys)
@@ -188,6 +191,13 @@ struct MainTabView: View {
         shellKeys.searchChats = { searchChats() }
         shellKeys.select = { selection = $0 }
         shellKeys.showShortcuts = { showsShortcuts = true }
+    }
+
+    /// A new chat on top of the Chats list; its model starts voice mode when it opens (`takePendingStart`).
+    private func openVoiceChat() {
+        selection = .chats
+        chatsPath = NavigationPath()
+        chatsPath.append(ChatTarget.newChat(profile: nil, instance: session.voice.startRequestCount))
     }
 
     /// ⌘N / ⇧⌘N: a new chat on the Chats tab, on top of the list.
@@ -252,6 +262,10 @@ struct MainTabView: View {
 
     /// A tap on a Live Activity (`hermes://chat?session=…&profile=…`) opens that chat on top of the Chats tab.
     private func openLink(_ url: URL) {
+        if let voice = VoiceLink.parse(url) {
+            if voice == .start { session.voice.requestStart() }
+            return
+        }
         if let share = ShareDeepLink.parse(url) {
             openShare(id: share)
             return
