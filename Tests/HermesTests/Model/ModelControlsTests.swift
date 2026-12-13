@@ -217,6 +217,19 @@ struct ModelControlsTests {
         #expect(rig.controls.fast, "still fast after the refusal")
     }
 
+    @Test func pillTextWritesTheNameAndEveryDetailWithoutSpacedDots() async throws {
+        let rig = await makeRig()
+        await rig.controls.setFast(true)
+        let text = try #require(rig.controls.pillText)
+        #expect(text.name == "Opus 5")
+        #expect(text.details.first == "Fast", "the speed mode is kept")
+        if rig.controls.supportsReasoning, rig.controls.isReasoningKnown {
+            #expect(text.details.last == rig.controls.effectiveReasoning.shortLabel.lowercased(), "the reasoning level is kept")
+        }
+        #expect(text.detailLine?.contains(" ") == false, "the details are joined without spaces around the dot")
+        #expect(rig.controls.pillLabel == "\(text.name) · \(text.details.first ?? "")")
+    }
+
     // MARK: Capabilities
 
     @Test func capabilitiesDecideWhatTheControlsOffer() async {

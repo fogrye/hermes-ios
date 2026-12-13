@@ -184,14 +184,17 @@ struct LiveTranscriptBufferTests {
         #expect(LiveTranscriptBuffer().contextWindow().isEmpty)
     }
 
-    @Test func captionIsTheLatestSpeakersCurrentRun() {
+    @Test func userRunIsTheUsersLatestWordsWhateverTheVoiceSaidAfter() {
         var buffer = LiveTranscriptBuffer()
-        #expect(buffer.caption.isEmpty)
+        #expect(buffer.userRun.isEmpty)
         buffer.append(LiveTranscriptFragment(speaker: .assistant, text: "Hello"))
+        #expect(buffer.userRun.isEmpty)
         buffer.append(LiveTranscriptFragment(speaker: .user, text: " What is "))
         buffer.append(LiveTranscriptFragment(speaker: .user, text: "this? "))
-        #expect(buffer.caption == "What is this?")
+        #expect(buffer.userRun == "What is this?")
         buffer.append(LiveTranscriptFragment(speaker: .assistant, text: "A test."))
-        #expect(buffer.caption == "A test.")
+        #expect(buffer.userRun == "What is this?")
+        buffer.append(LiveTranscriptFragment(speaker: .user, text: "Again"))
+        #expect(buffer.userRun == "Again")
     }
 }

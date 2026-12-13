@@ -9,7 +9,10 @@ import Observation
 public final class LiveVoiceConversation: VoiceSessionControlling {
     public private(set) var phase: VoicePhase = .idle
     public private(set) var isMuted = false
-    public private(set) var caption = ""
+    /// The user's latest words (the voice model's transcript of the microphone), kept after they stop.
+    public private(set) var userText = ""
+    /// The user spoke and the voice has not answered yet.
+    public private(set) var hasHeardSpeech = false
     public let levels = VoiceLevels()
 
     @ObservationIgnored weak var host: (any VoiceTurnHosting)?
@@ -69,6 +72,7 @@ public final class LiveVoiceConversation: VoiceSessionControlling {
         isActive = true
         isConnecting = true
         phase = .connecting
+        transport.attach(levels: levels)
         transport.onEvent = { [weak self] event in self?.handle(event) }
         let task = Task<Void, Never> { [weak self] in await self?.connect() }
         startTask = task
@@ -82,6 +86,7 @@ public final class LiveVoiceConversation: VoiceSessionControlling {
     public func setMuted(_ muted: Bool) {
         guard isActive, muted != isMuted else { return }
         isMuted = muted
+        if muted { levels.input = 0 }
         transport.setMuted(muted)
     }
 
@@ -138,7 +143,7 @@ public final class LiveVoiceConversation: VoiceSessionControlling {
             emit(.notice(message))
         case .speaking(let speaking):
             isVoiceSpeaking = speaking
-            levels.output = speaking ? 0.6 : 0
+            if !speaking { levels.output = 0 }
             refreshPhase()
         case .audioPaused(let paused):
             isAudioPaused = paused
@@ -154,7 +159,8 @@ public final class LiveVoiceConversation: VoiceSessionControlling {
 
     private func transcriptArrived(_ fragment: LiveTranscriptFragment) {
         transcript.append(fragment)
-        caption = transcript.caption
+        hasHeardSpeech = fragment.speaker == .user
+        if fragment.speaker == .user { userText = transcript.userRun }
         guard fragment.speaker == .user else { return }
         userUtterance += fragment.text
         // The voice model answers a bare "stop" itself and never delegates it, so the stop phrase is judged on the
@@ -267,7 +273,8 @@ public final class LiveVoiceConversation: VoiceSessionControlling {
         isVoiceSpeaking = false
         isAudioPaused = false
         isMuted = false
-        caption = ""
+        userText = ""
+        hasHeardSpeech = false
         levels.output = 0
         levels.input = 0
         phase = .idle

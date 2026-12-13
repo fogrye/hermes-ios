@@ -39,7 +39,6 @@ extension VoiceConversation {
             setPipelinePlaying(false)
         }
         holding = false
-        caption = ""
         heardSpeech = false
         discardUtterance()
         phase = .paused(reason)

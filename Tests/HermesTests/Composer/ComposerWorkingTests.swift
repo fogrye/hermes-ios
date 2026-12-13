@@ -49,7 +49,7 @@ struct ComposerWorkingTests {
 }
 
 /// The waveform button takes room in the field row, so its presence is read from the width the text field gets: it shows
-/// whenever voice mode is available (typed text or not), and gives way to the stop and queue buttons while a turn runs.
+/// whenever voice mode is available (typed text or not), and gives way to the stop slot while a turn runs.
 @MainActor
 struct ComposerVoiceButtonTests {
     private func fieldWidth(
@@ -105,7 +105,7 @@ struct ComposerVoiceButtonTests {
         }
     }
 
-    @Test("while a turn runs the voice button gives way to the stop and queue buttons")
+    @Test("while a turn runs the voice button gives way to the stop slot")
     func buttonHidesWhileATurnRuns() throws {
         let with = try fieldWidth(draft: "", voice: true, running: true, compact: true)
         let without = try fieldWidth(draft: "", voice: false, running: true, compact: true)

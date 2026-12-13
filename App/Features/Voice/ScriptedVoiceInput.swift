@@ -201,6 +201,8 @@ final class ScriptedVoiceInput: VoiceAudio {
         output.play(pcm, sampleRate: sampleRate)
     }
 
+    func setLevels(_ levels: VoiceLevels?) { output.setLevels(levels) }
+
     func drained() async { await output.drained() }
     func stopPlayback() { output.stopPlayback() }
     func setInputMuted(_ muted: Bool) {}

@@ -85,24 +85,32 @@ class ChatPowerUITests: LiveUITestCase {
         XCTAssertTrue(app.element("chat.approval").waitForExistence(timeout: 120), "the turn parks on an approval card")
     }
 
-    // MARK: Busy turn: queue button, queue strip, send now
+    // MARK: Busy turn: Add to Queue (Send's long press), queue strip, send now
 
-    func testAddToQueueButtonQueuesLocallyWithEditDeleteAndDrainsAfterTheTurn() throws {
+    /// Queues the draft through the "Add to Queue" item of Send's long-press menu.
+    private func addToQueue(file: StaticString = #filePath, line: UInt = #line) {
+        let send = app.buttons["composer.send"]
+        XCTAssertTrue(send.waitForExistence(timeout: 10), "Send with the draft", file: file, line: line)
+        send.press(forDuration: 1.0)
+        let item = app.buttons["composer.addToQueue"]
+        XCTAssertTrue(item.waitForExistence(timeout: 5), "a long press on Send offers Add to Queue", file: file, line: line)
+        item.tap()
+    }
+
+    func testAddToQueueMenuQueuesLocallyWithEditDeleteAndDrainsAfterTheTurn() throws {
         try launchOnTestServer()
-        XCTAssertFalse(app.buttons["composer.addToQueue"].exists, "no extra button while idle")
+        XCTAssertFalse(app.buttons["composer.addToQueue"].exists, "no queue item while idle")
         startParkedTurn()
 
-        let addToQueue = app.buttons["composer.addToQueue"]
-        XCTAssertTrue(addToQueue.waitForExistence(timeout: 10), "a running turn shows the extra button next to Send")
-        XCTAssertFalse(addToQueue.isEnabled, "nothing to queue yet")
-        XCTAssertTrue(app.buttons["composer.stop"].exists, "the primary button is Stop while the field is empty")
-        shot("queue-button-disabled")
+        XCTAssertTrue(app.buttons["composer.stop"].waitForExistence(timeout: 10), "the primary button is Stop while the field is empty")
+        XCTAssertFalse(app.buttons["composer.addToQueue"].exists, "nothing to queue yet")
+        shot("queue-menu-empty")
 
         type("queued alpha")
-        XCTAssertTrue(addToQueue.isEnabled)
         XCTAssertTrue(app.buttons["composer.send"].exists, "the primary button is Send while there is text")
-        shot("queue-button-enabled")
-        addToQueue.tap()
+        XCTAssertTrue(app.buttons["composer.stop"].exists, "a draft leaves Stop in its slot beside Send")
+        shot("queue-menu-draft")
+        addToQueue()
         XCTAssertTrue(app.element("composer.queue").waitForExistence(timeout: 10), "the message waits in the queue strip")
         XCTAssertTrue(app.staticTexts["1 Queued"].exists)
         XCTAssertEqual(draft, "")
@@ -116,7 +124,7 @@ class ChatPowerUITests: LiveUITestCase {
         app.buttons.matching(identifier: "composer.queue.edit").element(boundBy: 1).tap()
         XCTAssertTrue(app.staticTexts["1 Queued"].waitForExistence(timeout: 5))
         XCTAssertEqual(draft, "queued beta")
-        addToQueue.tap()
+        addToQueue()
         XCTAssertTrue(app.staticTexts["2 Queued"].waitForExistence(timeout: 5))
         XCTAssertEqual(draft, "")
 
@@ -131,7 +139,7 @@ class ChatPowerUITests: LiveUITestCase {
         XCTAssertTrue(alpha.waitForExistence(timeout: 120), "the queued message is sent after the turn")
         XCTAssertTrue(app.element("composer.queue").waitForNonExistence(timeout: 10), "and leaves the queue")
         waitUntilIdle()
-        XCTAssertFalse(app.buttons["composer.addToQueue"].exists, "the extra button goes with the turn")
+        XCTAssertFalse(app.buttons["composer.addToQueue"].exists, "the menu goes with the turn")
         XCTAssertFalse(hasUserMessage(containing: "queued beta"), "a deleted message is never sent")
     }
 
@@ -140,7 +148,7 @@ class ChatPowerUITests: LiveUITestCase {
         startParkedTurn()
 
         type("go another way")
-        app.buttons["composer.addToQueue"].tap()
+        addToQueue()
         XCTAssertTrue(app.element("composer.queue").waitForExistence(timeout: 10))
         app.buttons["composer.queue.sendNow"].tap()
 

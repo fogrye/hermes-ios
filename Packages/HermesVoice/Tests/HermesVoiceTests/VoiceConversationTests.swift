@@ -30,13 +30,13 @@ struct VoiceConversationTests {
         await rig.teardown()
     }
 
-    @Test func partialsBecomeTheCaption() async {
+    @Test func partialsBecomeTheUserText() async {
         let rig = ConvRig()
         await rig.startListening()
         rig.conversation.handle(.partial("hel"))
-        #expect(rig.conversation.caption == "hel")
+        #expect(rig.conversation.userText == "hel")
         rig.conversation.handle(.partial("hello wor"))
-        #expect(rig.conversation.caption == "hello wor")
+        #expect(rig.conversation.userText == "hello wor")
         await rig.teardown()
     }
 
@@ -45,7 +45,7 @@ struct VoiceConversationTests {
         await rig.startListening()
         rig.conversation.handle(.partial("mumble"))
         rig.conversation.handle(.idleRestart)
-        #expect(rig.conversation.caption.isEmpty)
+        #expect(rig.conversation.userText.isEmpty)
         #expect(await rig.waitForUtterance(count: 2))
         #expect(await eventually { rig.recognizer.utterances[0].cancelled })
         #expect(rig.phase == .listening)

@@ -100,6 +100,10 @@ public final class GeminiLiveTransport: LiveVoiceTransport {
     private var lastUserVoiceAt: ContinuousClock.Instant?
     private var noiseFloor: Float = 0.01
 
+    // The microphone is measured here, the playback by the audio engine's output tap (`attach`).
+    private var levels: VoiceLevels?
+    private var inputLevel = LiveInputLevel()
+
     // Turns
     private var turnOpen = false
     private var userSpeaking = false
@@ -174,6 +178,11 @@ public final class GeminiLiveTransport: LiveVoiceTransport {
         }
     }
 
+    public func attach(levels: VoiceLevels) {
+        self.levels = levels
+        audio.setLevels(levels)
+    }
+
     public func instruct(_ content: String) {
         let text = appendText(content)
         if !text.isEmpty { queueNotice("[System] \(text)", ignoreUserBusy: true) }
@@ -181,6 +190,7 @@ public final class GeminiLiveTransport: LiveVoiceTransport {
 
     public func setMuted(_ muted: Bool) {
         self.muted = muted
+        if muted { levels?.input = 0 }
         audio.setInputMuted(muted)
         if muted { send(GeminiLiveProtocol.audioStreamEnd) }
     }
@@ -445,6 +455,7 @@ extension GeminiLiveTransport {
 
     private func microphoneFrame(_ frame: VoiceMicFrame) {
         let level = Self.rms(frame.pcm)
+        if !muted, let reported = inputLevel.add(frame, tuning: tuning, at: now()) { levels?.input = reported }
         noiseFloor = level < noiseFloor ? noiseFloor * 0.9 + level * 0.1 : noiseFloor * 0.998 + level * 0.002
         if level > max(0.02, noiseFloor * 3) { lastUserVoiceAt = now() }
         guard !muted, isLive else { return }
@@ -756,6 +767,8 @@ extension GeminiLiveTransport {
 
     private func teardown() {
         finished = true
+        audio.setLevels(nil)
+        levels = nil
         guard !released else { return }
         released = true
         isLive = false

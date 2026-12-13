@@ -114,7 +114,7 @@ struct ComposerView: View {
         .animation(.smooth(duration: 0.25), value: controls.queue.map(\.id))
         .animation(.smooth(duration: 0.25), value: controls.side.running.map(\.id))
         .animation(.smooth(duration: 0.25), value: controls.editing != nil)
-        .animation(.smooth(duration: 0.25), value: showsQueueButton)
+        .animation(.smooth(duration: 0.25), value: showsStopSlot)
         .animation(.smooth(duration: 0.25), value: showsPills)
         .animation(.smooth(duration: 0.25), value: model.voice?.isActive)
         .animation(.smooth(duration: 0.2), value: model.suggestions?.items.count ?? 0)
@@ -192,8 +192,9 @@ struct ComposerView: View {
 
     // MARK: Input row
 
-    /// A turn runs (and no edit is under way): the extra "Add to queue" button shows next to Send.
-    private var showsQueueButton: Bool { model.isTurnRunning && controls.editing == nil }
+    /// A turn runs (and no edit is under way): the Stop slot shows left of the primary button. Stop with a draft in the
+    /// field, an empty slot (so the trailing controls keep one width) otherwise.
+    private var showsStopSlot: Bool { model.isTurnRunning && controls.editing == nil }
 
     private var isCompact: Bool { verticalSizeClass == .compact }
 
@@ -215,7 +216,9 @@ struct ComposerView: View {
     /// The model and workspace pills sit in the controls row under the field (on its side, in the field's one row), except
     /// while a card waits for its answer on a phone on its side: the card needs the room more than the pills do.
     private var showsPills: Bool {
-        guard model.dictationState == .idle, !isVoiceActive else { return false }
+        // The pills stay as they are while the voice bar stands in for the row: the hidden row keeps its layout, so the swap
+        // back does not move the field.
+        guard model.dictationState == .idle else { return false }
         guard model.modelControls != nil || workspace?.isVisible == true else { return false }
         // On its side the pills share the one row with the field (the board's landscape composer shows the model pill).
         return !(isCompact && requestWaiting)
@@ -225,18 +228,25 @@ struct ComposerView: View {
     private var isVoiceActive: Bool { model.voice?.isActive == true }
 
     /// The waveform button shows whether or not text is typed (so the field's width never depends on the draft), except
-    /// while a turn runs (the queue buttons take the room) or an edit is under way.
+    /// while a turn runs (Stop's slot is there) or an edit is under way.
     private var showsVoiceButton: Bool {
-        !showsQueueButton && controls.editing == nil && model.voice?.isAvailable == true
+        !showsStopSlot && controls.editing == nil && model.voice?.isAvailable == true
     }
 
     @ViewBuilder
     private var inputRow: some View {
-        if let voice = model.voice, voice.isActive {
-            VoiceBar(voice: voice, haptics: model.haptics)
-                .transition(.opacity.combined(with: .scale(scale: 0.96)))
-        } else {
-            dictationRow
+        // The voice bar swaps with the field row in one motion (see `VoiceSwapRow`): the glass, the content and (through the
+        // chat's insets) the transcript move together.
+        VoiceSwapRow(isActive: isVoiceActive) {
+            VStack(spacing: 0) { dictationRow }
+        } bar: {
+            if let voice = model.voice {
+                VoiceBar(voice: voice, haptics: model.haptics)
+            }
+        }
+        // The keyboard goes with the field it belonged to (the bar has none).
+        .onChange(of: isVoiceActive) { _, active in
+            if active { isFocused = false }
         }
     }
 
@@ -257,7 +267,7 @@ struct ComposerView: View {
                 .accessibilityHidden(!showsPills)
                 HStack(spacing: Theme.Spacing.s) {
                     if collapsesQueue, !controls.queue.isEmpty { queueBadge }
-                    if showsQueueButton { stopSlot; queueButton }
+                    if showsStopSlot { stopSlot }
                     if showsVoiceButton { voiceButton }
                     primaryButton
                 }
@@ -322,7 +332,16 @@ struct ComposerView: View {
 
     private var primaryButton: some View {
         let action = model.primaryAction
-        return Button {
+        return Menu {
+            // While a turn runs, a long press on Send offers what Send follows the setting for: always queue the message.
+            if showsStopSlot, action == .send {
+                Button("Add to Queue", systemImage: "text.badge.plus", action: actions.queue)
+                    .disabled(!model.canQueue)
+                    .accessibilityIdentifier("composer.addToQueue")
+            }
+        } label: {
+            primaryGlyph(action)
+        } primaryAction: {
             switch action {
             case .send:
                 model.noteSendTap()
@@ -332,14 +351,19 @@ struct ComposerView: View {
             case .dictate:
                 if !model.isBurstTap() { model.startDictation() }
             }
-        } label: {
-            primaryGlyph(action)
         }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
         .buttonStyle(.plain)
         .disabled(action == .send && !model.isSendEnabled)
         .animation(.smooth(duration: 0.2), value: action)
         .accessibilityLabel(Self.label(for: action))
         .accessibilityIdentifier(Self.identifier(for: action))
+        .accessibilityActions {
+            if showsStopSlot, action == .send, model.canQueue {
+                Button("Add to Queue", action: actions.queue)
+            }
+        }
         .frame(height: controlHeight)
     }
 
@@ -368,29 +392,8 @@ struct ComposerView: View {
         }
     }
 
-    /// While a turn runs, next to Send: always puts the message in the queue (Send follows the preference in Settings).
-    private var queueButton: some View {
-        Button(action: actions.queue) {
-            Image(systemName: "text.badge.plus")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(Theme.ink)
-                .frame(width: circleSize, height: circleSize)
-                .background(Theme.fill, in: Circle())
-                .frame(width: controlHeight, height: controlHeight)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(!model.canQueue)
-        .opacity(model.canQueue ? 1 : 0.4)
-        .animation(.smooth(duration: 0.2), value: model.canQueue)
-        .accessibilityLabel("Add to queue")
-        .accessibilityIdentifier("composer.addToQueue")
-        .frame(height: controlHeight)
-        .transition(.scale(scale: 0.6).combined(with: .opacity))
-    }
-
-    /// While a turn runs, left of "Add to queue": Stop stays reachable with a draft in the field (the primary button is Send
-    /// then). With an empty field Stop is the primary button, and this slot keeps its width empty, so the field and the
+    /// While a turn runs, left of the primary button: Stop stays reachable with a draft in the field (the primary button is
+    /// Send then). With an empty field Stop is the primary button, and this slot keeps its width empty, so the field and the
     /// pills never change width when the first character is typed.
     @ViewBuilder
     private var stopSlot: some View {

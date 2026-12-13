@@ -19,7 +19,7 @@ enum DictationEngine: String, CaseIterable, Identifiable {
     }
 }
 
-/// What the Send button does while Hermes is working. The extra "Add to queue" button always queues.
+/// What the Send button does while Hermes is working. "Add to Queue" in Send's long-press menu always queues.
 enum BusySendBehavior: String, CaseIterable, Identifiable {
     /// Steer the running turn (`session.steer`, delivered after its next tool call); a plain send when the turn just ended.
     case deliverNow

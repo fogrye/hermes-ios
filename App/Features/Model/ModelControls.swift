@@ -114,6 +114,17 @@ final class ModelControls {
         return ModelPickerContent.qualified(ModelDisplayName.pillLabel(model, fastMode: showsFast), by: providerQualifier)
     }
 
+    /// `pillLabel` plus the reasoning level, in the pieces of the composer's model pill: the name, then its details (speed
+    /// mode, provider when another provider's model shares the name, reasoning level) written smaller behind a hairline, so
+    /// the pill is narrower than the same words joined by " · ". `nil` while no model is known.
+    var pillText: ModelPillText? {
+        guard let model, !model.isEmpty else { return nil }
+        let parts = ModelDisplayName.pillParts(model, fastMode: showsFast)
+        var details = [parts.mode, providerQualifier].compactMap { $0 }
+        if supportsReasoning, isReasoningKnown { details.append(effectiveReasoning.shortLabel.lowercased()) }
+        return ModelPillText(name: parts.name, details: details)
+    }
+
     private var providerQualifier: String? {
         guard let options = catalog.options(for: profile) else { return nil }
         return ModelPickerContent.qualifier(for: current, in: options, preferences: filter.preferences)

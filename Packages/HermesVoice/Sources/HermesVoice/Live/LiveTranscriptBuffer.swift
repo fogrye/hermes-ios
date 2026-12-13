@@ -1,6 +1,6 @@
 import Foundation
 
-/// The live transcript: bounded, with the recent window handed to a delegation and the caption run.
+/// The live transcript: bounded, with the recent window handed to a delegation and the user's latest words.
 public struct LiveTranscriptBuffer: Sendable {
     public private(set) var fragments: [LiveTranscriptFragment] = []
     private let maxCount: Int
@@ -29,12 +29,12 @@ public struct LiveTranscriptBuffer: Sendable {
         return Array(fragments.filter { $0.endMs >= floor }.suffix(maxWindowFragments))
     }
 
-    /// The trailing run of fragments of the latest speaker.
-    public var caption: String {
-        guard let speaker = fragments.last?.speaker else { return "" }
+    /// The user's latest run of fragments: what they said last, whatever the voice said after it.
+    public var userRun: String {
+        guard let last = fragments.lastIndex(where: { $0.speaker == .user }) else { return "" }
         var run: [String] = []
-        for fragment in fragments.reversed() {
-            if fragment.speaker != speaker { break }
+        for fragment in fragments[...last].reversed() {
+            if fragment.speaker != .user { break }
             run.append(fragment.text)
         }
         return run.reversed().joined().trimmingCharacters(in: .whitespacesAndNewlines)

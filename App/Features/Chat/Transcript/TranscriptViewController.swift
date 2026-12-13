@@ -463,7 +463,9 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
     /// `new` is the safe area SwiftUI reports (bars, composer, keyboard). The collection absorbs the window's own safe area
     /// into its adjusted inset, which is what keeps it away from the cells (SwiftUI inside a hosting cell pads its content
     /// by the safe area it sees: a cell measured near the top of the window came out 116 pt taller than the same cell further
-    /// down). The inset set here is what is left to add, so the adjusted inset is exactly `new`.
+    /// down). The inset set here is what is left to add, so the adjusted inset is exactly `new`. An animated change of the
+    /// composer (the swap with the voice bar) reaches here as one value per frame and is applied as it comes: the
+    /// transcript follows the composer's glass in the same motion.
     private func setInsets(_ new: UIEdgeInsets) {
         guard new != insets else { return }
         insets = new

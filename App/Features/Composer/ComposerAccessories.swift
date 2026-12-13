@@ -5,7 +5,7 @@ import SwiftUI
 /// What the composer's extra controls ask the chat to do.
 struct ComposerActions {
     var send: () -> Void
-    /// "Add to queue" while a turn runs.
+    /// "Add to Queue" (long press on Send) while a turn runs.
     var queue: () -> Void
     var stop: () -> Void
     var cancelEdit: () -> Void

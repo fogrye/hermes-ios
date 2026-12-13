@@ -45,7 +45,7 @@ extension UXCase {
         guard !w.isEmpty else { return }
         let landscape = w.width > w.height
         let controls = [
-            "composer.text", "composer.attach", "composer.model", "composer.addToQueue", "composer.send", "composer.stop",
+            "composer.text", "composer.attach", "composer.model", "composer.send", "composer.stop",
             "composer.dictate", "chat.scrollToBottom", "chat.title", "chat.context", "chat.menu", "BackButton",
         ]
         let present = controls.compactMap { id in tree.first(id).map { (id, $0, tree.clipped($0)) } }.filter { tree.visible($0.1) && !$0.2.isEmpty }
@@ -96,17 +96,27 @@ extension UXCase {
     /// The keyboard never covers the focused composer field.
     func checkKeyboard(_ when: String) {
         let keyboard = app.keyboards.firstMatch
-        guard keyboard.exists, let tree = tree(), let field = tree.first("composer.text") else { return }
-        let top = keyboard.frame.minY
-        guard top < tree.window.height - 20 else { return }  // not on screen (a hardware keyboard, or still sliding in)
-        if field.frame.maxY > top + 1 {
-            finding("keyboard", "\(when): the composer field (bottom \(Int(field.frame.maxY))) is under the keyboard (top \(Int(top)))")
-        }
-        for id in ["composer.stop", "composer.send", "composer.addToQueue"] {
-            if let button = tree.first(id), button.frame.maxY > top + 1 {
-                finding("keyboard", "\(when): \(id) (bottom \(Int(button.frame.maxY))) is under the keyboard (top \(Int(top)))")
+        guard keyboard.exists else { return }
+        // The keyboard's frame is its destination while it still slides in, and the composer follows it: give the pair up to
+        // three seconds to meet before judging.
+        var covered: [String] = []
+        for _ in 0..<12 {
+            guard let tree = tree(), let field = tree.first("composer.text") else { return }
+            let top = keyboard.frame.minY
+            guard top < tree.window.height - 20 else { return }  // not on screen (a hardware keyboard)
+            covered = []
+            if field.frame.maxY > top + 1 {
+                covered.append("the composer field (bottom \(Int(field.frame.maxY))) is under the keyboard (top \(Int(top)))")
             }
+            for id in ["composer.stop", "composer.send"] {
+                if let button = tree.first(id), button.frame.maxY > top + 1 {
+                    covered.append("\(id) (bottom \(Int(button.frame.maxY))) is under the keyboard (top \(Int(top)))")
+                }
+            }
+            if covered.isEmpty { return }
+            pause(0.25)
         }
+        for detail in covered { finding("keyboard", "\(when): \(detail)") }
     }
 
     func fmt(_ r: CGRect) -> String { "{\(Int(r.minX)),\(Int(r.minY)) \(Int(r.width))x\(Int(r.height))}" }

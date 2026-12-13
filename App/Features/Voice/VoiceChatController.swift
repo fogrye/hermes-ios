@@ -35,7 +35,11 @@ final class VoiceChatController: VoiceTurnHosting {
         return coordinator.session?.phase ?? .connecting
     }
 
-    var caption: String { isActive ? coordinator?.session?.caption ?? "" : "" }
+    /// What the user said: live while they speak, then kept (see `VoiceSessionControlling.userText`).
+    var userText: String { isActive ? coordinator?.session?.userText ?? "" : "" }
+
+    /// Speech heard in the open utterance: the "Send now" button's condition.
+    var hasHeardSpeech: Bool { isActive ? coordinator?.session?.hasHeardSpeech ?? false : false }
 
     var isMuted: Bool { isActive ? coordinator?.session?.isMuted ?? false : false }
 

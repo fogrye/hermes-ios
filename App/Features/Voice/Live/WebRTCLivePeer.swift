@@ -22,6 +22,7 @@ final class WebRTCLivePeer: NSObject, LiveVoicePeer {
     var onDisconnected: (@MainActor () -> Void)?
     var onAudioPaused: (@MainActor (Bool) -> Void)?
     var onSpeakingChanged: (@MainActor (Bool) -> Void)?
+    var onLevels: (@MainActor (Float, Float) -> Void)?
 
     /// One factory for the process, as before: it owns WebRTC's worker, signaling and network threads and its audio device
     /// module, and is never torn down.
@@ -170,9 +171,10 @@ final class WebRTCLivePeer: NSObject, LiveVoicePeer {
             while !Task.isCancelled {
                 try? await Task.sleep(for: interval)
                 guard let self, !Task.isCancelled, !self.isClosed, let connection = self.connection else { return }
-                let level = await Self.inboundAudioLevel(connection)
-                guard !Task.isCancelled else { return }
-                self.noteLevel(level)
+                let levels = await Self.audioLevels(connection)
+                guard !Task.isCancelled, !self.isClosed else { return }
+                self.noteLevel(levels.voice)
+                self.onLevels?(Self.meterLevel(levels.microphone), Self.meterLevel(levels.voice))
             }
         }
     }
@@ -200,17 +202,28 @@ final class WebRTCLivePeer: NSObject, LiveVoicePeer {
 
     // MARK: WebRTC callbacks (non-isolated so the closures never inherit the main actor)
 
-    nonisolated private static func inboundAudioLevel(_ connection: RTCPeerConnection) async -> Double? {
+    /// WebRTC's `audioLevel` is the linear RMS (0…1) of the last packet; the meter's scale is its RMS in 8-bit units over 42.
+    nonisolated private static func meterLevel(_ level: Double?) -> Float {
+        guard let level, level.isFinite else { return 0 }
+        return Float(min(1, max(0, level * 128 / 42)))
+    }
+
+    /// The microphone's level (`media-source`) and the voice's (`inbound-rtp`); `nil` when the stack reports none.
+    nonisolated private static func audioLevels(_ connection: RTCPeerConnection) async -> (microphone: Double?, voice: Double?) {
         await withCheckedContinuation { continuation in
             connection.statistics { report in
-                var level: Double?
-                for stat in report.statistics.values where stat.type == "inbound-rtp" {
-                    guard (stat.values["kind"] as? String) == "audio" || (stat.values["mediaType"] as? String) == "audio" else { continue }
-                    if let value = (stat.values["audioLevel"] as? NSNumber)?.doubleValue {
-                        level = max(level ?? 0, value)
+                var microphone: Double?
+                var voice: Double?
+                for stat in report.statistics.values {
+                    guard (stat.values["kind"] as? String) == "audio" || (stat.values["mediaType"] as? String) == "audio",
+                          let value = (stat.values["audioLevel"] as? NSNumber)?.doubleValue else { continue }
+                    switch stat.type {
+                    case "inbound-rtp": voice = max(voice ?? 0, value)
+                    case "media-source": microphone = max(microphone ?? 0, value)
+                    default: break
                     }
                 }
-                continuation.resume(returning: level)
+                continuation.resume(returning: (microphone, voice))
             }
         }
     }

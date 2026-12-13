@@ -1,8 +1,9 @@
 import HermesVoice
 import SwiftUI
 
-/// Replaces the composer's field row during a voice conversation: End, the state and live caption with a level meter, Mute,
-/// and the primary round button. Every phase lays out the same two text lines and the meter, so nothing moves when the phase changes.
+/// Replaces the composer's field row during a voice conversation: End, the state, what the user said (several lines, the
+/// newest words at the bottom) and a level meter, Mute, and the primary round button. The bar has one height in every phase
+/// (the state line, the text region and the meter are always laid out), so nothing moves when the phase changes or the text grows.
 struct VoiceBar: View {
     let voice: VoiceChatController
     let haptics: ComposerHaptics
@@ -12,42 +13,53 @@ struct VoiceBar: View {
     /// The last phase of a running session: the bar fades out after the session ends (its own phase is `.idle` by then), and
     /// must keep showing what it showed instead of flashing "Connecting…".
     @State private var lastPhase: VoicePhase = .connecting
-    /// Landscape on iPhone: the composer is one 38 pt row there, so the bar is too (the meter sits beside the text).
+    /// "Connecting…" shows only when connecting takes a moment: the bar opens on a blank state line instead of flashing it.
+    @State private var showsConnecting = false
+    /// The same for the user's text: it is empty once the session is over, and the fading bar keeps what it showed.
+    @State private var lastText = ""
+    /// Landscape on iPhone: the composer is short there, so the bar has two lines of text instead of three and the meter
+    /// sits beside the state.
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var isCompact: Bool { verticalSizeClass == .compact }
     /// The hit area of every button, and the round buttons inside it: the composer's own control sizes.
     private var hit: CGFloat { isCompact ? 38 : 44 }
     private var circle: CGFloat { isCompact ? 34 : 40 }
     private var primaryCircle: CGFloat { isCompact ? 32 : 38 }
+    private var textLines: Int { isCompact ? 2 : 3 }
 
     var body: some View {
         HStack(spacing: Theme.Spacing.m) {
             endButton
             VStack(alignment: .leading, spacing: 2) {
-                stateLine
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(Theme.ink)
-                    .lineLimit(1)
-                    .fadeTruncation()
-                    .accessibilityIdentifier("voice.state")
-                Text(voice.caption)
-                    .font(.footnote)
-                    .foregroundStyle(Theme.ink2)
-                    .lineLimit(1)
-                    .fadeTruncation()
-                    .frame(maxWidth: .infinity, minHeight: 18, alignment: .leading)
-                    .accessibilityIdentifier("voice.caption")
-                if !isCompact { meter }
+                if isCompact {
+                    HStack(spacing: Theme.Spacing.s) {
+                        stateText
+                        meter.frame(width: 72, height: 16)
+                    }
+                } else {
+                    stateText
+                }
+                userTextRegion
+                if !isCompact { meter.frame(height: 24).padding(.top, 4) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if isCompact { meter.frame(width: 72) }
             muteButton
             primaryButton
         }
-        .frame(minHeight: isCompact ? 38 : 80)
+        .padding(.vertical, isCompact ? 0 : Theme.Spacing.xs)
+        .task(id: voice.phase == .connecting) {
+            guard voice.phase == .connecting else { return }
+            try? await Task.sleep(for: .milliseconds(800))
+            if !Task.isCancelled { showsConnecting = true }
+        }
         .onChange(of: voice.phase) { _, phase in
             if phase != .idle { lastPhase = phase }
+        }
+        .onChange(of: voice.userText) { _, text in
+            // The text is cleared when the session ends, a moment before the bar leaves: the fading bar keeps what it showed.
+            if voice.isActive, !text.isEmpty { lastText = text }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("voice.bar")
@@ -55,6 +67,60 @@ struct VoiceBar: View {
 
     private var meter: some View {
         VoiceMeter(levels: voice.levels, phase: voice.phase, isMuted: voice.isMuted)
+    }
+
+    // MARK: What the user said
+
+    /// The recognised words: live while the user speaks, then kept until their next words. The region is as tall as
+    /// `textLines` lines (plus the fade zone) whatever is in it; text that does not fit keeps its newest lines and its oldest
+    /// ones fade out at the top.
+    private var userTextRegion: some View {
+        let shown = voice.isActive ? voice.userText : lastText
+        return NewestWords(fade: Self.fadeZone) {
+            Text(shown)
+                .font(.footnote)
+                .foregroundStyle(isTextLive ? Theme.ink2 : Theme.ink3)
+                .accessibilityIdentifier("voice.caption")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: Self.fadeZone + lineHeight * CGFloat(textLines))
+        .mask {
+            VStack(spacing: 0) {
+                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: Self.fadeZone)
+                Rectangle()
+            }
+        }
+        // New words replace the old without any animation: no cross-fade, nothing slides when a line wraps.
+        .animation(nil, value: shown)
+    }
+
+    private static let fadeZone: CGFloat = 10
+
+    /// One line of `.footnote` text at the current Dynamic Type size.
+    private var lineHeight: CGFloat {
+        _ = dynamicTypeSize
+        return ceil(UIFont.preferredFont(forTextStyle: .footnote).lineHeight)
+    }
+
+    /// The words on screen are what the user is saying now, not the previous turn's text waiting to be replaced.
+    private var isTextLive: Bool {
+        if case .listening = shownPhase { return voice.hasHeardSpeech }
+        if case .waitingForUser = shownPhase { return voice.hasHeardSpeech }
+        return true
+    }
+
+    private var stateText: some View {
+        stateLine
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(Theme.ink)
+            .lineLimit(1)
+            .fadeTruncation()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("voice.state")
+            // The word that arrives after the bar has opened (the blank line becomes "Listening") fades in instead of popping;
+            // later changes of the word are instant.
+            .contentTransition(.opacity)
+            .animation(.smooth(duration: 0.2), value: stateWord.isEmpty)
     }
 
     // MARK: State
@@ -73,7 +139,7 @@ struct VoiceBar: View {
 
     private var stateWord: String {
         switch shownPhase {
-        case .idle, .connecting: "Connecting…"
+        case .idle, .connecting: showsConnecting ? "Connecting…" : ""
         case .listening:
             if voice.isMuted { "Muted" } else if voice.talkMode == .holdToTalk && !isHolding { "Hold to talk" } else { "Listening" }
         case .transcribing: "Transcribing"
@@ -131,7 +197,7 @@ struct VoiceBar: View {
         case .listening where voice.talkMode == .holdToTalk:
             holdButton
         default:
-            roundButton(symbol: "arrow.up", label: "Send now", id: "voice.send", isEnabled: !voice.caption.isEmpty && isListening)
+            roundButton(symbol: "arrow.up", label: "Send now", id: "voice.send", isEnabled: voice.hasHeardSpeech && isListening)
         }
     }
 
@@ -182,5 +248,26 @@ struct VoiceBar: View {
             .background(Theme.ink, in: Circle())
             .frame(width: hit, height: hit)
             .contentShape(Rectangle())
+    }
+}
+
+/// Lays one text out under a fade zone at the top of a fixed-height region: text that fits starts right under the zone,
+/// longer text is pushed up so its newest (last) lines stay at the bottom and the oldest ones run into the fade.
+private struct NewestWords: Layout {
+    let fade: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        CGSize(width: proposal.width ?? 0, height: proposal.height ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let text = subviews.first else { return }
+        let size = text.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+        let fits = size.height <= bounds.height - fade
+        let top = fits ? bounds.minY + fade : bounds.maxY - size.height
+        text.place(
+            at: CGPoint(x: bounds.minX, y: top), anchor: .topLeading,
+            proposal: ProposedViewSize(width: bounds.width, height: size.height)
+        )
     }
 }

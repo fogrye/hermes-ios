@@ -78,6 +78,16 @@ struct ModelDisplayNameTests {
         #expect(ModelDisplayName.pillLabel("") == "No model")
     }
 
+    @Test func pillPartsSplitTheNameFromTheSpeedMode() {
+        let fast = ModelDisplayName.pillParts("openai/gpt-5.5", fastMode: true)
+        #expect(fast.name == "GPT-5.5" && fast.mode == "Fast")
+        let ultra = ModelDisplayName.pillParts("openai/gpt-5.5", fastMode: true, serviceTier: "ultrafast")
+        #expect(ultra.name == "GPT-5.5" && ultra.mode == "Ultrafast")
+        let tagged = ModelDisplayName.pillParts("anthropic/claude-opus-4.8-fast")
+        #expect(tagged.name == "Opus 4.8 Fast" && tagged.mode == nil, "a variant tag belongs to the name")
+        #expect(ModelDisplayName.pillParts("").mode == nil)
+    }
+
     @Test func pillRidesTheSameVariantTagsAsTheCatalogRows() {
         #expect(ModelDisplayName.pillLabel("gemini-2.5-flash") == "Gemini 2.5 Flash")
         #expect(ModelDisplayName.pillLabel("deepseek-v4.1-flash") == "DeepSeek V4.1 Flash")

@@ -82,6 +82,7 @@ final class LiveFakePeer: LiveVoicePeer {
     var onDisconnected: (@MainActor () -> Void)?
     var onAudioPaused: (@MainActor (Bool) -> Void)?
     var onSpeakingChanged: (@MainActor (Bool) -> Void)?
+    var onLevels: (@MainActor (Float, Float) -> Void)?
     var offer = "v=0\r\n"
     var offerError: (any Error)?
     var answerError: (any Error)?

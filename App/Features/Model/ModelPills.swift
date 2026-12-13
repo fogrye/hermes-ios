@@ -1,8 +1,9 @@
 import HermesCore
 import SwiftUI
 
-/// The model pill in the composer's controls row: "model · effort" in one pill (the board's `sonnet-4.5 · med`). It opens the
-/// picker, which holds the Thinking control (reasoning level, fast mode) too.
+/// The model pill in the composer's controls row: the model's name, a hairline, and its details (speed mode, provider,
+/// reasoning level) smaller and quieter, all on one line (the board's `sonnet-4.5 | med`). It opens the picker, which holds
+/// the Thinking control (reasoning level, fast mode) too.
 struct ModelPills: View {
     let controls: ModelControls
     let onOpenPicker: () -> Void
@@ -10,10 +11,10 @@ struct ModelPills: View {
     var body: some View {
         Button(action: onOpenPicker) {
             Group {
-                if let label = pillText {
-                    Text(label).fadeTruncation().lineLimit(1)
+                if let text = controls.pillText {
+                    ModelPillLabel(text: text)
                         .contentTransition(.opacity)
-                        .animation(.smooth(duration: 0.2), value: label)
+                        .animation(.smooth(duration: 0.2), value: text)
                 } else if controls.catalog.hasFailed(controls.profile) {
                     Text("Choose model")
                 } else {
@@ -29,15 +30,42 @@ struct ModelPills: View {
         .task { await controls.catalog.load(profile: controls.profile) }
     }
 
-    private var pillText: String? {
-        guard let label = controls.pillLabel else { return nil }
-        guard controls.supportsReasoning, controls.isReasoningKnown else { return label }
-        return "\(label) · \(controls.effectiveReasoning.shortLabel.lowercased())"
-    }
-
     private var accessibilityLabel: String {
         guard let title = controls.title else { return "Model" }
         return controls.supportsReasoning ? "Model: \(title), reasoning \(controls.effectiveReasoning.title)" : "Model: \(title)"
+    }
+}
+
+/// What the model pill says: the name, then its details (none: the name alone).
+struct ModelPillText: Equatable {
+    var name: String
+    var details: [String]
+
+    /// The details as one run, joined by a dot without spaces around it (a space each side would cost a third of a letter's
+    /// width twice per dot in a monospaced line).
+    var detailLine: String? { details.isEmpty ? nil : details.joined(separator: "·") }
+}
+
+/// The pill's one line: the name at the pill's own size, then the details at 10pt in the secondary colour behind a hairline
+/// (5pt either side) instead of " · " (three characters wide). Every part is in the line the whole time, so the capsule's
+/// 34pt does not depend on the content.
+private struct ModelPillLabel: View {
+    let text: ModelPillText
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Text(text.name).lineLimit(1).fadeTruncation()
+            if let detail = text.detailLine {
+                Text(detail)
+                    .font(.system(size: 10, weight: .regular, design: .monospaced))
+                    .foregroundStyle(Theme.ink2)
+                    .lineLimit(1).fadeTruncation()
+                    .padding(.leading, 11)
+                    .overlay(alignment: .leading) {
+                        Rectangle().fill(Theme.ink3.opacity(0.45)).frame(width: 1, height: 12).padding(.leading, 5)
+                    }
+            }
+        }
     }
 }
 

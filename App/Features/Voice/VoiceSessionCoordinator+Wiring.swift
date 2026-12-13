@@ -60,7 +60,7 @@ extension VoiceSessionCoordinator {
             sleep: sleep,
             now: now
         )
-        (audio as? VoiceAudioEngine)?.levels = conversation.levels
+        audio.setLevels(conversation.levels)
         return conversation
     }
 

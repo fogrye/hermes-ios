@@ -13,7 +13,6 @@ extension VoiceConversation {
         thinking.stop()
         awaitingReply = false
         phase = .listening
-        caption = ""
         heardSpeech = false
         lastActivity = now()
         setPipelinePlaying(false)
@@ -32,7 +31,6 @@ extension VoiceConversation {
         discardUtterance()
         guard !isMuted, host?.pendingInput == .question else { return }
         heardSpeech = false
-        caption = ""
         openUtterance(mode: .capture, preroll: false)
     }
 
@@ -75,6 +73,7 @@ extension VoiceConversation {
         openTask = nil
         pipeline.send(.mode(.off, utterance: nil, preroll: false))
         levels.input = 0
+        restoreUserText()
         if let open = utterance {
             utterance = nil
             Task { await open.cancel() }
@@ -99,17 +98,19 @@ extension VoiceConversation {
         guard !isEnding else { return }
         switch report {
         case .level(let level):
+            // A muted microphone shows no level, even from a report that was already on its way.
+            guard !isMuted else { return }
             if levels.input != level { levels.input = level }
             if level >= tuning.speechLevel, isCapturing { noteSpeech() }
         case .partial(let text):
-            guard isCapturing else { return }
-            caption = text
-            if !text.isEmpty { noteSpeech() }
+            guard isCapturing, !text.isEmpty else { return }
+            if textBeforeUtterance == nil { textBeforeUtterance = userText }
+            if userText != text { userText = text }
+            noteSpeech()
         case .utteranceEnded:
             finishUtterance()
         case .idleRestart:
             guard phase == .listening else { return }
-            caption = ""
             heardSpeech = false
             applyListeningInput()
         case .bargeIn(let duringPlayback):
@@ -118,8 +119,15 @@ extension VoiceConversation {
     }
 
     private func noteSpeech() {
-        heardSpeech = true
+        if !heardSpeech { heardSpeech = true }
         lastActivity = now()
+    }
+
+    /// The open utterance came to nothing (cancelled, empty, an echo of the reply): what was shown before it comes back.
+    func restoreUserText() {
+        guard let before = textBeforeUtterance else { return }
+        textBeforeUtterance = nil
+        userText = before
     }
 
     // MARK: Transcribing
@@ -148,6 +156,7 @@ extension VoiceConversation {
             if case .transcriptionUnavailable? = error as? DictationError {
                 endSoon(.failed(Self.recognitionUnavailableMessage))
             } else {
+                restoreUserText()
                 post(notice: Self.misheardNotice)
                 returnAfterTranscript()
             }
@@ -159,8 +168,14 @@ extension VoiceConversation {
             return
         }
         if text.isEmpty || (!spoken.isEmpty && SpeechEcho.isEcho(text, spoken: spoken, tuning: tuning)) {
+            restoreUserText()
             returnAfterTranscript()
-        } else if VoiceStopPhrase.matches(text, phrases: options.stopPhrases) {
+            return
+        }
+        // The recognised text stays on screen (through thinking and speaking) until the user's next words replace it.
+        textBeforeUtterance = nil
+        userText = text
+        if VoiceStopPhrase.matches(text, phrases: options.stopPhrases) {
             endSoon(.stopPhrase)
         } else {
             await deliver(text)

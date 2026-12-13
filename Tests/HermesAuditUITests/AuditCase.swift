@@ -139,6 +139,15 @@ class AuditCase: XCTestCase {
         return true
     }
 
+    /// Queues the draft through the "Add to Queue" item of Send's long-press menu; false when Send or the item is missing.
+    @discardableResult
+    func addToQueueFromSend(timeout: TimeInterval = 5) -> Bool {
+        let send = app.buttons["composer.send"]
+        guard send.waitForExistence(timeout: timeout) else { return false }
+        send.press(forDuration: 1.0)
+        return tapIfPresent(app.buttons["composer.addToQueue"], timeout: timeout)
+    }
+
     /// Opens a main tab and waits for its first screen to show.
     func openTab(_ name: String) {
         let tab = tabButton(name)

@@ -115,21 +115,41 @@ struct LiveVoiceConversationTests {
 
     // MARK: transcript, phase
 
-    @Test func captionIsTheLatestSpeakersRun() async {
+    @Test func userTextIsTheUsersLatestWordsAndStaysWhileTheVoiceAnswers() async {
         let rig = await LiveRig().started()
-        rig.peer.receiveTranscript(user: false, "Hi, ")
-        rig.peer.receiveTranscript(user: false, "how can I help?")
-        #expect(rig.conversation.caption == "Hi, how can I help?")
+        #expect(rig.conversation.userText.isEmpty)
+        rig.peer.receiveTranscript(user: false, "Hi, how can I help?")
+        #expect(rig.conversation.userText.isEmpty)
+        #expect(!rig.conversation.hasHeardSpeech)
         rig.peer.receiveTranscript(user: true, "What is ")
+        #expect(rig.conversation.hasHeardSpeech)
         rig.peer.receiveTranscript(user: true, "this?")
-        #expect(rig.conversation.caption == "What is this?")
+        #expect(rig.conversation.userText == "What is this?")
+        rig.peer.receiveTranscript(user: false, "A test.")
+        #expect(rig.conversation.userText == "What is this?")
+        #expect(!rig.conversation.hasHeardSpeech)
+        rig.peer.receiveTranscript(user: true, "Thanks")
+        #expect(rig.conversation.userText == "Thanks")
+    }
+
+    @Test func levelsFromThePeerReachTheMeterAndMuteSilencesTheMicrophone() async {
+        let rig = await LiveRig().started()
+        rig.peer.onLevels?(0.4, 0.1)
+        #expect(rig.conversation.levels.input == 0.4)
+        #expect(rig.conversation.levels.output == 0.1)
+        rig.conversation.setMuted(true)
+        #expect(rig.conversation.levels.input == 0)
+        rig.peer.onLevels?(0.4, 0.2)
+        #expect(rig.conversation.levels.input == 0)
+        #expect(rig.conversation.levels.output == 0.2)
     }
 
     @Test func phaseFollowsSpeakingDelegationAndPendingInput() async {
         let rig = await LiveRig().started()
         rig.peer.onSpeakingChanged?(true)
         #expect(rig.conversation.phase == .speaking)
-        #expect(rig.conversation.levels.output > 0)
+        rig.peer.onLevels?(0, 0.3)
+        #expect(rig.conversation.levels.output == 0.3)
         rig.peer.onSpeakingChanged?(false)
         #expect(rig.conversation.phase == .listening)
         #expect(rig.conversation.levels.output == 0)

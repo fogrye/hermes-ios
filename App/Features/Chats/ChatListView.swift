@@ -204,7 +204,7 @@ struct ChatListView: View {
         Menu {
             Section("New Chat with…") {
                 ForEach(newChatAgents) { bot in
-                    Button(bot.title) { open(projects.newChatTarget(profile: bot.name)) }
+                    Button(bot.title) { open(newChatTarget(profile: bot.name)) }
                         .accessibilityIdentifier("chats.newWith.\(bot.name)")
                 }
             }
@@ -216,10 +216,17 @@ struct ChatListView: View {
         } label: {
             label()
         } primaryAction: {
-            open(projects.newChatTarget(profile: nil))
+            open(newChatTarget(profile: nil))
         }
         .accessibilityLabel("New session")
         .accessibilityIdentifier("chats.new")
+    }
+
+    /// A new chat from the list: in the folder the project chip narrows the list to (the same place that project's own
+    /// "New Chat Here" starts one), else in the agent's active project.
+    private func newChatTarget(profile: String?) -> ChatTarget {
+        guard let id = projectFilter else { return projects.newChatTarget(profile: profile) }
+        return .newChat(profile: profile, workspace: projects.workspace(forNode: id))
     }
 
     // MARK: States
@@ -287,7 +294,7 @@ struct ChatListView: View {
         EmptyStateView(
             symbol: "bubble.left", title: "No chats yet",
             message: "Start one with Hermes, or long-press the compose button to pick another agent.",
-            primary: .init(title: "New Chat", identifier: "chats.emptyNew") { open(projects.newChatTarget(profile: nil)) },
+            primary: .init(title: "New Chat", identifier: "chats.emptyNew") { open(newChatTarget(profile: nil)) },
             mark: AnyView(AvatarView(badge: bots.avatarBadge(forProfile: nil), size: 56))
         )
     }

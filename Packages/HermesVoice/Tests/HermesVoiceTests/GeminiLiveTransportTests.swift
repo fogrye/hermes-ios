@@ -113,7 +113,7 @@ struct GeminiLiveTransportTests {
         #expect(rig.conversation.phase == .listening)
     }
 
-    @Test("model audio plays at its rate and the transcript feeds the caption without leaked tool calls")
+    @Test("model audio plays at its rate and the transcript feeds the voice's words, not the user's text, without leaked tool calls")
     func playsAndCaptions() async throws {
         let rig = await GeminiRig().started()
         let pcm = Data([1, 0, 2, 0]).base64EncodedString()
@@ -122,7 +122,7 @@ struct GeminiLiveTransportTests {
             "outputTranscription": ["text": "Sure, checking.াবcall:ask_hermes{request:x}"],
         ]])
         #expect(rig.audio.played.map(\.rate) == [24000])
-        #expect(rig.conversation.caption == "Sure, checking.")
+        #expect(rig.conversation.userText.isEmpty)
     }
 
     @Test("a quota refusal during setup retries without Search, then on the fallback model")

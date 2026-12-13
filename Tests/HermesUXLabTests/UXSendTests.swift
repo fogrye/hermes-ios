@@ -189,7 +189,7 @@ final class UXSendTests: UXCase {
         let queued = (1...3).map { marker("queued\($0) short") }
         for text in queued {
             typeDraft(text)
-            if queueButton.waitForExistence(timeout: 5), queueButton.isEnabled { queueButton.tap() } else { finding("queue", "Add to queue is missing or disabled while a turn runs and the field has text") }
+            if !addToQueue() { finding("queue", "Add to Queue is missing or disabled in Send's long-press menu while a turn runs and the field has text") }
             pause(0.5)
         }
         shot("queued")
@@ -232,7 +232,7 @@ final class UXSendTests: UXCase {
         verify(chat, "steer then stop settled", unique: [steer])
     }
 
-    /// A draft typed during a turn must not take Stop away (README: busy sending is Send plus Add to queue), and typing it
+    /// A draft typed during a turn must not take Stop away (README: busy sending is Send plus its Add to Queue menu), and typing it
     /// must not move or resize the field.
     func testDraftDuringTurnThenStop() throws {
         let chat = openFixture("draft-then-stop")
@@ -245,7 +245,6 @@ final class UXSendTests: UXCase {
         pause(0.8)
         shot("busy-with-draft")
         if !sendButton.exists { finding("composer", "no Send while a turn runs and the field has text") }
-        if !queueButton.exists { finding("composer", "no Add to queue while a turn runs and the field has text") }
         guard stopButton.exists else { return finding("composer", "Stop disappeared while the field has text during a turn") }
         if abs(composerField.frame.width - emptyField.width) > 1 || abs(composerField.frame.minX - emptyField.minX) > 1 {
             finding("layout", "the field changed from \(emptyField) to \(composerField.frame) when the draft was typed during a turn")

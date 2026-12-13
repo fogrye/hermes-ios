@@ -68,7 +68,12 @@ public final class VoiceLevels {
 public protocol VoiceSessionControlling: AnyObject {
     var phase: VoicePhase { get }
     var isMuted: Bool { get }
-    var caption: String { get }
+    /// What the user said: their words live while they speak, then the recognised text of the utterance, kept (through
+    /// transcribing, thinking and speaking) until the next utterance replaces it. Cleared when the session ends.
+    var userText: String { get }
+    /// Speech has been heard in the utterance that is open now (it enables "Send now"); the kept text of a finished one
+    /// does not count.
+    var hasHeardSpeech: Bool { get }
     var levels: VoiceLevels { get }
     func events() -> AsyncStream<VoiceSessionEvent>
     func start() async
@@ -146,6 +151,12 @@ public protocol VoiceAudio: AnyObject {
     /// Re-applies the audio session and restarts the engine after an interruption or a failure. Takes as long as the
     /// system takes; never blocks the main thread.
     func resume() async throws
+    /// Where the engine writes the level of what it plays (`VoiceLevels.output`); engines without a level tap ignore it.
+    func setLevels(_ levels: VoiceLevels?)
+}
+
+extension VoiceAudio {
+    public func setLevels(_ levels: VoiceLevels?) {}
 }
 
 public protocol VoiceUtterance: Sendable {

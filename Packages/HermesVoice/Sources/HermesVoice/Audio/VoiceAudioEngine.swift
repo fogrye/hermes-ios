@@ -12,8 +12,8 @@ import HermesCore
 /// mirror the core updates through `VoiceAudioHub`, one coalesced main-actor turn per burst of changes.
 @MainActor
 public final class VoiceAudioEngine: VoiceAudio {
-    /// Set by the owner; the engine writes the output level here (≤ 20 Hz).
-    public var levels: VoiceLevels?
+    /// Where the engine writes the output level (≤ 20 Hz); set through `setLevels`.
+    private var levels: VoiceLevels?
 
     private let tuning: VoiceTuning
     private let mic: VoiceMicTap
@@ -49,6 +49,10 @@ public final class VoiceAudioEngine: VoiceAudio {
     deinit {
         commands.finish()
         hub.finish()
+    }
+
+    public func setLevels(_ levels: VoiceLevels?) {
+        self.levels = levels
     }
 
     // MARK: VoiceAudio

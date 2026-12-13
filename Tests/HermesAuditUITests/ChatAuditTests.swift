@@ -157,7 +157,7 @@ final class ChatAuditTests: AuditCase {
                 }
                 composer.tap()
                 composer.typeText(text)
-                tap(app.buttons["composer.addToQueue"], "the add to queue button", timeout: 5)
+                XCTAssertTrue(addToQueueFromSend(), "Add to Queue in Send's long-press menu is missing")
                 pause(0.6)
             }
             dragKeyboardAway()
@@ -258,7 +258,7 @@ final class ChatAuditTests: AuditCase {
             pause(1.0)
             composer.typeText(isLandscape ? "queued beta" : "queued alpha")
             snap("approval-composer-keyboard")
-            tapIfPresent(app.buttons["composer.addToQueue"], timeout: 2)
+            addToQueueFromSend(timeout: 2)
             composer.typeText("a draft while queued")
             dragKeyboardAway()
             snap("approval-queue")
@@ -356,7 +356,7 @@ final class ChatAuditTests: AuditCase {
             pause(1.5)
             snap("busy-steered-keyboard")
             composer.typeText("queue this one")
-            tap(app.buttons["composer.addToQueue"], "the add to queue button", timeout: 5)
+            XCTAssertTrue(addToQueueFromSend(), "Add to Queue in Send's long-press menu is missing")
             pause(1.0)
             snap("busy-queue-keyboard")
             if tapIfPresent(element("composer.queue.badge"), timeout: 2) {
@@ -543,7 +543,7 @@ extension ChatAuditTests {
         for number in 1...5 {
             composer.tap()
             composer.typeText("queued message number \(number)")
-            tap(app.buttons["composer.addToQueue"], "the add to queue button", timeout: 5)
+            XCTAssertTrue(addToQueueFromSend(), "Add to Queue in Send's long-press menu is missing")
             pause(0.6)
         }
         dragKeyboardAway()

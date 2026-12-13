@@ -209,7 +209,7 @@ struct ChatPowerFlowTests {
         ]
     }
 
-    @Test("what a mid-turn send does: the preference, but attachments, a blocked turn and the queue button always queue")
+    @Test("what a mid-turn send does: the preference, but attachments, a blocked turn and Add to Queue always queue")
     func busyDelivery() {
         func delivery(
             _ behavior: BusySendBehavior, forced: Bool = false, attachments: Bool = false, blocked: Bool = false
@@ -279,7 +279,7 @@ struct ChatPowerFlowTests {
         #expect(await eventually { h.model.controls.queue.isEmpty })
     }
 
-    @Test("the Add to queue button queues whatever the preference says; a typed command is not queued")
+    @Test("Add to Queue queues whatever the preference says; a typed command is not queued")
     func queueButton() async {
         let h = await harness(running: true)
         defer { h.stop() }

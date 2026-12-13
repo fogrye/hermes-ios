@@ -8,7 +8,8 @@ extension UXCase {
     var composerField: XCUIElement { app.element("composer.text") }
     var stopButton: XCUIElement { app.buttons["composer.stop"] }
     var sendButton: XCUIElement { app.buttons["composer.send"] }
-    var queueButton: XCUIElement { app.buttons["composer.addToQueue"] }
+    /// The "Add to Queue" item of Send's long-press menu (there only while that menu is open).
+    var queueItem: XCUIElement { app.buttons["composer.addToQueue"] }
     var isRunning: Bool { stopButton.exists }
 
     /// Waits for a condition on the run loop without sleeping blindly.
@@ -89,6 +90,19 @@ extension UXCase {
     func tapSendNow() {
         let button = sendButton
         if button.waitForExistence(timeout: 5) { button.tap() }
+    }
+
+    /// Queues the draft through Send's long-press menu ("Add to Queue"); false when the menu or its item is missing or disabled.
+    @discardableResult
+    func addToQueue() -> Bool {
+        guard sendButton.waitForExistence(timeout: 5) else { return false }
+        sendButton.press(forDuration: 1.0)
+        guard queueItem.waitForExistence(timeout: 3), queueItem.isEnabled else {
+            if queueItem.exists { app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap() }
+            return false
+        }
+        queueItem.tap()
+        return true
     }
 
     /// The Send button once it has stopped moving. A fresh composer rides the keyboard up (the keyboard can rise a second or more

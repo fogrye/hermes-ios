@@ -33,6 +33,8 @@ public protocol LiveVoiceTransport: AnyObject {
     /// "GPT-Live", "Gemini Live": used in notices.
     var engineName: String { get }
     var onEvent: (@MainActor (LiveTransportEvent) -> Void)? { get set }
+    /// Where the engine writes the microphone's (`input`) and the voice's (`output`) levels for the meter. Called before `connect`.
+    func attach(levels: VoiceLevels)
     /// Opens the vendor session, seeded with earlier chat turns. Throws when it cannot start.
     func connect(history: [VoiceLiveHistoryMessage]) async throws
     /// Quiet progress the voice may use when asked how it is going.
@@ -51,6 +53,10 @@ public protocol LiveVoiceTransport: AnyObject {
     func close()
 }
 
+extension LiveVoiceTransport {
+    public func attach(levels: VoiceLevels) {}
+}
+
 /// GPT-Live: WebRTC media and the `oai-events` data channel (`LiveVoicePeer`); the server exchanges the SDP offer.
 @MainActor
 public final class GPTLiveTransport: LiveVoiceTransport {
@@ -61,12 +67,23 @@ public final class GPTLiveTransport: LiveVoiceTransport {
     private let service: any VoiceServicing
     private let profile: String?
     private var encoder: LiveEventEncoder
+    private var isMuted = false
+    private var isClosing = false
 
     public init(peer: any LiveVoicePeer, service: any VoiceServicing, profile: String?, tuning: VoiceTuning = .standard) {
         self.peer = peer
         self.service = service
         self.profile = profile
         encoder = LiveEventEncoder(limit: tuning.liveCommentaryLimit)
+    }
+
+    public func attach(levels: VoiceLevels) {
+        peer.onLevels = { [weak self, weak levels] microphone, voice in
+            guard let self, let levels, !isClosing else { return }
+            let input = isMuted ? 0 : microphone
+            if levels.input != input { levels.input = input }
+            if levels.output != voice { levels.output = voice }
+        }
     }
 
     public func connect(history: [VoiceLiveHistoryMessage]) async throws {
@@ -103,6 +120,7 @@ public final class GPTLiveTransport: LiveVoiceTransport {
     }
 
     public func setMuted(_ muted: Bool) {
+        isMuted = muted
         peer.setMicrophoneEnabled(!muted)
         peer.send(encoder.mute(muted))
     }
@@ -110,6 +128,7 @@ public final class GPTLiveTransport: LiveVoiceTransport {
     public func dropQueuedSpeech() {}
 
     public func requestClose(send: Bool) -> Bool {
+        isClosing = true
         let requested = send && peer.send(LiveEventEncoder.closeEvent)
         peer.setMicrophoneEnabled(false)
         return requested
@@ -121,6 +140,7 @@ public final class GPTLiveTransport: LiveVoiceTransport {
         peer.onDisconnected = nil
         peer.onAudioPaused = nil
         peer.onSpeakingChanged = nil
+        peer.onLevels = nil
         peer.close()
     }
 }

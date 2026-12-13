@@ -64,4 +64,58 @@ final class UXVoiceTests: UXCase {
         checkChatScreen("after voice mode")
         checkNoDuplicates("after voice mode", unique: [hello])
     }
+
+    /// What the user said stays in the bar through the whole turn, and the bar keeps one height in every phase (so nothing
+    /// moves when the words wrap onto more lines or the phase changes).
+    private func runLongSpeech(landscape: Bool) throws {
+        let words = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen"
+        let spoken = marker(words)
+        startVoice(["@tone5:" + spoken, "stop"])
+        startNewChat()
+        before()
+        if landscape { XCUIDevice.shared.orientation = .landscapeLeft }
+        let voiceButton = app.buttons["composer.voice"]
+        XCTAssertTrue(voiceButton.waitForExistence(timeout: 10), "no Voice Mode button in the composer")
+        voiceButton.tap()
+        XCTAssertTrue(element("voice.bar").waitForExistence(timeout: 10), "the voice bar did not replace the composer")
+
+        var heights: [CGFloat] = []
+        var keptWhileBusy = false
+        var seen = Set<String>()
+        var samples = 0
+        var sawLongTextLive = false
+        // One snapshot per poll: the bar goes away at the end of the scenario, and a query racing with that fails.
+        let finished = wait(90) {
+            guard let tree = self.tree() else { return false }
+            guard let bar = tree.first("voice.bar") else { return true }
+            let state = tree.first("voice.state")?.label ?? ""
+            if !state.isEmpty { seen.insert(state) }
+            let isBusy = ["Thinking", "Speaking", "Transcribing"].contains { state.hasPrefix($0) }
+            // Not while the bar is still growing out of the composer (its first two samples).
+            samples += 1
+            if samples > 2, isBusy || state.hasPrefix("Listening") { heights.append(bar.frame.height) }
+            let caption = tree.first("voice.caption")?.label ?? ""
+            if state.hasPrefix("Listening"), caption.contains("eighteen") { sawLongTextLive = true }
+            if isBusy, caption.contains("eighteen") { keptWhileBusy = true }
+            return false
+        }
+        note("states seen: \(seen.sorted()); bar heights: \(Set(heights.map { Int($0.rounded()) }).sorted())")
+        shot("long-speech-end")
+        XCTAssertTrue(finished, "the stop phrase did not end voice mode (states: \(seen.sorted()))")
+        XCTAssertTrue(sawLongTextLive || keptWhileBusy, "the recognised words never showed in the bar")
+        XCTAssertTrue(keptWhileBusy, "the recognised words were not kept in the bar while Hermes worked (states: \(seen.sorted()))")
+        if let low = heights.min(), let high = heights.max(), high - low > 1 {
+            finding("layout", "the voice bar changed height between phases: \(low) … \(high)")
+        }
+        pause(1.5)
+        checkChatScreen("long speech")
+    }
+
+    func testLongSpeechKeepsItsWordsAndTheBarHeight() throws {
+        try runLongSpeech(landscape: false)
+    }
+
+    func testLongSpeechInLandscape() throws {
+        try runLongSpeech(landscape: true)
+    }
 }

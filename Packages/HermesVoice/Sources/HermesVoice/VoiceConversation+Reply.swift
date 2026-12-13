@@ -17,7 +17,6 @@ extension VoiceConversation {
         spokenText = ""
         finishSent = false
         awaitingReply = true
-        caption = ""
         let opened = await speaker.begin()
         guard replyEpoch == epoch, !isEnding, phase != .idle else {
             await opened.stop()
@@ -112,7 +111,6 @@ extension VoiceConversation {
     func enterWaiting() {
         thinking.stop()
         phase = .waitingForUser
-        caption = ""
         heardSpeech = false
         lastActivity = now()
         applyWaitingInput()
@@ -120,7 +118,6 @@ extension VoiceConversation {
 
     private func exitWaiting() {
         discardUtterance()
-        caption = ""
         if session != nil || host?.isTurnRunning == true {
             awaitingReply = true
             resumeReplyPhase()
@@ -164,7 +161,6 @@ extension VoiceConversation {
             return
         }
         phase = .listening
-        caption = ""
         heardSpeech = true
         lastActivity = now()
         echoSpoken = spoken

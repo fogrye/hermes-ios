@@ -14,7 +14,7 @@ nonisolated enum BusyDelivery: Equatable {
 extension ChatViewModel {
     // MARK: Sending while a turn runs
 
-    /// What a send mid-turn does. The Send button follows the preference; "Add to queue" (`forceQueue`) always queues.
+    /// What a send mid-turn does. The Send button follows the preference; "Add to Queue" (`forceQueue`) always queues.
     /// Attachments cannot ride a steer and a turn parked on an approval would leave it undelivered: both queue.
     nonisolated static func busyDelivery(
         behavior: BusySendBehavior, forceQueue: Bool, hasAttachments: Bool, isBlocked: Bool
@@ -22,7 +22,7 @@ extension ChatViewModel {
         forceQueue || behavior == .addToQueue || hasAttachments || isBlocked ? .queue : .steer
     }
 
-    /// Sends the composer's content while a turn runs, as the preference says, or always queued (the "Add to queue" button).
+    /// Sends the composer's content while a turn runs, as the preference says, or always queued ("Add to Queue" in Send's long-press menu).
     func sendWhileBusy(forceQueue: Bool = false) {
         guard let content = composer.takeContent() else { return }
         composer.haptics.send()
@@ -41,7 +41,7 @@ extension ChatViewModel {
         }
     }
 
-    /// The "Add to queue" button: queues the draft (a typed slash command is not a message and is left alone).
+    /// "Add to Queue" in Send's long-press menu: queues the draft (a typed slash command is not a message and is left alone).
     func queueDraft() {
         guard transcript.isRunning, controls.editing == nil, composer.canQueue else { return }
         sendWhileBusy(forceQueue: true)

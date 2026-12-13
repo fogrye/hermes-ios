@@ -306,6 +306,7 @@ final class FakeLivePeer: LiveVoicePeer {
     var onDisconnected: (@MainActor () -> Void)?
     var onAudioPaused: (@MainActor (Bool) -> Void)?
     var onSpeakingChanged: (@MainActor (Bool) -> Void)?
+    var onLevels: (@MainActor (Float, Float) -> Void)?
     var offerError: (any Error)?
     private(set) var offers = 0
     private(set) var answers: [String] = []

@@ -10,7 +10,10 @@ import Observation
 public final class VoiceConversation: VoiceSessionControlling {
     public internal(set) var phase: VoicePhase = .idle
     public internal(set) var isMuted = false
-    public internal(set) var caption = ""
+    public internal(set) var userText = ""
+    /// Speech heard in the open utterance (observed: it enables "Send now").
+    var heardSpeech = false
+    public var hasHeardSpeech: Bool { heardSpeech }
     public let levels = VoiceLevels()
 
     // The chat; held weakly so a conversation never keeps its chat alive.
@@ -28,7 +31,8 @@ public final class VoiceConversation: VoiceSessionControlling {
     // Input.
     @ObservationIgnored var utterance: (any VoiceUtterance)?
     @ObservationIgnored var utteranceEpoch = 0
-    @ObservationIgnored var heardSpeech = false
+    /// `userText` as it was before the open utterance's first words replaced it: back when that utterance is dropped.
+    @ObservationIgnored var textBeforeUtterance: String?
     @ObservationIgnored var holding = false
     @ObservationIgnored var echoSpoken = ""
     @ObservationIgnored var lastActivity: ContinuousClock.Instant
@@ -151,7 +155,8 @@ public final class VoiceConversation: VoiceSessionControlling {
         audio.stop()
         await pipeline.stop()
         phase = .idle
-        caption = ""
+        userText = ""
+        textBeforeUtterance = nil
         levels.input = 0
         hasEnded = true
         emit(.ended(reason))
@@ -216,7 +221,6 @@ public final class VoiceConversation: VoiceSessionControlling {
         if muted {
             holding = false
             heardSpeech = false
-            caption = ""
             discardUtterance()
             return
         }
@@ -260,7 +264,6 @@ public final class VoiceConversation: VoiceSessionControlling {
         }
         holding = true
         heardSpeech = false
-        caption = ""
         openUtterance(mode: .hold, preroll: false)
     }
 

@@ -50,12 +50,19 @@ public enum ModelDisplayName {
     /// the pill and the header never differ for the same model), and a speed mode the user switched on as a
     /// separate part ("GPT-5.5 · Fast"). The reasoning level has its own pill.
     public static func pillLabel(_ model: String, fastMode: Bool = false, serviceTier: String? = nil) -> String {
+        let parts = pillParts(model, fastMode: fastMode, serviceTier: serviceTier)
+        return parts.mode.map { "\(parts.name) · \($0)" } ?? parts.name
+    }
+
+    /// `pillLabel` in its two pieces: the name and the speed mode the user switched on ("GPT-5.5", "Fast"), for the pill that
+    /// writes the mode apart from the name.
+    public static func pillParts(_ model: String, fastMode: Bool = false, serviceTier: String? = nil) -> (name: String, mode: String?) {
         let name = parts(model).name
-        if model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return name }
-        if serviceTier == "ultrafast" { return "\(name) · Ultrafast" }
-        if fastMode, variantTag(model) != "Fast" { return "\(name) · Fast" }
+        if model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return (name, nil) }
+        if serviceTier == "ultrafast" { return (name, "Ultrafast") }
+        if fastMode, variantTag(model) != "Fast" { return (name, "Fast") }
         let tag = variantTag(model)
-        return tag.isEmpty ? name : "\(name) \(tag)"
+        return (tag.isEmpty ? name : "\(name) \(tag)", nil)
     }
 
     /// The id without its provider prefix ("anthropic/claude-opus-4.6" → "claude-opus-4.6").

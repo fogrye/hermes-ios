@@ -144,8 +144,8 @@ public struct VoiceTuning: Sendable {
     public var liveBufferKeep = 1500
     public var liveContextWindow: Duration = .seconds(300)
     public var liveContextFragments = 80
-    /// Speaking detection through WebRTC statistics.
-    public var liveStatsInterval: Duration = .milliseconds(200)
+    /// Speaking detection and the meter's levels through WebRTC statistics (20 Hz).
+    public var liveStatsInterval: Duration = .milliseconds(50)
     public var liveSpeakingLevel: Double = 0.01
     public var liveSpeakingHangover: Duration = .milliseconds(400)
     /// Wait for ICE gathering before the offer is sent.
