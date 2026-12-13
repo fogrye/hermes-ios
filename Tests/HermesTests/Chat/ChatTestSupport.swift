@@ -26,11 +26,12 @@ extension ChatSessionContext {
         markRead: @escaping @MainActor (SessionKey) async -> Bool = { _ in true },
         deleteSession: @escaping @MainActor (SessionKey) -> Void = { _ in },
         positions: TranscriptPositionStore = TranscriptPositionStore(),
-        refetchTranscript: @escaping @MainActor (SessionKey) -> Void = { _ in }
+        refetchTranscript: @escaping @MainActor (SessionKey) -> Void = { _ in },
+        voice: VoiceSessionCoordinator? = nil
     ) -> ChatSessionContext {
         let defaults = TestDefaults.make(prefix: "hermes.tests")
         let server = "http://127.0.0.1:1"
-        return ChatSessionContext(
+        var context = ChatSessionContext(
             drafts: drafts,
             pins: LocalPinStore(server: server, defaults: defaults),
             awaitingInput: AwaitingInput(gateway: gateway),
@@ -46,6 +47,8 @@ extension ChatSessionContext {
             positions: positions,
             refetchTranscript: refetchTranscript
         )
+        context.voice = voice
+        return context
     }
 }
 
@@ -96,6 +99,8 @@ final class ChatHarness {
     let refetchedChats = RefetchedChats()
     /// What the list says of the chat and the reads the chat reported.
     let readMarks = ReadMarks()
+    /// The voice coordinator and its fakes, when the harness was built with `voice: true`.
+    let voiceRig: VoiceRig?
     private var runTask: Task<Void, Never>?
     private var seq = 0
 
@@ -117,9 +122,11 @@ final class ChatHarness {
         knownSession: @escaping @MainActor (SessionKey) -> SessionSummary? = { _ in nil },
         positions: TranscriptPositionStore = TranscriptPositionStore(),
         listedUnread: Bool? = nil,
-        sleep: @escaping Sleep = { _ in }
+        sleep: @escaping Sleep = { _ in },
+        voice: Bool = false
     ) {
         preferences = Preferences(defaults: TestDefaults.make(prefix: "hermes.tests"))
+        voiceRig = voice ? VoiceRig(dashboard: dashboard, preferences: preferences) : nil
         dashboard.update { $0.messagesResult = .success(history) }
         configure(dashboard, gateway)
         let recorder = recorder
@@ -136,7 +143,8 @@ final class ChatHarness {
             markRead: { [readMarks] key in readMarks.markRead(key) },
             deleteSession: { [deletedChats] key in deletedChats.keys.append(key) },
             positions: positions,
-            refetchTranscript: { [refetchedChats] key in refetchedChats.keys.append(key) }
+            refetchTranscript: { [refetchedChats] key in refetchedChats.keys.append(key) },
+            voice: voiceRig?.coordinator
         )
         readMarks.row = listedUnread.flatMap { unread in
             target.storedID.map { SessionSummary(id: $0, unread: unread, profile: target.profile) }

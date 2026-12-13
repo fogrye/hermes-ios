@@ -11,6 +11,8 @@
 # Live dashboard (read-only tests): HERMES_LIVE_URL, HERMES_LIVE_USERNAME, HERMES_LIVE_PASSWORD.
 # Mutating UI tests (create/delete agents, cron jobs, chats, run model turns): HERMES_UITEST_MUTATE_URL, the URL of a
 # THROWAWAY dashboard that accepts the same username and password; without it those classes skip.
+# Optional HERMES_LIVE_TOKEN: the dashboard's deployment session token, used instead of the password sign-in by
+# VoiceEndpointsLiveTests (needed against scripts/mock/audit-stack.sh, whose public URL does not resolve on the Mac).
 # Optional for `ui`: HERMES_UITEST_MANUAL_APPROVALS=1 (that dashboard runs approvals.mode: manual),
 # HERMES_UITEST_SCREENS (host directory for step screenshots).
 # The dashboard allows 10 password sign-ins per minute per IP; each UI test signs in once.
@@ -70,6 +72,8 @@ live)
     if [ -n "${HERMES_UITEST_MUTATE_URL:-}" ]; then
         (cd "$root/Packages/HermesNetworking" && HERMES_LIVE_TURN=1 HERMES_LIVE_URL="$HERMES_UITEST_MUTATE_URL" \
             swift test --scratch-path "$root/.build/spm/HermesNetworking" --filter LiveGatewayTests)
+        (cd "$root/Packages/HermesNetworking" && HERMES_LIVE_TURN=1 HERMES_LIVE_URL="$HERMES_UITEST_MUTATE_URL" \
+            swift test --scratch-path "$root/.build/spm/HermesNetworking" --filter VoiceEndpointsLiveTests)
     fi
     ;;
 all)

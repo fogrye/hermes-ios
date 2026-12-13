@@ -19,6 +19,8 @@ class AuditCase: XCTestCase {
     nonisolated static let screens = environment["HERMES_AUDIT_SCREENS"] ?? "/tmp/hermes-ios/screens"
 
     var app = XCUIApplication()
+    /// Extra launch environment for the next `launch` (a scenario that needs a debug hook, e.g. the scripted voice input).
+    var extraLaunchEnvironment: [String: String] = [:]
     /// The orientation the next shot is named after.
     private(set) var isLandscape = false
     /// Names of the shots this method promised (`expect`); tearDown fails the method when one is missing.
@@ -57,6 +59,7 @@ class AuditCase: XCTestCase {
             app = XCUIApplication()
             if reset { app.launchArguments += ["-HermesResetState", "YES"] }
             app.launchEnvironment["HERMES_UITEST_SERVER"] = Self.server
+            for (key, value) in extraLaunchEnvironment { app.launchEnvironment[key] = value }
             if signedIn, reset { app.launchEnvironment["HERMES_UITEST_TOKEN"] = Self.token }
             app.launch()
             let landmark = signedIn ? app.element("chats.list") : app.textFields["login.url"]

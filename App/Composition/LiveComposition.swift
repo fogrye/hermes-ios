@@ -45,6 +45,13 @@ enum LiveComposition {
             )
             session.voice.makeAudio = { VoiceAudioEngine() }
             session.voice.makePeer = { WebRTCLivePeer() }
+            #if DEBUG
+            if let script = options.voiceScript {
+                let scripted = ScriptedVoiceScript(lines: script)
+                session.voice.makeAudio = { ScriptedVoiceInput(script: scripted) }
+                session.voice.makeRecognizer = { _, _ in ScriptedVoiceRecognizer(script: scripted) }
+            }
+            #endif
             session.voice.activityHost = VoiceActivityKitHost()
             return session
         }

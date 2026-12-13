@@ -14,6 +14,9 @@ struct LaunchOptions: Equatable {
     /// The Simulator never answers `registerForRemoteNotifications` (neither callback fires), so without it a Simulator run
     /// cannot register with the server plugin. Debug builds only.
     var pushToken: String?
+    /// `HERMES_UITEST_VOICE`: a JSON array of lines the scripted microphone "says" in voice mode, in order. Debug builds
+    /// only; not compiled into Release.
+    var voiceScript: [String]?
     /// The app process is only hosting unit tests: compose nothing, touch no Keychain or network.
     var isHostingUnitTests = false
 
@@ -25,6 +28,9 @@ struct LaunchOptions: Equatable {
         options.prefilledServer = environment["HERMES_UITEST_SERVER"].flatMap { $0.isEmpty ? nil : $0 }
         options.sessionToken = environment["HERMES_UITEST_TOKEN"].flatMap { $0.isEmpty ? nil : $0 }
         options.pushToken = environment["HERMES_UITEST_PUSH_TOKEN"].flatMap { $0.isEmpty ? nil : $0 }
+        options.voiceScript = environment["HERMES_UITEST_VOICE"]
+            .flatMap { $0.data(using: .utf8) }
+            .flatMap { try? JSONDecoder().decode([String].self, from: $0) }
         #endif
         return options
     }

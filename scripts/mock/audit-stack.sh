@@ -105,6 +105,17 @@ plugins:
   enabled:
     - audit-tool-approval$extra_enabled
 EOF
+    # Speech for the voice-mode lab: `tts.provider` names a `tts.providers.<name>` command provider (speech/command_provider.py,
+    # tools/tts_tool.py `_get_provider`); `{output_path}` is filled with the file to write, `format` is its extension.
+    cat >> "$home/config.yaml" << EOF
+tts:
+  provider: tone
+  providers:
+    tone:
+      type: command
+      command: "python3 $here/tts_tone.py {output_path}"
+      format: wav
+EOF
     # A configured but disabled MCP server: "enable audit-mcp" opens the connection card (the `mcpenable` scenario of the mock).
     cat >> "$home/config.yaml" << EOF
 mcp_servers:

@@ -26,6 +26,16 @@ final class VoiceSessionCoordinator {
     @ObservationIgnored let identity: @MainActor (_ storedID: String?, _ title: String?) -> LiveActivityCoordinator.Identity
     @ObservationIgnored var makeAudio: @MainActor () -> any VoiceAudio = { VoiceAudioEngine() }
     @ObservationIgnored var makePeer: @MainActor () -> any LiveVoicePeer = { WebRTCLivePeer() }
+    typealias RecognizerFactory = @MainActor (VoiceOptions, AsyncStream<String>.Continuation) -> any VoiceRecognizing
+    typealias SpeakerFactory = @MainActor (_ profile: String?, _ notices: AsyncStream<String>.Continuation?) -> any VoiceSpeaking
+
+    /// Replaces the recognizer ladder (UI tests' scripted input, unit tests); `nil` builds the real one.
+    @ObservationIgnored var makeRecognizer: RecognizerFactory?
+    /// The reply's voice, for a session (with its notice sink) and for Read aloud (without).
+    @ObservationIgnored let makeSpeaker: SpeakerFactory
+    /// Everything that waits goes through these, so tests never sleep.
+    @ObservationIgnored let sleep: VoiceSleep
+    @ObservationIgnored let now: VoiceClock
     @ObservationIgnored var activityHost: (any VoiceActivityHosting)?
 
     @ObservationIgnored var pendingStart = false
@@ -42,19 +52,24 @@ final class VoiceSessionCoordinator {
     init(
         dashboard: any DashboardServicing,
         preferences: Preferences,
-        identity: @escaping @MainActor (_ storedID: String?, _ title: String?) -> LiveActivityCoordinator.Identity
+        identity: @escaping @MainActor (_ storedID: String?, _ title: String?) -> LiveActivityCoordinator.Identity,
+        makeSpeaker: SpeakerFactory? = nil,
+        makeReadAloudAudio: @escaping @MainActor () -> any VoiceAudio = { VoiceAudioEngine(playbackOnly: true) },
+        sleep: @escaping VoiceSleep = ContinuousClock.voiceSleep,
+        now: @escaping VoiceClock = ContinuousClock.voiceNow
     ) {
         let service = dashboard as? any VoiceServicing
+        let speaker: SpeakerFactory = makeSpeaker ?? { profile, notices in
+            Self.liveSpeaker(service: service, preferences: preferences, profile: profile, notices: notices)
+        }
         self.service = service
         self.dashboard = dashboard
         self.preferences = preferences
         self.identity = identity
-        readAloud = ReadAloudController(
-            makeAudio: { VoiceAudioEngine(playbackOnly: true) },
-            makeSpeaker: { profile in
-                Self.makeSpeaker(service: service, preferences: preferences, profile: profile, notices: nil)
-            }
-        )
+        self.makeSpeaker = speaker
+        self.sleep = sleep
+        self.now = now
+        readAloud = ReadAloudController(makeAudio: makeReadAloudAudio, makeSpeaker: { profile in speaker(profile, nil) })
     }
 
     var isAvailable: Bool { service != nil }
@@ -113,7 +128,9 @@ final class VoiceSessionCoordinator {
         let (notices, noticeSink) = AsyncStream<String>.makeStream()
         let options = makeOptions(profile: profile, stopPhrases: stopPhrases)
         let conversation: any VoiceSessionControlling = live
-            ? LiveVoiceConversation(host: controller, peer: makePeer(), service: service, options: options)
+            ? LiveVoiceConversation(
+                host: controller, peer: makePeer(), service: service, options: options, sleep: sleep, now: now
+            )
             : makeChained(controller: controller, service: service, options: options, notices: noticeSink)
         session = conversation
         usesGPTLive = live

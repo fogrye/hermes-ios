@@ -49,18 +49,22 @@ extension VoiceSessionCoordinator {
         notices: AsyncStream<String>.Continuation
     ) -> VoiceConversation {
         let audio = makeAudio()
+        let recognizer = makeRecognizer?(options, notices)
+            ?? liveRecognizer(service: service, options: options, notices: notices)
         let conversation = VoiceConversation(
             host: controller,
             audio: audio,
-            recognizer: makeRecognizer(service: service, options: options, notices: notices),
-            speaker: Self.makeSpeaker(service: service, preferences: preferences, profile: options.profile, notices: notices),
-            options: options
+            recognizer: recognizer,
+            speaker: makeSpeaker(options.profile, notices),
+            options: options,
+            sleep: sleep,
+            now: now
         )
         (audio as? VoiceAudioEngine)?.levels = conversation.levels
         return conversation
     }
 
-    private func makeRecognizer(
+    private func liveRecognizer(
         service: any VoiceServicing, options: VoiceOptions, notices: AsyncStream<String>.Continuation
     ) -> any VoiceRecognizing {
         let profile = options.profile
@@ -83,7 +87,7 @@ extension VoiceSessionCoordinator {
     }
 
     /// The reply's voice: this iPhone's, or the server's with this iPhone's as the last rung.
-    static func makeSpeaker(
+    static func liveSpeaker(
         service: (any VoiceServicing)?, preferences: Preferences, profile: String?, notices: AsyncStream<String>.Continuation?
     ) -> any VoiceSpeaking {
         let locale = Locale.current
@@ -124,7 +128,7 @@ extension VoiceSessionCoordinator {
         let attributes = VoiceActivityAttributes(title: who.title, agentName: who.agentName, avatarFile: who.avatarFile)
         activityStartedAt = Date()
         activityID = try? host.start(attributes: attributes, state: activityState())
-        lastActivityPush = activityID == nil ? nil : ContinuousClock.now
+        lastActivityPush = activityID == nil ? nil : now()
     }
 
     private func activityState() -> VoiceActivityAttributes.ContentState {
@@ -143,10 +147,11 @@ extension VoiceSessionCoordinator {
     /// Updates the activity now, or once a second has passed since the last update (the newest state is sent then).
     private func schedulePush() {
         guard activityID != nil, activityPushTask == nil else { return }
-        let wait = lastActivityPush.map { Self.activityGap - ($0.duration(to: .now)) } ?? .zero
+        let wait = lastActivityPush.map { Self.activityGap - $0.duration(to: now()) } ?? .zero
         guard wait > .zero else { return push() }
+        let sleep = sleep
         activityPushTask = Task { [weak self] in
-            try? await Task.sleep(for: wait)
+            try? await sleep(wait)
             guard !Task.isCancelled else { return }
             self?.activityPushTask = nil
             self?.push()
@@ -155,7 +160,7 @@ extension VoiceSessionCoordinator {
 
     private func push() {
         guard let host = activityHost, let id = activityID else { return }
-        lastActivityPush = .now
+        lastActivityPush = now()
         let state = activityState()
         Task { await host.update(id: id, state: state) }
     }

@@ -9,6 +9,9 @@ struct VoiceBar: View {
 
     /// The finger is on the hold-to-talk button.
     @State private var isHolding = false
+    /// The last phase of a running session: the bar fades out after the session ends (its own phase is `.idle` by then), and
+    /// must keep showing what it showed instead of flashing "Connecting…".
+    @State private var lastPhase: VoicePhase = .connecting
 
     var body: some View {
         HStack(spacing: Theme.Spacing.m) {
@@ -34,6 +37,9 @@ struct VoiceBar: View {
             primaryButton
         }
         .frame(minHeight: 88)
+        .onChange(of: voice.phase) { _, phase in
+            if phase != .idle { lastPhase = phase }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("voice.bar")
     }
@@ -43,7 +49,7 @@ struct VoiceBar: View {
     @ViewBuilder
     private var stateLine: some View {
         HStack(spacing: 0) {
-            if case .thinking = voice.phase {
+            if case .thinking = shownPhase {
                 ShimmerText("Thinking")
             } else {
                 Text(stateWord)
@@ -53,7 +59,7 @@ struct VoiceBar: View {
     }
 
     private var stateWord: String {
-        switch voice.phase {
+        switch shownPhase {
         case .idle, .connecting: "Connecting…"
         case .listening:
             if voice.isMuted { "Muted" } else if voice.talkMode == .holdToTalk && !isHolding { "Hold to talk" } else { "Listening" }
@@ -103,7 +109,7 @@ struct VoiceBar: View {
 
     @ViewBuilder
     private var primaryButton: some View {
-        switch voice.phase {
+        switch shownPhase {
         case .paused:
             roundButton(symbol: "play.fill", label: "Resume", id: "voice.resume")
         case .thinking, .speaking, .waitingForUser:
@@ -116,8 +122,10 @@ struct VoiceBar: View {
     }
 
     private var isListening: Bool {
-        if case .listening = voice.phase { true } else { false }
+        if case .listening = shownPhase { true } else { false }
     }
+
+    private var shownPhase: VoicePhase { voice.phase == .idle ? lastPhase : voice.phase }
 
     private func roundButton(symbol: String, label: String, id: String, isEnabled: Bool = true) -> some View {
         Button(action: voice.primaryTapped) {
