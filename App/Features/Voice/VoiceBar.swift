@@ -123,8 +123,9 @@ struct VoiceBar: View {
     @ViewBuilder
     private var primaryButton: some View {
         switch shownPhase {
-        case .paused:
-            roundButton(symbol: "play.fill", label: "Resume", id: "voice.resume")
+        case .paused(let reason):
+            // A lost connection comes back by itself; only an interruption or an audio failure has something to resume.
+            roundButton(symbol: "play.fill", label: "Resume", id: "voice.resume", isEnabled: reason != .offline)
         case .thinking, .speaking, .waitingForUser:
             roundButton(symbol: "stop.fill", label: "Interrupt", id: "voice.interrupt")
         case .listening where voice.talkMode == .holdToTalk:

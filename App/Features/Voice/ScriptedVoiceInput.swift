@@ -11,6 +11,8 @@ import Synchronization
 ///
 /// A line may start with markers (any order, then the text):
 /// - `@lead<seconds>:` the silence before the line is spoken (default 0.5 s), e.g. `@lead4:` to leave time to press Mute.
+/// - `@tone<seconds>:` how long the line is spoken (default 0.6 s; after `@barge:` for a barge-in), e.g. `@tone6:` to leave time
+///   to tap "Send now" while the words are on screen.
 /// - `@barge:` the line is spoken over the reply: it is not scheduled when the conversation starts listening but 1.5 s
 ///   after the reply's audio starts playing, as a 1 s tone (a user talking over the assistant).
 nonisolated final class ScriptedVoiceScript: Sendable {
@@ -44,6 +46,8 @@ nonisolated final class ScriptedVoiceScript: Sendable {
                     tone = ScriptedVoiceScript.bargeToneFrames
                 } else if marker.hasPrefix("lead"), let seconds = Double(marker.dropFirst(4)) {
                     lead = max(1, Int(seconds * 50))
+                } else if marker.hasPrefix("tone"), let seconds = Double(marker.dropFirst(4)) {
+                    tone = max(1, Int(seconds * 50))
                 } else {
                     break
                 }
