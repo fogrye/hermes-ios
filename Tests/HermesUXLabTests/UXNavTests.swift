@@ -158,7 +158,7 @@ final class UXNavTests: UXCase {
         app.buttons["composer.model"].tap()
         XCTAssertTrue(element("model.picker").waitForExistence(timeout: 8), "the model picker did not open")
         shot("picker-mid-turn")
-        let fast = app.switches["model.fast"].firstMatch
+        let fast = element("model.fast")
         if fast.exists { fast.tap(); pause(0.5) }
         let rows = app.elements(withIdentifierPrefix: "model.row.").allElementsBoundByIndex.filter { $0.isHittable }
         if rows.count > 1 { rows[1].tap(); pause(1) }

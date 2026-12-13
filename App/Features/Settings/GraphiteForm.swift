@@ -125,6 +125,26 @@ extension EnvironmentValues {
     @Entry var graphiteRowHeight: CGFloat = 50
 }
 
+extension EnvironmentValues {
+    /// The horizontal padding of a `GraphiteToggleStyle` row: 14pt in a card of `GraphiteRow`s; 0 in a `List`, whose
+    /// own row insets already place the label and the switch like every other row there.
+    @Entry var graphiteToggleInset: CGFloat = 14
+    /// The height the switch track claims in layout (it always draws 31pt). 31 in a card; in a `List` the system switch
+    /// claims 22 (a 52pt row less the list's 15pt top and bottom insets), so the row is as tall as its neighbours.
+    @Entry var graphiteToggleLayoutHeight: CGFloat = 31
+}
+
+extension View {
+    /// The Graphite switch for a row of a `List` / `Form`: the list's default insets stay, so the label and the switch line
+    /// up with the neighbouring rows, and the list (not the style) sets the row height.
+    func graphiteListToggle() -> some View {
+        toggleStyle(GraphiteToggleStyle())
+            .environment(\.graphiteToggleInset, 0)
+            .environment(\.graphiteRowHeight, 0)
+            .environment(\.graphiteToggleLayoutHeight, 22)
+    }
+}
+
 /// A card row: 16pt title, then whatever trails (value, switch, chevron); at least 50pt tall.
 struct GraphiteRow<Trailing: View>: View {
     @Environment(\.graphiteRowHeight) private var rowHeight
@@ -167,6 +187,8 @@ struct GraphiteValue: View {
 /// The boards' switch: 51 x 31, ink track with a dark knob when on, fill track with a grey knob when off.
 struct GraphiteToggleStyle: ToggleStyle {
     @Environment(\.graphiteRowHeight) private var rowHeight
+    @Environment(\.graphiteToggleInset) private var inset
+    @Environment(\.graphiteToggleLayoutHeight) private var layoutHeight
 
     func makeBody(configuration: Configuration) -> some View {
         let on = configuration.isOn
@@ -183,8 +205,9 @@ struct GraphiteToggleStyle: ToggleStyle {
                         .padding(2)
                 }
                 .animation(.snappy(duration: 0.2), value: on)
+                .frame(height: layoutHeight)
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, inset)
         .frame(maxWidth: .infinity, minHeight: rowHeight)
         .contentShape(Rectangle())
         .onTapGesture { configuration.isOn.toggle() }

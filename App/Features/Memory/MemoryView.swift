@@ -158,6 +158,7 @@ struct MemoryView: View {
                     file.title,
                     isOn: Binding(get: { model.isEnabled(file) }, set: { on in Task { await model.setEnabled(file, on) } })
                 )
+                .graphiteListToggle()
                 .disabled(model.settings == nil)
                 .accessibilityIdentifier("memory.switch.\(file.rawValue)")
             }

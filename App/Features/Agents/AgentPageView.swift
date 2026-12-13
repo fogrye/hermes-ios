@@ -458,10 +458,10 @@ extension AgentPageView {
     private var inBotsSection: some View {
         Section {
             Toggle("Pinned", isOn: Binding(get: { model.isPinned }, set: { value in Task { await model.setPinned(value) } }))
-                .tint(Theme.ink)
+                .graphiteListToggle()
                 .accessibilityIdentifier("agent.pinned")
             Toggle("Hidden", isOn: Binding(get: { model.isHidden }, set: { value in Task { await model.setHidden(value) } }))
-                .tint(Theme.ink)
+                .graphiteListToggle()
                 .accessibilityIdentifier("agent.hidden")
             sectionMenu
         } header: {

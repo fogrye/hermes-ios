@@ -67,22 +67,15 @@ private struct ProviderRow: View {
     let options: ModelOptions
 
     var body: some View {
-        HStack(spacing: Theme.Spacing.s) {
+        Toggle(isOn: binding) {
             VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                 Text(section.title).font(.system(.body, weight: .semibold))
                 Text(section.summary).font(.system(.caption, design: .monospaced)).foregroundStyle(Theme.ink3)
             }
-            Spacer(minLength: Theme.Spacing.s)
-            Toggle("\(section.title) models", isOn: binding).labelsHidden()
+            .frame(minHeight: 58, alignment: .leading)
         }
-        .padding(.horizontal, 14)
-        .frame(minHeight: 58)
-        .contentShape(.rect)
-        .onTapGesture { binding.wrappedValue.toggle() }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isToggle)
-        .accessibilityValue(section.isOn ? "On" : "Off")
-        .accessibilityAction { binding.wrappedValue.toggle() }
+        .toggleStyle(GraphiteToggleStyle())
+        .accessibilityLabel("\(section.title) models")
         .accessibilityIdentifier("model.manage.provider.\(section.slug)")
         .sensoryFeedback(.selection, trigger: section.shownCount)
     }

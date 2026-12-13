@@ -244,6 +244,7 @@ private struct MemoryProviderFieldRow: View {
                 .textContentType(.password)
         case .boolean:
             Toggle(field.label, isOn: Binding(get: { text == "true" }, set: { text = $0 ? "true" : "false" }))
+                .graphiteListToggle()
         case .select:
             Picker(field.label, selection: $text) {
                 ForEach(field.options, id: \.value) { Text($0.label).tag($0.value) }

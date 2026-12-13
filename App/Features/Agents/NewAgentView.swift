@@ -292,8 +292,10 @@ struct NewAgentView: View {
                 }
 
                 Toggle("Start without bundled skills", isOn: $model.withoutBundledSkills)
+                    .graphiteListToggle()
                     .accessibilityIdentifier("newAgent.noSkills")
                 Toggle("Copy API keys", isOn: $model.copyAPIKeys)
+                    .graphiteListToggle()
                     .accessibilityIdentifier("newAgent.copyKeys")
             } label: {
                 VStack(alignment: .leading, spacing: 1) {
@@ -301,8 +303,9 @@ struct NewAgentView: View {
                     Text("start from · model · instructions · skills").font(Font.meta(.caption)).foregroundStyle(Theme.ink3)
                         .fadeTruncation().lineLimit(1)
                 }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("newAgent.advanced")
             }
-            .accessibilityIdentifier("newAgent.advanced")
         }
         .graphiteCard()
     }

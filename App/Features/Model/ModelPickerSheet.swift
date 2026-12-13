@@ -256,7 +256,7 @@ private struct ThinkingSection: View {
                     get: { controls.fast },
                     set: { enabled in Task { await controls.setFast(enabled) } }
                 ))
-                .padding(.horizontal, 14).frame(minHeight: 48)
+                .toggleStyle(GraphiteToggleStyle())
                 .accessibilityIdentifier("model.fast")
             }
         }
