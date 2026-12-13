@@ -148,6 +148,15 @@ public struct VoiceTuning: Sendable {
     /// Wait for ICE gathering before the offer is sent.
     public var liveIceWait: Duration = .seconds(3)
 
+    // MARK: Audio engine
+
+    /// Playback counts as stuck this long after the scheduled audio should have finished.
+    public var drainGrace: Duration = .seconds(10)
+    /// Route and configuration notifications arrive in bursts; one rebuild serves the burst.
+    public var rebuildDebounce: Duration = .milliseconds(150)
+    /// Callback buffer size, in frames, of the input and output taps.
+    public var tapBufferSize: UInt32 = 1024
+
     public init() {}
 
     public static let standard = Self()
