@@ -131,7 +131,9 @@ actor VoiceInputPipeline {
         let mySerial = serial
         partialTask?.cancel()
         partialTask = nil
-        let wasTripped = mode == .monitor && tripReported
+        // The conversation parks the pipeline (`.off`) between the trip and the barge capture, so the trip is remembered
+        // outside the mode: a detector reset there would need a second trip before it could ever end the utterance.
+        let wasTripped = tripReported
         mode = newMode
         utterance = newUtterance
         lastPartial = ""

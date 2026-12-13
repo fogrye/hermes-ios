@@ -195,4 +195,38 @@ struct VoiceConversationRecoveryTests {
         #expect(await eventuallyAsync { log.all.contains(.bargeIn(duringPlayback: false)) })
         await pipeline.stop()
     }
+
+    /// The conversation parks the pipeline between the trip and the barge capture; a short phrase that is already over by then
+    /// must still end by silence (the detector must not have to trip a second time).
+    @Test func aBargeCaptureOpenedAfterTheUserStoppedTalkingStillEndsBySilence() async {
+        let clock = ConvClock()
+        let pipeline = VoiceInputPipeline(silenceHold: .milliseconds(1250), now: clock.voiceClock)
+        let log = ConvReportLog(pipeline.reports)
+        let (frames, sink) = AsyncStream.makeStream(of: VoiceMicFrame.self)
+        await pipeline.start(frames: frames)
+        pipeline.send(.mode(.monitor, utterance: nil, preroll: false))
+        #expect(await eventuallyAsync { await pipeline.currentMode == .monitor })
+        for step in 0..<12 {
+            sink.yield(ConvPCM.frame(loud: false))
+            #expect(await eventuallyAsync { await pipeline.bufferedBytes >= (step + 1) * 3200 })
+            clock.advance(.milliseconds(100))
+        }
+        for step in 12..<24 {
+            sink.yield(ConvPCM.frame(loud: true))
+            #expect(await eventuallyAsync { await pipeline.bufferedBytes >= (step + 1) * 3200 })
+            clock.advance(.milliseconds(100))
+        }
+        #expect(await eventuallyAsync { log.all.contains(.bargeIn(duringPlayback: false)) })
+        pipeline.send(.mode(.off, utterance: nil, preroll: false))
+        let utterance = ConvFakeUtterance()
+        pipeline.send(.mode(.capturingBarge, utterance: utterance, preroll: true))
+        #expect(await eventuallyAsync { await pipeline.currentMode == .capturingBarge })
+        for step in 24..<40 {
+            sink.yield(ConvPCM.frame(loud: false))
+            #expect(await eventuallyAsync { await pipeline.bufferedBytes >= (step + 1) * 3200 })
+            clock.advance(.milliseconds(100))
+        }
+        #expect(await eventuallyAsync { log.all.contains(.utteranceEnded(forced: false)) })
+        await pipeline.stop()
+    }
 }

@@ -12,6 +12,14 @@ struct VoiceBar: View {
     /// The last phase of a running session: the bar fades out after the session ends (its own phase is `.idle` by then), and
     /// must keep showing what it showed instead of flashing "Connecting…".
     @State private var lastPhase: VoicePhase = .connecting
+    /// Landscape on iPhone: the composer is one 38 pt row there, so the bar is too (the meter sits beside the text).
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    private var isCompact: Bool { verticalSizeClass == .compact }
+    /// The hit area of every button, and the round buttons inside it: the composer's own control sizes.
+    private var hit: CGFloat { isCompact ? 38 : 44 }
+    private var circle: CGFloat { isCompact ? 34 : 40 }
+    private var primaryCircle: CGFloat { isCompact ? 32 : 38 }
 
     var body: some View {
         HStack(spacing: Theme.Spacing.m) {
@@ -30,18 +38,23 @@ struct VoiceBar: View {
                     .fadeTruncation()
                     .frame(maxWidth: .infinity, minHeight: 18, alignment: .leading)
                     .accessibilityIdentifier("voice.caption")
-                VoiceMeter(levels: voice.levels, phase: voice.phase, isMuted: voice.isMuted)
+                if !isCompact { meter }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            if isCompact { meter.frame(width: 72) }
             muteButton
             primaryButton
         }
-        .frame(minHeight: 88)
+        .frame(minHeight: isCompact ? 38 : 80)
         .onChange(of: voice.phase) { _, phase in
             if phase != .idle { lastPhase = phase }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("voice.bar")
+    }
+
+    private var meter: some View {
+        VoiceMeter(levels: voice.levels, phase: voice.phase, isMuted: voice.isMuted)
     }
 
     // MARK: State
@@ -82,9 +95,9 @@ struct VoiceBar: View {
             Image(systemName: "xmark")
                 .font(.system(size: 14, weight: .bold))
                 .foregroundStyle(Theme.ink)
-                .frame(width: 40, height: 40)
+                .frame(width: circle, height: circle)
                 .background(Theme.fill, in: Circle())
-                .frame(width: 44, height: 44)
+                .frame(width: hit, height: hit)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -97,9 +110,9 @@ struct VoiceBar: View {
             Image(systemName: voice.isMuted ? "mic.slash" : "mic")
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(Theme.ink)
-                .frame(width: 40, height: 40)
+                .frame(width: circle, height: circle)
                 .background(Theme.fill, in: Circle())
-                .frame(width: 44, height: 44)
+                .frame(width: hit, height: hit)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -164,9 +177,9 @@ struct VoiceBar: View {
             .font(.system(size: 17, weight: .semibold))
             .foregroundStyle(Theme.ground)
             .contentTransition(.symbolEffect(.replace))
-            .frame(width: 38, height: 38)
+            .frame(width: primaryCircle, height: primaryCircle)
             .background(Theme.ink, in: Circle())
-            .frame(width: 44, height: 44)
+            .frame(width: hit, height: hit)
             .contentShape(Rectangle())
     }
 }

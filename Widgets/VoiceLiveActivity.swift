@@ -156,10 +156,11 @@ struct VoiceTimer: View {
     let startedAt: Date
 
     var body: some View {
-        Text(startedAt, style: .timer)
+        Text(timerInterval: startedAt...Date.distantFuture, countsDown: false)
             .font(.system(.caption, design: .monospaced).weight(.semibold))
             .monospacedDigit()
             .multilineTextAlignment(.trailing)
+            .frame(maxWidth: 76, alignment: .trailing)
             .lineLimit(1)
     }
 }
