@@ -44,7 +44,7 @@ extension ChatViewModel {
         return nil
     }
 
-    /// What was said so far, for GPT-Live to start from.
+    /// What was said so far, for a live engine to start from.
     func voiceSeedHistory() -> [VoiceLiveHistoryMessage] {
         var messages: [VoiceLiveHistoryMessage] = []
         for item in transcript.items {

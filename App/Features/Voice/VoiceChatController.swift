@@ -41,7 +41,7 @@ final class VoiceChatController: VoiceTurnHosting {
 
     var talkMode: VoiceTalkMode { coordinator?.preferences.voiceTalkMode ?? .handsFree }
 
-    var engineLabel: String? { isActive && coordinator?.usesGPTLive == true ? "GPT-Live" : nil }
+    var engineLabel: String? { isActive ? coordinator?.liveEngineName : nil }
 
     /// The running session's levels (one instance for as long as the session lasts, which is as long as the bar is shown).
     var levels: VoiceLevels { (isActive ? coordinator?.session?.levels : nil) ?? idleLevels }

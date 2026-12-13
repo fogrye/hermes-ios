@@ -36,7 +36,7 @@ struct VoiceSessionCoordinatorTests {
         let rig = try rig(harness)
         await rig.start(harness.model.voice)
         defer { Task { await rig.coordinator.endActive() } }
-        #expect(!rig.coordinator.usesGPTLive)
+        #expect(rig.coordinator.liveEngineName == nil)
         #expect(rig.coordinator.session is VoiceConversation)
         #expect(harness.model.voice.engineLabel == nil)
         #expect(harness.model.composer.notice == nil)
@@ -50,7 +50,7 @@ struct VoiceSessionCoordinatorTests {
         rig.service.update { $0.status = .failure(URLError(.timedOut)) }
         await rig.start(harness.model.voice)
         defer { Task { await rig.coordinator.endActive() } }
-        #expect(!rig.coordinator.usesGPTLive)
+        #expect(rig.coordinator.liveEngineName == nil)
         #expect(rig.coordinator.session is VoiceConversation)
         #expect(harness.model.composer.notice == nil)
     }
@@ -64,7 +64,7 @@ struct VoiceSessionCoordinatorTests {
         defer { harness.stop() }
         await rig.coordinator.start(harness.model.voice)
 
-        #expect(rig.coordinator.usesGPTLive)
+        #expect(rig.coordinator.liveEngineName == "GPT-Live")
         #expect(rig.coordinator.session is LiveVoiceConversation)
         #expect(harness.model.voice.engineLabel == "GPT-Live")
         #expect(rig.peer.offers == 1)
@@ -83,7 +83,7 @@ struct VoiceSessionCoordinatorTests {
         await rig.start(harness.model.voice)
         defer { Task { await rig.coordinator.endActive() } }
 
-        #expect(!rig.coordinator.usesGPTLive)
+        #expect(rig.coordinator.liveEngineName == nil)
         #expect(rig.coordinator.session is VoiceConversation)
         #expect(harness.model.composer.notice?.message == "GPT-Live isn't set up on this server. Using standard voice.")
         #expect(harness.model.composer.notice?.isInfo == true)

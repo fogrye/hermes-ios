@@ -146,6 +146,10 @@ final class StreamFakeService: VoiceServicing {
         throw StreamFakeError()
     }
 
+    func createGeminiLiveSession(_ request: GeminiLiveSessionRequest, profile: String?) async throws -> GeminiLiveGrant {
+        throw StreamFakeError()
+    }
+
     func voiceStopPhrases(profile: String?) async throws -> VoiceStopPhrases { .builtIn }
 }
 

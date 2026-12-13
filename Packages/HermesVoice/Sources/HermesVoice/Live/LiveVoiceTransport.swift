@@ -1,0 +1,126 @@
+import Foundation
+import HermesCore
+
+/// What the voice model handed to Hermes.
+public enum LiveDelegation: Hashable, Sendable {
+    /// A new request. `request` is the model's restatement when the engine gives one (Gemini's `ask_hermes`);
+    /// `nil` means the request is read off the transcript (GPT-Live).
+    case ask(request: String?)
+    /// A change to the request Hermes is working on.
+    case steer(request: String?)
+    /// Stop the running request, nothing in its place.
+    case cancel
+}
+
+/// Events of one live engine, in the conversation's terms.
+public enum LiveTransportEvent: Hashable, Sendable {
+    case transcript(LiveTranscriptFragment)
+    case delegation(id: String, LiveDelegation)
+    /// Something to show the user (a vendor error that does not end the call).
+    case notice(String)
+    case speaking(Bool)
+    case audioPaused(Bool)
+    /// The vendor ended the session (or confirmed our close); `reason` is shown verbatim.
+    case closed(reason: String, usageSeconds: Double?)
+    /// The connection is gone and the engine could not restore it.
+    case disconnected
+}
+
+/// One full-duplex voice engine (the "mouth"): it owns microphone, speaker and the vendor connection, and hands work to
+/// Hermes through `LiveTransportEvent.delegation`. `LiveVoiceConversation` drives every engine through this.
+@MainActor
+public protocol LiveVoiceTransport: AnyObject {
+    /// "GPT-Live", "Gemini Live": used in notices.
+    var engineName: String { get }
+    var onEvent: (@MainActor (LiveTransportEvent) -> Void)? { get set }
+    /// Opens the vendor session, seeded with earlier chat turns. Throws when it cannot start.
+    func connect(history: [VoiceLiveHistoryMessage]) async throws
+    /// Quiet progress the voice may use when asked how it is going.
+    func think(delegationID: String?, _ content: String)
+    /// Hermes' answer, to be said aloud.
+    func speak(delegationID: String?, _ content: String)
+    /// Session-wide steering ("The user has finished speaking. Respond now.").
+    func instruct(_ content: String)
+    func setMuted(_ muted: Bool)
+    /// The request was replaced: its result still waiting to be said must not be read.
+    func dropQueuedSpeech()
+    /// Stops the microphone and, when `send`, asks the vendor to end the session. Returns `true` when the vendor will
+    /// confirm with `.closed` (the caller waits for it, bounded, then calls `close()`).
+    func requestClose(send: Bool) -> Bool
+    /// Releases everything; no events after.
+    func close()
+}
+
+/// GPT-Live: WebRTC media and the `oai-events` data channel (`LiveVoicePeer`); the server exchanges the SDP offer.
+@MainActor
+public final class GPTLiveTransport: LiveVoiceTransport {
+    public let engineName = "GPT-Live"
+    public var onEvent: (@MainActor (LiveTransportEvent) -> Void)?
+
+    private let peer: any LiveVoicePeer
+    private let service: any VoiceServicing
+    private let profile: String?
+    private var encoder: LiveEventEncoder
+
+    public init(peer: any LiveVoicePeer, service: any VoiceServicing, profile: String?, tuning: VoiceTuning = .standard) {
+        self.peer = peer
+        self.service = service
+        self.profile = profile
+        encoder = LiveEventEncoder(limit: tuning.liveCommentaryLimit)
+    }
+
+    public func connect(history: [VoiceLiveHistoryMessage]) async throws {
+        peer.onMessage = { [weak self] raw in self?.received(raw) }
+        peer.onDisconnected = { [weak self] in self?.onEvent?(.disconnected) }
+        peer.onAudioPaused = { [weak self] paused in self?.onEvent?(.audioPaused(paused)) }
+        peer.onSpeakingChanged = { [weak self] speaking in self?.onEvent?(.speaking(speaking)) }
+        let offer = try await peer.makeOffer()
+        let answer = try await service.createVoiceLiveSession(sdpOffer: offer, history: history, profile: profile)
+        try await peer.acceptAnswer(answer.sdp)
+    }
+
+    private func received(_ raw: String) {
+        guard let event = LiveVoiceProtocol.decode(raw) else { return }
+        switch event {
+        case .sessionStarted: break
+        case .transcript(let fragment): onEvent?(.transcript(fragment))
+        case .delegationCreated(let id): onEvent?(.delegation(id: id, .ask(request: nil)))
+        case .error(let message): onEvent?(.notice(message))
+        case .sessionClosed(let reason, let seconds): onEvent?(.closed(reason: reason, usageSeconds: seconds))
+        }
+    }
+
+    public func think(delegationID: String?, _ content: String) {
+        if let event = encoder.think(delegationID: delegationID, content: content) { peer.send(event) }
+    }
+
+    public func speak(delegationID: String?, _ content: String) {
+        for event in encoder.speak(delegationID: delegationID, content: content) { peer.send(event) }
+    }
+
+    public func instruct(_ content: String) {
+        if let event = encoder.instruct(content) { peer.send(event) }
+    }
+
+    public func setMuted(_ muted: Bool) {
+        peer.setMicrophoneEnabled(!muted)
+        peer.send(encoder.mute(muted))
+    }
+
+    public func dropQueuedSpeech() {}
+
+    public func requestClose(send: Bool) -> Bool {
+        let requested = send && peer.send(LiveEventEncoder.closeEvent)
+        peer.setMicrophoneEnabled(false)
+        return requested
+    }
+
+    public func close() {
+        onEvent = nil
+        peer.onMessage = nil
+        peer.onDisconnected = nil
+        peer.onAudioPaused = nil
+        peer.onSpeakingChanged = nil
+        peer.close()
+    }
+}

@@ -14,8 +14,8 @@ final class VoiceSessionCoordinator {
     private(set) var active: VoiceChatController?
     /// The engine behind `active`; `nil` while it is being built.
     private(set) var session: (any VoiceSessionControlling)?
-    /// The running engine is GPT-Live.
-    private(set) var usesGPTLive = false
+    /// The running live engine ("GPT-Live", "Gemini Live"); `nil` for the standard conversation.
+    private(set) var liveEngineName: String?
     let readAloud: ReadAloudController
     private(set) var startRequestCount = 0
 
@@ -26,6 +26,7 @@ final class VoiceSessionCoordinator {
     @ObservationIgnored let identity: @MainActor (_ storedID: String?, _ title: String?) -> LiveActivityCoordinator.Identity
     @ObservationIgnored var makeAudio: @MainActor () -> any VoiceAudio = { VoiceAudioEngine() }
     @ObservationIgnored var makePeer: @MainActor () -> any LiveVoicePeer = { WebRTCLivePeer() }
+    @ObservationIgnored var makeSockets: @MainActor () -> any VoiceSocketConnecting = { URLSessionVoiceSockets() }
     typealias RecognizerFactory = @MainActor (VoiceOptions, AsyncStream<String>.Continuation) -> any VoiceRecognizing
     typealias SpeakerFactory = @MainActor (_ profile: String?, _ notices: AsyncStream<String>.Continuation?) -> any VoiceSpeaking
 
@@ -121,21 +122,35 @@ final class VoiceSessionCoordinator {
         async let fetchedStops = Self.bounded(VoiceStopPhrases.builtIn) { try await service.voiceStopPhrases(profile: profile) }
         let (status, stopPhrases) = await (fetchedStatus, fetchedStops)
         guard generation == mine else { return }
-        let live = status.mode == .gptLive && status.available
-        if status.mode == .gptLive, !status.available {
-            controller.notify("GPT-Live isn't set up on this server. Using standard voice.", isInfo: true)
+        if let engine = status.mode.liveEngineName, !status.available {
+            controller.notify("\(engine) isn't set up on this server. Using standard voice.", isInfo: true)
         }
         let (notices, noticeSink) = AsyncStream<String>.makeStream()
         let options = makeOptions(profile: profile, stopPhrases: stopPhrases)
-        let conversation: any VoiceSessionControlling = live
-            ? LiveVoiceConversation(
-                host: controller, peer: makePeer(), service: service, options: options, sleep: sleep, now: now
-            )
-            : makeChained(controller: controller, service: service, options: options, notices: noticeSink)
+        let transport = status.available ? makeTransport(status.mode, service: service, profile: profile) : nil
+        let conversation: any VoiceSessionControlling = if let transport {
+            LiveVoiceConversation(host: controller, transport: transport, options: options, sleep: sleep, now: now)
+        } else {
+            makeChained(controller: controller, service: service, options: options, notices: noticeSink)
+        }
         session = conversation
-        usesGPTLive = live
+        liveEngineName = transport?.engineName
         begin(conversation, for: controller, generation: mine, notices: notices)
         await conversation.start()
+    }
+
+    /// The live engine for the server's mode; `nil` for the standard conversation.
+    private func makeTransport(_ mode: VoiceChatMode, service: any VoiceServicing, profile: String?) -> (any LiveVoiceTransport)? {
+        switch mode {
+        case .chained:
+            nil
+        case .gptLive:
+            GPTLiveTransport(peer: makePeer(), service: service, profile: profile)
+        case .geminiLive:
+            GeminiLiveTransport(
+                service: service, profile: profile, audio: makeAudio(), sockets: makeSockets(), sleep: sleep, now: now
+            )
+        }
     }
 
     /// Ends the session of `controller` only (a chat leaving the screen must not end another chat's session).
@@ -205,7 +220,7 @@ final class VoiceSessionCoordinator {
         activityPushTask = nil
         active = nil
         session = nil
-        usesGPTLive = false
+        liveEngineName = nil
         readAloud.isEnabled = true
         defer { activityID = nil }
         guard let host = activityHost, let id = activityID else { return nil }

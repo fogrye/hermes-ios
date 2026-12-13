@@ -19,6 +19,12 @@ final class FakeVoiceService: VoiceServicing {
         var sessionError: (any Error)?
         /// The history of every `createVoiceLiveSession` call.
         var histories: [[VoiceLiveHistoryMessage]] = []
+        var geminiGrant = GeminiLiveGrant(
+            token: "auth_tokens/t1", webSocketURL: URL(string: "wss://gemini.test/ws")!, model: "gemini-live", voice: "Kore",
+            greeting: "", resumed: false
+        )
+        /// Every `createGeminiLiveSession` request.
+        var geminiRequests: [GeminiLiveSessionRequest] = []
     }
 
     let state = Mutex(State())
@@ -74,6 +80,15 @@ final class FakeVoiceService: VoiceServicing {
         }
     }
 
+    func createGeminiLiveSession(_ request: GeminiLiveSessionRequest, profile: String?) async throws -> GeminiLiveGrant {
+        try state.withLock { state in
+            state.calls.append("createGeminiLiveSession")
+            state.geminiRequests.append(request)
+            if let error = state.sessionError { throw error }
+            return state.geminiGrant
+        }
+    }
+
     func voiceStopPhrases(profile: String?) async throws -> VoiceStopPhrases {
         try state.withLock { state in
             state.calls.append("voiceStopPhrases")
@@ -122,6 +137,10 @@ extension FakeDashboard: VoiceServicing {
 
     func createVoiceLiveSession(sdpOffer: String, history: [VoiceLiveHistoryMessage], profile: String?) async throws -> VoiceLiveAnswer {
         try await voice.createVoiceLiveSession(sdpOffer: sdpOffer, history: history, profile: profile)
+    }
+
+    func createGeminiLiveSession(_ request: GeminiLiveSessionRequest, profile: String?) async throws -> GeminiLiveGrant {
+        try await voice.createGeminiLiveSession(request, profile: profile)
     }
 
     func voiceStopPhrases(profile: String?) async throws -> VoiceStopPhrases {

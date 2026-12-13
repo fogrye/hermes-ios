@@ -36,11 +36,11 @@ extension LiveVoiceConversation {
     }
 
     func sendThinking(delegationID: String, _ content: String) {
-        if let event = encoder.think(delegationID: delegationID, content: content) { peer.send(event) }
+        transport.think(delegationID: delegationID, content)
     }
 
     func sendSpeech(delegationID: String, _ content: String) {
-        for event in encoder.speak(delegationID: delegationID, content: content) { peer.send(event) }
+        transport.speak(delegationID: delegationID, content)
     }
 
     /// Drives the reply back into the voice: sentence-chunked commentary as Hermes writes, quiet tool progress as

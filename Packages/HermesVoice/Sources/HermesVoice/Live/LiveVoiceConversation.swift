@@ -2,8 +2,9 @@ import Foundation
 import HermesCore
 import Observation
 
-/// GPT-Live conversation engine: the full-duplex voice model talks to the user and delegates work to Hermes turns.
-/// Port of `use-voice-live-conversation.ts`. There is no `transcribing` phase: the voice model owns speech.
+/// Live conversation: a full-duplex voice model (GPT-Live, Gemini Live; a `LiveVoiceTransport`) talks to the user and
+/// delegates work to Hermes turns. Port of `use-voice-live-conversation.ts`. There is no `transcribing` phase: the
+/// voice model owns speech.
 @MainActor @Observable
 public final class LiveVoiceConversation: VoiceSessionControlling {
     public private(set) var phase: VoicePhase = .idle
@@ -12,16 +13,16 @@ public final class LiveVoiceConversation: VoiceSessionControlling {
     public let levels = VoiceLevels()
 
     @ObservationIgnored weak var host: (any VoiceTurnHosting)?
-    @ObservationIgnored let peer: any LiveVoicePeer
-    @ObservationIgnored let service: any VoiceServicing
+    @ObservationIgnored let transport: any LiveVoiceTransport
     @ObservationIgnored let options: VoiceOptions
     @ObservationIgnored let tuning: VoiceTuning
     @ObservationIgnored let sleep: VoiceSleep
     @ObservationIgnored let now: VoiceClock
 
     @ObservationIgnored var transcript: LiveTranscriptBuffer
-    @ObservationIgnored var encoder: LiveEventEncoder
     @ObservationIgnored var relay: LiveRelayState?
+    /// The model's restatement of the request Hermes is answering; the same hand-off again is that request, not a new one.
+    @ObservationIgnored var runningRequest: String?
     @ObservationIgnored var isActive = false
     @ObservationIgnored var isConnecting = false
     @ObservationIgnored var isClosing = false
@@ -36,22 +37,19 @@ public final class LiveVoiceConversation: VoiceSessionControlling {
 
     public init(
         host: any VoiceTurnHosting,
-        peer: any LiveVoicePeer,
-        service: any VoiceServicing,
+        transport: any LiveVoiceTransport,
         options: VoiceOptions,
         tuning: VoiceTuning = .standard,
         sleep: @escaping VoiceSleep = ContinuousClock.voiceSleep,
         now: @escaping VoiceClock = ContinuousClock.voiceNow
     ) {
         self.host = host
-        self.peer = peer
-        self.service = service
+        self.transport = transport
         self.options = options
         self.tuning = tuning
         self.sleep = sleep
         self.now = now
         transcript = LiveTranscriptBuffer(tuning: tuning)
-        encoder = LiveEventEncoder(limit: tuning.liveCommentaryLimit)
     }
 
     // MARK: VoiceSessionControlling
@@ -71,7 +69,7 @@ public final class LiveVoiceConversation: VoiceSessionControlling {
         isActive = true
         isConnecting = true
         phase = .connecting
-        installPeerCallbacks()
+        transport.onEvent = { [weak self] event in self?.handle(event) }
         let task = Task<Void, Never> { [weak self] in await self?.connect() }
         startTask = task
         await task.value
@@ -84,8 +82,7 @@ public final class LiveVoiceConversation: VoiceSessionControlling {
     public func setMuted(_ muted: Bool) {
         guard isActive, muted != isMuted else { return }
         isMuted = muted
-        peer.setMicrophoneEnabled(!muted)
-        peer.send(encoder.mute(muted))
+        transport.setMuted(muted)
     }
 
     /// Listening: tell the voice to answer now · thinking/speaking with a running turn: interrupt Hermes.
@@ -93,9 +90,7 @@ public final class LiveVoiceConversation: VoiceSessionControlling {
         guard isActive, !isConnecting else { return }
         switch phase {
         case .listening:
-            if let event = encoder.instruct("The user has finished speaking. Respond now to what they said.") {
-                peer.send(event)
-            }
+            transport.instruct("The user has finished speaking. Respond now to what they said.")
         case .thinking, .speaking:
             guard let host, host.isTurnRunning else { return }
             Task { await host.interrupt() }
@@ -110,70 +105,48 @@ public final class LiveVoiceConversation: VoiceSessionControlling {
 
     // MARK: Start
 
-    private func installPeerCallbacks() {
-        peer.onMessage = { [weak self] raw in self?.handle(raw) }
-        peer.onDisconnected = { [weak self] in self?.peerDisconnected() }
-        peer.onAudioPaused = { [weak self] paused in
-            self?.isAudioPaused = paused
-            self?.refreshPhase()
-        }
-        peer.onSpeakingChanged = { [weak self] speaking in
-            guard let self else { return }
-            isVoiceSpeaking = speaking
-            levels.output = speaking ? 0.6 : 0
-            refreshPhase()
-        }
-    }
-
     private func connect() async {
         do {
-            let offer = try await peer.makeOffer()
-            guard isActive else { return }
-            let answer = try await service.createVoiceLiveSession(
-                sdpOffer: offer,
-                history: host?.liveSeedHistory() ?? [],
-                profile: options.profile
-            )
-            guard isActive else { return }
-            try await peer.acceptAnswer(answer.sdp)
+            try await transport.connect(history: host?.liveSeedHistory() ?? [])
             guard isActive else { return }
             isConnecting = false
             refreshPhase()
         } catch {
             guard isActive else { return }
-            let reason = VoiceEndReason.failed("Couldn't start GPT-Live. \(error.localizedDescription)")
+            let reason = VoiceEndReason.failed("Couldn't start \(transport.engineName). \(error.localizedDescription)")
             finish(reason, sendClose: false)
         }
     }
 
     // MARK: Events
 
-    func handle(_ raw: String) {
-        guard let event = LiveVoiceProtocol.decode(raw) else { return }
+    func handle(_ event: LiveTransportEvent) {
         if isClosing {
-            if case .sessionClosed = event { closePeer() }
+            switch event {
+            case .closed, .disconnected: closeTransport()
+            default: break
+            }
             return
         }
         guard isActive else { return }
         switch event {
-        case .sessionStarted:
-            break
         case .transcript(let fragment):
             transcriptArrived(fragment)
-        case .delegationCreated(let id):
-            delegate(id: id)
-        case .error(let message):
+        case .delegation(let id, let action):
+            delegate(id: id, action)
+        case .notice(let message):
             emit(.notice(message))
-        case .sessionClosed(let reason, let seconds):
+        case .speaking(let speaking):
+            isVoiceSpeaking = speaking
+            levels.output = speaking ? 0.6 : 0
+            refreshPhase()
+        case .audioPaused(let paused):
+            isAudioPaused = paused
+            refreshPhase()
+        case .closed(let reason, let seconds):
             let message = LiveVoiceProtocol.endedMessage(reason: reason, usageSeconds: seconds)
             finish(.closedByServer(message), sendClose: false)
-        }
-    }
-
-    private func peerDisconnected() {
-        if isClosing {
-            closePeer()
-        } else if isActive {
+        case .disconnected:
             let message = LiveVoiceProtocol.endedMessage(reason: "connection_lost", usageSeconds: nil)
             finish(.closedByServer(message), sendClose: false)
         }
@@ -203,15 +176,30 @@ public final class LiveVoiceConversation: VoiceSessionControlling {
         finish(.stopPhrase, sendClose: true)
     }
 
-    private func delegate(id: String) {
-        let (context, prompt) = LiveVoiceProtocol.delegationPrompt(transcript.contextWindow())
-        if !prompt.isEmpty, VoiceStopPhrase.matches(prompt, phrases: options.stopPhrases) {
+    private func delegate(id: String, _ action: LiveDelegation) {
+        let (context, heard) = LiveVoiceProtocol.delegationPrompt(transcript.contextWindow())
+        let restated: String?
+        switch action {
+        case .cancel:
+            cancelDelegation()
+            return
+        case .ask(let request), .steer(let request):
+            restated = request.map(LiveVoiceProtocol.collapse).flatMap { $0.isEmpty ? nil : $0 }
+        }
+        // Gemini can send one hand-off twice, about a second apart: the same request again is the turn already running.
+        if case .ask = action, let restated, relay != nil, restated == runningRequest { return }
+        // The stop phrase is judged on what the user said; a model restatement is never a bare "stop".
+        if !heard.isEmpty, restated == nil, VoiceStopPhrase.matches(heard, phrases: options.stopPhrases) {
             finish(.stopPhrase, sendClose: true)
             return
         }
+        let prompt = restated ?? heard
         guard let host else { return }
-        // A newer request supersedes an in-flight turn: stop it so the answer the voice speaks is for the last ask.
+        // A newer request or a change supersedes an in-flight turn: stop it so the answer the voice speaks is for the
+        // last ask, and drop the old answer still waiting to be said.
         let supersedes = host.isTurnRunning
+        if relay != nil { transport.dropQueuedSpeech() }
+        runningRequest = restated
         relay = LiveRelayState(
             delegationID: id,
             baseline: Set(host.replySegments().map(\.id)),
@@ -227,6 +215,15 @@ public final class LiveVoiceConversation: VoiceSessionControlling {
                 self?.delegationFailed(id: id)
             }
         }
+    }
+
+    /// "Cancel that": stop Hermes, nothing in its place.
+    private func cancelDelegation() {
+        transport.dropQueuedSpeech()
+        runningRequest = nil
+        clearDelegation()
+        guard let host, host.isTurnRunning else { return }
+        Task { await host.interrupt() }
     }
 
     private func delegationFailed(id: String) {
@@ -265,6 +262,7 @@ public final class LiveVoiceConversation: VoiceSessionControlling {
         judgeTask?.cancel()
         judgeTask = nil
         relay = nil
+        runningRequest = nil
         userUtterance = ""
         isVoiceSpeaking = false
         isAudioPaused = false
@@ -273,11 +271,10 @@ public final class LiveVoiceConversation: VoiceSessionControlling {
         levels.output = 0
         levels.input = 0
         phase = .idle
-        let requested = sendClose && peer.send(LiveEventEncoder.closeEvent)
-        peer.setMicrophoneEnabled(false)
+        let requested = transport.requestClose(send: sendClose)
         emit(.ended(reason))
         guard requested else {
-            closePeer()
+            closeTransport()
             return
         }
         // Wait for `session.closed` so the vendor books the usage; close anyway after the bound.
@@ -286,19 +283,16 @@ public final class LiveVoiceConversation: VoiceSessionControlling {
         let wait = tuning.liveCloseWait
         closeTask = Task { [weak self] in
             do { try await sleep(wait) } catch { return }
-            self?.closePeer()
+            self?.closeTransport()
         }
     }
 
-    private func closePeer() {
+    private func closeTransport() {
         closeTask?.cancel()
         closeTask = nil
         isClosing = false
-        peer.onMessage = nil
-        peer.onDisconnected = nil
-        peer.onAudioPaused = nil
-        peer.onSpeakingChanged = nil
-        peer.close()
+        transport.onEvent = nil
+        transport.close()
     }
 
     func emit(_ event: VoiceSessionEvent) {

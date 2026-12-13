@@ -102,6 +102,53 @@ struct DashboardClientVoiceTests {
         #expect(items.compactMap { $0["role"] as? String } == ["user", "assistant"])
     }
 
+    @Test func geminiModeDecodes() async throws {
+        let transport = FakeHTTPTransport { _ in
+            .json(#"{"ok":true,"selected":"auto","mode":"gemini-live","available":true,"model":"gemini-live","voice":"Kore"}"#)
+        }
+        let status = try await makeClient(transport: transport).voiceLiveStatus(profile: nil)
+        #expect(status.mode == .geminiLive)
+        #expect(status.available)
+    }
+
+    @Test func geminiSessionNamesTheEngineAndResumesWithoutHistory() async throws {
+        let transport = FakeHTTPTransport { _ in
+            .json(
+                #"{"ok":true,"engine":"gemini-live","token":"auth_tokens/abc","ws_url":"wss://g.test/ws","model":"m","voice":"Kore","#
+                    + #""greeting":" Hey ","resumed":true}"#
+            )
+        }
+        let client = makeClient(transport: transport)
+        let history = [VoiceLiveHistoryMessage(role: .user, text: "hi")]
+        let fresh = try await client.createGeminiLiveSession(GeminiLiveSessionRequest(history: history, noSearch: true), profile: "ada")
+        #expect(fresh == GeminiLiveGrant(
+            token: "auth_tokens/abc", webSocketURL: URL(string: "wss://g.test/ws")!, model: "m", voice: "Kore", greeting: "Hey",
+            resumed: true
+        ))
+        let first = try jsonBody(transport.requests[0])
+        #expect(transport.requests[0].path == "/api/audio/voice-live/session")
+        #expect(transport.requests[0].query["profile"] == "ada")
+        #expect(first["engine"] as? String == "gemini-live")
+        #expect((first["history"] as? [[String: Any]])?.count == 1)
+        #expect(first["no_search"] as? Bool == true)
+        #expect(first["resume_handle"] == nil)
+
+        _ = try await client.createGeminiLiveSession(GeminiLiveSessionRequest(history: history, resumeHandle: "h1"), profile: nil)
+        let resumed = try jsonBody(transport.requests[1])
+        #expect(resumed["resume_handle"] as? String == "h1")
+        #expect(resumed["history"] == nil)
+        #expect(resumed["no_search"] == nil)
+    }
+
+    @Test func geminiSessionWithoutTokenOrSecureSocketThrows() async {
+        for json in [#"{"ok":true,"ws_url":"wss://g.test","model":"m"}"#, #"{"token":"t","ws_url":"http://g.test","model":"m"}"#] {
+            let transport = FakeHTTPTransport { _ in .json(json) }
+            await #expect(throws: DashboardError.self) {
+                try await makeClient(transport: transport).createGeminiLiveSession(GeminiLiveSessionRequest(), profile: nil)
+            }
+        }
+    }
+
     @Test func liveSessionWithoutAnswerThrows() async {
         let transport = FakeHTTPTransport { _ in .json(#"{"ok":true,"session":{"id":"s1"}}"#) }
         await #expect(throws: DashboardError.self) {

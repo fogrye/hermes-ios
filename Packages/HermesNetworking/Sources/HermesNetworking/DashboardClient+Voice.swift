@@ -2,7 +2,7 @@ import Foundation
 import HermesCore
 
 /// The audio routes behind voice conversations (`VoiceServicing`): the two stream sockets, one-shot speech, leases,
-/// GPT-Live status and sessions, and the configured stop phrases.
+/// live-voice status, GPT-Live and Gemini Live sessions, and the configured stop phrases.
 extension DashboardClient: VoiceServicing {
     private static let speakTimeout: TimeInterval = 120
     private static let leaseTimeout: TimeInterval = 30
@@ -80,7 +80,55 @@ extension DashboardClient: VoiceServicing {
             var session: Session?
             var transport: Transport?
         }
-        let items: [JSONValue] = history.map { message in
+        let body = try Self.json(["sdp": .string(sdpOffer), "history": Self.liveHistory(history)])
+        let envelope: Envelope = try await decoded(Call(
+            method: .post, path: "/api/audio/voice-live/session", query: [profileItem(profile)], body: body,
+            timeout: Self.liveSessionTimeout, scope: .side
+        ))
+        guard let sdp = envelope.transport?.sdp, !sdp.isEmpty else { throw DashboardError.decoding("voice-live session: no SDP answer") }
+        return VoiceLiveAnswer(sessionID: envelope.session?.id, sdp: sdp)
+    }
+
+    /// `POST /api/audio/voice-live/session` with `engine: "gemini-live"`: the server mints a single-use token with the
+    /// whole setup locked inside; the Gemini key stays on the server.
+    public func createGeminiLiveSession(_ request: GeminiLiveSessionRequest, profile: String?) async throws -> GeminiLiveGrant {
+        struct Envelope: Decodable {
+            var token: String?
+            var wsURL: String?
+            var model: String?
+            var voice: String?
+            var greeting: String?
+            var resumed: Bool?
+            enum CodingKeys: String, CodingKey {
+                case token, model, voice, greeting, resumed
+                case wsURL = "ws_url"
+            }
+        }
+        var fields: [String: JSONValue] = ["engine": .string(VoiceChatMode.geminiLive.rawValue)]
+        if let handle = request.resumeHandle?.nonEmpty {
+            fields["resume_handle"] = .string(handle)
+        } else if !request.history.isEmpty {
+            fields["history"] = Self.liveHistory(request.history)
+        }
+        if let model = request.model?.nonEmpty { fields["model"] = .string(model) }
+        if let voice = request.voice?.nonEmpty { fields["voice"] = .string(voice) }
+        if request.noSearch { fields["no_search"] = .bool(true) }
+        let envelope: Envelope = try await decoded(Call(
+            method: .post, path: "/api/audio/voice-live/session", query: [profileItem(profile)], body: try Self.json(fields),
+            timeout: Self.liveSessionTimeout, scope: .side
+        ))
+        guard let token = envelope.token?.nonEmpty, let model = envelope.model?.nonEmpty,
+              let raw = envelope.wsURL, let url = URL(string: raw), url.scheme == "wss"
+        else { throw DashboardError.decoding("gemini-live session: no token") }
+        return GeminiLiveGrant(
+            token: token, webSocketURL: url, model: model, voice: envelope.voice ?? "",
+            greeting: envelope.greeting?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "", resumed: envelope.resumed ?? false
+        )
+    }
+
+    /// Earlier chat turns in the Live API's message-item shape (both engines take it).
+    private static func liveHistory(_ history: [VoiceLiveHistoryMessage]) -> JSONValue {
+        .array(history.map { message in
             .object([
                 "type": .string("message"),
                 "role": .string(message.role.rawValue),
@@ -89,14 +137,7 @@ extension DashboardClient: VoiceServicing {
                     "text": .string(message.text),
                 ])]),
             ])
-        }
-        let body = try Self.json(["sdp": .string(sdpOffer), "history": .array(items)])
-        let envelope: Envelope = try await decoded(Call(
-            method: .post, path: "/api/audio/voice-live/session", query: [profileItem(profile)], body: body,
-            timeout: Self.liveSessionTimeout, scope: .side
-        ))
-        guard let sdp = envelope.transport?.sdp, !sdp.isEmpty else { throw DashboardError.decoding("voice-live session: no SDP answer") }
-        return VoiceLiveAnswer(sessionID: envelope.session?.id, sdp: sdp)
+        })
     }
 
     /// `voice.stop_phrases` of `GET /api/config` (the config object is top-level, like `memory`). Anything unreadable is the

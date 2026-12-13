@@ -5,14 +5,25 @@ public enum PromptOrigin: Hashable, Sendable {
     case typed
     /// A chained voice turn (`voice_turn: true`); `interrupted` = the user barged into the previous spoken reply.
     case voice(interrupted: Bool)
-    /// A GPT-Live delegation (`surface: "voice-live"`, `voice_context`).
+    /// A live-voice delegation, GPT-Live or Gemini Live (`surface: "voice-live"`, `voice_context`).
     case voiceLive(context: String)
 }
 
-/// The server's `voice.voice_chat_mode`.
+/// The voice chat mode the server resolved for the next conversation (`voice.voice_chat_mode`, `auto` resolved).
+/// Engines this app does not drive (Grok, ElevenLabs) read as `chained`.
 public enum VoiceChatMode: String, Hashable, Sendable {
     case chained
     case gptLive = "gpt-live"
+    case geminiLive = "gemini-live"
+
+    /// The engine's name in notices; `nil` for the chained loop.
+    public var liveEngineName: String? {
+        switch self {
+        case .chained: nil
+        case .gptLive: "GPT-Live"
+        case .geminiLive: "Gemini Live"
+        }
+    }
 }
 
 /// `GET /api/audio/voice-live/status`.
@@ -43,7 +54,54 @@ public struct VoiceLiveAnswer: Hashable, Sendable {
     }
 }
 
-/// One earlier message seeded into a GPT-Live session.
+/// `POST /api/audio/voice-live/session` with `engine: "gemini-live"`: what a fresh token is minted for.
+public struct GeminiLiveSessionRequest: Hashable, Sendable {
+    /// Seeds a fresh session; ignored by the server when `resumeHandle` is set.
+    public var history: [VoiceLiveHistoryMessage]
+    public var resumeHandle: String?
+    /// A model other than the configured one (the quota fallback).
+    public var model: String?
+    public var voice: String?
+    /// Leave Google Search grounding out of the setup (the first quota fallback).
+    public var noSearch: Bool
+
+    public init(
+        history: [VoiceLiveHistoryMessage] = [],
+        resumeHandle: String? = nil,
+        model: String? = nil,
+        voice: String? = nil,
+        noSearch: Bool = false
+    ) {
+        self.history = history
+        self.resumeHandle = resumeHandle
+        self.model = model
+        self.voice = voice
+        self.noSearch = noSearch
+    }
+}
+
+/// A single-use Gemini Live token minted by the server, with the setup (persona, tools, voice) locked inside it.
+public struct GeminiLiveGrant: Hashable, Sendable {
+    public var token: String
+    /// The `BidiGenerateContentConstrained` WebSocket endpoint; the token goes in its `access_token` query.
+    public var webSocketURL: URL
+    public var model: String
+    public var voice: String
+    /// `voice.greeting`'s line, `""` when off.
+    public var greeting: String
+    public var resumed: Bool
+
+    public init(token: String, webSocketURL: URL, model: String, voice: String, greeting: String, resumed: Bool) {
+        self.token = token
+        self.webSocketURL = webSocketURL
+        self.model = model
+        self.voice = voice
+        self.greeting = greeting
+        self.resumed = resumed
+    }
+}
+
+/// One earlier message seeded into a live session.
 public struct VoiceLiveHistoryMessage: Hashable, Sendable {
     public enum Role: String, Sendable {
         case user
@@ -94,5 +152,6 @@ public protocol VoiceServicing: Sendable {
     func setTranscriptionLease(_ lease: String, active: Bool, profile: String?) async throws
     func voiceLiveStatus(profile: String?) async throws -> VoiceLiveStatus
     func createVoiceLiveSession(sdpOffer: String, history: [VoiceLiveHistoryMessage], profile: String?) async throws -> VoiceLiveAnswer
+    func createGeminiLiveSession(_ request: GeminiLiveSessionRequest, profile: String?) async throws -> GeminiLiveGrant
     func voiceStopPhrases(profile: String?) async throws -> VoiceStopPhrases
 }

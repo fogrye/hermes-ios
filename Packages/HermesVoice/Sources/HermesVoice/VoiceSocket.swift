@@ -10,6 +10,8 @@ public enum VoiceSocketError: Error, Sendable, Hashable {
     /// The server refused the credential (close/HTTP 4401, 401) or the host/origin (4403, 403).
     case refused
     case closed
+    /// The server closed the socket with a stated reason (vendor sockets explain quota and key refusals this way).
+    case closedByServer(code: Int, reason: String)
     /// The keepalive found the peer unresponsive.
     case timedOut
 }
@@ -196,6 +198,10 @@ final class URLSessionVoiceSocket: VoiceSocket {
         if timedOut.load(ordering: .relaxed) { return .timedOut }
         if [4401, 4403].contains(task.closeCode.rawValue) { return .refused }
         if let status = (task.response as? HTTPURLResponse)?.statusCode, [401, 403].contains(status) { return .refused }
+        if task.closeCode != .invalid, let data = task.closeReason,
+           let reason = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines), !reason.isEmpty {
+            return .closedByServer(code: task.closeCode.rawValue, reason: reason)
+        }
         return .closed
     }
 }

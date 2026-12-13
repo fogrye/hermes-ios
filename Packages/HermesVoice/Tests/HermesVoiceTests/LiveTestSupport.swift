@@ -179,8 +179,20 @@ actor LiveFakeService: VoiceServicing {
     var created: [Created] = []
     var answerSDP = "answer-sdp"
     var failure: LiveTestError?
+    var geminiRequests: [GeminiLiveSessionRequest] = []
+    var geminiGreeting = ""
 
     func setFailure(_ failure: LiveTestError?) { self.failure = failure }
+    func setGeminiGreeting(_ greeting: String) { geminiGreeting = greeting }
+
+    func createGeminiLiveSession(_ request: GeminiLiveSessionRequest, profile: String?) async throws -> GeminiLiveGrant {
+        geminiRequests.append(request)
+        if let failure { throw failure }
+        return GeminiLiveGrant(
+            token: "auth_tokens/t\(geminiRequests.count)", webSocketURL: URL(string: "wss://gemini.test/ws")!,
+            model: request.model ?? "gemini-live", voice: "Kore", greeting: geminiGreeting, resumed: request.resumeHandle != nil
+        )
+    }
 
     func createVoiceLiveSession(sdpOffer: String, history: [VoiceLiveHistoryMessage], profile: String?) async throws -> VoiceLiveAnswer {
         created.append(Created(sdpOffer: sdpOffer, history: history, profile: profile))
@@ -239,7 +251,7 @@ struct LiveRig {
 
     init(options: VoiceOptions = VoiceOptions()) {
         conversation = LiveVoiceConversation(
-            host: host, peer: peer, service: service, options: options,
+            host: host, transport: GPTLiveTransport(peer: peer, service: service, profile: options.profile), options: options,
             sleep: clock.sleep, now: clock.now
         )
         log = LiveEventLog(conversation.events())
