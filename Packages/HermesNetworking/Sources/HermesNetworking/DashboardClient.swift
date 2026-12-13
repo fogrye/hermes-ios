@@ -294,16 +294,21 @@ public actor DashboardClient: DashboardServicing, CronServicing, MemoryServicing
     /// credentials, `?token=` for session tokens (the server mints tickets only for OAuth sessions), no query for
     /// loopback dashboards. Tickets are single use.
     func gatewayConnectionURL() async throws -> URL {
+        try await socketURL(path: "/api/ws")
+    }
+
+    /// `gatewayConnectionURL()` for any authenticated socket path of the dashboard (`/api/ws`, the audio streams).
+    func socketURL(path: String, extra: [URLQueryItem] = []) async throws -> URL {
         let server = account.server
         switch account.credential {
         case .none:
-            return server.webSocketURL("/api/ws")
+            return server.webSocketURL(path, query: extra)
         case let .sessionToken(token):
-            return server.webSocketURL("/api/ws", query: [URLQueryItem(name: "token", value: token)])
+            return server.webSocketURL(path, query: [URLQueryItem(name: "token", value: token)] + extra)
         case .bearer:
             struct Ticket: Decodable { var ticket: String }
             let ticket: Ticket = try await decoded(Call(method: .post, path: "/api/auth/ws-ticket", scope: .side))
-            return server.webSocketURL("/api/ws", query: [URLQueryItem(name: "ticket", value: ticket.ticket)])
+            return server.webSocketURL(path, query: [URLQueryItem(name: "ticket", value: ticket.ticket)] + extra)
         }
     }
 

@@ -33,6 +33,11 @@ packages:
     path: Packages/HermesMarkdown
   HermesMedia:
     path: Packages/HermesMedia
+  HermesVoice:
+    path: Packages/HermesVoice
+  WebRTC:
+    url: https://github.com/stasel/WebRTC
+    exactVersion: 153.0.0
   HermesShare:
     path: Packages/HermesShare
 
@@ -93,9 +98,12 @@ targets:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        NSMicrophoneUsageDescription: Hermes records voice notes that are transcribed into your message.
+        NSMicrophoneUsageDescription: Hermes uses the microphone for voice notes and voice conversations.
         NSCameraUsageDescription: Hermes uses the camera to attach photos to a message.
-        NSSpeechRecognitionUsageDescription: Hermes transcribes your voice notes on this device.
+        NSSpeechRecognitionUsageDescription: Hermes turns your voice into text on this device.
+        # Voice conversations keep running while the phone is locked or Hermes is in the background.
+        UIBackgroundModes:
+          - audio
         NSPhotoLibraryAddUsageDescription: Hermes saves pictures from a chat to your photo library when you choose Save to Photos.
         NSLocalNetworkUsageDescription: Hermes connects to a Hermes gateway running on a computer in your local network.
         # Plain http is limited in code (ServerAddress.allowsPlainHTTP) to private hosts; ATS mirrors that:
@@ -125,6 +133,8 @@ targets:
       - package: HermesMarkdown
         product: HermesMarkdownUI
       - package: HermesMedia
+      - package: HermesVoice
+      - package: WebRTC
       - package: HermesShare
       - target: HermesWidgets
         embed: true

@@ -408,7 +408,8 @@ public protocol GatewayServicing: Sendable, ChatControlServicing, SideTurnServic
     func createSession(profile: String?, title: String?, hidden: Bool, overrides: SessionOverrides) async throws -> LiveSession
     /// Attaches this socket to a stored session so its events arrive. Safe to call again after reconnect.
     func resumeSession(storedID: String, profile: String?) async throws -> LiveSession
-    func submit(runtimeID: String, text: String) async throws -> SubmitReceipt
+    /// `prompt.submit`; `origin` marks a spoken turn (`voice_turn`, `interrupted`) or a GPT-Live delegation.
+    func submit(runtimeID: String, text: String, origin: PromptOrigin) async throws -> SubmitReceipt
     func interrupt(runtimeID: String) async throws
     /// `session.active_list`: every session the server holds live, whichever client started it. The only way to learn
     /// that a session this socket is not attached to waits for an answer.
@@ -463,5 +464,10 @@ extension GatewayServicing {
     /// A chat that starts with the profile's own model, reasoning level and speed.
     public func createSession(profile: String?, title: String?, hidden: Bool) async throws -> LiveSession {
         try await createSession(profile: profile, title: title, hidden: hidden, overrides: .none)
+    }
+
+    /// A typed message.
+    public func submit(runtimeID: String, text: String) async throws -> SubmitReceipt {
+        try await submit(runtimeID: runtimeID, text: text, origin: .typed)
     }
 }

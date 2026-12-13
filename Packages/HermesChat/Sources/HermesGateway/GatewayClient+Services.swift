@@ -83,8 +83,25 @@ extension GatewayClient {
         return requests
     }
 
-    public func submit(runtimeID: String, text: String) async throws -> SubmitReceipt {
-        let result = try await call("prompt.submit", .object(["session_id": .string(runtimeID), "text": .string(text)]))
+    public func submit(runtimeID: String, text: String, origin: PromptOrigin) async throws -> SubmitReceipt {
+        var params: [String: JSONValue] = ["session_id": .string(runtimeID), "text": .string(text)]
+        switch origin {
+        case .typed:
+            break
+        case let .voice(interrupted):
+            params["voice_turn"] = .bool(true)
+            if interrupted { params["interrupted"] = .bool(true) }
+        case let .voiceLive(context):
+            params["surface"] = .string("voice-live")
+            params["voice_context"] = .string(String(context.prefix(6000)))
+        }
+        let result: JSONValue
+        do {
+            result = try await call("prompt.submit", .object(params))
+        } catch GatewayError.rpc(code: 4000, message: _) where origin != .typed {
+            // A server from before voice turns rejects the extra keys at admission: send it as a typed turn.
+            result = try await call("prompt.submit", .object(["session_id": .string(runtimeID), "text": .string(text)]))
+        }
         let status = result["status"]?.stringValue.flatMap(SubmitReceipt.Status.init(rawValue:)) ?? .streaming
         return SubmitReceipt(status: status, userRowID: result["user_row_id"]?.intValue)
     }

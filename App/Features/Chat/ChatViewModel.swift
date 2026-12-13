@@ -24,13 +24,23 @@ nonisolated struct OutgoingMessage: Equatable {
     /// An attempt to submit it ended without an answer (the socket died, the answer never came): the server may have it. It is
     /// asked about the stored tail before it is sent again (`ChatViewModel.storedCopy`).
     var maybeSent = false
+    /// Typed, or spoken in a voice conversation (adds the voice parameters to `prompt.submit`).
+    var origin: PromptOrigin = .typed
 
-    init(localID: String, text: String, displayText: String? = nil, attachments: [PendingAttachment], route: Route = .submit) {
+    init(
+        localID: String,
+        text: String,
+        displayText: String? = nil,
+        attachments: [PendingAttachment],
+        route: Route = .submit,
+        origin: PromptOrigin = .typed
+    ) {
         self.localID = localID
         self.text = text
         self.displayText = displayText
         self.attachments = attachments
         self.route = route
+        self.origin = origin
     }
 }
 

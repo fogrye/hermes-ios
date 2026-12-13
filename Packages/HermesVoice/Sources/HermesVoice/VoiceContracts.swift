@@ -1,0 +1,181 @@
+import Foundation
+import HermesCore
+import Observation
+
+// The seams of the voice engine: the app, the conversations and the platform adapters code against these.
+
+public enum VoicePhase: Hashable, Sendable {
+    case idle, connecting, listening, transcribing, thinking, speaking, waitingForUser
+    case paused(VoicePauseReason)
+}
+
+public enum VoicePauseReason: Hashable, Sendable { case interrupted, offline, audioFailed }
+
+public enum VoiceEndReason: Hashable, Sendable {
+    case user, stopPhrase, idle, failed(String), closedByServer(String)
+}
+
+public enum VoiceSessionEvent: Hashable, Sendable { case ended(VoiceEndReason), notice(String) }
+
+public struct VoiceOptions: Sendable {
+    public enum InputMode: Sendable { case handsFree, holdToTalk }
+    public enum Recognition: Sendable { case onDevice, server }
+    public enum Speech: Sendable { case server, onDevice }
+
+    public var inputMode: InputMode
+    public var bargeIn: Bool
+    public var silenceHold: Duration
+    public var sounds: Bool
+    public var recognition: Recognition
+    public var speech: Speech
+    public var locale: Locale
+    public var profile: String?
+    public var stopPhrases: VoiceStopPhrases
+
+    public init(
+        inputMode: InputMode = .handsFree,
+        bargeIn: Bool = true,
+        silenceHold: Duration = .milliseconds(1250),
+        sounds: Bool = true,
+        recognition: Recognition = .server,
+        speech: Speech = .server,
+        locale: Locale = .current,
+        profile: String? = nil,
+        stopPhrases: VoiceStopPhrases = .builtIn
+    ) {
+        self.inputMode = inputMode
+        self.bargeIn = bargeIn
+        self.silenceHold = silenceHold
+        self.sounds = sounds
+        self.recognition = recognition
+        self.speech = speech
+        self.locale = locale
+        self.profile = profile
+        self.stopPhrases = stopPhrases
+    }
+}
+
+/// Live input and output levels (0…1) for the meter; its own object so level ticks re-evaluate only the meter.
+@MainActor @Observable
+public final class VoiceLevels {
+    public var input: Float = 0
+    public var output: Float = 0
+
+    public init() {}
+}
+
+@MainActor
+public protocol VoiceSessionControlling: AnyObject {
+    var phase: VoicePhase { get }
+    var isMuted: Bool { get }
+    var caption: String { get }
+    var levels: VoiceLevels { get }
+    func events() -> AsyncStream<VoiceSessionEvent>
+    func start() async
+    func end() async
+    func setMuted(_ muted: Bool)
+    /// Listening: send now · thinking/speaking: interrupt · paused: resume.
+    func primaryAction()
+    func holdBegan()
+    func holdEnded()
+}
+
+public struct VoiceReplySegment: Hashable, Sendable {
+    public var id: String
+    public var text: String
+    public var isStreaming: Bool
+
+    public init(id: String, text: String, isStreaming: Bool) {
+        self.id = id
+        self.text = text
+        self.isStreaming = isStreaming
+    }
+}
+
+public enum VoicePendingInput: Hashable, Sendable { case none, question, approval }
+
+/// What a conversation needs from the chat it runs in.
+@MainActor
+public protocol VoiceTurnHosting: AnyObject {
+    var isTurnRunning: Bool { get }
+    var isConnected: Bool { get }
+    var pendingInput: VoicePendingInput { get }
+    func replySegments() -> [VoiceReplySegment]
+    func activeToolLabel() -> String?
+    func submit(_ text: String, origin: PromptOrigin) async throws
+    func interrupt() async
+    /// Puts text into the message field instead of sending it.
+    func park(_ text: String)
+    func liveSeedHistory() -> [VoiceLiveHistoryMessage]
+}
+
+/// Microphone audio: s16le mono PCM.
+public struct VoiceMicFrame: Sendable {
+    public var pcm: Data
+    public var sampleRate: Int
+
+    public init(pcm: Data, sampleRate: Int) {
+        self.pcm = pcm
+        self.sampleRate = sampleRate
+    }
+}
+
+public enum VoiceAudioEvent: Sendable { case interruptionBegan, interruptionEnded, engineRestarted, failed(String) }
+
+public enum VoiceDuplex: Sendable {
+    /// Echo-cancelled input stays live while playing.
+    case full
+    /// Input frames are dropped while playing and for `echoTail` after.
+    case half(echoTail: Duration)
+}
+
+@MainActor
+public protocol VoiceAudio: AnyObject {
+    /// Throws `DictationError` (`.microphonePermissionDenied`, `.noMicrophone`, `.failed`).
+    func start(duplex: VoiceDuplex) async throws
+    func stop()
+    func microphone() -> AsyncStream<VoiceMicFrame>
+    func events() -> AsyncStream<VoiceAudioEvent>
+    /// Queues s16le mono PCM.
+    func play(_ pcm: Data, sampleRate: Double)
+    /// Returns when everything queued has played.
+    func drained() async
+    func stopPlayback()
+    var isPlaying: Bool { get }
+    func setInputMuted(_ muted: Bool)
+    func resume() throws
+}
+
+public protocol VoiceUtterance: Sendable {
+    /// Cumulative text.
+    func partials() -> AsyncStream<String>
+    func append(_ pcm: Data) async
+    /// `""` = no speech.
+    func finish() async throws -> String
+    func cancel() async
+}
+
+public protocol VoiceRecognizing: Sendable {
+    /// Warm-up; never throws.
+    func prepare() async
+    func begin(sampleRate: Int) async throws -> any VoiceUtterance
+}
+
+public enum VoiceSpeechEvent: Sendable {
+    case audio(pcm: Data, sampleRate: Double)
+    case finished
+    case failed(beforeAudio: Bool)
+}
+
+public protocol VoiceSpeechSession: Sendable {
+    func output() -> AsyncStream<VoiceSpeechEvent>
+    /// Incremental reply text, raw Markdown.
+    func append(_ text: String) async
+    func finish() async
+    func stop() async
+}
+
+public protocol VoiceSpeaking: Sendable {
+    func begin() async -> any VoiceSpeechSession
+    func prepare() async
+}

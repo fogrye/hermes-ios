@@ -261,6 +261,7 @@ final class FakeGateway: GatewayServicing {
         var resumeGate: AsyncGate?
         var resumeError: (any Error)?
         var submitResult: Result<SubmitReceipt, any Error> = .success(SubmitReceipt(status: .streaming, userRowID: 1))
+        var submitOrigins: [PromptOrigin] = []
         /// While set, `submit` suspends (after recording the call) until the gate opens: the delivery stays in flight.
         var submitGate: AsyncGate?
         var bots: [BotProfile] = []
@@ -446,9 +447,16 @@ final class FakeGateway: GatewayServicing {
         return try outcome.get()
     }
 
-    func submit(runtimeID: String, text: String) async throws -> SubmitReceipt {
+    func submit(runtimeID: String, text: String, origin: PromptOrigin) async throws -> SubmitReceipt {
         let (gate, outcome) = state.withLock { state -> (AsyncGate?, Result<SubmitReceipt, any Error>) in
-            state.calls.append("submit(\(runtimeID),\(text))")
+            let suffix: String
+            switch origin {
+            case .typed: suffix = ""
+            case let .voice(interrupted): suffix = interrupted ? ",voice-interrupted" : ",voice"
+            case .voiceLive: suffix = ",voice-live"
+            }
+            state.calls.append("submit(\(runtimeID),\(text)\(suffix))")
+            state.submitOrigins.append(origin)
             return (state.submitGate, state.submitResult)
         }
         await gate?.wait()

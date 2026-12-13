@@ -88,6 +88,55 @@ struct GatewayClientChatControlTests {
         await h.client.stop()
     }
 
+    @Test("voice origins add their prompt.submit params")
+    func voiceOrigins() async throws {
+        let h = Harness()
+        let socket = try await h.connect()
+        async let typed = h.client.submit(runtimeID: "rt1", text: "a", origin: .typed)
+        let first = try await nextFrame(socket, method: "prompt.submit")
+        #expect(first.params == .object(["session_id": .string("rt1"), "text": .string("a")]))
+        reply(socket, id: first.id, result: #"{"status":"streaming"}"#)
+        _ = try await typed
+
+        async let spoken = h.client.submit(runtimeID: "rt1", text: "b", origin: .voice(interrupted: true))
+        let second = try await nextFrame(socket, method: "prompt.submit", number: 2)
+        #expect(second.params["voice_turn"] == .bool(true))
+        #expect(second.params["interrupted"] == .bool(true))
+        reply(socket, id: second.id, result: #"{"status":"streaming"}"#)
+        _ = try await spoken
+
+        async let plainVoice = h.client.submit(runtimeID: "rt1", text: "c", origin: .voice(interrupted: false))
+        let third = try await nextFrame(socket, method: "prompt.submit", number: 3)
+        #expect(third.params["voice_turn"] == .bool(true))
+        #expect(third.params["interrupted"] == nil)
+        reply(socket, id: third.id, result: #"{"status":"streaming"}"#)
+        _ = try await plainVoice
+
+        let context = String(repeating: "x", count: 7000)
+        async let live = h.client.submit(runtimeID: "rt1", text: "d", origin: .voiceLive(context: context))
+        let fourth = try await nextFrame(socket, method: "prompt.submit", number: 4)
+        #expect(fourth.params["surface"] == .string("voice-live"))
+        #expect(fourth.params["voice_context"] == .string(String(repeating: "x", count: 6000)))
+        #expect(fourth.params["voice_turn"] == nil)
+        reply(socket, id: fourth.id, result: #"{"status":"streaming"}"#)
+        _ = try await live
+        await h.client.stop()
+    }
+
+    @Test("a server that rejects the voice params gets the turn as typed")
+    func voiceRetry() async throws {
+        let h = Harness()
+        let socket = try await h.connect()
+        async let receipt = h.client.submit(runtimeID: "rt1", text: "hi", origin: .voice(interrupted: false))
+        let first = try await nextFrame(socket, method: "prompt.submit")
+        replyError(socket, id: first.id, code: 4000, message: "invalid params for prompt.submit: voice_turn: extra")
+        let second = try await nextFrame(socket, method: "prompt.submit", number: 2)
+        #expect(second.params == .object(["session_id": .string("rt1"), "text": .string("hi")]))
+        reply(socket, id: second.id, result: #"{"status":"streaming","user_row_id":5}"#)
+        #expect(try await receipt.userRowID == 5)
+        await h.client.stop()
+    }
+
     @Test("a stale row id surfaces the server's 4018")
     func staleRow() async throws {
         let h = Harness()

@@ -181,7 +181,7 @@ extension ChatViewModel {
     private func submit(_ message: OutgoingMessage, text: String, runtimeID: String) async throws -> SubmitReceipt {
         switch message.route {
         case .submit:
-            return try await gateway.submit(runtimeID: runtimeID, text: text)
+            return try await gateway.submit(runtimeID: runtimeID, text: text, origin: message.origin)
         case .steer:
             switch try await gateway.steer(runtimeID: runtimeID, text: text) {
             case .queued: return SubmitReceipt(status: .steered, userRowID: nil)
