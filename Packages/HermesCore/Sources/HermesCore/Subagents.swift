@@ -89,6 +89,9 @@ public struct DelegateAgent: Identifiable, Hashable, Sendable {
         self.groupKey = groupKey
     }
 
+    /// Steer and Stop exist only for an agent that is still alive and that Hermes knows by its own id.
+    public var isSteerable: Bool { status.isActive && hasGatewayID }
+
     /// Folds a later event for the same agent in: blank fields keep what earlier events said, a finished agent stays
     /// finished (a late progress event carries no status), and a running one is not sent back to the queue.
     public func merged(with update: Self, at date: Date) -> Self {
@@ -155,6 +158,9 @@ public struct DelegateAgent: Identifiable, Hashable, Sendable {
             type.contains("progress") ? .progress : .summary
         }
         let summary = nonEmpty("summary")
+        // A tool event's `text` is only the call's preview; the line keeps the tool's name in front of it.
+        let lineText = kind == .tool
+            ? [nonEmpty("tool_name") ?? nonEmpty("tool"), text.isEmpty ? nil : text].compactMap { $0 }.joined(separator: " ") : text
         var reason: String?
         if status == .failed {
             if wire == "timeout" {
@@ -169,7 +175,7 @@ public struct DelegateAgent: Identifiable, Hashable, Sendable {
             taskCount: max(1, payload["task_count"]?.intValue ?? 1), taskIndex: taskIndex, delegationID: delegationID,
             currentTool: nonEmpty("tool_name") ?? nonEmpty("tool") ?? nonEmpty("current_tool"),
             summary: summary, failureReason: reason,
-            stream: text.isEmpty ? [] : [Line(kind: kind, text: text, isError: status == .failed)],
+            stream: lineText.isEmpty ? [] : [Line(kind: kind, text: lineText, isError: status == .failed)],
             hasGatewayID: subagentID != nil
         )
     }

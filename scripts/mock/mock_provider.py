@@ -158,6 +158,8 @@ def scenario(u):
     n = next(COUNTER)
     if u == "compactsummary":
         return [], "Summary of the earlier conversation: the user asked for long and short replies about numbered topics and the assistant answered each in turn."
+    if u == "titledelegated":
+        return [], '{"title": "Delegated tasks"}'
     if u.startswith("[async delegation"):   # Hermes tells the parent a child ended (the message quotes goals and summaries): a plain answer
         return [], "Noted, thanks."
     # delegate_task: the parent spawns four children; each child's own model call is told apart by its goal (the child's
@@ -289,7 +291,10 @@ class Handler(BaseHTTPRequestHandler):
             if message.get("role") == "tool":
                 tools_done += 1
         u = user.lower()
-        if "turns to summarize" in u:   # the context compressor's own request (`/compress`, auto-compaction): a plain summary, whatever words the history holds ("hold" in "threshold" would stall it)
+        system = next((str(m.get("content")) for m in req.get("messages", []) if m.get("role") == "system"), "")
+        if "you name chat sessions" in system.lower() and ("spawnagents" in u or u.startswith("[async delegation")):
+            u = "titledelegated"   # Hermes' title request for the delegation chat (its opener, or the wake-up message): a title, not "Noted, thanks."
+        elif "turns to summarize" in u:   # the context compressor's own request (`/compress`, auto-compaction): a plain summary, whatever words the history holds ("hold" in "threshold" would stall it)
             u = "compactsummary"
         print("request: tools_done=%d stream=%s user=%r roles=%s last=%r" % (
             tools_done, bool(req.get("stream")), u[:90], [m.get("role") for m in req.get("messages", [])],

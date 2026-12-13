@@ -13,7 +13,7 @@ struct SubagentCard: View, Equatable {
     /// The group's own disclosure key when it is expanded.
     let expansion: Set<String>
     let onToggle: (String) -> Void
-    /// A tap on an agent's row (the detail sheet; nothing opens it yet).
+    /// A tap on an agent's row (opens the detail sheet).
     var onOpen: (DelegateAgent) -> Void = { _ in }
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool { lhs.group == rhs.group && lhs.expansion == rhs.expansion }

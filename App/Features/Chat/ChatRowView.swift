@@ -13,7 +13,7 @@ struct ChatRowActions {
     var regenerate: (String) -> Void
     var answerApproval: (ApprovalRequest, ApprovalChoice) -> Void
     var dismissSide: (String) -> Void
-    /// A tap on a delegate agent's row (the detail sheet; nothing opens it yet).
+    /// A tap on a delegate agent's row (opens the detail sheet).
     var openAgent: (DelegateAgent) -> Void = { _ in }
     var branchTurn: (TurnActions) -> Void
     /// The text of the turn that ends with this item (Copy and Share), worked out on the tap.

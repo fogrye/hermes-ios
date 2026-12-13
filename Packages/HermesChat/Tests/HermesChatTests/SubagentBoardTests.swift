@@ -141,5 +141,16 @@ struct SubagentBoardTests {
         board.apply(try event("subagent.complete", #"{"subagent_id":"b","task_count":2,"task_index":1,"delegation_id":"d","status":"interrupted"}"#), afterItemID: nil, at: t0)
         #expect(board.groups[0].phase == .needsLook && board.groups[0].failedCount == 0)
     }
+
+    @Test("Steer and Stop show only for a live agent with Hermes' own id")
+    func steerable() throws {
+        let live = try event("subagent.start", #"{"subagent_id":"a","goal":"g"}"#)
+        #expect(live.isSteerable)
+        let tool = try event("subagent.tool", #"{"subagent_id":"a","tool_name":"search_files","text":"App/ queue"}"#)
+        #expect(tool.stream.first?.text == "search_files App/ queue", "the tool's line names the tool, then its preview")
+        #expect(!(try event("subagent.start", #"{"id":"x","goal":"g"}"#)).isSteerable, "no subagent_id: nothing to steer")
+        #expect(!(try event("subagent.complete", #"{"subagent_id":"a","status":"completed"}"#)).isSteerable)
+        #expect(!(try event("subagent.complete", #"{"subagent_id":"a","status":"interrupted"}"#)).isSteerable)
+    }
 }
 // swiftlint:enable line_length

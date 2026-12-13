@@ -152,6 +152,7 @@ struct ChatTranscriptView: View {
             regenerate: { [weak model] in model?.requestRegenerate(fromItem: $0) },
             answerApproval: { [weak model] in model?.answer($0, choice: $1) },
             dismissSide: { [weak model] in model?.dismissSideTask(id: $0) },
+            openAgent: { [weak model] in model?.controls.openedAgentID = $0.id },
             branchTurn: { [weak model] in model?.branchTurn($0) },
             turnText: { [weak model] in model?.turnText(endingAt: $0) ?? "" },
             showArtifacts: { [weak model] in model?.showArtifacts(turn: $0) },

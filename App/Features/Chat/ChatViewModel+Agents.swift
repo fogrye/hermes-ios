@@ -27,13 +27,13 @@ extension ChatViewModel {
         return count == 1 ? String(localized: "Waiting on 1 agent") : String(localized: "Waiting on \(count) agents")
     }
 
-    /// `subagent.steer`: false when Hermes rejected it (the agent is not running). Not used by any view yet.
+    /// `subagent.steer`: false when Hermes rejected it (the agent is not running).
     func steerAgent(_ agent: DelegateAgent, text: String) async throws -> Bool {
         guard let runtime else { return false }
         return try await gateway.steerSubagent(runtimeID: runtime.runtimeID, subagentID: agent.id, text: text)
     }
 
-    /// `subagent.interrupt`: false when Hermes no longer has the agent running. Not used by any view yet.
+    /// `subagent.interrupt`: false when Hermes no longer has the agent running.
     func interruptAgent(_ agent: DelegateAgent) async throws -> Bool {
         guard let runtime else { return false }
         return try await gateway.interruptSubagent(runtimeID: runtime.runtimeID, subagentID: agent.id)

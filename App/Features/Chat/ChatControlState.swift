@@ -100,6 +100,8 @@ final class ChatControlState {
     var side = SideTaskBoard()
     /// The delegate agents of the chat (`delegate_task`): one card per delegation (see `SubagentBoard`).
     var agents = SubagentBoard()
+    /// The agent whose detail sheet is on screen (its id; the sheet reads the board, never a copy).
+    var openedAgentID: String?
     /// The session's standing goal (`/goal`), as the server last reported it.
     var goal: SessionGoal?
     /// The goal sheet is on screen.

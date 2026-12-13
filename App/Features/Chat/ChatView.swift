@@ -108,6 +108,7 @@ struct ChatView: View {
                 }
             }
             .sheet(isPresented: $showsContext) { ContextSheet(model: model) }
+            .sheet(isPresented: openedAgent) { SubagentSheet(model: model) }
             .sheet(item: commandOutput) { CommandOutputSheet(output: $0) }
             .confirmationDialog(
                 confirmationTitle, isPresented: isConfirmingControl, titleVisibility: .visible, presenting: model.controls.confirmation
@@ -241,6 +242,7 @@ struct ChatView: View {
     private var hasModal: Bool {
         showsContext || model.controls.showsGoal || model.controls.commandOutput != nil || isConfirmingControl.wrappedValue
             || isRenaming || model.controls.artifacts != nil || model.controls.fileViewer != nil
+            || model.controls.openedAgentID != nil
     }
 
     /// Escape closes the chat. Its button has no size and no look; it only owns the key.
@@ -251,6 +253,10 @@ struct ChatView: View {
             .frame(width: 1, height: 1)
             .opacity(0.01)
             .allowsHitTesting(false)
+    }
+
+    private var openedAgent: Binding<Bool> {
+        Binding(get: { model.controls.openedAgentID != nil }, set: { if !$0 { model.controls.openedAgentID = nil } })
     }
 
     private var commandOutput: Binding<CommandOutput?> {
