@@ -43,8 +43,9 @@ extension FakeGateway {
         return chat.state.withLock { $0.corrections.append("steer:\(text)"); return $0.correction }
     }
 
-    func submit(runtimeID: String, text: String, truncating truncation: Truncation) async throws -> SubmitReceipt {
+    func submit(runtimeID: String, text: String, truncating truncation: Truncation, submissionID: String) async throws -> SubmitReceipt {
         note("rewind(\(runtimeID),\(truncation.rowID),\(truncation.confirmedDeep),\(text))")
+        state.withLock { $0.submitIDs.append(submissionID) }
         if let gate = chat.state.withLock({ $0.rewindGate }) { await gate.wait() }
         return try chat.state.withLock { state in
             state.truncations.append(truncation)

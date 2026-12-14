@@ -12,13 +12,24 @@ public struct GatewayEvent: Hashable, Sendable {
     public var offset: Int?
     /// The session's token counters: `session.info` (`payload.usage`), `session.usage` and `message.complete` events.
     public var usage: SessionUsage?
+    /// A server with session authority stamps the events of a turn with the turn's `execution_generation`; `session.steer`
+    /// and `session.interrupt` name the generation they act on. `nil` from any other server.
+    public var executionGeneration: Int?
 
-    public init(sessionID: String?, seq: Int? = nil, kind: Kind, offset: Int? = nil, usage: SessionUsage? = nil) {
+    public init(
+        sessionID: String?,
+        seq: Int? = nil,
+        kind: Kind,
+        offset: Int? = nil,
+        usage: SessionUsage? = nil,
+        executionGeneration: Int? = nil
+    ) {
         self.sessionID = sessionID
         self.seq = seq
         self.kind = kind
         self.offset = offset
         self.usage = usage
+        self.executionGeneration = executionGeneration
     }
 
     public enum Kind: Hashable, Sendable {
@@ -410,8 +421,10 @@ public protocol GatewayServicing: Sendable, ChatControlServicing, SideTurnServic
     func createSession(profile: String?, title: String?, hidden: Bool, overrides: SessionOverrides) async throws -> LiveSession
     /// Attaches this socket to a stored session so its events arrive. Safe to call again after reconnect.
     func resumeSession(storedID: String, profile: String?) async throws -> LiveSession
-    /// `prompt.submit`; `origin` marks a spoken turn (`voice_turn`, `interrupted`) or a GPT-Live delegation.
-    func submit(runtimeID: String, text: String, origin: PromptOrigin) async throws -> SubmitReceipt
+    /// `prompt.submit`; `origin` marks a spoken turn (`voice_turn`, `interrupted`) or a GPT-Live delegation. `submissionID`
+    /// names this one message: a server with session authority admits input by it (an answer to a repeated id is the
+    /// first one's receipt, not a second turn), so every attempt to send the same message carries the same id.
+    func submit(runtimeID: String, text: String, origin: PromptOrigin, submissionID: String) async throws -> SubmitReceipt
     func interrupt(runtimeID: String) async throws
     /// `session.active_list`: every session the server holds live, whichever client started it. The only way to learn
     /// that a session this socket is not attached to waits for an answer.
@@ -451,10 +464,12 @@ public protocol GatewayServicing: Sendable, ChatControlServicing, SideTurnServic
     /// `config.set reasoning` (global scope) scoped to the profile.
     func setProfileReasoning(name: String, effort: ReasoningEffort) async throws
 
-    // MARK: Per-chat model settings (`config.set`, session scoped)
+    // MARK: Per-chat model settings (session scoped)
 
-    /// Switches the chat's model. A busy session answers `.applied(deferred: true)`: the pick lands at the next turn.
-    /// A guarded target answers `.confirmationRequired` until `confirmExpensive` is sent.
+    /// Switches the chat's model: the revision-fenced `session.mutate` operation `model` (`config.set model` on a server
+    /// that predates it). A busy session answers `.applied(deferred: true)`: the pick lands at the next turn.
+    /// A guarded target answers `.confirmationRequired` until `confirmExpensive` is sent. A refusal of the server's
+    /// session authority throws `SessionMutationRefusal`.
     func setSessionModel(
         runtimeID: String, provider: String, model: String, confirmExpensive: Bool
     ) async throws -> ModelSwitchResult
@@ -468,8 +483,18 @@ extension GatewayServicing {
         try await createSession(profile: profile, title: title, hidden: hidden, overrides: .none)
     }
 
-    /// A typed message.
+    /// A typed message under a fresh submission id.
     public func submit(runtimeID: String, text: String) async throws -> SubmitReceipt {
         try await submit(runtimeID: runtimeID, text: text, origin: .typed)
     }
+
+    /// A message sent once, under a fresh submission id. A resend of the same message passes its own id instead.
+    public func submit(runtimeID: String, text: String, origin: PromptOrigin) async throws -> SubmitReceipt {
+        try await submit(runtimeID: runtimeID, text: text, origin: origin, submissionID: SubmissionID.make())
+    }
+}
+
+/// The identity of one outgoing message (`prompt.submit` `submission_id`): a lower-case UUID, as Hermes Desktop mints it.
+public enum SubmissionID {
+    public static func make() -> String { UUID().uuidString.lowercased() }
 }

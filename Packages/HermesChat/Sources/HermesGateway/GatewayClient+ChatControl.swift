@@ -7,12 +7,24 @@ extension GatewayClient {
     /// `session.compress` rebuilds the transcript with an LLM summary: it legitimately takes minutes on a long chat.
     static let compressTimeout: Duration = .seconds(300)
 
+    /// `session.steer`. A server with session authority names the turn it steers (`execution_generation`, learned from the
+    /// events and receipts of the session) and refuses a steer of a turn that is no longer the current one as
+    /// `stale_generation`: no turn takes it, which is the `.rejected` answer (the message goes out as an ordinary one).
     public func steer(runtimeID: String, text: String) async throws -> CorrectionStatus {
-        let result = try await call("session.steer", .object(["session_id": .string(runtimeID), "text": .string(text)]))
-        return result["status"]?.stringValue.flatMap(CorrectionStatus.init(rawValue:)) ?? .rejected
+        var params: [String: JSONValue] = ["session_id": .string(runtimeID), "text": .string(text)]
+        if let generation = mutationState.fences[runtimeID]?.generation { params["execution_generation"] = .number(Double(generation)) }
+        do {
+            let result = try await call("session.steer", .object(params), keepingErrorData: true)
+            return result["status"]?.stringValue.flatMap(CorrectionStatus.init(rawValue:)) ?? .rejected
+        } catch let refusal as RPCRefusal {
+            if refusal.reason == "stale_generation" { return .rejected }
+            throw GatewayError.rpc(code: refusal.code, message: refusal.message)
+        }
     }
 
-    public func submit(runtimeID: String, text: String, truncating truncation: Truncation) async throws -> SubmitReceipt {
+    public func submit(
+        runtimeID: String, text: String, truncating truncation: Truncation, submissionID: String
+    ) async throws -> SubmitReceipt {
         // Like Desktop's row-id rewind: `confirm_empty_truncate` is always sent (the gateway only looks at it when the cut
         // would leave nothing, i.e. when the first user turn is regenerated or edited, and ignores it otherwise).
         var params: [String: JSONValue] = [
@@ -20,16 +32,13 @@ extension GatewayClient {
             "truncate_before_row_id": .number(Double(truncation.rowID)), "confirm_truncate": .bool(true),
             "confirm_empty_truncate": .bool(true),
         ]
-        if truncation.confirmedDeep { params["confirm_deep_truncate"] = .bool(true) }
-        let result: JSONValue
-        do {
-            result = try await call("prompt.submit", .object(params))
-        } catch GatewayError.rpc(code: 4000, message: let message) where message.contains("confirm_deep_truncate") {
+        var shapes = [params]
+        if truncation.confirmedDeep {
+            params["confirm_deep_truncate"] = .bool(true)
             // A server from before the deep-cut confirmation rejects the field at admission: the user already agreed.
-            params["confirm_deep_truncate"] = nil
-            result = try await call("prompt.submit", .object(params))
+            shapes = [params, shapes[0]]
         }
-        return Self.receipt(from: result)
+        return Self.receipt(from: try await submitPrompt(shapes, submissionID: submissionID))
     }
 
     static func receipt(from result: JSONValue) -> SubmitReceipt {

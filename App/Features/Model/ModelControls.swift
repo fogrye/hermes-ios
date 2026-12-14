@@ -4,7 +4,8 @@ import Observation
 
 /// Model, reasoning level and speed of one chat, as the composer pills and the picker show and change them.
 ///
-/// Changes apply at once on screen and are sent as session-scoped `config.set` calls; a refusal rolls the screen back.
+/// Changes apply at once on screen and are sent to the server (the model pick as a revision-fenced `session.mutate`, the
+/// level and speed as session-scoped `config.set` calls); a refusal rolls the screen back.
 /// A chat that has no session yet (new chat before its first message) keeps the picks locally and hands them to
 /// `session.create` through `overrides`. What the server reports (`session.info`, the session result) is the truth
 /// whenever no change of this chat is in flight.

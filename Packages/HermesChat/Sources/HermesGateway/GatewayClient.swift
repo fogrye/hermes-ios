@@ -47,6 +47,8 @@ public actor GatewayClient: GatewayServicing {
         var method: String
         var continuation: CheckedContinuation<JSONValue, any Error>
         var timeout: Task<Void, Never>
+        /// The caller reads `error.data` (`session.mutate`): an error answer then throws `RPCRefusal`, not `GatewayError.rpc`.
+        var keepsErrorData = false
     }
 
     private struct Waiter {
@@ -78,6 +80,8 @@ public actor GatewayClient: GatewayServicing {
     /// Set when an unanswered `reconnectNow()` probe dropped the socket: reconnect without the backoff delay.
     private var retryImmediately = false
     private var pending: [Int: Pending] = [:]
+    /// What the connected server taught this client (reset with every connection): see `GatewayClient+Mutation.swift`.
+    var mutationState = SessionMutationState()
     private var waiters: [UUID: Waiter] = [:]
     private var state: GatewayConnectionState = .disconnected
 
@@ -259,6 +263,7 @@ public actor GatewayClient: GatewayServicing {
             result.reachedReady = true
             lastLiveness = now()
             awaitingPong = false
+            mutationState.serverChanged()
             publish(.connected)
             startHeartbeat()
             eventHub.yield(GatewayEvent(sessionID: nil, seq: nil, kind: .gatewayReady))
@@ -402,12 +407,19 @@ public actor GatewayClient: GatewayServicing {
             guard case let .int(number)? = id, let entry = pending.removeValue(forKey: number) else { return }
             entry.timeout.cancel()
             if let error {
-                entry.continuation.resume(throwing: GatewayError.rpc(code: error.code, message: error.message))
+                if entry.keepsErrorData {
+                    entry.continuation.resume(throwing: RPCRefusal(code: error.code, message: error.message, data: error.data))
+                } else {
+                    entry.continuation.resume(throwing: GatewayError.rpc(code: error.code, message: error.message))
+                }
             } else {
                 entry.continuation.resume(returning: result ?? .null)
             }
         case let .event(event):
             if case .gatewayReady = event.kind { return }
+            if let session = event.sessionID, let generation = event.executionGeneration {
+                mutationState.adopt(sessionID: session, revision: nil, generation: generation)
+            }
             eventHub.yield(event)
         case let .serverRequest(id, method, params):
             if let request = ServerRequestDecoder.decode(id: id, method: method, params: params) {
@@ -427,7 +439,7 @@ public actor GatewayClient: GatewayServicing {
         return nextRequestID
     }
 
-    func call(_ method: String, _ params: JSONValue, timeout: Duration? = nil) async throws -> JSONValue {
+    func call(_ method: String, _ params: JSONValue, timeout: Duration? = nil, keepingErrorData: Bool = false) async throws -> JSONValue {
         try await awaitConnection()
         guard let outbound else { throw GatewayError.notConnected }
         let id = allocateID()
@@ -444,7 +456,7 @@ public actor GatewayClient: GatewayServicing {
                     do { try await sleep(duration) } catch { return }
                     await self?.expire(id: id)
                 }
-                pending[id] = Pending(method: method, continuation: continuation, timeout: timeout)
+                pending[id] = Pending(method: method, continuation: continuation, timeout: timeout, keepsErrorData: keepingErrorData)
                 outbound.yield(frame)
             }
         } onCancel: {

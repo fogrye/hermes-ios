@@ -56,10 +56,10 @@ struct GatewayClientChatControlTests {
     func truncatingSubmit() async throws {
         let h = Harness()
         let socket = try await h.connect()
-        async let receipt = h.client.submit(runtimeID: "rt1", text: "three", truncating: Truncation(rowID: 36))
+        async let receipt = h.client.submit(runtimeID: "rt1", text: "three", truncating: Truncation(rowID: 36), submissionID: "s-36")
         let sent = try await nextFrame(socket, method: "prompt.submit")
         #expect(sent.params == .object([
-            "session_id": .string("rt1"), "text": .string("three"),
+            "session_id": .string("rt1"), "text": .string("three"), "submission_id": .string("s-36"),
             "truncate_before_row_id": .number(36), "confirm_truncate": .bool(true), "confirm_empty_truncate": .bool(true),
         ]))
         reply(socket, id: sent.id, result: try fixture("submit-truncate"))
@@ -75,13 +75,14 @@ struct GatewayClientChatControlTests {
         let h = Harness()
         let socket = try await h.connect()
         async let receipt = h.client.submit(
-            runtimeID: "rt1", text: "TWO", truncating: Truncation(rowID: 34, confirmedDeep: true)
+            runtimeID: "rt1", text: "TWO", truncating: Truncation(rowID: 34, confirmedDeep: true), submissionID: "s-34"
         )
         let first = try await nextFrame(socket, method: "prompt.submit")
         #expect(first.params["confirm_deep_truncate"] == .bool(true))
         replyError(socket, id: first.id, code: 4000, message: "invalid params for prompt.submit: confirm_deep_truncate: extra")
         let second = try await nextFrame(socket, method: "prompt.submit", number: 2)
         #expect(second.params["confirm_deep_truncate"] == nil)
+        #expect(second.params["submission_id"] == .string("s-34"))
         #expect(second.params["truncate_before_row_id"] == .number(34))
         reply(socket, id: second.id, result: #"{"status":"streaming","user_row_id":40,"survivor_user_row_ids":[32,null]}"#)
         #expect(try await receipt.survivorUserRowIDs == [32, nil])
@@ -92,9 +93,9 @@ struct GatewayClientChatControlTests {
     func voiceOrigins() async throws {
         let h = Harness()
         let socket = try await h.connect()
-        async let typed = h.client.submit(runtimeID: "rt1", text: "a", origin: .typed)
+        async let typed = h.client.submit(runtimeID: "rt1", text: "a", origin: .typed, submissionID: "t1")
         let first = try await nextFrame(socket, method: "prompt.submit")
-        #expect(first.params == .object(["session_id": .string("rt1"), "text": .string("a")]))
+        #expect(first.params == .object(["session_id": .string("rt1"), "text": .string("a"), "submission_id": .string("t1")]))
         reply(socket, id: first.id, result: #"{"status":"streaming"}"#)
         _ = try await typed
 
@@ -127,11 +128,11 @@ struct GatewayClientChatControlTests {
     func voiceRetry() async throws {
         let h = Harness()
         let socket = try await h.connect()
-        async let receipt = h.client.submit(runtimeID: "rt1", text: "hi", origin: .voice(interrupted: false))
+        async let receipt = h.client.submit(runtimeID: "rt1", text: "hi", origin: .voice(interrupted: false), submissionID: "v1")
         let first = try await nextFrame(socket, method: "prompt.submit")
         replyError(socket, id: first.id, code: 4000, message: "invalid params for prompt.submit: voice_turn: extra")
         let second = try await nextFrame(socket, method: "prompt.submit", number: 2)
-        #expect(second.params == .object(["session_id": .string("rt1"), "text": .string("hi")]))
+        #expect(second.params == .object(["session_id": .string("rt1"), "text": .string("hi"), "submission_id": .string("v1")]))
         reply(socket, id: second.id, result: #"{"status":"streaming","user_row_id":5}"#)
         #expect(try await receipt.userRowID == 5)
         await h.client.stop()
@@ -141,7 +142,7 @@ struct GatewayClientChatControlTests {
     func staleRow() async throws {
         let h = Harness()
         let socket = try await h.connect()
-        async let receipt = h.client.submit(runtimeID: "rt1", text: "x", truncating: Truncation(rowID: 1))
+        async let receipt = h.client.submit(runtimeID: "rt1", text: "x", truncating: Truncation(rowID: 1), submissionID: "s-1")
         let sent = try await nextFrame(socket, method: "prompt.submit")
         replyError(socket, id: sent.id, code: 4018, message: "target user message is no longer in session history")
         do {

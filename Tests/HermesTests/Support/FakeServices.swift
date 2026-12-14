@@ -262,6 +262,8 @@ final class FakeGateway: GatewayServicing {
         var resumeError: (any Error)?
         var submitResult: Result<SubmitReceipt, any Error> = .success(SubmitReceipt(status: .streaming, userRowID: 1))
         var submitOrigins: [PromptOrigin] = []
+        /// The `submission_id` of every `submit` (and truncating submit), in order: a resend of one message repeats its id.
+        var submitIDs: [String] = []
         /// While set, `submit` suspends (after recording the call) until the gate opens: the delivery stays in flight.
         var submitGate: AsyncGate?
         var bots: [BotProfile] = []
@@ -447,7 +449,7 @@ final class FakeGateway: GatewayServicing {
         return try outcome.get()
     }
 
-    func submit(runtimeID: String, text: String, origin: PromptOrigin) async throws -> SubmitReceipt {
+    func submit(runtimeID: String, text: String, origin: PromptOrigin, submissionID: String) async throws -> SubmitReceipt {
         let (gate, outcome) = state.withLock { state -> (AsyncGate?, Result<SubmitReceipt, any Error>) in
             let suffix: String
             switch origin {
@@ -457,6 +459,7 @@ final class FakeGateway: GatewayServicing {
             }
             state.calls.append("submit(\(runtimeID),\(text)\(suffix))")
             state.submitOrigins.append(origin)
+            state.submitIDs.append(submissionID)
             return (state.submitGate, state.submitResult)
         }
         await gate?.wait()

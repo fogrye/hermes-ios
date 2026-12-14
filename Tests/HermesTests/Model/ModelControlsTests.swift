@@ -56,6 +56,25 @@ struct ModelControlsTests {
         #expect(message?.text.contains("unknown model") == true)
     }
 
+    @Test(arguments: [
+        ("model_resolution_failed", "Hermes can't use that model. Check that its provider is set up on the server."),
+        ("revision_conflict", "The chat changed while the model was being switched. Try again."),
+        ("session_busy", "Hermes is working. Switch the model when the turn ends."),
+        ("permission_denied", "This account isn't allowed to change the model of this chat."),
+        ("not_found", "This chat no longer exists on the server."),
+        ("something_new_in_a_later_server", "Hermes didn't accept the change."),
+    ])
+    func aSessionRefusalRollsBackAndNeverShowsTheWireCode(reason: String, words: String) async {
+        let rig = await makeRig()
+        rig.gateway.update { $0.setModelResults = [.failure(SessionMutationRefusal(reason: reason))] }
+        await rig.controls.pick(sonnet)
+        #expect(rig.controls.model == "claude-opus-5")
+        #expect(rig.controls.provider == "anthropic")
+        #expect(rig.controls.message?.isInfo == false)
+        #expect(rig.controls.message?.text == "Couldn't switch the model. \(words)")
+        #expect(rig.controls.message?.text.contains(reason) == false)
+    }
+
     @Test func aGuardedModelAsksThenAppliesWhenConfirmed() async {
         let rig = await makeRig()
         rig.gateway.update {

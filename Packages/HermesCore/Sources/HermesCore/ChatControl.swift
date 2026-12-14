@@ -531,8 +531,9 @@ public protocol ChatControlServicing: Sendable {
     /// `session.steer`: inject `text` into the next tool result.
     func steer(runtimeID: String, text: String) async throws -> CorrectionStatus
     /// `prompt.submit` with `truncate_before_row_id`: drops the user turn `truncation.rowID` and everything after it, then
-    /// sends `text` (regenerate = the same text, edit = new text). The session must be idle.
-    func submit(runtimeID: String, text: String, truncating truncation: Truncation) async throws -> SubmitReceipt
+    /// sends `text` (regenerate = the same text, edit = new text). The session must be idle. `submissionID` names the
+    /// message as for `GatewayServicing.submit`.
+    func submit(runtimeID: String, text: String, truncating truncation: Truncation, submissionID: String) async throws -> SubmitReceipt
     /// `session.undo`: drops the last user turn and its reply. Returns how many messages went.
     func undo(runtimeID: String) async throws -> Int
     /// `session.compress` (idle sessions only). Slow: the request waits as long as the summary takes.

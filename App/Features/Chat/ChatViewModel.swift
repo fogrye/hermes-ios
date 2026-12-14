@@ -26,6 +26,10 @@ nonisolated struct OutgoingMessage: Equatable {
     var maybeSent = false
     /// Typed, or spoken in a voice conversation (adds the voice parameters to `prompt.submit`).
     var origin: PromptOrigin = .typed
+    /// The message's identity on the wire (`prompt.submit` `submission_id`), minted once: every attempt to send this message
+    /// (retry, resend after a reconnect, the delivery whose answer was lost) carries it, so a server with session authority
+    /// admits the message once however many times it is asked.
+    let submissionID = SubmissionID.make()
 
     init(
         localID: String,

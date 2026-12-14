@@ -128,6 +128,30 @@ public enum ModelSwitchResult: Hashable, Sendable {
     case confirmationRequired(message: String)
 }
 
+/// The server refused a revision-fenced session change (`session.mutate`, `error.data.reason`). Nothing was written.
+public struct SessionMutationRefusal: Error, Hashable, Sendable {
+    public var reason: String
+
+    public init(reason: String) {
+        self.reason = reason
+    }
+
+    /// What the refusal means for the person using the app. The wire codes are never shown.
+    public var userMessage: String {
+        switch reason {
+        case "session_busy": "Hermes is working. Switch the model when the turn ends."
+        case "revision_conflict", "stale_generation": "The chat changed while the model was being switched. Try again."
+        case "model_resolution_failed": "Hermes can't use that model. Check that its provider is set up on the server."
+        case "permission_denied": "This account isn't allowed to change the model of this chat."
+        case "not_found", "session_deleted": "This chat no longer exists on the server."
+        case "runtime_draining": "Hermes is restarting. Try again in a moment."
+        case "unknown_execution": "A turn of this chat was interrupted. Open the chat again, then switch the model."
+        case "storage_unavailable": "Hermes can't save the change right now. Try again in a moment."
+        default: "Hermes didn't accept the change."
+        }
+    }
+}
+
 /// Hermes' reasoning levels in ascending order (`none` is thinking switched off, not a level).
 public enum ReasoningEffort: String, CaseIterable, Hashable, Sendable {
     case none, minimal, low, medium, high, xhigh, max, ultra
@@ -175,7 +199,8 @@ public enum ReasoningEffort: String, CaseIterable, Hashable, Sendable {
 }
 
 /// What a new chat starts with when the user picked a model, reasoning level or speed (or a working folder) before the
-/// first message. `session.create` accepts them as `model`, `provider`, `reasoning_effort`, `fast` and `cwd`.
+/// first message. `session.create` accepts them as `model`, `provider`, `reasoning_effort`, `fast` and `cwd` (a server with
+/// the canonical session authority takes `reasoning` and `service_tier` for the level and speed; the gateway client knows).
 public struct SessionOverrides: Hashable, Sendable {
     public var model: ModelSelection?
     public var reasoning: ReasoningEffort?

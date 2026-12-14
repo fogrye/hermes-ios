@@ -296,8 +296,8 @@ class Handler(BaseHTTPRequestHandler):
             u = "titledelegated"   # Hermes' title request for the delegation chat (its opener, or the wake-up message): a title, not "Noted, thanks."
         elif "turns to summarize" in u:   # the context compressor's own request (`/compress`, auto-compaction): a plain summary, whatever words the history holds ("hold" in "threshold" would stall it)
             u = "compactsummary"
-        print("request: tools_done=%d stream=%s user=%r roles=%s last=%r" % (
-            tools_done, bool(req.get("stream")), u[:90], [m.get("role") for m in req.get("messages", [])],
+        print("request: model=%s tools_done=%d stream=%s user=%r roles=%s last=%r" % (
+            req.get("model"), tools_done, bool(req.get("stream")), u[:90], [m.get("role") for m in req.get("messages", [])],
             json.dumps(req.get("messages", [])[-1])[:300] if req.get("messages") else ""), flush=True)
         if "boom" in u and tools_done == 0:   # the provider fails: the turn stops with an error card
             self._json({"error": {"message": "The provider timed out after 120 s.", "type": "invalid_request_error"}}, 400)

@@ -442,14 +442,14 @@ struct GatewayClientTests {
         let first = try await h.connect()
         first.close()
         try await h.sleeper.waitForSleeper(.seconds(1))   // reconnect delay pending: no socket
-        async let receipt: SubmitReceipt = h.client.submit(runtimeID: "rt", text: "hello")
+        async let receipt: SubmitReceipt = h.client.submit(runtimeID: "rt", text: "hello", origin: .typed, submissionID: "m-1")
         try await h.sleeper.waitForSleeper(.seconds(8000))   // the request is waiting for a connection
         h.sleeper.release(.seconds(1))
 
         try await eventually("second socket") { h.sockets.sockets.count == 2 }
         let second = h.sockets.sockets[1]
         let sent = try await request(second, method: "prompt.submit")
-        #expect(sent.params == .object(["session_id": .string("rt"), "text": .string("hello")]))
+        #expect(sent.params == .object(["session_id": .string("rt"), "text": .string("hello"), "submission_id": .string("m-1")]))
         reply(second, id: sent.id, result: #"{"status":"streaming","user_row_id":3}"#)
         #expect(try await receipt == SubmitReceipt(status: .streaming, userRowID: 3))
         await h.client.stop()

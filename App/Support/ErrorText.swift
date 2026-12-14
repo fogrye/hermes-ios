@@ -6,6 +6,8 @@ enum ErrorText {
     /// `subject` names what a 404 means ("session", "agent", …).
     nonisolated static func describe(_ error: any Error, subject: String = "session") -> String {
         switch error {
+        case let refusal as SessionMutationRefusal:
+            return refusal.userMessage
         case let error as GatewayError:
             switch error {
             case .notConnected, .closed: return "Not connected to Hermes."

@@ -178,6 +178,49 @@ struct ChatOutboxTests {
         #expect(await eventually { harness.model.transcript.lastUser?.delivery == .sent })
     }
 
+    @Test("every attempt to send one message carries its submission id, and the next message has another")
+    func resendKeepsTheSubmissionID() async {
+        let harness = ChatHarness(target: .session(Fixture.summary()), history: Fixture.history())
+        harness.gateway.update { $0.submitResult = .failure(GatewayError.timeout(method: "prompt.submit")) }
+        await harness.start()
+        defer { harness.stop() }
+
+        send("hello", on: harness)
+        #expect(await eventually { if case .failed? = harness.model.transcript.lastUser?.delivery { true } else { false } })
+        let id = harness.model.transcript.lastUser?.id ?? ""
+        harness.model.retry(messageID: id)
+        #expect(await eventually { submits(harness).count == 2 })
+        #expect(await eventually { if case .failed? = harness.model.transcript.lastUser?.delivery { true } else { false } })
+
+        let ids = harness.gateway.state.withLock { $0.submitIDs }
+        #expect(ids.count == 2)
+        #expect(ids[0] == ids[1] && ids[0].isEmpty == false, "the same message, the same id")
+
+        // Another message is its own turn: it never inherits the id of an uncertain send.
+        send("next", on: harness)
+        #expect(await eventually { harness.gateway.state.withLock { $0.submitIDs.count } == 3 })
+        #expect(harness.gateway.state.withLock { $0.submitIDs[2] } != ids[0])
+    }
+
+    @Test("the server's receipt of an admission it already held is a delivered message, not a failure")
+    func duplicateReceiptIsDelivery() async {
+        let harness = ChatHarness(target: .session(Fixture.summary()), history: Fixture.history())
+        harness.gateway.update { $0.submitResult = .failure(GatewayError.timeout(method: "prompt.submit")) }
+        await harness.start()
+        defer { harness.stop() }
+
+        send("hello", on: harness)
+        #expect(await eventually { if case .failed? = harness.model.transcript.lastUser?.delivery { true } else { false } })
+        let id = harness.model.transcript.lastUser?.id ?? ""
+
+        // The first attempt had queued it; the answer to the same id is that admission's receipt: no row id, status queued.
+        harness.gateway.update { $0.submitResult = .success(SubmitReceipt(status: .queued, userRowID: nil)) }
+        harness.model.retry(messageID: id)
+        #expect(await eventually { harness.model.transcript.lastUser?.delivery == .queued })
+        #expect(harness.model.outbox.isEmpty)
+        #expect(harness.model.composer.draft.isEmpty, "the words are not put back for a second send")
+    }
+
     @Test("a message the server refused is sent again without asking, and one that never left is not looked up either")
     func refusalsAreNotAmbiguous() async {
         let harness = ChatHarness(target: .session(Fixture.summary()), history: Fixture.history())

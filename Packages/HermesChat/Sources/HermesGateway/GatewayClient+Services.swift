@@ -18,17 +18,38 @@ extension GatewayClient {
             params["model"] = .string(model.model)
             params["provider"] = .string(model.provider)
         }
-        if let reasoning = overrides.reasoning { params["reasoning_effort"] = .string(reasoning.rawValue) }
-        if let fast = overrides.fast { params["fast"] = .bool(fast) }
         if let cwd = overrides.cwd {
             params["cwd"] = .string(cwd)
             params["cwd_explicit"] = .bool(true)
         }
-        let result = try await call("session.create", .object(params))
+        let result = try await createSession(params: params, overrides: overrides)
         guard let runtimeID = result["session_id"]?.stringValue else {
             throw GatewayError.decoding("session.create: missing session_id")
         }
+        mutationState.seed(sessionID: runtimeID, from: result)
         return Self.liveSession(from: result, runtimeID: runtimeID, fallbackStoredID: runtimeID)
+    }
+
+    /// `session.create` with the chat's reasoning level and speed. The legacy gateway takes them as `reasoning_effort` and
+    /// `fast`; the canonical authority refuses those keys (`invalid_params`) and takes `reasoning` and `service_tier`
+    /// (`priority` is fast, `normal` is not). Whichever the server refuses, the other is sent, and remembered.
+    private func createSession(params: [String: JSONValue], overrides: SessionOverrides) async throws -> JSONValue {
+        guard overrides.reasoning != nil || overrides.fast != nil else { return try await call("session.create", .object(params)) }
+        func carrying(canonical: Bool) -> JSONValue {
+            var params = params
+            if let reasoning = overrides.reasoning { params[canonical ? "reasoning" : "reasoning_effort"] = .string(reasoning.rawValue) }
+            if let fast = overrides.fast {
+                if canonical { params["service_tier"] = .string(fast ? "priority" : "normal") } else { params["fast"] = .bool(fast) }
+            }
+            return .object(params)
+        }
+        let canonical = mutationState.createsWithCanonicalKeys
+        do {
+            return try await call("session.create", carrying(canonical: canonical))
+        } catch GatewayError.rpc(code: 4001, message: "invalid_params") where !canonical {
+            mutationState.createsWithCanonicalKeys = true
+            return try await call("session.create", carrying(canonical: true))
+        }
     }
 
     /// The `session.create` / `session.resume` result; `info` carries the session's model, provider, reasoning and speed.
@@ -66,6 +87,7 @@ extension GatewayClient {
         guard let runtimeID = result["session_id"]?.stringValue else {
             throw GatewayError.decoding("session.resume: missing session_id")
         }
+        mutationState.seed(sessionID: runtimeID, from: result)
         return Self.liveSession(from: result, runtimeID: runtimeID, fallbackStoredID: storedID)
     }
 
@@ -83,8 +105,9 @@ extension GatewayClient {
         return requests
     }
 
-    public func submit(runtimeID: String, text: String, origin: PromptOrigin) async throws -> SubmitReceipt {
-        var params: [String: JSONValue] = ["session_id": .string(runtimeID), "text": .string(text)]
+    public func submit(runtimeID: String, text: String, origin: PromptOrigin, submissionID: String) async throws -> SubmitReceipt {
+        let typed: [String: JSONValue] = ["session_id": .string(runtimeID), "text": .string(text)]
+        var params = typed
         switch origin {
         case .typed:
             break
@@ -95,19 +118,54 @@ extension GatewayClient {
             params["surface"] = .string("voice-live")
             params["voice_context"] = .string(String(context.prefix(6000)))
         }
-        let result: JSONValue
-        do {
-            result = try await call("prompt.submit", .object(params))
-        } catch GatewayError.rpc(code: 4000, message: _) where origin != .typed {
-            // A server from before voice turns rejects the extra keys at admission: send it as a typed turn.
-            result = try await call("prompt.submit", .object(["session_id": .string(runtimeID), "text": .string(text)]))
-        }
+        // A server from before voice turns rejects the voice keys at admission: it then gets a typed turn.
+        let result = try await submitPrompt(origin == .typed ? [params] : [params, typed], submissionID: submissionID)
         let status = result["status"]?.stringValue.flatMap(SubmitReceipt.Status.init(rawValue:)) ?? .streaming
         return SubmitReceipt(status: status, userRowID: result["user_row_id"]?.intValue)
     }
 
+    /// `prompt.submit` of one message. A server with session authority admits input by `submission_id` (and refuses a
+    /// submit without one); answering the same id again returns the first admission's receipt, so a resend is never a second
+    /// turn. An older server refuses the unknown key (`4000`): the same message is sent without it, and the connection
+    /// remembers. `shapes` run from the richest to the plainest, each tried with the id first, then (once the server is known
+    /// to refuse it, or has just refused it) without; a `4000` moves on to the next.
+    func submitPrompt(_ shapes: [[String: JSONValue]], submissionID: String) async throws -> JSONValue {
+        var attempts: [(params: [String: JSONValue], identified: Bool)] = []
+        if !mutationState.refusesSubmissionID {
+            attempts += shapes.map { shape in
+                var identified = shape
+                identified["submission_id"] = .string(submissionID)
+                return (identified, true)
+            }
+        }
+        attempts += shapes.map { ($0, false) }
+        var index = 0
+        while true {
+            let attempt = attempts[index]
+            do {
+                let result = try await call("prompt.submit", .object(attempt.params))
+                if let session = attempt.params["session_id"]?.stringValue, let generation = result["execution_generation"]?.intValue {
+                    mutationState.adopt(sessionID: session, revision: nil, generation: generation)
+                }
+                if !attempt.identified, index >= shapes.count { mutationState.refusesSubmissionID = true }
+                return result
+            } catch GatewayError.rpc(code: 4000, message: _) where index + 1 < attempts.count {
+                index += 1
+            }
+        }
+    }
+
+    /// `session.interrupt`. A server with session authority names the generation it stops; one that has moved on (the turn
+    /// already ended) answers `stale_generation`, and there is nothing left to stop.
     public func interrupt(runtimeID: String) async throws {
-        _ = try await call("session.interrupt", .object(["session_id": .string(runtimeID)]))
+        var params: [String: JSONValue] = ["session_id": .string(runtimeID)]
+        if let generation = mutationState.fences[runtimeID]?.generation { params["execution_generation"] = .number(Double(generation)) }
+        do {
+            _ = try await call("session.interrupt", .object(params), keepingErrorData: true)
+        } catch let refusal as RPCRefusal {
+            if refusal.reason == "stale_generation" { return }
+            throw GatewayError.rpc(code: refusal.code, message: refusal.message)
+        }
     }
 
     public func activeSessions() async throws -> [ActiveSession] {
@@ -126,21 +184,7 @@ extension GatewayClient {
 
     // MARK: - GatewayServicing: per-chat model settings
 
-    public func setSessionModel(
-        runtimeID: String, provider: String, model: String, confirmExpensive: Bool
-    ) async throws -> ModelSwitchResult {
-        var params: [String: JSONValue] = [
-            "session_id": .string(runtimeID),
-            "key": .string("model"),
-            "value": .string("\(model) --provider \(provider)"),
-        ]
-        if confirmExpensive { params["confirm_expensive_model"] = .bool(true) }
-        let result = try await call("config.set", .object(params))
-        if result["confirm_required"]?.boolValue == true {
-            return .confirmationRequired(message: result["confirm_message"]?.stringValue ?? result["warning"]?.stringValue ?? "")
-        }
-        return .applied(model: result["value"]?.stringValue ?? model, deferred: result["deferred"]?.boolValue ?? false)
-    }
+    // The model pick lives in `GatewayClient+Mutation.swift`.
 
     public func setSessionReasoning(runtimeID: String, effort: ReasoningEffort) async throws {
         _ = try await call("config.set", .object([

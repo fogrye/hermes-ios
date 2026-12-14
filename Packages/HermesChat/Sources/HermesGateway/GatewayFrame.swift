@@ -29,10 +29,13 @@ public enum RPCID: Hashable, Sendable {
 public struct RPCErrorBody: Hashable, Sendable {
     public var code: Int
     public var message: String
+    /// `error.data`: the canonical authority's refusals name their `reason` and the session's current fences here.
+    public var data: JSONValue?
 
-    public init(code: Int, message: String) {
+    public init(code: Int, message: String, data: JSONValue? = nil) {
         self.code = code
         self.message = message
+        self.data = data
     }
 }
 
@@ -75,7 +78,7 @@ public enum GatewayFrame: Hashable, Sendable {
         if let error = object["error"], case let .object(body) = error {
             let code = body["code"]?.intValue ?? 0
             let message = body["message"]?.stringValue ?? ""
-            return .response(id: id, result: nil, error: RPCErrorBody(code: code, message: message))
+            return .response(id: id, result: nil, error: RPCErrorBody(code: code, message: message, data: body["data"]))
         }
         if object["result"] != nil || id != nil {
             return .response(id: id, result: object["result"] ?? .null, error: nil)
@@ -140,7 +143,8 @@ enum GatewayEventDecoder {
                 ? .subagent(DelegateAgent.update(fromEvent: type, payload: payload, sessionID: session))
                 : kind(type: type, payload: payload),
             offset: type == "message.delta" ? payload["offset"]?.intValue : nil,
-            usage: usage(type: type, payload: payload)
+            usage: usage(type: type, payload: payload),
+            executionGeneration: params["execution_generation"]?.intValue
         )
     }
 
