@@ -84,6 +84,10 @@ jobs:
           SUITES: ${{ needs.plan.outputs.app }}
           SIMULATOR: CI iPhone 18 Pro
           RESULT_BUNDLE: ${{ runner.temp }}/HermesTests.xcresult
+          # Several timing-bound suites (canvas web view, first responder, `eventually` waits) fail now and then on the
+          # runner's 3 cores, a different one each run; a second attempt keeps that from blocking TestFlight. The nightly
+          # run makes no second attempt, so those flakes stay visible there.
+          TEST_ATTEMPTS: "2"
         run: |
           set -o pipefail
           # shellcheck disable=SC2086

@@ -10,6 +10,7 @@
 #   scripts/test.sh            # lint + packages + app
 #
 # Simulator: SIMULATOR (default "iPhone 18 Pro"). RESULT_BUNDLE: where xcodebuild writes its .xcresult (default: none).
+# TEST_ATTEMPTS: runs a failed simulator test up to this many times (default 1: a failure is final; per-change CI uses 2).
 # Live dashboard (read-only tests): HERMES_LIVE_URL, HERMES_LIVE_USERNAME, HERMES_LIVE_PASSWORD.
 # Mutating UI tests (create/delete agents, cron jobs, chats, run model turns): HERMES_UITEST_MUTATE_URL, the URL of a
 # THROWAWAY dashboard that accepts the same username and password; without it those classes skip.
@@ -37,6 +38,7 @@ run_xcode_tests() {
     scheme=$1
     shift
     [ -z "${RESULT_BUNDLE:-}" ] || set -- "$@" -resultBundlePath "$RESULT_BUNDLE"
+    [ "${TEST_ATTEMPTS:-1}" -le 1 ] || set -- "$@" -retry-tests-on-failure -test-iterations "$TEST_ATTEMPTS"
     (cd "$root" && xcodegen generate --quiet)
     xcodebuild test \
         -project "$root/Hermes.xcodeproj" -scheme "$scheme" \
