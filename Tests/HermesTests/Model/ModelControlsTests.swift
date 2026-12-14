@@ -57,11 +57,12 @@ struct ModelControlsTests {
     }
 
     @Test(arguments: [
-        ("model_resolution_failed", "Hermes can't use that model. Check that its provider is set up on the server."),
+        ("model_resolution_failed", "Hermes can't find that model on its provider. It may have been removed; pick another."),
         ("revision_conflict", "The chat changed while the model was being switched. Try again."),
         ("session_busy", "Hermes is working. Switch the model when the turn ends."),
         ("permission_denied", "This account isn't allowed to change the model of this chat."),
-        ("not_found", "This chat no longer exists on the server."),
+        ("not_found", "Hermes couldn't find this chat on the server. Reopen the chat and try again."),
+        ("session_deleted", "This chat was deleted on the server."),
         ("something_new_in_a_later_server", "Hermes didn't accept the change."),
     ])
     func aSessionRefusalRollsBackAndNeverShowsTheWireCode(reason: String, words: String) async {

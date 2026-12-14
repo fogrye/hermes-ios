@@ -31,6 +31,11 @@ struct SessionMutationState {
 
     var fences: [String: Fences] = [:]
     var retained: Retained?
+    /// The profile each attached session of the session authority belongs to (as `session.create` / `session.resume` were
+    /// asked for it). The authority addresses a session by profile and session id: any session-scoped request of a chat of
+    /// another agent (a Bot Chat) that names no profile is answered `not_found` (`permission_denied` for a send), as if the
+    /// chat were gone. `scoped(_:)` adds it to every such request.
+    var profiles: [String: String] = [:]
     /// `confirm` tokens of guarded model picks (`confirmation_required`), by pick.
     var confirmTokens: [String: String] = [:]
     /// The server answered `session.mutate` with "unknown method": it predates the revision-fenced authority.
@@ -49,10 +54,19 @@ struct SessionMutationState {
     }
 
     /// The `session.create` / `session.resume` snapshot names the session's fences. Servers that predate the authority
-    /// name none.
-    mutating func seed(sessionID: String, from snapshot: JSONValue) {
+    /// name none, and need no profile on session requests either. `profile` is the one the session was created or resumed under.
+    mutating func attach(sessionID: String, profile: String?, snapshot: JSONValue) {
         guard let revision = snapshot["revision"]?.intValue, let generation = snapshot["execution_generation"]?.intValue else { return }
         fences[sessionID] = Fences(revision: revision, generation: generation)
+        profiles[sessionID] = profile.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    /// `params` of a request about an attached session, addressed to that session's profile.
+    func scoped(_ params: JSONValue) -> JSONValue {
+        guard case var .object(fields) = params, fields["profile"] == nil,
+              let session = fields["session_id"]?.stringValue, let profile = profiles[session] else { return params }
+        fields["profile"] = .string(profile)
+        return .object(fields)
     }
 
     /// A receipt or a refusal names the fences a session has reached; they only move forward.

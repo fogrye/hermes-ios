@@ -77,6 +77,63 @@ struct GatewayClientModelTests {
         await h.client.stop()
     }
 
+    @Test("a chat of another agent (profile): session.mutate names that profile, or the server answers not_found")
+    func pickCarriesTheSessionsProfile() async throws {
+        let h = Harness()
+        let socket = try await h.connect()
+
+        // Resumed under a profile (a Bot Chat, or any chat of another agent).
+        async let resumed = h.client.resumeSession(storedID: "stored-bot", profile: "bot1")
+        let resume = try await nextFrame(socket, method: "session.resume")
+        #expect(resume.params["profile"] == .string("bot1"))
+        reply(socket, id: resume.id, result: #"{"session_id":"rt-bot","revision":2,"execution_generation":1,"info":{"model":"m"}}"#)
+        _ = try await resumed
+        async let botPick = h.client.setSessionModel(
+            runtimeID: "rt-bot", provider: "anthropic", model: "claude-opus-5", confirmExpensive: false
+        )
+        let bot = try await nextFrame(socket, method: "session.mutate")
+        #expect(bot.params["profile"] == .string("bot1"))
+        #expect(bot.params["session_id"] == .string("rt-bot"))
+        #expect(bot.params["expected_revision"] == .number(2))
+        reply(socket, id: bot.id, result: Self.receipt("claude-opus-5", revision: 3, generation: 2))
+        _ = try await botPick
+
+        // Every other request about that session is addressed the same way (config.set, a send).
+        async let fast: Void = h.client.setSessionFast(runtimeID: "rt-bot", enabled: true)
+        let config = try await nextFrame(socket, method: "config.set")
+        #expect(config.params["profile"] == .string("bot1"))
+        reply(socket, id: config.id, result: #"{"key":"fast","value":"fast"}"#)
+        try await fast
+        async let sent = h.client.submit(runtimeID: "rt-bot", text: "hi")
+        let submit = try await nextFrame(socket, method: "prompt.submit")
+        #expect(submit.params["profile"] == .string("bot1"))
+        reply(socket, id: submit.id, result: #"{"status":"streaming"}"#)
+        _ = try await sent
+
+        // Created under a profile.
+        async let created = h.client.createSession(profile: "writer", title: nil, hidden: false)
+        let create = try await nextFrame(socket, method: "session.create")
+        reply(socket, id: create.id, result: #"{"session_id":"rt-writer","revision":0,"execution_generation":0}"#)
+        _ = try await created
+        async let writerPick = h.client.setSessionModel(runtimeID: "rt-writer", provider: "anthropic", model: "m", confirmExpensive: false)
+        let writer = try await nextFrame(socket, method: "session.mutate", number: 2)
+        #expect(writer.params["profile"] == .string("writer"))
+        reply(socket, id: writer.id, result: Self.receipt("m", revision: 1, generation: 1))
+        _ = try await writerPick
+
+        // The default agent's chat names none (as before).
+        async let plain = h.client.resumeSession(storedID: "rt1", profile: nil)
+        let plainResume = try await nextFrame(socket, method: "session.resume", number: 2)
+        reply(socket, id: plainResume.id, result: #"{"session_id":"rt1","revision":4,"execution_generation":2}"#)
+        _ = try await plain
+        async let defaultPick = h.client.setSessionModel(runtimeID: "rt1", provider: "anthropic", model: "m", confirmExpensive: false)
+        let defaults = try await nextFrame(socket, method: "session.mutate", number: 3)
+        #expect(defaults.params["profile"] == nil)
+        reply(socket, id: defaults.id, result: Self.receipt("m", revision: 5, generation: 3))
+        _ = try await defaultPick
+        await h.client.stop()
+    }
+
     @Test("a refusal that names fresh fences is retried once at them, as a new request")
     func staleFenceRetry() async throws {
         let h = Harness()

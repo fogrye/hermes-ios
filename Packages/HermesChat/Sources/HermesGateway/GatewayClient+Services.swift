@@ -26,7 +26,7 @@ extension GatewayClient {
         guard let runtimeID = result["session_id"]?.stringValue else {
             throw GatewayError.decoding("session.create: missing session_id")
         }
-        mutationState.seed(sessionID: runtimeID, from: result)
+        mutationState.attach(sessionID: runtimeID, profile: profile, snapshot: result)
         return Self.liveSession(from: result, runtimeID: runtimeID, fallbackStoredID: runtimeID)
     }
 
@@ -87,7 +87,7 @@ extension GatewayClient {
         guard let runtimeID = result["session_id"]?.stringValue else {
             throw GatewayError.decoding("session.resume: missing session_id")
         }
-        mutationState.seed(sessionID: runtimeID, from: result)
+        mutationState.attach(sessionID: runtimeID, profile: profile, snapshot: result)
         return Self.liveSession(from: result, runtimeID: runtimeID, fallbackStoredID: storedID)
     }
 

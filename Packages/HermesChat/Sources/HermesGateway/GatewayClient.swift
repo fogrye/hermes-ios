@@ -443,7 +443,7 @@ public actor GatewayClient: GatewayServicing {
         try await awaitConnection()
         guard let outbound else { throw GatewayError.notConnected }
         let id = allocateID()
-        let frame = GatewayFrame.encodeRequest(id: id, method: method, params: params)
+        let frame = GatewayFrame.encodeRequest(id: id, method: method, params: mutationState.scoped(params))
         let sleep = sleep
         let duration = timeout ?? timing.requestTimeout
         return try await withTaskCancellationHandler {

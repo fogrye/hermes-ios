@@ -141,9 +141,10 @@ public struct SessionMutationRefusal: Error, Hashable, Sendable {
         switch reason {
         case "session_busy": "Hermes is working. Switch the model when the turn ends."
         case "revision_conflict", "stale_generation": "The chat changed while the model was being switched. Try again."
-        case "model_resolution_failed": "Hermes can't use that model. Check that its provider is set up on the server."
+        case "model_resolution_failed": "Hermes can't find that model on its provider. It may have been removed; pick another."
         case "permission_denied": "This account isn't allowed to change the model of this chat."
-        case "not_found", "session_deleted": "This chat no longer exists on the server."
+        case "not_found": "Hermes couldn't find this chat on the server. Reopen the chat and try again."
+        case "session_deleted": "This chat was deleted on the server."
         case "runtime_draining": "Hermes is restarting. Try again in a moment."
         case "unknown_execution": "A turn of this chat was interrupted. Open the chat again, then switch the model."
         case "storage_unavailable": "Hermes can't save the change right now. Try again in a moment."
