@@ -266,6 +266,12 @@ public actor DashboardClient: DashboardServicing, CronServicing, MemoryServicing
         }
     }
 
+    public func setAgentReasoning(name: String, effort: ReasoningEffort) async throws {
+        let body = try Self.json(["config": .object(["agent": .object(["reasoning_effort": .string(effort.rawValue)])])])
+        let (data, response) = try await send(Call(method: .put, path: "/api/config", query: [profileItem(name)], body: body))
+        try Self.ensureSuccess(data, response)
+    }
+
     static func pathComponent(_ name: String) -> String {
         name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) ?? name
     }

@@ -55,15 +55,6 @@ public struct VoiceOptions: Sendable {
     }
 }
 
-/// Live input and output levels (0…1) for the meter; its own object so level ticks re-evaluate only the meter.
-@MainActor @Observable
-public final class VoiceLevels {
-    public var input: Float = 0
-    public var output: Float = 0
-
-    public init() {}
-}
-
 @MainActor
 public protocol VoiceSessionControlling: AnyObject {
     var phase: VoicePhase { get }

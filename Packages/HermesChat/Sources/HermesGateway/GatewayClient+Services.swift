@@ -27,6 +27,7 @@ extension GatewayClient {
             throw GatewayError.decoding("session.create: missing session_id")
         }
         mutationState.attach(sessionID: runtimeID, profile: profile, snapshot: result)
+        registerPrompts(in: result, runtimeID: runtimeID)
         return Self.liveSession(from: result, runtimeID: runtimeID, fallbackStoredID: runtimeID)
     }
 
@@ -88,15 +89,32 @@ extension GatewayClient {
             throw GatewayError.decoding("session.resume: missing session_id")
         }
         mutationState.attach(sessionID: runtimeID, profile: profile, snapshot: result)
+        registerPrompts(in: result, runtimeID: runtimeID)
         return Self.liveSession(from: result, runtimeID: runtimeID, fallbackStoredID: storedID)
     }
 
-    /// `open_requests`: `[{id: "srq-…", method, params}]` — requests the server still waits on — and the operation of
-    /// `pending_connection` (the card a client that missed `connection.request` restores).
+    /// The prompts the authority lists in a snapshot (`prompts`) can be answered like the ones its events raise.
+    private func registerPrompts(in snapshot: JSONValue, runtimeID: String) {
+        for prompt in Self.prompts(in: snapshot, runtimeID: runtimeID) { mutationState.prompts[prompt.id] = prompt }
+    }
+
+    static func prompts(in snapshot: JSONValue, runtimeID: String) -> [CanonicalPrompt] {
+        let generation = snapshot["execution_generation"]?.intValue
+        return (snapshot["prompts"]?.arrayValue ?? []).compactMap {
+            CanonicalPrompt(prompt: $0, sessionID: runtimeID, generation: generation)
+        }
+    }
+
+    /// `open_requests`: `[{id: "srq-…", method, params}]` — requests the server still waits on —, the `prompts` of a server
+    /// with session authority (its approvals and questions), and the operation of `pending_connection` (the card a client
+    /// that missed `connection.request` restores).
     static func openRequests(in result: JSONValue) -> [ServerRequest] {
         var requests = (result["open_requests"]?.arrayValue ?? []).compactMap { entry -> ServerRequest? in
             guard let id = entry["id"]?.stringValue, let method = entry["method"]?.stringValue else { return nil }
             return ServerRequestDecoder.decode(id: id, method: method, params: entry["params"] ?? .object([:]))
+        }
+        if let session = result["session_id"]?.stringValue {
+            requests += prompts(in: result, runtimeID: session).compactMap(\.request)
         }
         if let pending = result["pending_connection"],
            let operation = ConnectionRequest(payload: pending, sessionID: result["session_id"]?.stringValue), !operation.isSettled {
@@ -128,8 +146,16 @@ extension GatewayClient {
     /// submit without one); answering the same id again returns the first admission's receipt, so a resend is never a second
     /// turn. An older server refuses the unknown key (`4000`): the same message is sent without it, and the connection
     /// remembers. `shapes` run from the richest to the plainest, each tried with the id first, then (once the server is known
-    /// to refuse it, or has just refused it) without; a `4000` moves on to the next.
-    func submitPrompt(_ shapes: [[String: JSONValue]], submissionID: String) async throws -> JSONValue {
+    /// to refuse it, or has just refused it) without; a `4000` moves on to the next. The pictures staged for the session go
+    /// along as `attachments` where the server takes them so (the authority); the sidecar already holds them.
+    func submitPrompt(_ plain: [[String: JSONValue]], submissionID: String) async throws -> JSONValue {
+        let session = plain.first?["session_id"]?.stringValue
+        let staged = session.flatMap { hasAuthority($0) ? mutationState.stagedImages[$0] : nil } ?? []
+        let shapes = staged.isEmpty ? plain : plain.map { shape in
+            var shape = shape
+            shape["attachments"] = .array(staged.map { .object(["path": .string($0.path), "mime": .string($0.mime)]) })
+            return shape
+        }
         var attempts: [(params: [String: JSONValue], identified: Bool)] = []
         if !mutationState.refusesSubmissionID {
             attempts += shapes.map { shape in
@@ -148,6 +174,7 @@ extension GatewayClient {
                     mutationState.adopt(sessionID: session, revision: nil, generation: generation)
                 }
                 if !attempt.identified, index >= shapes.count { mutationState.refusesSubmissionID = true }
+                if let session, !staged.isEmpty { mutationState.stagedImages[session]?.removeAll { sent in staged.contains(sent) } }
                 return result
             } catch GatewayError.rpc(code: 4000, message: _) where index + 1 < attempts.count {
                 index += 1
@@ -198,6 +225,9 @@ extension GatewayClient {
         ]))
     }
 
+    /// `image.attach_bytes` stages the picture on the host and answers its path. The sidecar then queues it in the session; the
+    /// authority does not: the picture goes out as an `attachments` entry of the session's next `prompt.submit`
+    /// (`stagedImages`).
     public func attachImage(runtimeID: String, data: Data, filename: String) async throws -> AttachedImage {
         let result = try await call("image.attach_bytes", .object([
             "session_id": .string(runtimeID),
@@ -205,11 +235,36 @@ extension GatewayClient {
             "filename": .string(filename),
         ]))
         guard let path = result["path"]?.stringValue else { throw GatewayError.decoding("image.attach_bytes: missing path") }
+        if hasAuthority(runtimeID) {
+            stage(path: path, mime: result["mime"]?.stringValue ?? Self.imageMime(ofPath: path), runtimeID: runtimeID)
+        }
         return AttachedImage(path: path, name: result["name"]?.stringValue ?? filename)
     }
 
     public func detachImage(runtimeID: String, path: String) async throws {
+        if hasAuthority(runtimeID) {
+            mutationState.stagedImages[runtimeID]?.removeAll { $0.path == path }
+            return
+        }
         _ = try await call("image.detach", .object(["session_id": .string(runtimeID), "path": .string(path)]))
+    }
+
+    func stage(path: String, mime: String, runtimeID: String) {
+        var staged = mutationState.stagedImages[runtimeID] ?? []
+        if !staged.contains(where: { $0.path == path }) { staged.append(.init(path: path, mime: mime)) }
+        mutationState.stagedImages[runtimeID] = staged
+    }
+
+    /// The media type of a picture by its file extension (`image.attach_bytes` names it itself).
+    static func imageMime(ofPath path: String) -> String {
+        switch (path as NSString).pathExtension.lowercased() {
+        case "jpg", "jpeg": "image/jpeg"
+        case "gif": "image/gif"
+        case "webp": "image/webp"
+        case "heic": "image/heic"
+        case "bmp": "image/bmp"
+        default: "image/png"
+        }
     }
 
     public func attachFile(runtimeID: String, data: Data, mimeType: String, filename: String) async throws -> AttachedFile {
@@ -230,15 +285,46 @@ extension GatewayClient {
     // MARK: - GatewayServicing: answers
 
     public func answer(_ request: ApprovalRequest, choice: ApprovalChoice) async throws {
+        if let prompt = mutationState.prompts[request.id] {
+            try await respond(to: prompt, answer: .string(choice.rawValue))
+            return
+        }
         try reply(id: request.id, result: .object(["choice": .string(choice.rawValue)]))
     }
 
+    /// `answers == nil` skips the question: the sidecar takes an empty result, the authority an empty answer.
     public func answer(_ request: ClarifyRequest, answers: [String: String]?) async throws {
+        if let prompt = mutationState.prompts[request.id] {
+            let first = request.questions.first.flatMap { answers?[$0.id] } ?? answers?.values.first ?? ""
+            try await respond(to: prompt, answer: .string(first))
+            return
+        }
         guard let answers else {
             try reply(id: request.id, result: .object([:]))
             return
         }
         try reply(id: request.id, result: .object(["answers": .object(answers.mapValues { .string($0) })]))
+    }
+
+    /// `approval.respond` / `clarify.respond`: the session, the generation the prompt was raised in, the prompt, the answer.
+    /// A prompt whose turn has moved on (answered elsewhere, or the turn ended) is refused `stale_generation`: nothing waits for
+    /// the answer, which the person is told. The prompt is forgotten once the server took an answer (`resolved`, or
+    /// `already_resolved` when another screen was first).
+    private func respond(to prompt: CanonicalPrompt, answer: JSONValue) async throws {
+        let params: JSONValue = .object([
+            "session_id": .string(prompt.sessionID), "execution_generation": .number(Double(prompt.generation)),
+            "prompt_id": .string(prompt.id), prompt.kind.answerField: answer,
+        ])
+        do {
+            _ = try await call(prompt.kind.respondMethod, params, keepingErrorData: true)
+            mutationState.prompts[prompt.id] = nil
+        } catch let refusal as RPCRefusal {
+            if refusal.code == 4001, let reason = refusal.reason {
+                if reason == "stale_generation" || reason == "not_found" { mutationState.prompts[prompt.id] = nil }
+                throw SessionMutationRefusal(reason: reason, operation: "prompt")
+            }
+            throw GatewayError.rpc(code: refusal.code, message: refusal.message)
+        }
     }
 
     public func answer(_ request: ConnectionRequest, with answer: ConnectionAnswer) async throws {

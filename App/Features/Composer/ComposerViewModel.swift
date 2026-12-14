@@ -215,8 +215,9 @@ final class ComposerViewModel {
 
     var isDictating: Bool { dictationState != .idle }
 
-    /// Live microphone level in 0…1 (reads the observable recorder, so views update ~20×/s).
-    var level: Float { recorder?.level ?? 0 }
+    /// The microphone level of the recording in the bar's meter. One object per dictation, kept after it ends so the bar that
+    /// is fading out still reads it; nothing here is observed (the meter reads `VoiceLevels` itself, ~20×/s).
+    @ObservationIgnored private(set) var recordingLevels = VoiceLevels()
     var elapsed: TimeInterval { recorder?.elapsed ?? 0 }
     /// False once the recorder stopped by itself (5-minute limit) while we still think we record.
     var recorderIsActive: Bool { recorder?.isRecording ?? false }
@@ -309,6 +310,7 @@ final class ComposerViewModel {
         let token = generation
         let recorder = makeRecorder()
         self.recorder = recorder
+        recordingLevels = recorder.levels
         dictationState = .recording
         haptics.recordStart()
         startTask = Task { [weak self] in

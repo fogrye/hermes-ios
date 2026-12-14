@@ -128,21 +128,6 @@ extension VoiceAudioCore {
         #endif
     }
 
-    static func requireMicrophonePermission() async throws {
-        switch AVAudioApplication.shared.recordPermission {
-        case .granted:
-            return
-        case .denied:
-            throw DictationError.microphonePermissionDenied
-        case .undetermined:
-            guard await AVAudioApplication.requestRecordPermission() else {
-                throw DictationError.microphonePermissionDenied
-            }
-        @unknown default:
-            throw DictationError.microphonePermissionDenied
-        }
-    }
-
     static func dictationError(_ error: Error) -> DictationError {
         if let dictation = error as? DictationError { return dictation }
         if error is VoiceAudioInputFormatUnavailable { return .noMicrophone }

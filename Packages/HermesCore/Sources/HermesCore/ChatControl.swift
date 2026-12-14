@@ -27,6 +27,17 @@ public struct Truncation: Hashable, Sendable {
     }
 }
 
+/// A rewind whose cut was made on the server but whose send then failed (a server with session authority cuts and sends in
+/// two steps). The chat on the server no longer holds the rewound turns: the app's copy of it has to be read again, not
+/// restored.
+public struct RewindSendFailure: Error, Sendable {
+    public var underlying: any Error
+
+    public init(underlying: any Error) {
+        self.underlying = underlying
+    }
+}
+
 /// `session.compress` answer.
 public struct CompressionResult: Hashable, Sendable {
     public var noop: Bool

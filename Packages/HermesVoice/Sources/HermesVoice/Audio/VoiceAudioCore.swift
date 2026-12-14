@@ -94,7 +94,7 @@ actor VoiceAudioCore {
     private func start(duplex: VoiceDuplex) async throws {
         guard !isRunning else { return }
         do {
-            if !playbackOnly { try await Self.requireMicrophonePermission() }
+            if !playbackOnly { try await MicrophonePermission.require() }
             self.duplex = duplex
             if case let .half(tail) = duplex { mic.setHalfDuplexTail(tail) } else { mic.setHalfDuplexTail(nil) }
             try applySession()

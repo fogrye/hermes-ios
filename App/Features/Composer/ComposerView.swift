@@ -19,6 +19,8 @@ struct ComposerView: View {
 
     /// Whether the text view has the keyboard; the field reports the user's own focus changes back through it.
     @State private var isFocused = false
+    /// The bar that was up last (see `barKind`).
+    @State private var lastBar = BarKind.voice
     @State private var showsPhotoPicker = false
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var showsCamera = false
@@ -78,7 +80,7 @@ struct ComposerView: View {
             }
             // The suggestions grow upward from the field and share its glass.
             VStack(spacing: Theme.Spacing.s) {
-                if let suggestions = model.suggestions, suggestions.isVisible, model.dictationState == .idle, !isVoiceActive {
+                if let suggestions = model.suggestions, suggestions.isVisible, !isBarActive {
                     VStack(spacing: 0) {
                         MeasuredSuggestionList(
                             items: suggestions.items, highlighted: highlightedSuggestion, screen: room, fieldBlock: fieldBlock,
@@ -147,7 +149,6 @@ struct ComposerView: View {
         .onChange(of: model.notice) { _, notice in
             if notice != nil, isVoiceActive { model.haptics.warning() }
         }
-        .animation(.smooth(duration: 0.25), value: model.dictationState)
         .photosPicker(isPresented: $showsPhotoPicker, selection: $photoItems, maxSelectionCount: 10, matching: .images)
         .fileImporter(isPresented: $showsFileImporter, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             guard case let .success(urls) = result else { return }
@@ -216,9 +217,8 @@ struct ComposerView: View {
     /// The model and workspace pills sit in the controls row under the field (on its side, in the field's one row), except
     /// while a card waits for its answer on a phone on its side: the card needs the room more than the pills do.
     private var showsPills: Bool {
-        // The pills stay as they are while the voice bar stands in for the row: the hidden row keeps its layout, so the swap
-        // back does not move the field.
-        guard model.dictationState == .idle else { return false }
+        // The pills stay as they are while a bar (voice, dictation) stands in for the row: the hidden row keeps its layout, so
+        // the swap back does not move the field.
         guard model.modelControls != nil || workspace?.isVisible == true else { return false }
         // On its side the pills share the one row with the field (the board's landscape composer shows the model pill).
         return !(isCompact && requestWaiting)
@@ -226,6 +226,16 @@ struct ComposerView: View {
 
     /// A voice conversation runs in this chat: the voice bar stands in for the field row.
     private var isVoiceActive: Bool { model.voice?.isActive == true }
+
+    /// A voice note is being recorded or turned into text: the dictation bar stands in for the field row.
+    private var isDictationActive: Bool { model.dictationState != .idle }
+
+    private var isBarActive: Bool { isVoiceActive || isDictationActive }
+
+    private enum BarKind { case voice, dictation }
+
+    /// Which bar is up; while the bar fades out (nothing is active any more) the one that was.
+    private var barKind: BarKind { isVoiceActive ? .voice : isDictationActive ? .dictation : lastBar }
 
     /// The waveform button shows whether or not text is typed (so the field's width never depends on the draft), except
     /// while a turn runs (Stop's slot is there) or an edit is under way.
@@ -235,48 +245,50 @@ struct ComposerView: View {
 
     @ViewBuilder
     private var inputRow: some View {
-        // The voice bar swaps with the field row in one motion (see `VoiceSwapRow`): the glass, the content and (through the
-        // chat's insets) the transcript move together.
-        VoiceSwapRow(isActive: isVoiceActive) {
-            VStack(spacing: 0) { dictationRow }
+        // A bar swaps with the field row in one motion (see `BarSwapRow`): the glass, the content and (through the chat's
+        // insets) the transcript move together. The field row stays laid out under it, so nothing in it moves meanwhile.
+        BarSwapRow(isActive: isBarActive) {
+            VStack(spacing: 0) { fieldRow }
         } bar: {
-            if let voice = model.voice {
-                VoiceBar(voice: voice, haptics: model.haptics)
+            switch barKind {
+            case .voice:
+                if let voice = model.voice {
+                    VoiceBar(voice: voice, haptics: model.haptics)
+                }
+            case .dictation:
+                DictationBar(model: model)
             }
         }
         // The keyboard goes with the field it belonged to (the bar has none).
-        .onChange(of: isVoiceActive) { _, active in
+        .onChange(of: isBarActive) { _, active in
             if active { isFocused = false }
+        }
+        .onChange(of: isVoiceActive) { _, active in
+            if active { lastBar = .voice }
+        }
+        .onChange(of: isDictationActive) { _, active in
+            if active { lastBar = .dictation }
         }
     }
 
-    @ViewBuilder
-    private var dictationRow: some View {
-        switch model.dictationState {
-        case .idle:
-            ComposerLayout(isTight: isCompact, showsPills: showsPills, controlsHeight: circleSize, spacing: Theme.Spacing.s) {
-                attachMenu
-                DraftField(model: model, isFocused: $isFocused, onKey: handleKey)
-                    .padding(.horizontal, isCompact ? 0 : Theme.Spacing.xs)
-                ComposerPillsRow(
-                    workspace: workspace, modelControls: model.modelControls, height: circleSize,
-                    onOpenPicker: { showsModelPicker = true }
-                )
-                .opacity(showsPills ? 1 : 0)
-                .allowsHitTesting(showsPills)
-                .accessibilityHidden(!showsPills)
-                HStack(spacing: Theme.Spacing.s) {
-                    if collapsesQueue, !controls.queue.isEmpty { queueBadge }
-                    if showsStopSlot { stopSlot }
-                    if showsVoiceButton { voiceButton }
-                    primaryButton
-                }
+    private var fieldRow: some View {
+        ComposerLayout(isTight: isCompact, showsPills: showsPills, controlsHeight: circleSize, spacing: Theme.Spacing.s) {
+            attachMenu
+            DraftField(model: model, isFocused: $isFocused, onKey: handleKey)
+                .padding(.horizontal, isCompact ? 0 : Theme.Spacing.xs)
+            ComposerPillsRow(
+                workspace: workspace, modelControls: model.modelControls, height: circleSize,
+                onOpenPicker: { showsModelPicker = true }
+            )
+            .opacity(showsPills ? 1 : 0)
+            .allowsHitTesting(showsPills)
+            .accessibilityHidden(!showsPills)
+            HStack(spacing: Theme.Spacing.s) {
+                if collapsesQueue, !controls.queue.isEmpty { queueBadge }
+                if showsStopSlot { stopSlot }
+                if showsVoiceButton { voiceButton }
+                primaryButton
             }
-            .transition(.opacity)
-        case .recording:
-            RecordingBar(model: model).transition(.opacity.combined(with: .scale(scale: 0.96)))
-        case .transcribing:
-            TranscribingBar(onCancel: model.cancelDictation).transition(.opacity)
         }
     }
 

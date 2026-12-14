@@ -128,27 +128,56 @@ public enum ModelSwitchResult: Hashable, Sendable {
     case confirmationRequired(message: String)
 }
 
-/// The server refused a revision-fenced session change (`session.mutate`, `error.data.reason`). Nothing was written.
+/// The server refused a revision-fenced session change (`session.mutate`, `error.data.reason`; the answer to a prompt the
+/// same way). Nothing was written.
 public struct SessionMutationRefusal: Error, Hashable, Sendable {
     public var reason: String
+    /// The `session.mutate` operation that was refused (`model`, `rewind`, `compress`, `branch`, `workspace`), or `prompt`
+    /// for the answer to an approval or a question.
+    public var operation: String
+    /// The server's own words for an `invalid_params` refusal (`error.data.detail`).
+    public var detail: String?
 
-    public init(reason: String) {
+    public init(reason: String, operation: String = "model", detail: String? = nil) {
         self.reason = reason
+        self.operation = operation
+        self.detail = detail
     }
 
     /// What the refusal means for the person using the app. The wire codes are never shown.
     public var userMessage: String {
+        // The model switch has its own sentences; every other operation (and an answer to a prompt) shares general ones.
+        let isModel = operation == "model"
+        func words(model: String, general: String) -> String { isModel ? model : general }
         switch reason {
-        case "session_busy": "Hermes is working. Switch the model when the turn ends."
-        case "revision_conflict", "stale_generation": "The chat changed while the model was being switched. Try again."
-        case "model_resolution_failed": "Hermes can't find that model on its provider. It may have been removed; pick another."
-        case "permission_denied": "This account isn't allowed to change the model of this chat."
-        case "not_found": "Hermes couldn't find this chat on the server. Reopen the chat and try again."
-        case "session_deleted": "This chat was deleted on the server."
-        case "runtime_draining": "Hermes is restarting. Try again in a moment."
-        case "unknown_execution": "A turn of this chat was interrupted. Open the chat again, then switch the model."
-        case "storage_unavailable": "Hermes can't save the change right now. Try again in a moment."
-        default: "Hermes didn't accept the change."
+        case "session_busy":
+            return words(
+                model: "Hermes is working. Switch the model when the turn ends.",
+                general: "Hermes is working. Try again when the turn ends."
+            )
+        case "revision_conflict", "stale_generation":
+            if operation == "prompt" { return "This request is no longer open." }
+            return words(
+                model: "The chat changed while the model was being switched. Try again.",
+                general: "The chat changed on the server. Try again."
+            )
+        case "model_resolution_failed":
+            return "Hermes can't find that model on its provider. It may have been removed; pick another."
+        case "permission_denied":
+            return words(
+                model: "This account isn't allowed to change the model of this chat.",
+                general: "This account isn't allowed to change this chat."
+            )
+        case "not_found": return "Hermes couldn't find this chat on the server. Reopen the chat and try again."
+        case "session_deleted": return "This chat was deleted on the server."
+        case "runtime_draining": return "Hermes is restarting. Try again in a moment."
+        case "unknown_execution":
+            return words(
+                model: "A turn of this chat was interrupted. Open the chat again, then switch the model.",
+                general: "A turn of this chat was interrupted. Open the chat again, then try again."
+            )
+        case "storage_unavailable": return "Hermes can't save the change right now. Try again in a moment."
+        default: return "Hermes didn't accept the change."
         }
     }
 }

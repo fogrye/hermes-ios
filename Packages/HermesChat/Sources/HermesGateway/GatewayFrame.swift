@@ -48,6 +48,8 @@ public enum GatewayFrame: Hashable, Sendable {
     case serverRequest(id: String, method: String, params: JSONValue)
     /// An open connection operation of a session, or its next state.
     case connection(ConnectionRequest)
+    /// An approval or a question of a server with session authority (an `approval.request` / `clarify.request` event).
+    case prompt(CanonicalPrompt)
 
     // MARK: Decoding
 
@@ -65,6 +67,8 @@ public enum GatewayFrame: Hashable, Sendable {
                 // `connection.request` / `connection.update` are events on the wire but a card to answer: they go the way of
                 // the requests (a frame without a session stays an ordinary event, which nothing consumes).
                 if let operation = ConnectionRequest(eventParams: params) { return .connection(operation) }
+                // Likewise `approval.request` / `clarify.request`: the authority's form of the sidecar's approval and question.
+                if let prompt = CanonicalPrompt(eventParams: params) { return .prompt(prompt) }
                 return .event(event)
             }
             guard let id else { throw GatewayError.decoding("request without id: \(method)") }
@@ -229,7 +233,7 @@ enum GatewayEventDecoder {
             let ids = payload["request_ids"]?.arrayValue?.compactMap(\.stringValue) ?? []
             return .approvalCancelled(requestIDs: ids)
         default:
-            return toolKind(type: type, payload: payload) ?? .unknown(type: type)
+            return promptSettled(type: type, payload: payload) ?? toolKind(type: type, payload: payload) ?? .unknown(type: type)
         }
     }
 

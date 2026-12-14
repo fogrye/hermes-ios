@@ -418,7 +418,12 @@ final class AgentPageViewModel {
         reasoningGeneration += 1
         let mine = reasoningGeneration
         do {
-            try await gateway.setProfileReasoning(name: name, effort: effort)
+            do {
+                try await gateway.setProfileReasoning(name: name, effort: effort)
+            } catch GatewayError.rpc(code: 4001, message: "invalid_params") {
+                // A server with session authority writes a global level only through a session: the config route is the way.
+                try await dashboard.setAgentReasoning(name: name, effort: effort)
+            }
         } catch {
             // A newer pick has been made meanwhile: it owns the value now.
             if mine == reasoningGeneration { reasoning = previous }

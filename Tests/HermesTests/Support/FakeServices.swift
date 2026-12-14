@@ -236,6 +236,9 @@ final class FakeDashboard: DashboardServicing, ProxySessionRenewing {
     func skills(profile: String?) async throws -> [SkillInfo] { try record("skills(\(profile ?? "nil"))") { $0.skillsResult } }
     func soul(profile: String) async throws -> String { try record("soul(\(profile))") { $0.soulResult } }
     func deleteProfile(name: String) async throws -> ProfileDeletion { try record("deleteProfile(\(name))") { $0.deleteProfileResult } }
+    func setAgentReasoning(name: String, effort: ReasoningEffort) async throws {
+        try recordMutation("setAgentReasoning(\(name),\(effort.rawValue))")
+    }
 
     func transcribe(audio: Data, mimeType: String, profile: String?) async throws -> String {
         try record("transcribe") { $0.transcribeResult }
@@ -618,7 +621,7 @@ final class FakeGateway: GatewayServicing {
 @MainActor
 final class FakeVoiceRecorder: VoiceRecording {
     var isRecording = false
-    var level: Float = 0
+    let levels = VoiceLevels()
     var elapsed: TimeInterval = 0
     var startError: DictationError?
     var stopResult: Result<RecordedAudio, DictationError> = .success(

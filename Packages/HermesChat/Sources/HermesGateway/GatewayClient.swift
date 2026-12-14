@@ -213,20 +213,6 @@ public actor GatewayClient: GatewayServicing {
         return min(timing.maxBackoff, pow(2, exponent) + jitter())
     }
 
-    /// `nil` for transient failures; a reason for authentication rejections.
-    private static func rejectionReason(for error: any Error) -> String? {
-        switch error {
-        case AuthError.sessionExpired:
-            return "Your session expired."
-        case let DashboardError.http(status, _) where status == 401 || status == 403:
-            return "The server rejected the credentials (HTTP \(status))."
-        case let GatewayError.closed(code) where code == 4401 || code == 4403:
-            return code == 4401 ? "The server rejected the connection ticket." : "The server refused the connection."
-        default:
-            return nil
-        }
-    }
-
     /// One connection lifetime.
     private func connectAndServe() async -> AttemptResult {
         var result = AttemptResult()
@@ -420,6 +406,8 @@ public actor GatewayClient: GatewayServicing {
             if let session = event.sessionID, let generation = event.executionGeneration {
                 mutationState.adopt(sessionID: session, revision: nil, generation: generation)
             }
+            // A prompt that was answered, anywhere, is no longer ours to answer.
+            if case let .requestCancelled(requestID) = event.kind { mutationState.prompts[requestID] = nil }
             eventHub.yield(event)
         case let .serverRequest(id, method, params):
             if let request = ServerRequestDecoder.decode(id: id, method: method, params: params) {
@@ -429,6 +417,8 @@ public actor GatewayClient: GatewayServicing {
             }
         case let .connection(operation):
             requestHub.yield(.connection(operation))
+        case let .prompt(prompt):
+            remember(prompt)
         }
     }
 
@@ -554,4 +544,28 @@ public actor GatewayClient: GatewayServicing {
     }
 
     // Public service methods live in `GatewayClient+Services.swift`.
+}
+
+extension GatewayClient {
+    /// An approval or a question of the session authority: the card is shown like a sidecar request, and its answer goes out
+    /// as `approval.respond` / `clarify.respond` (see `CanonicalPrompt`). The prompt's turn is the session's current one.
+    func remember(_ prompt: CanonicalPrompt) {
+        mutationState.prompts[prompt.id] = prompt
+        mutationState.adopt(sessionID: prompt.sessionID, revision: nil, generation: prompt.generation)
+        if let request = prompt.request { requestHub.yield(request) }
+    }
+
+    /// `nil` for transient failures; a reason for authentication rejections.
+    private static func rejectionReason(for error: any Error) -> String? {
+        switch error {
+        case AuthError.sessionExpired:
+            return "Your session expired."
+        case let DashboardError.http(status, _) where status == 401 || status == 403:
+            return "The server rejected the credentials (HTTP \(status))."
+        case let GatewayError.closed(code) where code == 4401 || code == 4403:
+            return code == 4401 ? "The server rejected the connection ticket." : "The server refused the connection."
+        default:
+            return nil
+        }
+    }
 }

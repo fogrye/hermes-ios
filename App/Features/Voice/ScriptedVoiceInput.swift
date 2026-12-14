@@ -1,5 +1,6 @@
 #if DEBUG
 import Foundation
+import HermesCore
 import HermesVoice
 import Synchronization
 

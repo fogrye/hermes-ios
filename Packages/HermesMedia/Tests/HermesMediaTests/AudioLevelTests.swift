@@ -26,14 +26,6 @@ struct AudioLevelTests {
         }
     }
 
-    @Test func smoothingRisesFasterThanItFalls() {
-        let up = AudioLevel.smoothed(previous: 0, target: 1)
-        let down = 1 - AudioLevel.smoothed(previous: 1, target: 0)
-        #expect(up > down)
-        #expect(up < 1 && down > 0)
-        #expect(AudioLevel.smoothed(previous: 0.4, target: 0.4) == 0.4)
-    }
-
     @Test func speechNeedsMinimumDurationAndAudiblePeak() {
         #expect(AudioLevel.containsSpeech(duration: 1, peakLevel: 0.5))
         #expect(!AudioLevel.containsSpeech(duration: 0.39, peakLevel: 0.9))

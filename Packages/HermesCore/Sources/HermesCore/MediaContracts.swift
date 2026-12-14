@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 
 /// A finished voice note on disk.
 public struct RecordedAudio: Hashable, Sendable {
@@ -14,13 +15,23 @@ public struct RecordedAudio: Hashable, Sendable {
     }
 }
 
-/// Push-to-talk recorder for dictation. Implementations are `@Observable`, so views can read `level`/`elapsed` live.
+/// Live input and output levels (0…1) for a level meter; its own object so level ticks re-evaluate only the meter. The
+/// microphone writes `input`, whoever plays writes `output`.
+@MainActor @Observable
+public final class VoiceLevels {
+    public var input: Float = 0
+    public var output: Float = 0
+
+    public init() {}
+}
+
+/// Push-to-talk recorder for dictation. Implementations are `@Observable`, so views can read `levels`/`elapsed` live.
 @MainActor
 public protocol VoiceRecording: AnyObject {
     var isRecording: Bool { get }
-    /// Smoothed input level in 0…1, updated ~20×/s while recording.
-    var level: Float { get }
-    /// Seconds since `start()`.
+    /// The microphone level in 0…1 (`input`), updated ~20×/s while recording. A separate object, read only by the meter.
+    var levels: VoiceLevels { get }
+    /// Seconds since `start()`, advancing in whole seconds.
     var elapsed: TimeInterval { get }
     /// Requests microphone permission on first use. Throws `DictationError`.
     func start() async throws

@@ -1,3 +1,4 @@
+import HermesCore
 import HermesVoice
 import SwiftUI
 

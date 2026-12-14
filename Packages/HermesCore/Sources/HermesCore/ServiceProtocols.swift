@@ -111,6 +111,9 @@ public protocol DashboardServicing: Sendable {
     func soul(profile: String) async throws -> String
     /// `DELETE /api/profiles/{name}`. Idempotent: an agent that is already gone succeeds. The default profile cannot be deleted.
     func deleteProfile(name: String) async throws -> ProfileDeletion
+    /// `PUT /api/config?profile=` with `agent.reasoning_effort`: the agent's default reasoning level. The route of a server with
+    /// session authority, whose `config.set` writes a global level only through a session.
+    func setAgentReasoning(name: String, effort: ReasoningEffort) async throws
 
     /// Image bytes for a host path referenced as `@image:<path>` (`/api/media`).
     func media(path: String) async throws -> Data

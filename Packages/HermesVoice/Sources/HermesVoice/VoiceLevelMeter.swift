@@ -37,6 +37,14 @@ public struct VoiceLevelMeter: Sendable {
         process(PCM.floats(fromS16LE: pcm))
     }
 
+    /// The meter level (0…1) of an average power in dBFS, as `AVAudioRecorder.averagePower` reports it, on the scale `process`
+    /// reports (the RMS of the byte-scaled samples over `levelDivisor`), so every meter in the app reads alike.
+    public static func level(decibels: Float, tuning: VoiceTuning = .standard) -> Float {
+        guard decibels.isFinite else { return decibels == .infinity ? 1 : 0 }
+        let amplitude = Float(pow(10.0, Double(min(decibels, 0)) / 20))
+        return min(1, amplitude * 128 / tuning.levelDivisor)
+    }
+
     private func currentLevel() -> Float {
         var sum: Float = 0
         for sample in window {

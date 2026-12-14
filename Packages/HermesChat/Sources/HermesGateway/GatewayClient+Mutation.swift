@@ -45,12 +45,28 @@ struct SessionMutationState {
     /// `prompt.submit` refused `submission_id` as an unknown key (`4000`): the server predates the session authority, which
     /// admits input by it. Sends skip the key until the next connection.
     var refusesSubmissionID = false
+    /// The server answered `session.workspace.move` with "unknown method": a chat is re-homed by the `workspace` mutation.
+    var movesByMutation = false
+    /// Pictures staged on the host for a session's next `prompt.submit` (`image.attach_bytes`, a rewound message's own).
+    /// The sidecar queues them in the session itself; the authority takes them as `attachments` of the submit.
+    var stagedImages: [String: [StagedImage]] = [:]
+    /// The approvals and questions the server raised as `approval.request` / `clarify.request` events (and listed in a
+    /// snapshot's `prompts`), by prompt id. The authority takes their answers as `approval.respond` / `clarify.respond`,
+    /// fenced by the generation the prompt was raised in; the sidecar's server requests (`srq-…`) are replied to instead.
+    var prompts: [String: CanonicalPrompt] = [:]
+
+    struct StagedImage: Equatable {
+        var path: String
+        var mime: String
+    }
 
     /// A new connection may reach another server (or the same one upgraded): learn again.
     mutating func serverChanged() {
         mutationUnsupported = false
         createsWithCanonicalKeys = false
         refusesSubmissionID = false
+        movesByMutation = false
+        prompts = [:]
     }
 
     /// The `session.create` / `session.resume` snapshot names the session's fences. Servers that predate the authority
@@ -104,33 +120,70 @@ extension GatewayClient {
     static let methodNotFound = -32601
 
     /// `session.mutate` operation `model`; payload `{model, provider?, confirm?}` (`persistence/authority/runtime.py`
-    /// `ModelPick`), fenced by `expected_revision` and `expected_generation`.
-    ///
-    /// The fences come from the session's snapshot (`session.create`, `session.resume`) and from every receipt and refusal
-    /// since; a session this client has no snapshot of presents zeros. A turn or another viewer's write moves them without
-    /// telling this client, and the server then refuses `revision_conflict` / `stale_generation` naming the current ones:
-    /// the pick is a value, so re-applying it at those fences is harmless and happens once, as a new request. An answer lost
-    /// in transit (timeout, closed socket) keeps its request id: the next identical pick is the exact retry.
+    /// `ModelPick`).
     private func mutateModel(runtimeID: String, provider: String, model: String, confirmExpensive: Bool) async throws -> ModelSwitchResult {
         let key = [runtimeID, provider, model].joined(separator: "\u{1F}")
         var payload: [String: JSONValue] = ["model": .string(model)]
         if !provider.isEmpty { payload["provider"] = .string(provider) }
         if confirmExpensive, let token = mutationState.confirmTokens[key] { payload["confirm"] = .string(token) }
 
+        let confirms = payload["confirm"] != nil
+        let result = try await mutate(runtimeID: runtimeID, operation: "model", payload: payload, key: key) {
+            if confirms { self.mutationState.confirmTokens[key] = nil }
+        }
+        switch result["status"]?.stringValue {
+        case "confirmation_required":
+            // Nothing was written. The token is bound to this target and revision; the user's confirmed resend carries it.
+            if let token = result["confirm"]?.stringValue { mutationState.confirmTokens[key] = token }
+            return .confirmationRequired(message: result["confirm_message"]?.stringValue ?? "")
+        case "deferred":
+            // The session runs a turn: the pick is stored and lands when the next turn starts.
+            return .applied(model: result["model"]?.stringValue ?? model, deferred: true)
+        default:
+            mutationState.confirmTokens[key] = nil
+            return .applied(model: result["model"]?.stringValue ?? model, deferred: false)
+        }
+    }
+
+    /// Whether `runtimeID` lives under the server's session authority: its `session.create` / `session.resume` snapshot named
+    /// the fences, and the server did not answer `session.mutate` with "unknown method". Such a session is changed by
+    /// `session.mutate` operations (rewind, compress, branch, workspace) and takes what it sends in `prompt.submit` params;
+    /// the sidecar's own methods of those names are gone from it.
+    func hasAuthority(_ runtimeID: String) -> Bool {
+        !mutationState.mutationUnsupported && mutationState.fences[runtimeID] != nil
+    }
+
+    /// One revision-fenced, retry-idempotent `session.mutate` of the operation `operation`; returns its receipt.
+    ///
+    /// The fences come from the session's snapshot (`session.create`, `session.resume`) and from every receipt and refusal
+    /// since; a session this client has no snapshot of presents zeros. A turn or another viewer's write moves them without
+    /// telling this client, and the server then refuses `revision_conflict` / `stale_generation` naming the current ones: the
+    /// operation is re-applied at those fences once, as a new request (a refusal wrote nothing). An answer lost in transit
+    /// (timeout, closed socket) keeps its request id: the next identical call (same `key` and payload) is the exact retry.
+    /// A typed refusal throws `SessionMutationRefusal`; `onRefusal` runs first. Any other failure (an unknown method
+    /// included) throws `GatewayError`.
+    func mutate(
+        runtimeID: String,
+        operation: String,
+        payload: [String: JSONValue],
+        key: String,
+        timeout: Duration? = nil,
+        onRefusal: () -> Void = {}
+    ) async throws -> JSONValue {
         var refencesLeft = 1
         while true {
-            let attempt = pendingPick(key: key, runtimeID: runtimeID, payload: payload)
+            let attempt = pendingMutation(key: key, runtimeID: runtimeID, payload: payload)
             let params: JSONValue = .object([
                 "session_id": .string(runtimeID),
                 "request_id": .string(attempt.requestID),
                 "expected_revision": .number(Double(attempt.fences.revision)),
                 "expected_generation": .number(Double(attempt.fences.generation)),
-                "operation": .string("model"),
+                "operation": .string(operation),
                 "payload": .object(payload),
             ])
             let result: JSONValue
             do {
-                result = try await call("session.mutate", params, keepingErrorData: true)
+                result = try await call("session.mutate", params, timeout: timeout, keepingErrorData: true)
             } catch let refusal as RPCRefusal {
                 // The owner answered: nothing was written, and its answer is final for this request.
                 mutationState.retained = nil
@@ -147,31 +200,20 @@ extension GatewayClient {
                         continue
                     }
                 }
-                if payload["confirm"] != nil { mutationState.confirmTokens[key] = nil }
-                throw SessionMutationRefusal(reason: reason)
+                onRefusal()
+                throw SessionMutationRefusal(reason: reason, operation: operation, detail: refusal.data?["detail"]?.stringValue)
             }
             mutationState.retained = nil
             mutationState.adopt(
                 sessionID: runtimeID, revision: result["revision"]?.intValue, generation: result["execution_generation"]?.intValue
             )
-            switch result["status"]?.stringValue {
-            case "confirmation_required":
-                // Nothing was written. The token is bound to this target and revision; the user's confirmed resend carries it.
-                if let token = result["confirm"]?.stringValue { mutationState.confirmTokens[key] = token }
-                return .confirmationRequired(message: result["confirm_message"]?.stringValue ?? "")
-            case "deferred":
-                // The session runs a turn: the pick is stored and lands when the next turn starts.
-                return .applied(model: result["model"]?.stringValue ?? model, deferred: true)
-            default:
-                mutationState.confirmTokens[key] = nil
-                return .applied(model: result["model"]?.stringValue ?? model, deferred: false)
-            }
+            return result
         }
     }
 
-    /// The request to send for `key`: the retained one while the same pick is still unanswered, else a new one at the
+    /// The request to send for `key`: the retained one while the same mutation is still unanswered, else a new one at the
     /// session's current fences.
-    private func pendingPick(key: String, runtimeID: String, payload: [String: JSONValue]) -> SessionMutationState.Retained {
+    private func pendingMutation(key: String, runtimeID: String, payload: [String: JSONValue]) -> SessionMutationState.Retained {
         if let retained = mutationState.retained, retained.key == key, retained.payload == payload { return retained }
         let fences = mutationState.fences[runtimeID] ?? .init(revision: 0, generation: 0)
         let retained = SessionMutationState.Retained(key: key, requestID: UUID().uuidString.lowercased(), fences: fences, payload: payload)

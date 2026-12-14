@@ -46,4 +46,17 @@ struct VoiceLevelMeterTests {
         let loud = (0..<200).map { $0.isMultiple(of: 2) ? Float(1) : Float(-1) }
         #expect(meter.process(loud).allSatisfy { $0 == 1 })
     }
+
+    @Test func decibelLevelsAreOnTheSameScaleAsTheSampleLevel() {
+        var meter = VoiceLevelMeter(sampleRate: 16000)
+        let amplitude: Float = 0.2
+        let signal = (0..<16000).map { $0 % 2 == 1 ? -amplitude : amplitude }
+        let sampled = meter.process(signal).last ?? 0
+        #expect(abs(sampled - VoiceLevelMeter.level(decibels: 20 * log10(amplitude))) < 0.03)
+        #expect(VoiceLevelMeter.level(decibels: -160) < 0.0001)
+        #expect(VoiceLevelMeter.level(decibels: 0) == 1)
+        #expect(VoiceLevelMeter.level(decibels: 6) == 1)
+        #expect(VoiceLevelMeter.level(decibels: .nan) == 0)
+        #expect(VoiceLevelMeter.level(decibels: -.infinity) == 0)
+    }
 }

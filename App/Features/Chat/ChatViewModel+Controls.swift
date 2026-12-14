@@ -303,7 +303,11 @@ extension ChatViewModel {
         }
         outgoing[message.localID] = nil
         let what = plan.kind == .regenerate ? "Regenerate" : "Edit"
-        if case GatewayError.rpc(let code, _) = error, code == 4018 {
+        if let cut = error as? RewindSendFailure {
+            // The server already cut the chat: its copy is the truth, not the backup.
+            errorMessage = "\(what) failed: \(ErrorText.describe(cut.underlying))"
+            Task { await reloadHistory() }
+        } else if case GatewayError.rpc(let code, _) = error, code == 4018 {
             errorMessage = "\(what) failed: this message is no longer in the server's history (it may have been compressed away)."
             Task { await reloadHistory() }
         } else {

@@ -17,6 +17,9 @@ struct LaunchOptions: Equatable {
     /// `HERMES_UITEST_VOICE`: a JSON array of lines the scripted microphone "says" in voice mode, in order. Debug builds
     /// only; not compiled into Release.
     var voiceScript: [String]?
+    /// `HERMES_UITEST_DICTATION`: a JSON array of lines the scripted voice-note recorder "says", in order (a synthesised
+    /// microphone, no sound or permission needed). Debug builds only; not compiled into Release.
+    var dictationScript: [String]?
     /// The app process is only hosting unit tests: compose nothing, touch no Keychain or network.
     var isHostingUnitTests = false
 
@@ -29,6 +32,9 @@ struct LaunchOptions: Equatable {
         options.sessionToken = environment["HERMES_UITEST_TOKEN"].flatMap { $0.isEmpty ? nil : $0 }
         options.pushToken = environment["HERMES_UITEST_PUSH_TOKEN"].flatMap { $0.isEmpty ? nil : $0 }
         options.voiceScript = environment["HERMES_UITEST_VOICE"]
+            .flatMap { $0.data(using: .utf8) }
+            .flatMap { try? JSONDecoder().decode([String].self, from: $0) }
+        options.dictationScript = environment["HERMES_UITEST_DICTATION"]
             .flatMap { $0.data(using: .utf8) }
             .flatMap { try? JSONDecoder().decode([String].self, from: $0) }
         #endif

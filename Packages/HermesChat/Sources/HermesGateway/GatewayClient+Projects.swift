@@ -78,13 +78,36 @@ extension GatewayClient: ProjectsGatewayServicing {
         return try rows.map { try Self.decode(DiscoveredRepo.self, from: $0, method: "projects.discover_repos") }
     }
 
+    /// Re-homes a stored chat. The sidecar's `session.workspace.move` (by `session_key`) is gone from a server with session
+    /// authority, which takes the `workspace` mutation of the session instead (the stored id is its session id; the profile
+    /// names whose chat it is). Learned from the server's "unknown method", not asked again until the next connection.
     public func moveSession(storedID: String, profile: String?, to cwd: String) async throws -> WorkspaceMove {
-        let params: [String: JSONValue] = ["session_key": .string(storedID), "cwd": .string(cwd)]
-        let result = try await call("session.workspace.move", Self.projectParams(profile: profile, params))
+        let result: JSONValue
+        if mutationState.movesByMutation {
+            result = try await moveByMutation(storedID: storedID, profile: profile, cwd: cwd)
+        } else {
+            do {
+                let params: [String: JSONValue] = ["session_key": .string(storedID), "cwd": .string(cwd)]
+                result = try await call("session.workspace.move", Self.projectParams(profile: profile, params))
+            } catch GatewayError.rpc(code: Self.methodNotFound, message: _) {
+                mutationState.movesByMutation = true
+                result = try await moveByMutation(storedID: storedID, profile: profile, cwd: cwd)
+            }
+        }
         return WorkspaceMove(
             cwd: result["cwd"]?.stringValue ?? cwd,
             branch: result["branch"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 },
             gitRepoRoot: result["git_repo_root"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
+        )
+    }
+
+    private func moveByMutation(storedID: String, profile: String?, cwd: String) async throws -> JSONValue {
+        if mutationState.profiles[storedID] == nil, let profile = ProfileScope.normalized(profile) {
+            mutationState.profiles[storedID] = profile
+        }
+        return try await mutate(
+            runtimeID: storedID, operation: "workspace", payload: ["cwd": .string(cwd)],
+            key: [storedID, "workspace", cwd].joined(separator: "\u{1F}")
         )
     }
 

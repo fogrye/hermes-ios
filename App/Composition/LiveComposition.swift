@@ -37,7 +37,7 @@ enum LiveComposition {
                 memory: dashboard,
                 projects: LiveProjects(rest: dashboard, gateway: gateway),
                 preferences: preferences,
-                media: .live,
+                media: Self.media(for: options),
                 defaults: .standard,
                 cache: cache,
                 shareContainer: .live(),
@@ -62,6 +62,16 @@ enum LiveComposition {
         // A notification's buttons (Allow Once, Deny, a choice, a typed answer) run in this process too.
         NotificationActionBridge.install(model: model)
         return model
+    }
+}
+
+extension LiveComposition {
+    /// The microphone and speech engines: the live ones, or (Debug builds) the scripted voice-note input of a UI test.
+    static func media(for options: LaunchOptions) -> MediaFactory {
+        #if DEBUG
+        if let script = options.dictationScript { return .scripted(ScriptedDictationScript(lines: script)) }
+        #endif
+        return .live
     }
 }
 

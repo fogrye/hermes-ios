@@ -1,209 +1,100 @@
 #if os(iOS)
-import AVFoundation
 import Foundation
 import HermesCore
+import HermesVoice
 import Observation
 
 /// Push-to-talk recorder: AAC `.m4a`, mono, 16 kHz, in the temporary directory.
+///
+/// This is the main-actor face of the recorder. Every call returns at once: the work (microphone permission, activating the
+/// audio session, preparing and starting the `AVAudioRecorder`, reading its meter, finishing the file, releasing the session)
+/// happens in `DictationRecorderCore` on a queue of its own, fed through one ordered command channel. What the views read
+/// (`isRecording`, `levels`, `elapsed`) is a mirror the core updates through a coalesced snapshot, ~20 times a second.
 ///
 /// Auto-stop (5 minutes) and audio-session interruptions end the recording gracefully: `isRecording` turns `false`
 /// and the finished file is held until the owner calls `stop()` (which returns it) or `cancel()` (which deletes it).
 @MainActor
 @Observable
 public final class VoiceRecorder: VoiceRecording {
-    public static let maximumDuration: TimeInterval = 5 * 60
-    public static let mimeType = "audio/mp4"
+    nonisolated public static let maximumDuration: TimeInterval = 5 * 60
+    nonisolated public static let mimeType = "audio/mp4"
 
     public private(set) var isRecording = false
-    public private(set) var level: Float = 0
+    /// The microphone level (`input`); its own object, so level ticks re-evaluate only the meter.
+    @ObservationIgnored public let levels = VoiceLevels()
+    /// Whole seconds: the display does not need more, and the recording bar re-evaluates once a second, not at the meter's rate.
     public private(set) var elapsed: TimeInterval = 0
 
-    @ObservationIgnored private var recorder: AVAudioRecorder?
-    @ObservationIgnored private var fileURL: URL?
-    @ObservationIgnored private var meterTask: Task<Void, Never>?
-    @ObservationIgnored private var interruptionObserver: NSObjectProtocol?
-    @ObservationIgnored private var peakLevel: Float = 0
-    /// Outcome of a recording that ended by itself (auto-stop / interruption) and awaits `stop()`.
-    @ObservationIgnored private var finished: Result<RecordedAudio, DictationError>?
+    @ObservationIgnored private let commands: AsyncStream<DictationCommand>.Continuation
+    @ObservationIgnored private let hub = CoalescedState(DictationSnapshot())
+    @ObservationIgnored private var reportTask: Task<Void, Never>?
+    /// Bumped by `cancel()`: a `start()` that was still waiting for the core does not mark the recorder as recording.
+    @ObservationIgnored private var epoch = 0
 
-    public init() {}
+    public init() {
+        let (stream, sink) = AsyncStream.makeStream(of: DictationCommand.self, bufferingPolicy: .unbounded)
+        commands = sink
+        let core = DictationRecorderCore(hub: hub)
+        Task { await core.run(stream) }
+        let wakeups = hub.wakeups
+        reportTask = Task { [weak self] in
+            for await _ in wakeups {
+                guard let self else { return }
+                self.applyReport()
+            }
+        }
+    }
 
-    /// A recorder released mid-recording (view gone, chat closed) still releases the microphone, the audio session,
-    /// the notification observer and the temp file.
+    /// A recorder released mid-recording (view gone, chat closed) still releases the microphone, the audio session
+    /// and the temp file: the core cleans up when its command channel ends.
     isolated deinit {
-        meterTask?.cancel()
-        if let interruptionObserver { NotificationCenter.default.removeObserver(interruptionObserver) }
-        let hadRecording = recorder != nil
-        recorder?.stop()
-        if let fileURL { try? FileManager.default.removeItem(at: fileURL) }
-        if case .success(let audio)? = finished { try? FileManager.default.removeItem(at: audio.url) }
-        if hadRecording { deactivateSession() }
+        commands.finish()
+        hub.finish()
     }
 
     public func start() async throws {
         guard !isRecording else { return }
-        discardFinished()
-        try await requireMicrophonePermission()
-        guard !isRecording else { return }
-
-        let session = AVAudioSession.sharedInstance()
-        do {
-            try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothHFP])
-            try session.setActive(true)
-        } catch {
-            throw DictationError.failed(error.localizedDescription)
+        let started = epoch
+        try await withCheckedThrowingContinuation { (reply: CheckedContinuation<Void, any Error>) in
+            commands.yield(.start(reply))
         }
-        guard session.isInputAvailable else {
-            deactivateSession()
-            throw DictationError.noMicrophone
-        }
-
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("hermes-dictation-\(UUID().uuidString).m4a")
-        let settings: [String: Any] = [
-            AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
-            AVSampleRateKey: 16_000.0,
-            AVNumberOfChannelsKey: 1,
-            AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue,
-        ]
-        let recorder: AVAudioRecorder
-        do {
-            recorder = try AVAudioRecorder(url: url, settings: settings)
-        } catch {
-            deactivateSession()
-            throw DictationError.failed(error.localizedDescription)
-        }
-        recorder.isMeteringEnabled = true
-        guard recorder.prepareToRecord(), recorder.record() else {
-            deactivateSession()
-            try? FileManager.default.removeItem(at: url)
-            throw DictationError.failed("The microphone could not start recording.")
-        }
-
-        self.recorder = recorder
-        fileURL = url
-        peakLevel = 0
-        level = 0
+        guard epoch == started else { return }
+        levels.input = 0
         elapsed = 0
         isRecording = true
-        observeInterruptions()
-        meterTask = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(50))
-                guard let self, !Task.isCancelled else { return }
-                self.tick()
-            }
-        }
     }
 
     public func stop() async throws -> RecordedAudio {
-        if isRecording {
-            return try finalize().get()
+        let result = await withCheckedContinuation { (reply: CheckedContinuation<Result<RecordedAudio, DictationError>, Never>) in
+            commands.yield(.stop(reply))
         }
-        if let finished {
-            self.finished = nil
-            return try finished.get()
-        }
-        throw DictationError.failed("Not recording.")
+        isRecording = false
+        if levels.input != 0 { levels.input = 0 }
+        if case .success(let audio) = result { elapsed = audio.duration.rounded(.down) }
+        return try result.get()
     }
 
     public func cancel() {
-        if isRecording, let recorder {
-            recorder.stop()
-            let url = fileURL
-            teardown()
-            if let url { try? FileManager.default.removeItem(at: url) }
-        }
-        discardFinished()
+        epoch += 1
+        commands.yield(.cancel)
+        isRecording = false
+        if levels.input != 0 { levels.input = 0 }
         elapsed = 0
     }
 
-    // MARK: - Internals
+    // MARK: Mirror
 
-    private func requireMicrophonePermission() async throws {
-        switch AVAudioApplication.shared.recordPermission {
-        case .granted:
-            return
-        case .denied:
-            throw DictationError.microphonePermissionDenied
-        case .undetermined:
-            guard await AVAudioApplication.requestRecordPermission() else {
-                throw DictationError.microphonePermissionDenied
-            }
-        @unknown default:
-            throw DictationError.microphonePermissionDenied
-        }
-    }
-
-    private func tick() {
-        guard let recorder else { return }
-        guard recorder.isRecording else {
-            // The system stopped the recorder without telling us (e.g. route loss): end gracefully.
-            finished = finalize()
+    private func applyReport() {
+        guard isRecording else { return }
+        let report = hub.snapshot()
+        if report.endedByItself {
+            isRecording = false
+            if levels.input != 0 { levels.input = 0 }
             return
         }
-        elapsed = recorder.currentTime
-        recorder.updateMeters()
-        let target = AudioLevel.normalized(decibels: recorder.averagePower(forChannel: 0))
-        peakLevel = max(peakLevel, target)
-        level = AudioLevel.smoothed(previous: level, target: target)
-        if elapsed >= Self.maximumDuration {
-            finished = finalize()
-        }
-    }
-
-    /// Stops the file, tears down the session and judges whether it holds speech.
-    private func finalize() -> Result<RecordedAudio, DictationError> {
-        guard let recorder, let url = fileURL else { return .failure(.failed("Not recording.")) }
-        let duration = recorder.currentTime
-        let peak = peakLevel
-        recorder.stop()
-        elapsed = duration
-        teardown()
-        guard AudioLevel.containsSpeech(duration: duration, peakLevel: peak) else {
-            try? FileManager.default.removeItem(at: url)
-            return .failure(.noSpeechDetected)
-        }
-        return .success(RecordedAudio(url: url, duration: duration, mimeType: Self.mimeType))
-    }
-
-    private func teardown() {
-        meterTask?.cancel()
-        meterTask = nil
-        if let interruptionObserver {
-            NotificationCenter.default.removeObserver(interruptionObserver)
-            self.interruptionObserver = nil
-        }
-        recorder = nil
-        fileURL = nil
-        isRecording = false
-        level = 0
-        deactivateSession()
-    }
-
-    private func discardFinished() {
-        if case .success(let audio)? = finished {
-            try? FileManager.default.removeItem(at: audio.url)
-        }
-        finished = nil
-    }
-
-    private func deactivateSession() {
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-    }
-
-    private func observeInterruptions() {
-        interruptionObserver = NotificationCenter.default.addObserver(
-            forName: AVAudioSession.interruptionNotification,
-            object: AVAudioSession.sharedInstance(),
-            queue: .main
-        ) { [weak self] notification in
-            let raw = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
-            guard let raw, AVAudioSession.InterruptionType(rawValue: raw) == .began else { return }
-            MainActor.assumeIsolated {
-                guard let self, self.isRecording else { return }
-                self.finished = self.finalize()
-            }
-        }
+        if levels.input != report.level { levels.input = report.level }
+        let whole = report.elapsed.rounded(.down)
+        if elapsed != whole { elapsed = whole }
     }
 }
 #endif

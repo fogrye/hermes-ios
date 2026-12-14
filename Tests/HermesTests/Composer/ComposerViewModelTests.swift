@@ -203,9 +203,9 @@ struct ComposerViewModelTests {
         composer.startDictation()
         #expect(composer.dictationState == .recording)
         #expect(await eventually { recorder.isRecording })
-        recorder.level = 0.4
+        recorder.levels.input = 0.4
         recorder.elapsed = 3
-        #expect(composer.level == 0.4 && composer.elapsed == 3)
+        #expect(composer.recordingLevels === recorder.levels && composer.elapsed == 3)
 
         composer.finishDictation()
         #expect(composer.dictationState == .transcribing)
@@ -288,6 +288,16 @@ struct ComposerViewModelTests {
         #expect(recorder.cancelCount == 1)
         #expect(!recorder.isRecording)
         #expect(composer.draft.isEmpty)
+    }
+
+    @Test("the bar that is fading out after dictation keeps reading the recording's levels, not a blank object")
+    func levelsOutliveTheRecorder() async {
+        let composer = make()
+        composer.startDictation()
+        #expect(await eventually { recorder.isRecording })
+        composer.cancelDictation()
+        #expect(composer.recorder == nil)
+        #expect(composer.recordingLevels === recorder.levels)
     }
 
     @Test("cancelling during transcription drops the late result")

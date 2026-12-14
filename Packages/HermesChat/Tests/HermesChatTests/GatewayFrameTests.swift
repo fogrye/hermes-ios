@@ -23,7 +23,7 @@ struct GatewayFrameTests {
                 if case let .unknown(type) = event.kind { unknownTypes.insert(type) }
             case .response:
                 responseCount += 1
-            case .serverRequest, .connection:
+            case .serverRequest, .connection, .prompt:
                 Issue.record("unexpected server request in captured turn")
             }
         }
