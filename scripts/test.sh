@@ -2,12 +2,14 @@
 # Runs the test suites.
 #
 #   scripts/test.sh packages   # every SwiftPM package (macOS, fast, no simulator, never touches a dashboard)
+#   scripts/test.sh packages HermesCore HermesChat   # only these packages
 #   scripts/test.sh app        # HermesTests (view models) on the simulator
+#   scripts/test.sh app ChatLeakTests ComposerViewModelTests   # only these HermesTests suites
 #   scripts/test.sh ui         # HermesUITests against a live dashboard (needs HERMES_LIVE_* below)
 #   scripts/test.sh live       # package integration tests against a live dashboard (read-only, needs HERMES_LIVE_*)
 #   scripts/test.sh            # lint + packages + app
 #
-# Simulator: SIMULATOR (default "iPhone 18 Pro").
+# Simulator: SIMULATOR (default "iPhone 18 Pro"). RESULT_BUNDLE: where xcodebuild writes its .xcresult (default: none).
 # Live dashboard (read-only tests): HERMES_LIVE_URL, HERMES_LIVE_USERNAME, HERMES_LIVE_PASSWORD.
 # Mutating UI tests (create/delete agents, cron jobs, chats, run model turns): HERMES_UITEST_MUTATE_URL, the URL of a
 # THROWAWAY dashboard that accepts the same username and password; without it those classes skip.
@@ -24,15 +26,17 @@ derived="$root/.build/DerivedData"
 packages="HermesCore HermesNetworking HermesChat HermesMarkdown HermesMedia HermesVoice HermesShare"
 
 run_packages() {
-    for package in $packages; do
+    # shellcheck disable=SC2048,SC2086 # package names, split on purpose
+    for package in ${*:-$packages}; do
         echo "==> $package"
-        (cd "$root/Packages/$package" && env -u HERMES_LIVE swift test --scratch-path "$root/.build/spm/$package" "$@")
+        (cd "$root/Packages/$package" && env -u HERMES_LIVE swift test --scratch-path "$root/.build/spm/$package")
     done
 }
 
 run_xcode_tests() {
     scheme=$1
     shift
+    [ -z "${RESULT_BUNDLE:-}" ] || set -- "$@" -resultBundlePath "$RESULT_BUNDLE"
     (cd "$root" && xcodegen generate --quiet)
     xcodebuild test \
         -project "$root/Hermes.xcodeproj" -scheme "$scheme" \
@@ -48,8 +52,20 @@ require_live() {
 }
 
 case "${1:-all}" in
-packages) run_packages ;;
-app) run_xcode_tests Hermes -only-testing:HermesTests ;;
+packages)
+    shift
+    run_packages "$@"
+    ;;
+app)
+    shift
+    selection=-only-testing:HermesTests
+    if [ $# -gt 0 ]; then
+        selection=""
+        for suite in "$@"; do selection="$selection -only-testing:HermesTests/$suite"; done
+    fi
+    # shellcheck disable=SC2086
+    run_xcode_tests Hermes $selection
+    ;;
 ui)
     require_live
     # The test runner only sees TEST_RUNNER_-prefixed variables.

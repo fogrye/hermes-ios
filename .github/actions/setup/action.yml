@@ -1,0 +1,61 @@
+name: Set up the macOS runner
+description: >
+  Selects the pinned Xcode, puts the pinned XcodeGen (and optionally SwiftLint) on PATH, and optionally installs Hermes Agent
+  for the isolated dashboard the UX lab and the landscape audit run against.
+
+inputs:
+  xcode:
+    description: Xcode version (an /Applications/Xcode_<version>.app of the xcode-27 runner image)
+    default: "27.2"
+  xcodegen-version:
+    default: "2.49.1"
+  swiftlint-version:
+    default: "0.65.1"
+  swiftlint:
+    description: Install SwiftLint for scripts/lint.sh
+    default: "false"
+  hermes:
+    description: Install Hermes Agent (scripts/ci/install-hermes.sh) and put it first on PATH
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - name: Select Xcode
+      shell: bash
+      env:
+        XCODE_VERSION: ${{ inputs.xcode }}
+      run: |
+        sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app"
+        xcodebuild -version
+
+    - name: Install XcodeGen
+      shell: bash
+      env:
+        XCODEGEN_VERSION: ${{ inputs.xcodegen-version }}
+      run: |
+        curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
+          "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
+        unzip -q -o "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen-dist"
+        echo "$RUNNER_TEMP/xcodegen-dist/xcodegen/bin" >> "$GITHUB_PATH"
+
+    - name: Install SwiftLint
+      if: inputs.swiftlint == 'true'
+      shell: bash
+      env:
+        SWIFTLINT_VERSION: ${{ inputs.swiftlint-version }}
+      run: |
+        curl -fsSL -o "$RUNNER_TEMP/swiftlint.zip" \
+          "https://github.com/realm/SwiftLint/releases/download/${SWIFTLINT_VERSION}/portable_swiftlint.zip"
+        mkdir -p "$RUNNER_TEMP/swiftlint"
+        unzip -q -o "$RUNNER_TEMP/swiftlint.zip" -d "$RUNNER_TEMP/swiftlint"
+        echo "$RUNNER_TEMP/swiftlint" >> "$GITHUB_PATH"
+
+    - name: Install uv
+      if: inputs.hermes == 'true'
+      uses: astral-sh/setup-uv@v10.4.2
+
+    - name: Install Hermes Agent
+      if: inputs.hermes == 'true'
+      shell: bash
+      run: scripts/ci/install-hermes.sh "$RUNNER_TEMP/hermes-agent" >> "$GITHUB_PATH"

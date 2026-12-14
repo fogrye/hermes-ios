@@ -1,0 +1,157 @@
+name: CI
+
+# Per change: test only what the change reaches (scripts/ci/plan.py maps the changed files to packages, HermesTests suites
+# and UX lab suites) and, on a pull request, record UX lab evidence (screenshots, video, accessibility tree, app log per
+# scenario) for the screens it touches. A push to main runs the same plan against the previous main; its success is what
+# lets the TestFlight workflow ship. The whole suite runs nightly (nightly.yml).
+#
+# macOS jobs run on the xcode-27 image (Xcode 27.x, iOS 27 simulators): free for a public repository, at most 5 at once.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      lint: ${{ steps.plan.outputs.lint }}
+      packages: ${{ steps.plan.outputs.packages }}
+      app: ${{ steps.plan.outputs.app }}
+      ux: ${{ steps.plan.outputs.ux }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Map the change to tests
+        id: plan
+        env:
+          # A pull request: its base branch. A push: the commit main was at before. A manual run: everything.
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -n "$BASE" ]; then
+            scripts/ci/plan.py --base "$BASE" --summary "$GITHUB_STEP_SUMMARY" >> "$GITHUB_OUTPUT"
+          else
+            scripts/ci/plan.py --full --summary "$GITHUB_STEP_SUMMARY" >> "$GITHUB_OUTPUT"
+          fi
+
+  packages:
+    name: Lint and packages
+    needs: plan
+    if: needs.plan.outputs.lint == 'true' || needs.plan.outputs.packages != ''
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          swiftlint: ${{ needs.plan.outputs.lint }}
+      - name: SwiftLint
+        if: needs.plan.outputs.lint == 'true'
+        run: scripts/lint.sh
+      - name: Package tests
+        if: needs.plan.outputs.packages != ''
+        env:
+          PACKAGES: ${{ needs.plan.outputs.packages }}
+        run: |
+          # shellcheck disable=SC2086
+          scripts/test.sh packages $PACKAGES
+
+  app:
+    name: HermesTests
+    needs: plan
+    if: needs.plan.outputs.app != 'none'
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - name: Simulator
+        run: scripts/ci/simulator.sh "iPhone 18 Pro"
+      - name: HermesTests
+        env:
+          SUITES: ${{ needs.plan.outputs.app }}
+          SIMULATOR: CI iPhone 18 Pro
+          RESULT_BUNDLE: ${{ runner.temp }}/HermesTests.xcresult
+        run: |
+          set -o pipefail
+          # shellcheck disable=SC2086
+          if [ "$SUITES" = all ]; then set --; else set -- $SUITES; fi
+          scripts/test.sh app "$@" 2>&1 | tee "$RUNNER_TEMP/app.log"
+      - name: No build warnings
+        if: success() || failure()
+        run: scripts/ci/warnings.sh "$RUNNER_TEMP/app.log"
+      - name: Upload the result bundle
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: HermesTests-xcresult
+          path: ${{ runner.temp }}/HermesTests.xcresult
+          retention-days: 14
+
+  evidence:
+    name: UX lab evidence
+    needs: plan
+    if: github.event_name == 'pull_request' && needs.plan.outputs.ux != ''
+    runs-on: xcode-27
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      RUN: pr-${{ github.event.pull_request.number }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          hermes: "true"
+      - name: Simulator
+        id: sim
+        run: echo "udid=$(scripts/ci/simulator.sh 'iPhone 18 Pro')" >> "$GITHUB_OUTPUT"
+      - name: UX lab
+        id: lab
+        env:
+          UDID: ${{ steps.sim.outputs.udid }}
+          SUITES: ${{ needs.plan.outputs.ux }}
+        run: scripts/ux-lab.sh "$UDID" --only "$SUITES" --run "$RUN"
+      - name: Collect the logs
+        # The build and xcodebuild test logs, the dashboard's and the mock provider's, next to the evidence.
+        if: always() && steps.sim.outcome == 'success'
+        run: |
+          mkdir -p "/tmp/hermes-ios/screens/uxlab/$RUN/logs"
+          cp /tmp/hermes-ios/uxlab/stack/*.log /tmp/hermes-ios/uxlab/stack/logs/*.log "/tmp/hermes-ios/screens/uxlab/$RUN/logs/" || true
+      - name: Upload the evidence
+        id: upload
+        if: always() && steps.sim.outcome == 'success'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ux-evidence-${{ env.RUN }}
+          path: /tmp/hermes-ios/screens/uxlab/${{ env.RUN }}
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Report
+        if: always() && steps.upload.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
+          LAB: ${{ steps.lab.outcome }}
+          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          scripts/ci/ux-summary.sh "/tmp/hermes-ios/screens/uxlab/$RUN/report.md" "$ARTIFACT_URL" "$LAB" > "$RUNNER_TEMP/comment.md"
+          cat "$RUNNER_TEMP/comment.md" >> "$GITHUB_STEP_SUMMARY"
+          # A fork's pull request gets a read-only token: its evidence stays in the run summary and the artifact.
+          if [ "$SAME_REPO" = true ]; then
+            gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --edit-last --create-if-none --body-file "$RUNNER_TEMP/comment.md"
+          fi

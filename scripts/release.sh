@@ -3,7 +3,7 @@
 #
 #   scripts/release.sh [--build N] [--no-bump] [--allow-dirty] [--upload]
 #
-#   --build N       use build number N (default: CURRENT_PROJECT_VERSION in project.yml + 1)
+#   --build N       use build number N, an integer or up to three dotted ones (16.42; CI); default: project.yml + 1
 #   --no-bump       keep the build number in project.yml (local dry run)
 #   --allow-dirty   do not refuse to run when tracked files have uncommitted changes
 #   --upload        upload to App Store Connect (destination "upload", through the Xcode account signed in)
@@ -70,14 +70,10 @@ while [ $# -gt 0 ]; do
     shift
 done
 
-case "$build" in
-"" | *[!0-9]*)
-    if [ -n "$build" ]; then
-        echo "--build must be a positive integer" >&2
-        exit 2
-    fi
-    ;;
-esac
+if [ -n "$build" ] && ! printf '%s' "$build" | grep -Eq '^[0-9]+(\.[0-9]+){0,2}$'; then
+    echo "--build must be a positive integer or up to three dot-separated integers (16.42)" >&2
+    exit 2
+fi
 if [ -n "$build" ] && [ "$bump" -eq 0 ]; then
     echo "--build and --no-bump contradict each other" >&2
     exit 2
@@ -91,16 +87,16 @@ if [ "$allow_dirty" -eq 0 ] && [ -n "$(git status --porcelain --untracked-files=
 fi
 
 # 2. Version and build number.
-current=$(sed -n 's/^[[:space:]]*CURRENT_PROJECT_VERSION:[[:space:]]*"\{0,1\}\([0-9][0-9]*\)"\{0,1\}[[:space:]]*$/\1/p' project.yml | head -n 1)
+current=$(sed -n 's/^[[:space:]]*CURRENT_PROJECT_VERSION:[[:space:]]*"\{0,1\}\([0-9][0-9.]*\)"\{0,1\}[[:space:]]*$/\1/p' project.yml | head -n 1)
 version=$(sed -n 's/^[[:space:]]*MARKETING_VERSION:[[:space:]]*"\{0,1\}\([^"[:space:]]*\)"\{0,1\}[[:space:]]*$/\1/p' project.yml | head -n 1)
 [ -n "$current" ] || { echo "CURRENT_PROJECT_VERSION not found in project.yml" >&2; exit 1; }
 [ -n "$version" ] || { echo "MARKETING_VERSION not found in project.yml" >&2; exit 1; }
 
 if [ "$bump" -eq 1 ]; then
-    [ -n "$build" ] || build=$((current + 1))
+    [ -n "$build" ] || build=$((${current%%.*} + 1))
     # Keep the quoting style of the line as it is.
-    sed -E -i '' "s/^([[:space:]]*CURRENT_PROJECT_VERSION:[[:space:]]*\"?)[0-9]+(\"?[[:space:]]*)\$/\1${build}\2/" project.yml
-    now=$(sed -n 's/^[[:space:]]*CURRENT_PROJECT_VERSION:[[:space:]]*"\{0,1\}\([0-9][0-9]*\)"\{0,1\}[[:space:]]*$/\1/p' project.yml | head -n 1)
+    sed -E -i '' "s/^([[:space:]]*CURRENT_PROJECT_VERSION:[[:space:]]*\"?)[0-9.]+(\"?[[:space:]]*)\$/\1${build}\2/" project.yml
+    now=$(sed -n 's/^[[:space:]]*CURRENT_PROJECT_VERSION:[[:space:]]*"\{0,1\}\([0-9][0-9.]*\)"\{0,1\}[[:space:]]*$/\1/p' project.yml | head -n 1)
     [ "$now" = "$build" ] || { echo "could not write build $build into project.yml" >&2; exit 1; }
     echo "Build number: $current -> $build"
 else

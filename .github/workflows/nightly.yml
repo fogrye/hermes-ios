@@ -1,0 +1,222 @@
+name: Nightly
+
+# Everything, once a night, when main has moved since the last nightly run (a manual run always runs):
+#   packages   SwiftLint and every package suite
+#   app        every HermesTests suite on iOS 27 and on the deployment floor (an iOS 26 runtime, downloaded)
+#   uxlab      every UX lab suite in shards, and the small-phone subset; one merged report
+#   audit      the landscape screenshot audit (every screen, portrait and landscape) in light and dark
+# Not here: HermesUITests and `scripts/test.sh live`, which need a real dashboard and its credentials.
+# A failed scheduled run emails the repository owner. Nine macOS jobs share the 5-at-once limit, so some queue.
+
+on:
+  schedule:
+    - cron: "40 1 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    name: New commits?
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      run: ${{ steps.gate.outputs.run }}
+    steps:
+      - id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          # The commit the previous nightly run (finished, not cancelled) ran on.
+          last=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow nightly.yml --branch main --limit 30 \
+            --json databaseId,headSha,status,conclusion \
+            --jq "[.[] | select(.databaseId != $RUN_ID and .status == \"completed\" and .conclusion != \"cancelled\")][0].headSha // \"\"")
+          if [ "$EVENT" = schedule ] && [ "$last" = "$GITHUB_SHA" ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "No commits since the last nightly run ($last): skipped." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "Nightly run on $GITHUB_SHA (previous: ${last:-none})." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  packages:
+    name: Lint and packages
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          swiftlint: "true"
+      - run: scripts/lint.sh
+      - run: scripts/test.sh packages
+
+  app:
+    name: HermesTests (${{ matrix.device }}, iOS ${{ matrix.ios }})
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    runs-on: xcode-27
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - device: iPhone 18 Pro
+            ios: "27.2"
+          # The deployment floor: the image has no iOS 26 runtime, so it is downloaded (several GB).
+          - device: iPhone 17
+            ios: "26.5"
+            download: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - name: Download the iOS ${{ matrix.ios }} runtime
+        if: matrix.download
+        env:
+          IOS: ${{ matrix.ios }}
+        run: xcodebuild -downloadPlatform iOS -buildVersion "$IOS"
+      - name: Simulator
+        env:
+          DEVICE: ${{ matrix.device }}
+          IOS: ${{ matrix.ios }}
+        run: scripts/ci/simulator.sh "$DEVICE" "$IOS"
+      - name: HermesTests
+        env:
+          SIMULATOR: CI ${{ matrix.device }}
+          RESULT_BUNDLE: ${{ runner.temp }}/HermesTests.xcresult
+        run: |
+          set -o pipefail
+          scripts/test.sh app 2>&1 | tee "$RUNNER_TEMP/app.log"
+      - name: No build warnings
+        if: success() || failure()
+        run: scripts/ci/warnings.sh "$RUNNER_TEMP/app.log"
+      - name: Upload the result bundle
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: HermesTests-iOS-${{ matrix.ios }}-xcresult
+          path: ${{ runner.temp }}/HermesTests.xcresult
+          retention-days: 14
+
+  uxlab:
+    name: UX lab (${{ matrix.name }})
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    runs-on: xcode-27
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: send-nav-content
+            device: iPhone 18 Pro
+            suites: UXSendTests,UXNavTests,UXContentTests,UXHeaderTests
+          - name: lifecycle-server
+            device: iPhone 18 Pro
+            suites: UXLifecycleTests,UXServerTests,UXSecondClientTests
+          - name: lists-search-voice
+            device: iPhone 18 Pro
+            suites: UXSearchTests,UXListTests,UXGroupTests,UXAttachmentTests,UXBotChatCacheTests,UXVoiceTests
+          - name: small-phone-subset
+            device: iPhone 17e
+            suites: UXSubsetTests
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          hermes: "true"
+      - name: Simulator
+        id: sim
+        env:
+          DEVICE: ${{ matrix.device }}
+        run: echo "udid=$(scripts/ci/simulator.sh "$DEVICE")" >> "$GITHUB_OUTPUT"
+      - name: UX lab
+        env:
+          UDID: ${{ steps.sim.outputs.udid }}
+          SUITES: ${{ matrix.suites }}
+        run: scripts/ux-lab.sh "$UDID" --only "$SUITES" --run nightly
+      - name: Collect the logs
+        if: always() && steps.sim.outcome == 'success'
+        env:
+          SHARD: ${{ matrix.name }}
+        run: |
+          mkdir -p "/tmp/hermes-ios/screens/uxlab/nightly/logs/$SHARD"
+          cp /tmp/hermes-ios/uxlab/stack/*.log /tmp/hermes-ios/uxlab/stack/logs/*.log \
+            "/tmp/hermes-ios/screens/uxlab/nightly/logs/$SHARD/" || true
+      - name: Upload the evidence
+        if: always() && steps.sim.outcome == 'success'
+        uses: actions/upload-artifact@v7
+        with:
+          name: uxlab-${{ matrix.name }}
+          path: /tmp/hermes-ios/screens/uxlab/nightly
+          retention-days: 14
+
+  uxlab-report:
+    name: UX lab report
+    needs: [gate, uxlab]
+    if: always() && needs.gate.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: uxlab-*
+          path: ${{ runner.temp }}/nightly
+          merge-multiple: true
+      - name: Merge the shards' reports
+        env:
+          RESULT: ${{ needs.uxlab.result }}
+        run: |
+          python3 scripts/ux/ux_host.py report --out "$RUNNER_TEMP/nightly"
+          scripts/ci/ux-summary.sh "$RUNNER_TEMP/nightly/report.md" "" "$RESULT" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: uxlab-report
+          path: ${{ runner.temp }}/nightly/report.md
+          overwrite: true
+          retention-days: 14
+
+  audit:
+    name: Landscape audit (${{ matrix.appearance }})
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    runs-on: xcode-27
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        appearance: [light, dark]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          hermes: "true"
+      - name: Pillow for the contact sheet
+        run: uv pip install --python "$(command -v python3)" pillow
+      - name: Simulator
+        id: sim
+        run: echo "udid=$(scripts/ci/simulator.sh 'iPhone 18 Pro')" >> "$GITHUB_OUTPUT"
+      - name: Audit
+        env:
+          UDID: ${{ steps.sim.outputs.udid }}
+          APPEARANCE: ${{ matrix.appearance }}
+        run: scripts/landscape-audit.sh "$UDID" "$APPEARANCE"
+      - name: Upload the screenshots
+        if: always() && steps.sim.outcome == 'success'
+        uses: actions/upload-artifact@v7
+        with:
+          name: audit-${{ matrix.appearance }}
+          path: /tmp/hermes-ios/screens/audit-*
+          retention-days: 14

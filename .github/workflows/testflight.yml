@@ -1,0 +1,131 @@
+name: TestFlight
+
+# Ships main to TestFlight once CI has passed on a push to main (or by hand), when the app's inputs (App, Widgets,
+# ShareExtension, Packages, Config, project.yml) changed since the last shipped build. Each shipped commit gets the tag
+# testflight/<version>-<build>; the next run compares against the nearest one.
+#
+# Build number: <CURRENT_PROJECT_VERSION in project.yml>.<run number>, e.g. 16.42. It sorts above the local release
+# build 16 and below the next one (scripts/release.sh bumps project.yml to 17), and is never committed.
+#
+# Signing (secrets of the "testflight" environment, see README "Releasing to TestFlight"):
+#   ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8              App Store Connect API key (the AuthKey_<id>.p8 text)
+#   BUILD_CERTIFICATE_P12_BASE64, BUILD_CERTIFICATE_PASSWORD   the team's Apple Development identity, base64 of the .p12
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: testflight
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Anything to ship?
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || (github.event.workflow_run.conclusion == 'success'
+          && github.event.workflow_run.event == 'push'
+          && github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      ship: ${{ steps.plan.outputs.ship }}
+      sha: ${{ steps.plan.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+      - id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          sha=$(git rev-parse HEAD)
+          last=$(git describe --tags --abbrev=0 --match 'testflight/*' "$sha" 2> /dev/null || true)
+          if [ "$EVENT" = workflow_dispatch ] || [ -z "$last" ]; then
+            ship=true
+          else
+            ship=$(scripts/ci/plan.py --base "$last" --head "$sha" --summary "$GITHUB_STEP_SUMMARY" | sed -n 's/^ship=//p')
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "ship=$ship" >> "$GITHUB_OUTPUT"
+          echo "Commit $sha, last shipped ${last:-never}: ship=$ship (event $EVENT)." >> "$GITHUB_STEP_SUMMARY"
+
+  deliver:
+    name: Archive and upload
+    needs: plan
+    if: needs.plan.outputs.ship == 'true'
+    runs-on: xcode-27
+    timeout-minutes: 60
+    environment: testflight
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+      - uses: ./.github/actions/setup
+
+      - name: Signing keychain and API key
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          CERT_P12: ${{ secrets.BUILD_CERTIFICATE_P12_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.BUILD_CERTIFICATE_PASSWORD }}
+        run: |
+          missing=""
+          for name in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8 CERT_P12 CERT_PASSWORD; do
+            [ -n "$(printenv "$name")" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::secrets missing from the testflight environment:$missing (README, Releasing to TestFlight)"
+            exit 1
+          fi
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password=$(openssl rand -hex 24)
+          printf '%s' "$CERT_P12" | base64 --decode > "$RUNNER_TEMP/identity.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/identity.p12" -P "$CERT_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          security set-key-partition-list -S apple-tool:,apple: -k "$password" "$keychain" > /dev/null
+          # shellcheck disable=SC2046
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/identity.p12"
+          printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
+          chmod 600 "$RUNNER_TEMP/AuthKey.p8"
+
+      - name: Archive and upload
+        id: release
+        env:
+          ASC_KEY_PATH: ${{ runner.temp }}/AuthKey.p8
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          version=$(yq '.settings.base.MARKETING_VERSION' project.yml)
+          build="$(yq '.settings.base.CURRENT_PROJECT_VERSION' project.yml).$GITHUB_RUN_NUMBER"
+          scripts/release.sh --build "$build" --upload
+          echo "tag=testflight/$version-$build" >> "$GITHUB_OUTPUT"
+          echo "Uploaded Hermes $version ($build) from ${{ needs.plan.outputs.sha }}." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Tag the shipped commit
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+          SHA: ${{ needs.plan.outputs.sha }}
+        run: |
+          git tag "$TAG" "$SHA"
+          git push origin "refs/tags/$TAG"
+
+      - name: Remove the keychain and key
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2> /dev/null || true
+          rm -f "$RUNNER_TEMP/AuthKey.p8"
