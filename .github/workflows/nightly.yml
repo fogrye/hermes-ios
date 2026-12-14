@@ -140,7 +140,9 @@ jobs:
         id: sim
         env:
           DEVICE: ${{ matrix.device }}
-        run: echo "udid=$(scripts/ci/simulator.sh "$DEVICE")" >> "$GITHUB_OUTPUT"
+        run: |
+          udid=$(scripts/ci/simulator.sh "$DEVICE")
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
       - name: UX lab
         env:
           UDID: ${{ steps.sim.outputs.udid }}
@@ -207,7 +209,9 @@ jobs:
         run: uv pip install --python "$(command -v python3)" pillow
       - name: Simulator
         id: sim
-        run: echo "udid=$(scripts/ci/simulator.sh 'iPhone 18 Pro')" >> "$GITHUB_OUTPUT"
+        run: |
+          udid=$(scripts/ci/simulator.sh "iPhone 18 Pro")
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
       - name: Audit
         env:
           UDID: ${{ steps.sim.outputs.udid }}

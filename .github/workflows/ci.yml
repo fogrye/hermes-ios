@@ -118,7 +118,9 @@ jobs:
           hermes: "true"
       - name: Simulator
         id: sim
-        run: echo "udid=$(scripts/ci/simulator.sh 'iPhone 18 Pro')" >> "$GITHUB_OUTPUT"
+        run: |
+          udid=$(scripts/ci/simulator.sh "iPhone 18 Pro")
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
       - name: UX lab
         id: lab
         env:
