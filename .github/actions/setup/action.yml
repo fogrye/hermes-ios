@@ -54,6 +54,9 @@ runs:
     - name: Install uv
       if: inputs.hermes == 'true'
       uses: astral-sh/setup-uv@v10.4.2
+      with:
+        # Its cache keys on lock files in this repository; Hermes' uv.lock lives in the checkout made later.
+        enable-cache: false
 
     - name: Install Hermes Agent
       if: inputs.hermes == 'true'
