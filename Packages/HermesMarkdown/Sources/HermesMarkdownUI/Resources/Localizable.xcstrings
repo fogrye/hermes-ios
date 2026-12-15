@@ -1,0 +1,174 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "%@%@" : {
+      "extractionState" : "automatic"
+    },
+    "%@.html" : {
+      "extractionState" : "automatic"
+    },
+    "%@.pdf" : {
+      "extractionState" : "automatic"
+    },
+    "%@.svg" : {
+      "extractionState" : "automatic"
+    },
+    "%lld." : {
+      "extractionState" : "automatic"
+    },
+    "Allow" : {
+      "extractionState" : "automatic"
+    },
+    "Allow Network Access" : {
+      "extractionState" : "automatic"
+    },
+    "Allows this page to use the network" : {
+      "extractionState" : "automatic"
+    },
+    "Canvas options" : {
+      "extractionState" : "automatic"
+    },
+    "Completed" : {
+      "extractionState" : "automatic"
+    },
+    "Copied" : {
+      "extractionState" : "automatic"
+    },
+    "Copy" : {
+      "extractionState" : "automatic"
+    },
+    "Copy Address" : {
+      "extractionState" : "automatic"
+    },
+    "Copy LaTeX" : {
+      "extractionState" : "automatic"
+    },
+    "Copy Link" : {
+      "extractionState" : "automatic"
+    },
+    "Copy Path" : {
+      "extractionState" : "automatic"
+    },
+    "Copy Source" : {
+      "extractionState" : "automatic"
+    },
+    "Copy as Text" : {
+      "extractionState" : "automatic"
+    },
+    "Copy code" : {
+      "extractionState" : "automatic"
+    },
+    "Done" : {
+      "extractionState" : "automatic"
+    },
+    "Drawing SVG…" : {
+      "extractionState" : "automatic"
+    },
+    "External content blocked" : {
+      "extractionState" : "automatic"
+    },
+    "HTML page" : {
+      "extractionState" : "automatic"
+    },
+    "HTML page, still being written" : {
+      "extractionState" : "automatic"
+    },
+    "HTML preview" : {
+      "extractionState" : "automatic"
+    },
+    "Lets this page load images, scripts, fonts, videos and frames from the internet, and send requests." : {
+      "extractionState" : "automatic"
+    },
+    "Loading page…" : {
+      "extractionState" : "automatic"
+    },
+    "Network Off" : {
+      "extractionState" : "automatic"
+    },
+    "Network On" : {
+      "extractionState" : "automatic"
+    },
+    "Network access" : {
+      "extractionState" : "automatic"
+    },
+    "Next Version" : {
+      "extractionState" : "automatic"
+    },
+    "Not completed" : {
+      "extractionState" : "automatic"
+    },
+    "Off" : {
+      "extractionState" : "automatic"
+    },
+    "On" : {
+      "extractionState" : "automatic"
+    },
+    "Open" : {
+      "extractionState" : "automatic"
+    },
+    "Open %@" : {
+      "extractionState" : "automatic"
+    },
+    "Open File" : {
+      "extractionState" : "automatic"
+    },
+    "Open Folder" : {
+      "extractionState" : "automatic"
+    },
+    "Open in Safari" : {
+      "extractionState" : "automatic"
+    },
+    "Page options" : {
+      "extractionState" : "automatic"
+    },
+    "Previous Version" : {
+      "extractionState" : "automatic"
+    },
+    "Reload" : {
+      "extractionState" : "automatic"
+    },
+    "SVG page" : {
+      "extractionState" : "automatic"
+    },
+    "SVG preview" : {
+      "extractionState" : "automatic"
+    },
+    "SVG, still being written" : {
+      "extractionState" : "automatic"
+    },
+    "Share HTML File" : {
+      "extractionState" : "automatic"
+    },
+    "Share Link" : {
+      "extractionState" : "automatic"
+    },
+    "Share SVG File" : {
+      "extractionState" : "automatic"
+    },
+    "Share as PDF" : {
+      "extractionState" : "automatic"
+    },
+    "Version %lld of %lld" : {
+      "extractionState" : "automatic"
+    },
+    "View Source" : {
+      "extractionState" : "automatic"
+    },
+    "Waiting for the reply to finish…" : {
+      "extractionState" : "automatic"
+    },
+    "Writing page…" : {
+      "extractionState" : "automatic"
+    },
+    "·" : {
+      "extractionState" : "automatic"
+    },
+    "•" : {
+      "extractionState" : "automatic"
+    },
+    "◦" : {
+      "extractionState" : "automatic"
+    }
+  },
+  "version" : "1.0"
+}

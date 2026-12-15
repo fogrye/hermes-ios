@@ -1,0 +1,51 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Add a message (optional)" : {
+      "extractionState" : "automatic"
+    },
+    "Cancel" : {
+      "extractionState" : "automatic"
+    },
+    "Done" : {
+      "extractionState" : "automatic"
+    },
+    "Hermes" : {
+      "extractionState" : "automatic"
+    },
+    "Kind of chat" : {
+      "extractionState" : "automatic"
+    },
+    "More" : {
+      "extractionState" : "automatic"
+    },
+    "Open Hermes" : {
+      "extractionState" : "automatic"
+    },
+    "Open Hermes to continue. It is waiting there." : {
+      "extractionState" : "automatic"
+    },
+    "Open in Hermes instead" : {
+      "extractionState" : "automatic"
+    },
+    "Remove %@" : {
+      "extractionState" : "automatic"
+    },
+    "Saved for Hermes" : {
+      "extractionState" : "automatic"
+    },
+    "Search chats, bots and groups" : {
+      "extractionState" : "automatic"
+    },
+    "Send" : {
+      "extractionState" : "automatic"
+    },
+    "Send to" : {
+      "extractionState" : "automatic"
+    },
+    "“%@”" : {
+      "extractionState" : "automatic"
+    }
+  },
+  "version" : "1.0"
+}
