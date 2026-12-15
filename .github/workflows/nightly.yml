@@ -87,13 +87,17 @@ jobs:
           IOS: ${{ matrix.ios }}
         run: xcodebuild -downloadPlatform iOS -buildVersion "$IOS"
       - name: Simulator
+        id: sim
         env:
           DEVICE: ${{ matrix.device }}
           IOS: ${{ matrix.ios }}
-        run: scripts/ci/simulator.sh "$DEVICE" "$IOS"
+        run: |
+          udid=$(scripts/ci/simulator.sh "$DEVICE" "$IOS")
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
       - name: HermesTests
         env:
-          SIMULATOR: CI ${{ matrix.device }}
+          # A UDID: a name means the newest runtime that has it (27.2), never the floor's.
+          SIMULATOR: ${{ steps.sim.outputs.udid }}
           RESULT_BUNDLE: ${{ runner.temp }}/HermesTests.xcresult
         run: |
           set -o pipefail
@@ -195,7 +199,8 @@ jobs:
     needs: gate
     if: needs.gate.outputs.run == 'true'
     runs-on: xcode-27
-    timeout-minutes: 180
+    # About 125 screens took 2.5 hours on the runner (every test launches the app anew); a job may run 6.
+    timeout-minutes: 340
     strategy:
       fail-fast: false
       matrix:

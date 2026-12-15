@@ -9,7 +9,8 @@
 #   scripts/test.sh live       # package integration tests against a live dashboard (read-only, needs HERMES_LIVE_*)
 #   scripts/test.sh            # lint + packages + app
 #
-# Simulator: SIMULATOR (default "iPhone 18 Pro"). RESULT_BUNDLE: where xcodebuild writes its .xcresult (default: none).
+# Simulator: SIMULATOR, a name or a UDID (default "iPhone 18 Pro"; a name means the newest runtime that has it, so an older
+# runtime's device needs its UDID). RESULT_BUNDLE: where xcodebuild writes its .xcresult (default: none).
 # TEST_ATTEMPTS: runs a failed simulator test up to this many times (default 1: a failure is final; per-change CI uses 2).
 # Live dashboard (read-only tests): HERMES_LIVE_URL, HERMES_LIVE_USERNAME, HERMES_LIVE_PASSWORD.
 # Mutating UI tests (create/delete agents, cron jobs, chats, run model turns): HERMES_UITEST_MUTATE_URL, the URL of a
@@ -23,6 +24,10 @@ set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 simulator=${SIMULATOR:-"iPhone 18 Pro"}
+case "$simulator" in
+????????-????-????-????-????????????) destination="platform=iOS Simulator,id=$simulator" ;;
+*) destination="platform=iOS Simulator,name=$simulator" ;;
+esac
 derived="$root/.build/DerivedData"
 packages="HermesCore HermesNetworking HermesChat HermesMarkdown HermesMedia HermesVoice HermesShare"
 
@@ -42,7 +47,7 @@ run_xcode_tests() {
     (cd "$root" && xcodegen generate --quiet)
     xcodebuild test \
         -project "$root/Hermes.xcodeproj" -scheme "$scheme" \
-        -destination "platform=iOS Simulator,name=$simulator" \
+        -destination "$destination" \
         -derivedDataPath "$derived" \
         "$@"
 }
