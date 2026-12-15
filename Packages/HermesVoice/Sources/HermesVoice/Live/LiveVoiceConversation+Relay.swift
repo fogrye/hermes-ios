@@ -10,6 +10,8 @@ struct LiveRelayState {
     var spokenLength = 0
     var lastToolLabel: String?
     var turnObserved = false
+    /// Since when the turn has not been running (a turn that has not reported its start yet is not running either).
+    var idleSince: ContinuousClock.Instant?
     var noticedPendingInput = false
     /// The reply text `sanitized` was made from: sanitizing walks the whole reply, so it runs only when the text changed.
     var sanitizedSource = ""
@@ -52,13 +54,20 @@ extension LiveVoiceConversation {
         guard isActive, var state = relay, let host else { return }
         let id = state.delegationID
         let running = host.isTurnRunning
-        if running { state.turnObserved = true }
+        if running {
+            state.turnObserved = true
+            state.idleSince = nil
+        } else if state.idleSince == nil {
+            state.idleSince = now()
+        }
         trackProgress(&state, host: host)
         let segments = host.replySegments().filter { !state.baseline.contains($0.id) && !$0.text.isEmpty }
         if segments.isEmpty {
-            // The submit ack lags: give the turn time to be seen running before "idle, no reply" means finished.
+            // The submit ack lags, and so does the turn's first event: a turn seen running is finished only once it has
+            // stayed idle (`liveRelaySettle`); one never seen running, after the grace.
             let waited = now() - state.submittedAt > tuning.liveDelegationGrace
-            if !running, state.turnObserved || waited {
+            let settled = state.idleSince.map { now() - $0 >= tuning.liveRelaySettle } ?? false
+            if !running, (state.turnObserved && settled) || waited {
                 if state.spokenLength == 0 {
                     sendThinking(delegationID: id, "Hermes finished that request without a spoken result.")
                 }

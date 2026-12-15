@@ -19,7 +19,8 @@ final class VoiceSessionCoordinator {
     let readAloud: ReadAloudController
     private(set) var startRequestCount = 0
 
-    @ObservationIgnored let service: (any VoiceServicing)?
+    /// The server's audio routes (replaced by the Gemini mock of a UI test, see `MockGeminiService`).
+    @ObservationIgnored var service: (any VoiceServicing)?
     @ObservationIgnored let dashboard: any DashboardServicing
     @ObservationIgnored let preferences: Preferences
     /// How a chat is named and drawn on the voice activity (`LiveActivityIdentityResolver.identity`).

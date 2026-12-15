@@ -184,4 +184,77 @@ final class UXVoiceTests: UXCase {
         let result = runApprovalByVoice(["sure yes go ahead and run it", "deny"])
         XCTAssertEqual(result.answers, ["Denied"], "a sentence containing yes changed the outcome (\(result.answers))")
     }
+
+    // MARK: Approvals by voice with Gemini Live
+
+    /// Gemini Live against the local mock of its WebSocket (`scripts/mock/mock_gemini_live.py`, started by the caller;
+    /// `TEST_RUNNER_UX_GEMINI_WS=ws://127.0.0.1:<port>`): the mock "hears" a request, hands it to Hermes, waits for the app to
+    /// say that an approval is pending, and then "hears" `path`'s line. Returns the states the bar showed and the notes the
+    /// answered card left.
+    private func runGeminiApproval(_ path: String) throws -> (states: Set<String>, answers: [String]) {
+        guard let server = ProcessInfo.processInfo.environment["UX_GEMINI_WS"] else {
+            throw XCTSkip("UX_GEMINI_WS (the mock Gemini Live WebSocket) is not set")
+        }
+        _ = fixtureChat("voice")
+        extraLaunchEnvironment["HERMES_UITEST_GEMINI_WS"] = server + path
+        start()
+        startNewChat()
+        before()
+        let voiceButton = app.buttons["composer.voice"]
+        XCTAssertTrue(voiceButton.waitForExistence(timeout: 10), "no Voice Mode button in the composer")
+        voiceButton.tap()
+        XCTAssertTrue(element("voice.bar").waitForExistence(timeout: 10), "the voice bar did not replace the composer")
+
+        var states = Set<String>()
+        var asked = false
+        let answered = wait(90) {
+            guard let tree = self.tree() else { return false }
+            let state = tree.first("voice.state")?.label ?? ""
+            if !state.isEmpty { states.insert(state) }
+            if state.hasPrefix("Say approve or deny"), tree.exists("approval.once") {
+                if !asked { self.shot("gemini-asked-by-voice") }
+                asked = true
+            }
+            return !self.answeredNotes.isEmpty
+        }
+        note("states seen: \(states.sorted()); asked with card: \(asked); answers: \(answeredNotes)")
+        shot("gemini-approval-end")
+        XCTAssertTrue(asked, "the bar never asked for an answer while the card was shown (states: \(states.sorted()))")
+        XCTAssertTrue(answered, "the spoken answer never reached the card (states: \(states.sorted()))")
+        let answers = answeredNotes
+        if element("voice.end").exists { element("voice.end").tap() }
+        return (states, answers)
+    }
+
+    func testGeminiApproveByVoice() throws {
+        let result = try runGeminiApproval("/approve/plain/speak")
+        XCTAssertEqual(result.answers, ["Allowed once"], "saying approve to Gemini did not answer the card once (\(result.answers))")
+    }
+
+    func testGeminiDenyByVoice() throws {
+        let result = try runGeminiApproval("/deny/plain/speak")
+        XCTAssertEqual(result.answers, ["Denied"], "saying deny to Gemini did not answer the card with Deny (\(result.answers))")
+    }
+
+    /// Gemini's persona hands everything to Hermes: "approve" arrives as a request too, before or after its transcript.
+    func testGeminiApproveWhenGeminiHandsTheWordToHermes() throws {
+        let result = try runGeminiApproval("/approve/asktool/speak")
+        XCTAssertEqual(result.answers, ["Allowed once"], "the hand-off of the word approve answered something else (\(result.answers))")
+    }
+
+    func testGeminiApproveWhenTheHandOffComesBeforeTheTranscript() throws {
+        let result = try runGeminiApproval("/approve/asktoolfirst/speak")
+        XCTAssertEqual(result.answers, ["Allowed once"], "the hand-off of the word approve answered something else (\(result.answers))")
+    }
+
+    func testGeminiApproveWhenGeminiAnswersItselfToo() throws {
+        let result = try runGeminiApproval("/approve/selfreply/speak")
+        XCTAssertEqual(result.answers, ["Allowed once"], "Gemini's own reply consumed the answer (\(result.answers))")
+    }
+
+    /// A Gemini that stays silent about a "[System]" note still gets the approval announced.
+    func testGeminiApproveWhenSystemNotesAreIgnored() throws {
+        let result = try runGeminiApproval("/approve/plain/ignore")
+        XCTAssertEqual(result.answers, ["Allowed once"], "the approval was not announced in a way Gemini voices (\(result.answers))")
+    }
 }

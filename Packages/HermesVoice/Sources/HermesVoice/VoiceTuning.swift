@@ -135,6 +135,13 @@ public struct VoiceTuning: Sendable {
     public var liveCloseWait: Duration = .seconds(15)
     /// A delegation with no reply this long after submit counts as finished without a result.
     public var liveDelegationGrace: Duration = .seconds(15)
+    /// A delegation whose turn stops running with nothing said counts as finished only after it has stayed idle this long: a
+    /// turn that was submitted but has not reported its start yet looks idle for a moment, and ending the delegation then
+    /// would lose its result and every approval it asks for.
+    public var liveRelaySettle: Duration = .seconds(3)
+    /// A hand-off Gemini makes while an approval waits is held this long for the user's words: it may be their answer
+    /// ("approve") that the voice model handed to Hermes, and Gemini transcribes the user late.
+    public var liveApprovalHold: Duration = .seconds(4)
     public var liveCommentaryLimit = 1400
     public var liveHistoryMaxMessages = 24
     public var liveHistoryMaxChars = 6000

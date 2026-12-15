@@ -51,6 +51,10 @@ enum LiveComposition {
                 session.voice.makeAudio = { ScriptedVoiceInput(script: scripted) }
                 session.voice.makeRecognizer = { _, _ in ScriptedVoiceRecognizer(script: scripted) }
             }
+            if let url = options.geminiMock, let service = session.voice.service {
+                session.voice.service = MockGeminiService(base: service, url: url)
+                session.voice.makeAudio = { ScriptedVoiceInput(script: ScriptedVoiceScript(lines: [])) }
+            }
             #endif
             session.voice.activityHost = VoiceActivityKitHost()
             return session

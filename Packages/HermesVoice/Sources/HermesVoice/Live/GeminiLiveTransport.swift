@@ -1,38 +1,6 @@
 import Foundation
 import HermesCore
 
-enum GeminiLiveError: LocalizedError {
-    case setupTimedOut
-    case setupClosed
-    case closed(GeminiLiveProtocol.CloseVerdict)
-
-    var errorDescription: String? {
-        switch self {
-        case .setupTimedOut: "Gemini did not answer the call setup in time."
-        case .setupClosed: "Gemini closed the call during setup."
-        case .closed(let verdict): verdict.message
-        }
-    }
-
-    static func verdict(for error: any Error) -> GeminiLiveProtocol.CloseVerdict {
-        switch error {
-        case Self.closed(let verdict):
-            return verdict
-        case VoiceSocketError.closedByServer(let code, let reason):
-            return GeminiLiveProtocol.classifyClose(code: code, reason: reason)
-        case VoiceSocketError.refused:
-            return GeminiLiveProtocol.CloseVerdict(final: true, quota: false, message: "Gemini refused the session token.")
-        default:
-            return GeminiLiveProtocol.CloseVerdict(final: false, quota: false, message: "Gemini closed the call.")
-        }
-    }
-
-    static func isQuota(_ error: any Error) -> Bool {
-        if case Self.closed(let verdict) = error { return verdict.quota }
-        return GeminiLiveProtocol.isQuota(error.localizedDescription)
-    }
-}
-
 /// Gemini Live: the phone streams 16 kHz PCM to Google's Live WebSocket and plays its 24 kHz voice; the server mints a
 /// single-use token with the persona and the hand-off tools (`ask_hermes`, `steer_hermes`, `cancel_hermes`) locked in.
 /// Owns quiet-moment delivery of Hermes' results, `goAway` rotation with session resumption, reconnects and the quota
@@ -60,6 +28,8 @@ public final class GeminiLiveTransport: LiveVoiceTransport {
         var silent: Bool
         /// What Gemini says for it reads out Hermes' answer.
         var relayed: Bool
+        /// The question of a pending approval: dropped when the approval is settled before it was said.
+        var approval = false
     }
 
     private let service: any VoiceServicing
@@ -186,6 +156,26 @@ public final class GeminiLiveTransport: LiveVoiceTransport {
     public func instruct(_ content: String) {
         let text = appendText(content)
         if !text.isEmpty { queueNotice("[System] \(text)", ignoreUserBusy: true) }
+    }
+
+    /// Gemini's persona says a "[Task result]" word for word and treats a "[System]" note as background it may leave
+    /// unsaid, so the question goes in as something to say, in the voice's own first person.
+    public func askApproval(_ summary: String) {
+        let question = "I need your OK to \(summary). Say approve or deny."
+        for chunk in LiveVoiceProtocol.chunkForCommentary(question, limit: tuning.liveCommentaryLimit) {
+            queueNotice("[Task result] \(chunk)", approval: true)
+        }
+    }
+
+    /// A question still waiting for a quiet moment is dropped. The outcome of the user's answer is quiet context: the
+    /// words already got Gemini's own reply, a spoken note on top would talk over it.
+    public func approvalClosed(approved: Bool?) {
+        pendingNotices.removeAll { $0.approval }
+        guard let approved else { return }
+        think(
+            delegationID: nil,
+            approved ? "The user approved the request. Hermes is continuing." : "The user denied the request, so Hermes will not do it."
+        )
     }
 
     public func setMuted(_ muted: Bool) {
@@ -702,12 +692,16 @@ extension GeminiLiveTransport {
         String(LiveVoiceProtocol.collapse(content).prefix(tuning.liveCommentaryLimit))
     }
 
-    private func queueNotice(_ text: String, ignoreUserBusy: Bool = false, silent: Bool = false, relayed: Bool = false) {
+    private func queueNotice(
+        _ text: String, ignoreUserBusy: Bool = false, silent: Bool = false, relayed: Bool = false, approval: Bool = false
+    ) {
         guard !finished else { return }
         if pendingNotices.isEmpty { noticesSince = now() }
         // Only the newest status matters.
         if silent, let stale = pendingNotices.firstIndex(where: \.silent) { pendingNotices.remove(at: stale) }
-        pendingNotices.append(Notice(text: text, ignoreUserBusy: ignoreUserBusy, silent: silent, relayed: relayed))
+        pendingNotices.append(
+            Notice(text: text, ignoreUserBusy: ignoreUserBusy, silent: silent, relayed: relayed, approval: approval)
+        )
         scheduleNotices(after: .zero)
     }
 

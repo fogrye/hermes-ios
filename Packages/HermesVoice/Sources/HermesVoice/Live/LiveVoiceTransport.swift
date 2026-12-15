@@ -43,6 +43,12 @@ public protocol LiveVoiceTransport: AnyObject {
     func speak(delegationID: String?, _ content: String)
     /// Session-wide steering ("The user has finished speaking. Respond now.").
     func instruct(_ content: String)
+    /// An approval blocks Hermes' turn: the voice asks the user, aloud, to say approve or deny. `summary` reads after "to"
+    /// ("run the command ls").
+    func askApproval(_ summary: String)
+    /// The approval is no longer waiting. `approved` is the user's spoken answer, which the voice learns; `nil`: it was
+    /// settled elsewhere (the card, the turn), and a question not yet asked aloud is dropped.
+    func approvalClosed(approved: Bool?)
     func setMuted(_ muted: Bool)
     /// The request was replaced: its result still waiting to be said must not be read.
     func dropQueuedSpeech()
@@ -55,6 +61,22 @@ public protocol LiveVoiceTransport: AnyObject {
 
 extension LiveVoiceTransport {
     public func attach(levels: VoiceLevels) {}
+
+    public func askApproval(_ summary: String) {
+        instruct(
+            "Hermes needs the user's approval to \(summary). Ask the user to say approve or deny, "
+                + "then wait for their answer. Do not answer for them."
+        )
+    }
+
+    public func approvalClosed(approved: Bool?) {
+        guard let approved else { return }
+        instruct(
+            approved
+                ? "The user approved the request. Hermes is continuing."
+                : "The user denied the request, so Hermes will not do it."
+        )
+    }
 }
 
 /// GPT-Live: WebRTC media and the `oai-events` data channel (`LiveVoicePeer`); the server exchanges the SDP offer.

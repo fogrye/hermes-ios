@@ -288,12 +288,16 @@ struct LiveVoiceConversationTests {
         #expect(!commentary(rig).joined().contains("Yesterday"))
     }
 
-    @Test func turnEndedWithoutAReplyReportsNoSpokenResult() async {
+    @Test func turnEndedWithoutAReplyReportsNoSpokenResultOnceItStayedIdle() async {
         let rig = LiveRig()
         rig.host.isTurnRunning = true
         await delegated(rig)
         rig.host.isTurnRunning = false
-        await rig.clock.advance(by: .milliseconds(200))
+        await rig.clock.advance(by: .seconds(2))
+        // A turn that has not reported its start yet looks idle too: not finished yet.
+        #expect(thinking(rig).isEmpty)
+        #expect(rig.conversation.phase == .thinking)
+        await rig.clock.advance(by: .seconds(2))
         #expect(thinking(rig) == ["Hermes finished that request without a spoken result."])
         #expect(rig.conversation.phase == .listening)
     }

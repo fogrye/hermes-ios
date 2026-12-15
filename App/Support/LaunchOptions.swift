@@ -17,6 +17,9 @@ struct LaunchOptions: Equatable {
     /// `HERMES_UITEST_VOICE`: a JSON array of lines the scripted microphone "says" in voice mode, in order. Debug builds
     /// only; not compiled into Release.
     var voiceScript: [String]?
+    /// `HERMES_UITEST_GEMINI_WS`: the URL of a local mock of Gemini Live's WebSocket (`scripts/mock/mock_gemini_live.py`).
+    /// Voice mode then runs the Gemini Live engine against it. Debug builds only; not compiled into Release.
+    var geminiMock: URL?
     /// `HERMES_UITEST_DICTATION`: a JSON array of lines the scripted voice-note recorder "says", in order (a synthesised
     /// microphone, no sound or permission needed). Debug builds only; not compiled into Release.
     var dictationScript: [String]?
@@ -34,6 +37,7 @@ struct LaunchOptions: Equatable {
         options.voiceScript = environment["HERMES_UITEST_VOICE"]
             .flatMap { $0.data(using: .utf8) }
             .flatMap { try? JSONDecoder().decode([String].self, from: $0) }
+        options.geminiMock = environment["HERMES_UITEST_GEMINI_WS"].flatMap { URL(string: $0) }
         options.dictationScript = environment["HERMES_UITEST_DICTATION"]
             .flatMap { $0.data(using: .utf8) }
             .flatMap { try? JSONDecoder().decode([String].self, from: $0) }

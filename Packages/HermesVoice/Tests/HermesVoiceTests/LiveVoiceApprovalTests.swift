@@ -50,6 +50,23 @@ struct LiveVoiceApprovalTests {
         #expect(instructions(rig).filter { $0.contains("approval") }.count == 1)
     }
 
+    @Test func theBarKeepsAskingWhileTheVoiceSpeaks() async {
+        let rig = await awaiting()
+        rig.peer.onSpeakingChanged?(true)
+        await rig.clock.settle()
+        #expect(rig.conversation.phase == .waitingForUser)
+        #expect(rig.conversation.awaitsVoiceApproval)
+    }
+
+    @Test func anApprovalIsAskedAboutEvenWhenNoDelegationIsOpen() async {
+        let rig = await LiveRig().started()
+        rig.host.pendingInput = .approval
+        rig.host.pendingApproval = prompt()
+        await rig.clock.advance(by: .milliseconds(400))
+        #expect(instructions(rig).filter { $0.contains("approval") }.count == 1)
+        #expect(rig.conversation.phase == .waitingForUser)
+    }
+
     @Test func approveAnswersTheApprovalAndTheVoiceIsToldTheOutcome() async {
         let rig = await awaiting()
         await say("Approve.", rig)

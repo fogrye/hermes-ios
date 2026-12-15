@@ -3,20 +3,20 @@ import HermesCore
 import Testing
 @testable import HermesVoice
 
-private func geminiFrame(_ object: [String: Any]) -> Result<VoiceSocketMessage, any Error> {
+func geminiFrame(_ object: [String: Any]) -> Result<VoiceSocketMessage, any Error> {
     // Gemini sends its JSON as binary frames.
     .success(.data((try? JSONSerialization.data(withJSONObject: object)) ?? Data()))
 }
 
-private let setupComplete = geminiFrame(["setupComplete": [String: Any]()])
+let setupComplete = geminiFrame(["setupComplete": [String: Any]()])
 
-private func decoded(_ text: String) -> [String: Any] {
+func decoded(_ text: String) -> [String: Any] {
     (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any] ?? [:]
 }
 
 /// A Gemini Live conversation on fakes: every socket answers `setup` with `setupComplete` unless `setupReply` says otherwise.
 @MainActor
-private struct GeminiRig {
+struct GeminiRig {
     let clock = LiveManualClock()
     let host = LiveFakeHost()
     let service = LiveFakeService()
