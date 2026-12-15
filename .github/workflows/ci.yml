@@ -130,7 +130,11 @@ jobs:
         env:
           UDID: ${{ steps.sim.outputs.udid }}
           SUITES: ${{ needs.plan.outputs.ux }}
-        run: scripts/ux-lab.sh "$UDID" --only "$SUITES" --run "$RUN"
+        # The verdict comes after the evidence is uploaded (scripts/ci/ux-verdict.sh).
+        run: |
+          code=0
+          scripts/ux-lab.sh "$UDID" --only "$SUITES" --run "$RUN" || code=$?
+          echo "exit=$code" >> "$GITHUB_OUTPUT"
       - name: Collect the logs
         # The build and xcodebuild test logs, the dashboard's and the mock provider's, next to the evidence.
         if: always() && steps.sim.outcome == 'success'
@@ -152,7 +156,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
           ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
-          LAB: ${{ steps.lab.outcome }}
+          LAB: exit ${{ steps.lab.outputs.exit }}
           SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
         run: |
           scripts/ci/ux-summary.sh "/tmp/hermes-ios/screens/uxlab/$RUN/report.md" "$ARTIFACT_URL" "$LAB" > "$RUNNER_TEMP/comment.md"
@@ -161,3 +165,8 @@ jobs:
           if [ "$SAME_REPO" = true ]; then
             gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --edit-last --create-if-none --body-file "$RUNNER_TEMP/comment.md"
           fi
+      - name: Verdict
+        if: always() && steps.lab.outcome == 'success'
+        env:
+          CODE: ${{ steps.lab.outputs.exit }}
+        run: scripts/ci/ux-verdict.sh "/tmp/hermes-ios/screens/uxlab/$RUN" "$CODE"
