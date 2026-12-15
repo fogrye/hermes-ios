@@ -86,7 +86,11 @@ jobs:
         if: matrix.download
         env:
           IOS: ${{ matrix.ios }}
-        run: xcodebuild -downloadPlatform iOS -buildVersion "$IOS"
+        # A downloaded runtime has no dyld shared cache yet; launching the test host without one killed CoreSimulator
+        # ("Invalid device state", server died) even after a full boot.
+        run: |
+          xcodebuild -downloadPlatform iOS -buildVersion "$IOS"
+          xcrun simctl runtime dyld_shared_cache update --all
       - name: Simulator
         id: sim
         env:
