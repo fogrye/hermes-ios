@@ -4,8 +4,9 @@ name: TestFlight
 # ShareExtension, Packages, Config, project.yml) changed since the last shipped build. Each shipped commit gets the tag
 # testflight/<version>-<build>; the next run compares against the nearest one.
 #
-# Build number: <CURRENT_PROJECT_VERSION in project.yml>.<run number>, e.g. 16.42. It sorts above the local release
-# build 16 and below the next one (scripts/release.sh bumps project.yml to 17), and is never committed.
+# Build number: CURRENT_PROJECT_VERSION in project.yml (23, the last local release) plus the run number, e.g. 23 + 13 = 36.
+# A plain integer that grows with every run and is never committed; keep CURRENT_PROJECT_VERSION as it is (lowering it
+# would repeat numbers already uploaded).
 #
 # Signing (secrets of the "testflight" environment, deployable from main only; see README "Releasing to TestFlight"):
 #   ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8              App Store Connect API key, Developer role: it only uploads
@@ -121,7 +122,7 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: |
           version=$(yq '.settings.base.MARKETING_VERSION' project.yml)
-          build="$(yq '.settings.base.CURRENT_PROJECT_VERSION' project.yml).$GITHUB_RUN_NUMBER"
+          build=$(( $(yq '.settings.base.CURRENT_PROJECT_VERSION' project.yml) + GITHUB_RUN_NUMBER ))
           scripts/release.sh --build "$build" --manual-signing --upload
           echo "tag=testflight/$version-$build" >> "$GITHUB_OUTPUT"
           echo "Uploaded Hermes $version ($build) from ${{ needs.plan.outputs.sha }}." >> "$GITHUB_STEP_SUMMARY"
