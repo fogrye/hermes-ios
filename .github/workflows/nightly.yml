@@ -245,5 +245,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: audit-${{ matrix.appearance }}-${{ matrix.group }}
-          path: /tmp/hermes-ios/screens/audit-*
+          path: |
+            /tmp/hermes-ios/screens/audit-*
+            /tmp/hermes-ios/audit/logs
           retention-days: 14

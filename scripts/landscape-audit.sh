@@ -111,10 +111,14 @@ if [ ! -e "$AUDIT_ROOT/.seeded-chats" ]; then
         for _ in 1 2 3; do
             # The session id is printed on stderr.
             if output=$(hermes chat -Q -q "$2" --yolo 2>&1); then break; fi
+            error=$output
             output=""
             sleep 3
         done
-        [ -n "$output" ] || { echo "seed '$2' failed" >&2; return 0; }
+        if [ -z "$output" ]; then
+            echo "seed '$2' failed: $(printf '%s\n' "$error" | tail -n 5)" >&2
+            return 0
+        fi
         id=$(printf '%s\n' "$output" | sed -n 's/^session_id: //p')
         if [ -z "$id" ] || ! hermes sessions rename "$id" "$1" > /dev/null 2>&1; then echo "title '$1' failed" >&2; fi
         if [ "${3:-}" = pin ]; then hermes sessions pin "$id" > /dev/null 2>&1 || echo "pin '$1' failed" >&2; fi
