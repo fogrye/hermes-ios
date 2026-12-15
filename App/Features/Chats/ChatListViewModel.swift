@@ -410,14 +410,20 @@ final class ChatListViewModel {
             if debounced {
                 do { try await sleep(configuration.searchDebounce) } catch { return }
             }
-            await searchEveryProfile(query)
+            // The server matches ids and message text, never titles: titles match through the local filter over the
+            // loaded rows, so the rest of the list loads alongside the server search.
+            async let loaded: Void = loadMore(until: { Task.isCancelled })
+            let failed = await searchEveryProfile(query)
+            await loaded
+            guard !Task.isCancelled, trimmedQuery == query, let failed else { return }
+            (searchFailed, isSearchingServer) = (failed, false)
         }
     }
 
     /// Searches the default profile and every other agent (the server's search is per profile). The rows follow each agent's
     /// answer as it comes (a slow agent never holds the others back), interleaved by rank so each profile's own relevance
     /// order survives. An agent that fails to answer is skipped; the search has failed only when none answers.
-    private func searchEveryProfile(_ query: String) async {
+    private func searchEveryProfile(_ query: String) async -> Bool? {
         let scopes: [String?] = [nil] + agentProfiles().compactMap(ProfileScope.normalized).map { Optional($0) }
         let limit = configuration.searchLimit
         let dashboard = dashboard
@@ -438,9 +444,8 @@ final class ChatListViewModel {
                 serverSearch = (query, visibleRows(from: ChatSearch.interleaved(lists, limit: limit)))
             }
         }
-        guard !Task.isCancelled, trimmedQuery == query else { return }
-        searchFailed = answers.isEmpty
-        isSearchingServer = false
+        guard !Task.isCancelled, trimmedQuery == query else { return nil }
+        return answers.isEmpty
     }
 
     // MARK: Mutations (optimistic; all but pins roll back with a toast on failure)
