@@ -298,14 +298,10 @@ struct FilesClientTests {
         let transport = FakeHTTPTransport { _ in .json(500, #"{"detail":"boom"}"#) }
         let source = try scratchFile("big.bin", bytes: 1024 * 1024 + 1)
         defer { try? FileManager.default.removeItem(at: source.deletingLastPathComponent()) }
-        let before = stagedUploads()
         _ = try? await makeClient(transport: transport).upload(fileAt: source, to: "/p/big.bin", overwrite: false) { _ in }
-        #expect(stagedUploads() == before)
-    }
-
-    private func stagedUploads() -> Set<String> {
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path)) ?? []
-        return Set(names.filter { $0.hasPrefix("hermes-upload-") })
+        // Its own staged body only: other tests stage theirs in the same temporary directory at the same time.
+        let staged = try #require(transport.uploadBodyFiles.first)
+        #expect(!FileManager.default.fileExists(atPath: staged.path))
     }
 
     @Test("a file over the server's cap is refused before it is read")
