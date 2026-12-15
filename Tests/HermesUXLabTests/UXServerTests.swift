@@ -56,7 +56,9 @@ final class UXServerTests: UXCase {
         // The app reconnects by itself; a failed row offers Retry.
         pause(8)
         if let retry = tree(), retry.exists("chat.retry") { app.buttons["chat.retry"].firstMatch.tap() }
-        _ = waitIdle(60)
+        // The first turn after a restart starts the session's agent from cold, which outlasts a minute on a loaded runner: the
+        // chat may only be called stale once the server's own turn is over.
+        _ = waitIdle(following: chat, 60)
         shot("after-reconnect")
         checkIdle("offline send, reconnected")
         checkNoDuplicates("offline send, reconnected", unique: [text])
@@ -142,7 +144,15 @@ final class UXServerTests: UXCase {
     func testProviderError() throws {
         let chat = startOnFixture("provider-error")
         sendAndWait(marker("boom"), running: false)
-        XCTAssertTrue(wait(40) { self.tree()?.exists("chat.notice.error") == true || self.tree()?.exists("chat.error.retry") == true }, "no error card after a provider error")
+        let showsError = { self.tree()?.exists("chat.notice.error") == true || self.tree()?.exists("chat.error.retry") == true }
+        var shown = wait(40, showsError)
+        if !shown {
+            // The failing call only happens once the session's agent is up (a cold start takes a minute on a loaded runner):
+            // the card is owed once the server's turn is over.
+            waitServerIdle(chat, timeout: Self.serverTurnBudget)
+            shown = wait(30, showsError)
+        }
+        XCTAssertTrue(shown, "no error card after a provider error")
         shot("error-card")
         checkChatScreen("provider error")
         let retry = app.buttons["chat.error.retry"].firstMatch
@@ -157,9 +167,11 @@ final class UXServerTests: UXCase {
 
     func testProviderDropsTheStream() throws {
         let chat = startOnFixture("provider-drop")
-        sendAndWait(marker("dropped midreset"), running: false)
-        if !wait(90, { !self.stopButton.exists }) {
-            finding("stale", "the turn is still 'running' 90 s after the provider dropped the stream")
+        // The turn is waited out from the moment it runs: the Stop button takes a moment to show on a slow runner, and a wait
+        // for "no Stop button" that starts before it shows ends at once, with the turn still ahead.
+        sendAndWait(marker("dropped midreset"))
+        if !waitIdle(following: chat, 90) {
+            finding("stale", "the turn is still 'running' after the provider dropped the stream, 90 s on and after the server's turn ended")
             stopButton.tap()
         }
         pause(2)

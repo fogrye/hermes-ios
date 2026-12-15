@@ -30,6 +30,21 @@ extension UXCase {
         }
     }
 
+    /// The longest a scenario lets the *server* work on one turn before it gives up on it. A turn that starts a session's agent
+    /// from cold (after a dashboard restart, or on a chat nobody has resumed for a while) first discovers tools and sets up the
+    /// model, which takes well over a minute on a loaded CI runner; the app shows such a turn as running, and rightly so.
+    nonisolated static let serverTurnBudget: TimeInterval = 300
+
+    /// `waitIdle` for a turn that may outlast `timeout` on the server. The app is stale only when it still shows a turn the
+    /// server no longer runs, so when the chat is still busy after `timeout` this waits for the server's own turn to end and
+    /// then gives the app `follow` seconds to show it. False: the app shows a turn after the server's is over (or the server
+    /// never ended it within `serverTurnBudget`).
+    func waitIdle(following chat: UXChat, _ timeout: TimeInterval = 90, follow: TimeInterval = 30) -> Bool {
+        if waitIdle(timeout) { return true }
+        waitServerIdle(chat, timeout: Self.serverTurnBudget)
+        return waitIdle(follow)
+    }
+
     // MARK: Opening
 
     /// Opens a fixture chat from the list (the row's identifier carries the stored id; the label the title).
@@ -238,10 +253,10 @@ extension UXCase {
 
     /// Settled: idle, the basic invariants, no duplicates, and the screen is what the server stored.
     func verifySettled(_ chat: UXChat, _ when: String, unique: [String] = [], allowQueue: Bool = false, timeout: TimeInterval = 90) {
-        if !waitIdle(timeout) {
+        if !waitIdle(following: chat, timeout) {
             if stopButton.exists { stopButton.tap() }
             _ = waitIdle(30)
-            finding("stale", "\(when): the turn did not end within \(Int(timeout)) s of the scenario's last step (the Stop button stayed)")
+            finding("stale", "\(when): the chat still shows a running turn \(Int(timeout)) s after the scenario's last step and after the server's turn ended (or the turn outlived \(Int(timeout + Self.serverTurnBudget)) s there); the Stop button stayed")
         }
         checkIdle(when, allowQueue: allowQueue)
         checkChatScreen(when)
