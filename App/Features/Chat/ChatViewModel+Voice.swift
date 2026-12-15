@@ -22,10 +22,29 @@ extension ChatViewModel {
         return true
     }
 
+    /// What the chat waits for from the user. A request that is being answered no longer counts: the answer is on its way.
     var voicePendingInput: VoicePendingInput {
-        let pending = transcript.pendingRequests
+        let pending = transcript.pendingRequests.filter { !answeringRequestIDs.contains($0.id) }
         if pending.isEmpty { return .none }
         return pending.count == 1 && singleClarifyQuestion != nil ? .question : .approval
+    }
+
+    /// The first approval card waiting for an answer.
+    var voicePendingApproval: VoiceApprovalPrompt? {
+        for case let .approval(request) in transcript.pendingRequests where !answeringRequestIDs.contains(request.id) {
+            return VoiceApprovalPrompt(id: request.id, summary: PromptCopy.spokenSummary(of: request), choices: request.choices)
+        }
+        return nil
+    }
+
+    /// An approval answered by voice goes the way the card's buttons go (`answer(_:choice:)`).
+    func voiceAnswerApproval(_ choice: ApprovalChoice, requestID: String) -> Bool {
+        guard !answeringRequestIDs.contains(requestID),
+              let pending = transcript.pendingRequests.first(where: { $0.id == requestID }),
+              case let .approval(request) = pending
+        else { return false }
+        answer(request, choice: choice)
+        return true
     }
 
     /// The assistant text of the turn in front: every reply item after the newest user row.

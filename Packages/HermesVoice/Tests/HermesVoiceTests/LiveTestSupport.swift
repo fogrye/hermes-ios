@@ -142,6 +142,8 @@ final class LiveFakeHost: VoiceTurnHosting {
     var isTurnRunning = false
     var isConnected = true
     var pendingInput: VoicePendingInput = .none
+    var pendingApproval: VoiceApprovalPrompt?
+    private(set) var approvalAnswers: [(choice: ApprovalChoice, requestID: String)] = []
     var segments: [VoiceReplySegment] = []
     var toolLabel: String?
     var seed: [VoiceLiveHistoryMessage] = []
@@ -153,6 +155,14 @@ final class LiveFakeHost: VoiceTurnHosting {
     var calls: [String] = []
 
     func replySegments() -> [VoiceReplySegment] { segments }
+
+    func answerApproval(_ choice: ApprovalChoice, requestID: String) -> Bool {
+        guard pendingApproval?.id == requestID else { return false }
+        approvalAnswers.append((choice, requestID))
+        pendingApproval = nil
+        pendingInput = .none
+        return true
+    }
     func activeToolLabel() -> String? { toolLabel }
 
     func submit(_ text: String, origin: PromptOrigin) async throws {

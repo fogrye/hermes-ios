@@ -118,4 +118,70 @@ final class UXVoiceTests: UXCase {
     func testLongSpeechInLandscape() throws {
         try runLongSpeech(landscape: true)
     }
+
+    // MARK: Approvals by voice
+
+    /// What the answered cards of the chat say ("Allowed once", "Denied"): the line under the gated tool, or the note that
+    /// stands in for a card with no tool, in order.
+    private var answeredNotes: [String] {
+        guard let tree = tree() else { return [] }
+        let underTools = tree.all("chat.tool.answer").filter { $0.type == .staticText && !$0.label.isEmpty }.map(\.label)
+        return underTools + tree.all("chat.request.answered").map(\.label)
+    }
+
+    /// An approval turn driven only by the scripted microphone: `lines` are what the user says after the first (the request
+    /// that makes Hermes ask). Returns the states the bar showed and the notes the answered card left.
+    private func runApprovalByVoice(_ lines: [String]) -> (states: Set<String>, answers: [String]) {
+        let request = marker("approve please")
+        startVoice([request] + lines + ["stop"])
+        startNewChat()
+        before()
+        let voiceButton = app.buttons["composer.voice"]
+        XCTAssertTrue(voiceButton.waitForExistence(timeout: 10), "no Voice Mode button in the composer")
+        voiceButton.tap()
+        XCTAssertTrue(element("voice.bar").waitForExistence(timeout: 10), "the voice bar did not replace the composer")
+
+        var states = Set<String>()
+        var askedWithCard = false
+        // The bar says what to say while the card is on screen; the state line never changes the bar's size.
+        var heights = Set<Int>()
+        let ended = wait(150) {
+            guard let tree = self.tree() else { return false }
+            guard tree.exists("voice.bar") else { return true }
+            let state = tree.first("voice.state")?.label ?? ""
+            if !state.isEmpty { states.insert(state) }
+            if let bar = tree.first("voice.bar"), !state.isEmpty { heights.insert(Int(bar.frame.height.rounded())) }
+            if state.hasPrefix("Say approve or deny"), tree.exists("approval.once") {
+                if !askedWithCard { self.shot("asked-by-voice") }
+                askedWithCard = true
+            }
+            return false
+        }
+        note("states seen: \(states.sorted()); bar heights: \(heights.sorted()); answers: \(answeredNotes)")
+        XCTAssertTrue(ended, "the scripted stop phrase did not end voice mode (states: \(states.sorted()))")
+        XCTAssertTrue(askedWithCard, "the bar never asked for an answer while the card was shown (states: \(states.sorted()))")
+        // (The bar grows out of the composer in its first samples; heights are evidence, the long-speech scenario judges them.)
+        let answers = answeredNotes
+        checkChatScreen("approval by voice")
+        shot("approval-by-voice-end")
+        return (states, answers)
+    }
+
+    func testApproveByVoiceRunsTheTool() throws {
+        let result = runApprovalByVoice(["approve"])
+        XCTAssertEqual(result.answers, ["Allowed once"], "saying approve did not answer the card once (\(result.answers))")
+        pause(1)
+        XCTAssertFalse(app.buttons["approval.once"].exists, "the approval card is still shown after approving by voice")
+    }
+
+    func testDenyByVoice() throws {
+        let result = runApprovalByVoice(["deny"])
+        XCTAssertEqual(result.answers, ["Denied"], "saying deny did not answer the card with Deny (\(result.answers))")
+    }
+
+    /// A sentence that contains "yes" never approves: the card stays until a whole-utterance answer comes.
+    func testASentenceDoesNotApprove() throws {
+        let result = runApprovalByVoice(["sure yes go ahead and run it", "deny"])
+        XCTAssertEqual(result.answers, ["Denied"], "a sentence containing yes changed the outcome (\(result.answers))")
+    }
 }

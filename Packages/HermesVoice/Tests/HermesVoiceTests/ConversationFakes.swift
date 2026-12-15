@@ -88,6 +88,9 @@ final class ConvFakeHost: VoiceTurnHosting {
     var isTurnRunning = false
     var isConnected = true
     var pendingInput = VoicePendingInput.none
+    var pendingApproval: VoiceApprovalPrompt?
+    /// What `answerApproval` was given; like the chat, answering settles the request at once.
+    var approvalAnswers: [(choice: ApprovalChoice, requestID: String)] = []
     var segments: [VoiceReplySegment] = []
     var submits: [(text: String, origin: PromptOrigin)] = []
     var submitError: Error?
@@ -96,6 +99,14 @@ final class ConvFakeHost: VoiceTurnHosting {
     var parked: [String] = []
 
     func replySegments() -> [VoiceReplySegment] { segments }
+
+    func answerApproval(_ choice: ApprovalChoice, requestID: String) -> Bool {
+        guard pendingApproval?.id == requestID else { return false }
+        approvalAnswers.append((choice, requestID))
+        pendingApproval = nil
+        pendingInput = .none
+        return true
+    }
     func activeToolLabel() -> String? { nil }
     func liveSeedHistory() -> [VoiceLiveHistoryMessage] { [] }
 

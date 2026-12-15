@@ -25,6 +25,8 @@ struct VoiceSettingsSection: View {
                 .accessibilityIdentifier("settings.voice.bargeIn")
             Toggle("Voice Sounds", isOn: $preferences.voiceSounds)
                 .accessibilityIdentifier("settings.voice.sounds")
+            Toggle("Approve by Voice", isOn: $preferences.voiceApproveByVoice)
+                .accessibilityIdentifier("settings.voice.approveByVoice")
         }
         .toggleStyle(GraphiteToggleStyle())
     }

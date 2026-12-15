@@ -63,6 +63,15 @@ public final class VoiceConversation: VoiceSessionControlling {
     @ObservationIgnored var speechTask: Task<Void, Never>?
     @ObservationIgnored var resumeTask: Task<Void, Never>?
 
+    // Approval by voice (`VoiceConversation+Approval`).
+    var approval: ApprovalVoice?
+    @ObservationIgnored var answeredApprovalID: String?
+    @ObservationIgnored var approvalEpoch = 0
+    @ObservationIgnored var approvalTask: Task<Void, Never>?
+    @ObservationIgnored var approvalSession: (any VoiceSpeechSession)?
+    /// The pending approval when the open utterance was requested: only that request may be answered by it.
+    @ObservationIgnored var utteranceApprovalID: String?
+
     public init(
         host: any VoiceTurnHosting,
         audio: any VoiceAudio,
@@ -141,7 +150,10 @@ public final class VoiceConversation: VoiceSessionControlling {
     func end(_ reason: VoiceEndReason) async {
         guard phase != .idle, !isEnding else { return }
         isEnding = true
-        for task in [openTask, transcribeTask, tickTask, reportsTask, audioEventsTask, speechTask, resumeTask] { task?.cancel() }
+        for task in [openTask, transcribeTask, tickTask, reportsTask, audioEventsTask, speechTask, resumeTask, approvalTask] {
+            task?.cancel()
+        }
+        cancelApprovalSpeech()
         thinking.stop()
         discardUtterance()
         let closing = session
@@ -258,7 +270,8 @@ public final class VoiceConversation: VoiceSessionControlling {
     public func holdBegan() {
         guard options.inputMode == .holdToTalk, !isMuted, !holding else { return }
         switch phase {
-        case .thinking, .speaking, .waitingForUser: interruptReply(byVoice: false)
+        case .thinking, .speaking: interruptReply(byVoice: false)
+        case .waitingForUser: if approval == nil { interruptReply(byVoice: false) }
         case .listening: break
         default: return
         }

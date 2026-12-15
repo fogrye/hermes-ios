@@ -41,6 +41,9 @@ final class VoiceChatController: VoiceTurnHosting {
     /// Speech heard in the open utterance: the "Send now" button's condition.
     var hasHeardSpeech: Bool { isActive ? coordinator?.session?.hasHeardSpeech ?? false : false }
 
+    /// An approval waits for "approve" or "deny" (the bar says so instead of "Waiting for your answer").
+    var awaitsVoiceApproval: Bool { isActive ? coordinator?.session?.awaitsVoiceApproval ?? false : false }
+
     var isMuted: Bool { isActive ? coordinator?.session?.isMuted ?? false : false }
 
     var talkMode: VoiceTalkMode { coordinator?.preferences.voiceTalkMode ?? .handsFree }
@@ -111,6 +114,11 @@ final class VoiceChatController: VoiceTurnHosting {
     var isTurnRunning: Bool { chat?.voiceIsTurnRunning ?? false }
     var isConnected: Bool { chat?.voiceIsConnected ?? false }
     var pendingInput: VoicePendingInput { chat?.voicePendingInput ?? .none }
+    var pendingApproval: VoiceApprovalPrompt? { chat?.voicePendingApproval }
+
+    func answerApproval(_ choice: ApprovalChoice, requestID: String) -> Bool {
+        chat?.voiceAnswerApproval(choice, requestID: requestID) ?? false
+    }
 
     func replySegments() -> [VoiceReplySegment] { chat?.voiceReplySegments() ?? [] }
     func activeToolLabel() -> String? { chat?.voiceActiveToolLabel() }

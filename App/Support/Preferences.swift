@@ -109,6 +109,7 @@ final class Preferences {
         static let voiceBargeIn = "preferences.voice.bargeIn"
         static let voiceSpeechSource = "preferences.voice.speech"
         static let voiceSounds = "preferences.voice.sounds"
+        static let voiceApproveByVoice = "preferences.voice.approveByVoice"
         static let workingIndicator = "preferences.workingIndicator"
         static let notifyNeedsInput = "preferences.notify.needsInput"
         static let notifyFinished = "preferences.notify.finished"
@@ -194,6 +195,11 @@ final class Preferences {
         didSet { defaults.set(voiceSounds, forKey: Key.voiceSounds) }
     }
 
+    /// Answer an approval by saying "approve" or "deny" (a spoken prompt asks); off leaves it a tap on the card.
+    var voiceApproveByVoice: Bool {
+        didSet { defaults.set(voiceApproveByVoice, forKey: Key.voiceApproveByVoice) }
+    }
+
     /// What Return does on a hardware keyboard (the composer reads the same key through `@AppStorage`).
     var returnKey: ReturnKeyMode {
         didSet { defaults.set(returnKey.rawValue, forKey: ReturnKeyMode.storageKey) }
@@ -211,6 +217,7 @@ final class Preferences {
         voiceBargeIn = defaults.object(forKey: Key.voiceBargeIn) as? Bool ?? true
         voiceSpeechSource = defaults.string(forKey: Key.voiceSpeechSource).flatMap(VoiceSpeechSource.init(rawValue:)) ?? .server
         voiceSounds = defaults.object(forKey: Key.voiceSounds) as? Bool ?? true
+        voiceApproveByVoice = defaults.object(forKey: Key.voiceApproveByVoice) as? Bool ?? true
         workingIndicator = defaults.string(forKey: Key.workingIndicator).flatMap(WorkingIndicatorStyle.init(rawValue:)) ?? .kaomoji
         notifyNeedsInput = defaults.object(forKey: Key.notifyNeedsInput) as? Bool ?? true
         notifyFinished = defaults.object(forKey: Key.notifyFinished) as? Bool ?? true

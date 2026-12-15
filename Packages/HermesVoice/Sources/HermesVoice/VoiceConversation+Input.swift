@@ -26,12 +26,21 @@ extension VoiceConversation {
         openUtterance(mode: .capture, preroll: false)
     }
 
-    /// Waiting on the user: a single question is answered by voice, an approval is answered on screen.
+    /// Waiting on the user: a single question is answered by voice, and so is an approval once its prompt has been said.
     func applyWaitingInput() {
         discardUtterance()
-        guard !isMuted, host?.pendingInput == .question else { return }
-        heardSpeech = false
-        openUtterance(mode: .capture, preroll: false)
+        guard !isMuted, let host else { return }
+        switch host.pendingInput {
+        case .question:
+            heardSpeech = false
+            openUtterance(mode: .capture, preroll: false)
+        case .approval:
+            guard let approval, !approval.speaking, options.inputMode == .handsFree else { return }
+            heardSpeech = false
+            openUtterance(mode: .capture, preroll: false)
+        case .none:
+            return
+        }
     }
 
     /// While a reply is awaited the pipeline only watches for the user talking over it.
@@ -44,6 +53,7 @@ extension VoiceConversation {
     }
 
     func openUtterance(mode: VoicePipelineMode, preroll: Bool) {
+        utteranceApprovalID = phase == .waitingForUser ? approval?.id : nil
         utteranceEpoch += 1
         let epoch = utteranceEpoch
         openTask?.cancel()
@@ -141,13 +151,15 @@ extension VoiceConversation {
         pipeline.send(.mode(.off, utterance: nil, preroll: false))
         let echo = echoSpoken
         echoSpoken = ""
+        let approvalID = utteranceApprovalID
+        utteranceApprovalID = nil
         phase = .transcribing
         transcribeTask = Task { [weak self] in
-            await self?.transcribe(finishing, echoOf: echo)
+            await self?.transcribe(finishing, echoOf: echo, approvalID: approvalID)
         }
     }
 
-    private func transcribe(_ finishing: any VoiceUtterance, echoOf spoken: String) async {
+    private func transcribe(_ finishing: any VoiceUtterance, echoOf spoken: String, approvalID: String?) async {
         let text: String
         do {
             text = try await finishing.finish().trimmingCharacters(in: .whitespacesAndNewlines)
@@ -167,7 +179,9 @@ extension VoiceConversation {
             if !text.isEmpty { host?.park(text) }
             return
         }
-        if text.isEmpty || (!spoken.isEmpty && SpeechEcho.isEcho(text, spoken: spoken, tuning: tuning)) {
+        // A word the server's approval table knows is an answer, not an echo of the spoken prompt.
+        let isAnswer = approvalID != nil && VoiceApprovalPhrase.match(text) != nil
+        if text.isEmpty || (!isAnswer && !spoken.isEmpty && SpeechEcho.isEcho(text, spoken: spoken, tuning: tuning)) {
             restoreUserText()
             returnAfterTranscript()
             return
@@ -175,7 +189,9 @@ extension VoiceConversation {
         // The recognised text stays on screen (through thinking and speaking) until the user's next words replace it.
         textBeforeUtterance = nil
         userText = text
-        if VoiceStopPhrase.matches(text, phrases: options.stopPhrases) {
+        if let approvalID {
+            await answerByVoice(text, utteranceID: approvalID)
+        } else if VoiceStopPhrase.matches(text, phrases: options.stopPhrases) {
             endSoon(.stopPhrase)
         } else {
             await deliver(text)
@@ -185,7 +201,9 @@ extension VoiceConversation {
     /// Back to what the conversation was doing before the words were judged.
     func returnAfterTranscript() {
         guard phase == .transcribing else { return }
-        if awaitingReply, session != nil {
+        if voiceApprovalCandidate != nil {
+            enterWaiting()
+        } else if awaitingReply, session != nil {
             resumeReplyPhase()
         } else {
             enterListening()

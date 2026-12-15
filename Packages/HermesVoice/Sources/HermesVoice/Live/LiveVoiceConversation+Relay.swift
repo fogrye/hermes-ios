@@ -105,7 +105,10 @@ extension LiveVoiceConversation {
         if host.pendingInput != .none {
             if !state.noticedPendingInput {
                 state.noticedPendingInput = true
-                sendThinking(delegationID: id, "Hermes is waiting for the user to answer a request on the phone screen.")
+                // With voice approvals the voice has been told to ask; otherwise the answer is a tap on the phone.
+                if pendingApprovalPrompt == nil {
+                    sendThinking(delegationID: id, "Hermes is waiting for the user to answer a request on the phone screen.")
+                }
             }
         } else {
             state.noticedPendingInput = false

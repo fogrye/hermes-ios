@@ -38,7 +38,8 @@ extension VoiceSessionCoordinator {
             speech: preferences.voiceSpeechSource == .onDevice ? .onDevice : .server,
             locale: .current,
             profile: profile,
-            stopPhrases: stopPhrases
+            stopPhrases: stopPhrases,
+            approveByVoice: preferences.voiceApproveByVoice
         )
     }
 

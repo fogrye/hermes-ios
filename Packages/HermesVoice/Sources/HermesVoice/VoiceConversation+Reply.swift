@@ -113,10 +113,12 @@ extension VoiceConversation {
         phase = .waitingForUser
         heardSpeech = false
         lastActivity = now()
+        syncApprovalVoice()
         applyWaitingInput()
     }
 
-    private func exitWaiting() {
+    func exitWaiting() {
+        dropApprovalVoice()
         discardUtterance()
         if session != nil || host?.isTurnRunning == true {
             awaitingReply = true
@@ -195,9 +197,21 @@ extension VoiceConversation {
                 enterListening()
             }
         case .speaking:
-            if awaitingReply, session == nil, !host.isTurnRunning { enterListening() }
+            if awaitingReply, session == nil, !host.isTurnRunning {
+                enterListening()
+            } else if voiceApprovalCandidate != nil, !audio.isPlaying {
+                // The turn is blocked on the approval, so no more of the reply is coming: ask now.
+                playEarcon(.attention)
+                enterWaiting()
+            }
         case .waitingForUser:
-            if host.pendingInput == VoicePendingInput.none { exitWaiting() }
+            if host.pendingInput == VoicePendingInput.none {
+                exitWaiting()
+            } else if voiceApprovalCandidate?.id != approval?.id {
+                // Another approval took the place of the one being voiced (or the first one arrived): ask about it.
+                syncApprovalVoice()
+                applyWaitingInput()
+            }
         default:
             break
         }

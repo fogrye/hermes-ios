@@ -145,7 +145,7 @@ struct VoiceBar: View {
         case .transcribing: "Transcribing"
         case .thinking: "Thinking"
         case .speaking: "Speaking"
-        case .waitingForUser: "Waiting for your answer"
+        case .waitingForUser: voice.awaitsVoiceApproval ? "Say approve or deny" : "Waiting for your answer"
         case .paused(.offline): "Offline"
         case .paused: "Paused"
         }

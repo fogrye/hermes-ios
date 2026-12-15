@@ -104,4 +104,34 @@ nonisolated enum PromptCopy {
             other.kind == .unknown ? "Hermes has a request for you." : other.text ?? "Hermes has a request for you."
         }
     }
+
+    /// What an approval asks, as a short phrase that completes "Hermes wants to …" when it is read aloud: the command's first
+    /// line (cut at a word), or the tool, then the server's description when there is one.
+    static func spokenSummary(of approval: ApprovalRequest) -> String {
+        let description = approval.description.trimmingCharacters(in: .whitespacesAndNewlines)
+        let tool = approval.toolName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let pluginSuffix = "> (plugin approval rule)"
+        let isPluginRule = tool.isEmpty && approval.command.hasPrefix("<") && approval.command.hasSuffix(pluginSuffix)
+        let pluginTool = isPluginRule ? String(approval.command.dropFirst().dropLast(pluginSuffix.count)) : ""
+        let first = approval.command.split(whereSeparator: \.isNewline).first { !$0.allSatisfy(\.isWhitespace) }
+        var line = first.map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") } ?? ""
+        if line.count > Self.spokenCommandLimit {
+            let cut = line.prefix(Self.spokenCommandLimit)
+            line = String(cut.lastIndex(of: " ").map { cut[..<$0] } ?? cut)
+        }
+        let action: String
+        if isPluginRule, !pluginTool.isEmpty {
+            action = "use \(pluginTool)"
+        } else if !line.isEmpty {
+            action = "run the command \(line)"
+        } else if !tool.isEmpty {
+            action = "use \(tool)"
+        } else {
+            return description.isEmpty ? "continue" : description
+        }
+        return description.isEmpty ? action : "\(action) (\(description))"
+    }
+
+    /// The longest command line read aloud.
+    nonisolated static let spokenCommandLimit = 80
 }

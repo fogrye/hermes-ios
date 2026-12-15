@@ -32,6 +32,11 @@ public final class LiveVoiceConversation: VoiceSessionControlling {
     @ObservationIgnored var isVoiceSpeaking = false
     @ObservationIgnored var isAudioPaused = false
     @ObservationIgnored var userUtterance = ""
+    /// The approval the voice was told to ask about (observed: the bar says "Say approve or deny").
+    var promptedApprovalID: String?
+    @ObservationIgnored var answeredApprovalID: String?
+    /// The pending approval when the user's current utterance began: only that request may be answered by it.
+    @ObservationIgnored var utteranceApprovalID: String?
     @ObservationIgnored var startTask: Task<Void, Never>?
     @ObservationIgnored var relayTask: Task<Void, Never>?
     @ObservationIgnored var judgeTask: Task<Void, Never>?
@@ -162,6 +167,7 @@ public final class LiveVoiceConversation: VoiceSessionControlling {
         hasHeardSpeech = fragment.speaker == .user
         if fragment.speaker == .user { userText = transcript.userRun }
         guard fragment.speaker == .user else { return }
+        if userUtterance.isEmpty { utteranceApprovalID = pendingApprovalPrompt?.id }
         userUtterance += fragment.text
         // The voice model answers a bare "stop" itself and never delegates it, so the stop phrase is judged on the
         // whole user utterance once it settles ("stop" ends the chat; "stop the container" is a request).
@@ -178,7 +184,12 @@ public final class LiveVoiceConversation: VoiceSessionControlling {
         let utterance = userUtterance
         userUtterance = ""
         judgeTask = nil
-        guard isActive, VoiceStopPhrase.matches(utterance, phrases: options.stopPhrases) else { return }
+        guard isActive else { return }
+        if let outcome = answerApproval(byWords: utterance) {
+            transport.instruct(outcome)
+            return
+        }
+        guard VoiceStopPhrase.matches(utterance, phrases: options.stopPhrases) else { return }
         finish(.stopPhrase, sendClose: true)
     }
 
@@ -195,6 +206,14 @@ public final class LiveVoiceConversation: VoiceSessionControlling {
         // Gemini can send one hand-off twice, about a second apart: the same request again is the turn already running.
         if case .ask = action, let restated, relay != nil, restated == runningRequest { return }
         // The stop phrase is judged on what the user said; a model restatement is never a bare "stop".
+        // "approve" said to a pending approval is the answer, not a request for Hermes.
+        if restated == nil, !heard.isEmpty, let outcome = answerApproval(byWords: heard) {
+            userUtterance = ""
+            judgeTask?.cancel()
+            judgeTask = nil
+            sendSpeech(delegationID: id, outcome)
+            return
+        }
         if !heard.isEmpty, restated == nil, VoiceStopPhrase.matches(heard, phrases: options.stopPhrases) {
             finish(.stopPhrase, sendClose: true)
             return
@@ -242,6 +261,7 @@ public final class LiveVoiceConversation: VoiceSessionControlling {
 
     func refreshPhase() {
         guard isActive, !isConnecting else { return }
+        syncApprovalPrompt()
         if isAudioPaused {
             phase = .paused(.interrupted)
         } else if isVoiceSpeaking {
@@ -270,6 +290,7 @@ public final class LiveVoiceConversation: VoiceSessionControlling {
         relay = nil
         runningRequest = nil
         userUtterance = ""
+        promptedApprovalID = nil
         isVoiceSpeaking = false
         isAudioPaused = false
         isMuted = false
