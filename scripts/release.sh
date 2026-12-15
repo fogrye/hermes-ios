@@ -135,7 +135,7 @@ xb() {
 }
 
 if [ "$manual" -eq 1 ]; then
-    set -- CODE_SIGN_STYLE=Manual "CODE_SIGN_IDENTITY=Apple Distribution" \
+    set -- HERMES_SIGN_STYLE=Manual "HERMES_SIGN_IDENTITY=Apple Distribution" \
         "HERMES_PROFILE_APP=$profile_app" "HERMES_PROFILE_WIDGETS=$profile_widgets" "HERMES_PROFILE_SHARE=$profile_share"
 else
     set -- -allowProvisioningUpdates

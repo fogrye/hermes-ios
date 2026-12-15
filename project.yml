@@ -16,7 +16,13 @@ settings:
     SWIFT_VERSION: "6.0"
     SWIFT_STRICT_CONCURRENCY: complete
     SWIFT_APPROACHABLE_CONCURRENCY: "YES"
-    CODE_SIGN_STYLE: Automatic
+    # scripts/release.sh --manual-signing sets these two on the command line (Manual, Apple Distribution). Through these
+    # variables they reach this project's targets only: set directly they would also reach the Swift packages' resource
+    # bundles, which then demand a team.
+    HERMES_SIGN_STYLE: Automatic
+    HERMES_SIGN_IDENTITY: Apple Development
+    CODE_SIGN_STYLE: $(HERMES_SIGN_STYLE)
+    CODE_SIGN_IDENTITY: $(HERMES_SIGN_IDENTITY)
     MARKETING_VERSION: "1.0.0"
     CURRENT_PROJECT_VERSION: "23"
     ENABLE_USER_SCRIPT_SANDBOXING: "YES"
@@ -57,6 +63,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: xyz.kuvshynov.hermes
         # Empty unless scripts/release.sh --manual-signing names the App Store profile (CI); automatic signing ignores it.
         PROVISIONING_PROFILE_SPECIFIER: $(HERMES_PROFILE_APP)
+        # XcodeGen's application preset sets "iPhone Developer" for device builds; manual signing needs the distribution one.
+        "CODE_SIGN_IDENTITY[sdk=iphoneos*]": $(HERMES_SIGN_IDENTITY)
         PRODUCT_NAME: Hermes
         # iPhone only for now; iPad is not supported yet.
         TARGETED_DEVICE_FAMILY: "1"
