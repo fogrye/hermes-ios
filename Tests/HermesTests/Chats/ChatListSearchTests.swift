@@ -105,6 +105,21 @@ struct ChatListSearchTests {
         #expect(h.model.visibleSessions.isEmpty)
     }
 
+    @Test func aTitleMatchBeyondTheFirstPageIsFoundAndTheSearchEndsWhenTheRestHasLoaded() async {
+        let h = await makeHarness(sessions: [makeSession("a", title: "Plan")])
+        h.dashboard.update {
+            $0.sessionsResult = .success(SessionPage(sessions: [makeSession("a", title: "Plan")], total: 100))
+            $0.sessionsByOffset[40] = .success(SessionPage(
+                sessions: [makeSession("b", title: "Other"), makeSession("c", title: "Needle chat", hoursAgo: 900)], total: 100
+            ))
+        }
+        await h.model.refresh()
+        #expect(h.model.sessions.map(\.id) == ["a"])
+        await search("needle", in: h)
+        #expect(await eventually { h.model.visibleSessions.map(\.id) == ["c"] })
+        #expect(await eventually { !h.model.isSearchingServer })
+    }
+
     @Test func aSearchIsFoundByAWordOfItsFolderAndBranchToo() async {
         var branch = makeSession("a", title: "Plan")
         branch.cwd = "/work/tools/pipeline"
