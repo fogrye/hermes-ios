@@ -78,11 +78,14 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
       - name: Simulator
-        run: scripts/ci/simulator.sh "iPhone 18 Pro"
+        id: sim
+        run: |
+          udid=$(scripts/ci/simulator.sh "iPhone 18 Pro")
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
       - name: HermesTests
         env:
           SUITES: ${{ needs.plan.outputs.app }}
-          SIMULATOR: CI iPhone 18 Pro
+          SIMULATOR: ${{ steps.sim.outputs.udid }}
           RESULT_BUNDLE: ${{ runner.temp }}/HermesTests.xcresult
           # Several timing-bound suites (canvas web view, first responder, `eventually` waits) fail now and then on the
           # runner's 3 cores, a different one each run; a second attempt keeps that from blocking TestFlight. The nightly
