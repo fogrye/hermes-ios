@@ -55,6 +55,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: xyz.kuvshynov.hermes
+        # Empty unless scripts/release.sh --manual-signing names the App Store profile (CI); automatic signing ignores it.
+        PROVISIONING_PROFILE_SPECIFIER: $(HERMES_PROFILE_APP)
         PRODUCT_NAME: Hermes
         # iPhone only for now; iPad is not supported yet.
         TARGETED_DEVICE_FAMILY: "1"
@@ -158,6 +160,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: xyz.kuvshynov.hermes.widgets
+        PROVISIONING_PROFILE_SPECIFIER: $(HERMES_PROFILE_WIDGETS)
         PRODUCT_NAME: HermesWidgets
         TARGETED_DEVICE_FAMILY: "1"
         INFOPLIST_KEY_CFBundleDisplayName: Hermes
@@ -191,6 +194,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: xyz.kuvshynov.hermes.share
+        PROVISIONING_PROFILE_SPECIFIER: $(HERMES_PROFILE_SHARE)
         PRODUCT_NAME: HermesShareSheet
         TARGETED_DEVICE_FAMILY: "1"
         INFOPLIST_KEY_CFBundleDisplayName: Hermes

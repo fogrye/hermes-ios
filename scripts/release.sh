@@ -8,11 +8,13 @@
 #   --allow-dirty   do not refuse to run when tracked files have uncommitted changes
 #   --upload        upload to App Store Connect (destination "upload", through the Xcode account signed in)
 #                   instead of only exporting the IPA
+#   --manual-signing  sign with the installed Apple Distribution identity and the App Store profiles named below (CI),
+#                   never creating certificates or profiles: the API key then only uploads (Developer role is enough)
 #   -h, --help      this text
 #
-# Signing needs either an Apple ID signed in under Xcode -> Settings -> Accounts (team X6MQJZ5R84, Admin or App Manager
-# role), or an App Store Connect API key (Users and Access -> Integrations -> Team Keys, App Manager role). For the key
-# export all three, and both xcodebuild calls use it; setting only some of them is an error:
+# Automatic signing needs either an Apple ID signed in under Xcode -> Settings -> Accounts (team X6MQJZ5R84, Admin or App
+# Manager role), or an App Store Connect API key (Users and Access -> Integrations -> Team Keys, App Manager role). For the
+# key export all three, and both xcodebuild calls use it; setting only some of them is an error:
 #   ASC_KEY_PATH    path to the AuthKey_<id>.p8 file
 #   ASC_KEY_ID      the key's ID
 #   ASC_ISSUER_ID   the issuer ID shown above the keys list
@@ -28,6 +30,11 @@ build=""
 bump=1
 allow_dirty=0
 upload=0
+manual=0
+# The App Store profiles of --manual-signing (Certificates, Identifiers & Profiles -> Profiles, by name).
+profile_app="Hermes App Store"
+profile_widgets="Hermes Widgets App Store"
+profile_share="Hermes Share App Store"
 ASC_KEY_PATH=${ASC_KEY_PATH:-}
 ASC_KEY_ID=${ASC_KEY_ID:-}
 ASC_ISSUER_ID=${ASC_ISSUER_ID:-}
@@ -44,7 +51,7 @@ case "$missing" in
 esac
 
 usage() {
-    sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 while [ $# -gt 0 ]; do
@@ -57,6 +64,7 @@ while [ $# -gt 0 ]; do
     --no-bump) bump=0 ;;
     --allow-dirty) allow_dirty=1 ;;
     --upload) upload=1 ;;
+    --manual-signing) manual=1 ;;
     -h | --help)
         usage
         exit 0
@@ -126,21 +134,35 @@ xb() {
     fi
 }
 
+if [ "$manual" -eq 1 ]; then
+    set -- CODE_SIGN_STYLE=Manual "CODE_SIGN_IDENTITY=Apple Distribution" \
+        "HERMES_PROFILE_APP=$profile_app" "HERMES_PROFILE_WIDGETS=$profile_widgets" "HERMES_PROFILE_SHARE=$profile_share"
+else
+    set -- -allowProvisioningUpdates
+fi
+
 echo "==> Archiving $version ($build)"
 xb archive \
     -project Hermes.xcodeproj -scheme Hermes -configuration Release \
     -destination 'generic/platform=iOS' \
     -archivePath "$archive" \
-    -allowProvisioningUpdates
+    "$@"
 
 # 5. Export (or upload).
 options="$root/Config/ExportOptions.plist"
-if [ "$upload" -eq 1 ]; then
+if [ "$upload" -eq 1 ] || [ "$manual" -eq 1 ]; then
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' EXIT
     cp "$options" "$tmp/ExportOptions.plist"
-    plutil -replace destination -string upload "$tmp/ExportOptions.plist"
     options="$tmp/ExportOptions.plist"
+fi
+if [ "$manual" -eq 1 ]; then
+    plutil -replace signingStyle -string manual "$options"
+    plutil -replace signingCertificate -string "Apple Distribution" "$options"
+    plutil -replace provisioningProfiles -json "{\"xyz.kuvshynov.hermes\":\"$profile_app\",\"xyz.kuvshynov.hermes.widgets\":\"$profile_widgets\",\"xyz.kuvshynov.hermes.share\":\"$profile_share\"}" "$options"
+fi
+if [ "$upload" -eq 1 ]; then
+    plutil -replace destination -string upload "$options"
     echo "==> Exporting and uploading to App Store Connect"
 else
     echo "==> Exporting"
@@ -153,7 +175,7 @@ fi
         -archivePath "$archive" \
         -exportOptionsPlist "$options" \
         -exportPath "$export_path" \
-        -allowProvisioningUpdates
+        "$@"
 )
 
 # 6. Report.
