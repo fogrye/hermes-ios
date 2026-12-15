@@ -49,6 +49,7 @@ final class FakeHTTPTransport: HTTPTransport {
 
     private let handler: Handler
     private let log = Mutex<[Recorded]>([])
+    private let uploads = Mutex<[URL]>([])
 
     init(_ handler: @escaping Handler) {
         self.handler = handler
@@ -57,6 +58,21 @@ final class FakeHTTPTransport: HTTPTransport {
     var requests: [Recorded] { log.withLock { $0 } }
 
     func requests(path: String) -> [Recorded] { requests.filter { $0.path == path } }
+
+    /// The body file of every streamed upload, in order.
+    var uploadBodyFiles: [URL] { uploads.withLock { $0 } }
+
+    func upload(
+        _ request: URLRequest, bodyFile: URL, progress: @escaping @Sendable (TransferProgress) -> Void
+    ) async throws -> (Data, HTTPURLResponse) {
+        uploads.withLock { $0.append(bodyFile) }
+        var request = request
+        request.httpBody = try Data(contentsOf: bodyFile)
+        let size = Int64(request.httpBody?.count ?? 0)
+        let result = try await send(request, followRedirects: false)
+        progress(TransferProgress(completed: size, total: size))
+        return result
+    }
 
     func send(_ request: URLRequest, followRedirects: Bool) async throws -> (Data, HTTPURLResponse) {
         let recorded = Recorded(request: request, followRedirects: followRedirects)
