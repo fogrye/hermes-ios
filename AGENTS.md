@@ -21,6 +21,17 @@ Any change that adds or alters UI must also pass a slow, deliberate motion and p
 4. **Idle cost.** No per-frame work when nothing changes: no `TimelineView(.animation)` or timers driving large subtrees, polls stop when their screen is gone, repeating animations run on the render server.
 5. Record what you measured (before/after numbers, video paths) in your report.
 
+## Shipping: only GitHub publishes
+- **Never upload a build from a local machine.** No `scripts/release.sh --upload`, Xcode Organizer, Transporter or `altool`. `.github/workflows/testflight.yml` uploads `main` to TestFlight after CI passes; that is the only way a build reaches App Store Connect. `release.sh` without `--upload` (a local archive to check signing or size) is fine.
+- **Never change build numbers or signing.** Leave `CURRENT_PROJECT_VERSION` alone (CI adds its run number to it; a change reuses or skips shipped numbers). Change `MARKETING_VERSION` only when the user asks for a new version, in its own pull request. Never create, export, read or replace certificates, profiles, API keys or the `testflight` environment's secrets.
+- **Never push to `main`.** Every change goes through a pull request; merging it is what ships it.
+
+## Every change: test locally, then open a pull request with evidence
+1. Work on a branch (`git switch -c <topic>`), in small commits.
+2. Verify locally before pushing: what "Done means verified" above requires, plus the UX lab suites of the features you touched (`scripts/ux-lab.sh <udid> --only <Suite>`; `scripts/ci/plan.py --base origin/main` prints which ones CI will run).
+3. Open the pull request with `gh pr create --base main`, filling `.github/pull_request_template.md`: what changed and why, every check you ran with its result, and evidence for anything a user sees (before/after screenshots or a screen recording, portrait and landscape; upload them to the PR, never commit them). Unverified parts are listed as unverified.
+4. CI then tests the affected parts again and posts its own UX lab report on the pull request. A red check is fixed on the branch, not overridden; the PR is ready only when CI is green.
+
 ## Servers and data
 - Never mutate the user's real `~/.hermes`. Writes and model turns go to an isolated dashboard (`HERMES_HOME=/tmp/...`, `--isolated`) with a no-credentials mock provider. Mutating UI tests run only with `HERMES_UITEST_MUTATE_URL` pointing at such a server.
 - Never invent an endpoint, RPC or JSON shape: verify against the Hermes source or a running server, and decode tolerantly.
