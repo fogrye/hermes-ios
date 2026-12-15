@@ -4,9 +4,10 @@ name: Nightly
 #   packages   SwiftLint and every package suite
 #   app        every HermesTests suite on iOS 27 and on the deployment floor (an iOS 26 runtime, downloaded)
 #   uxlab      every UX lab suite in shards, and the small-phone subset; one merged report
-#   audit      the landscape screenshot audit (every screen, portrait and landscape) in light and dark
+#   audit      the landscape screenshot audit (every screen, portrait and landscape) in light and dark, three jobs each
 # Not here: HermesUITests and `scripts/test.sh live`, which need a real dashboard and its credentials.
-# A failed scheduled run emails the repository owner. Nine macOS jobs share the 5-at-once limit, so some queue.
+# A failed scheduled run emails the repository owner. Thirteen macOS jobs share the 5-at-once limit, so most queue: a
+# run takes most of the night.
 
 on:
   schedule:
@@ -198,16 +199,25 @@ jobs:
           retention-days: 14
 
   audit:
-    name: Landscape audit (${{ matrix.appearance }})
+    name: Landscape audit (${{ matrix.appearance }}, ${{ matrix.group }})
     needs: gate
     if: needs.gate.outputs.run == 'true'
     runs-on: xcode-27
-    # About 125 screens took 2.5 hours on the runner (every test launches the app anew); a job may run 6.
-    timeout-minutes: 340
+    # The whole audit in one job ran past 5.5 hours on the runner (every test launches the app anew; failures are tried
+    # three times), so each appearance is split into three class groups, each seeding its own stack.
+    timeout-minutes: 240
     strategy:
       fail-fast: false
       matrix:
         appearance: [light, dark]
+        group: [lists-settings, chat-artifacts, workspace-offline]
+        include:
+          - group: lists-settings
+            classes: ListsAuditTests,SettingsAuditTests
+          - group: chat-artifacts
+            classes: ChatAuditTests,ArtifactsAuditTests
+          - group: workspace-offline
+            classes: WorkspaceAuditTests,OfflineAuditTests
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
@@ -224,11 +234,12 @@ jobs:
         env:
           UDID: ${{ steps.sim.outputs.udid }}
           APPEARANCE: ${{ matrix.appearance }}
-        run: scripts/landscape-audit.sh "$UDID" "$APPEARANCE"
+          CLASSES: ${{ matrix.classes }}
+        run: scripts/landscape-audit.sh "$UDID" "$APPEARANCE" --only "$CLASSES" --sheet
       - name: Upload the screenshots
         if: always() && steps.sim.outcome == 'success'
         uses: actions/upload-artifact@v7
         with:
-          name: audit-${{ matrix.appearance }}
+          name: audit-${{ matrix.appearance }}-${{ matrix.group }}
           path: /tmp/hermes-ios/screens/audit-*
           retention-days: 14
