@@ -35,4 +35,7 @@ struct ChatSessionContext {
     var refetchTranscript: @MainActor (SessionKey) -> Void = { _ in }
     /// The app's voice sessions (`nil` where voice mode does not exist: tests, previews).
     var voice: VoiceSessionCoordinator?
+    /// This chat was started from this phone, or a message leaves it for the chat (the stored session id): the server's plugin is
+    /// told, so that notices are for the chats this phone writes into only (`OwnSessionReporter`).
+    var ownSession: @MainActor (String) -> Void = { _ in }
 }

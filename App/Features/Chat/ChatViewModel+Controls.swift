@@ -441,6 +441,7 @@ extension ChatViewModel {
                 profile: target.profile, forkParentID: branched.parentID ?? storedSessionID
             )
             context.sessionCreated()
+            context.ownSession(branched.storedID)
             controls.navigation = .push(.session(summary))
         } catch {
             errorMessage = "Branch failed: \(ErrorText.describe(error))"

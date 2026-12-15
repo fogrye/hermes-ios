@@ -75,6 +75,7 @@ struct NotificationPushClientTests {
                     "needs_input": .bool(true), "finished": .bool(false), "other_client": .bool(true), "schedule": .bool(false),
                 ]),
                 "server": .string("digest1"),
+                "scope": .string("own"),
             ])
         )
     }
@@ -103,5 +104,28 @@ struct NotificationPushClientTests {
         let registration = NotificationRegistration(token: "ab12", environment: .production, bundleID: "x.y.z", server: "s")
         let client = makeClient(transport: transport)
         await #expect(throws: (any Error).self) { try await client.registerNotifications(deviceID: "D1", registration) }
+    }
+
+    @Test func reportingOwnChatsPostsTheirIdsToTheDevicesRoute() async throws {
+        let transport = FakeHTTPTransport { _ in .json(#"{"ok":true,"count":2}"#) }
+        let accepted = try await makeClient(transport: transport).reportOwnSessions(deviceID: "D 1", sessionIDs: ["s1", "s2"])
+        #expect(accepted)
+        let request = try #require(transport.requests.first)
+        #expect(request.method == "POST" && request.path == route + "/devices/D%201/own-sessions")
+        #expect(request.json == .object(["sessions": .array([.string("s1"), .string("s2")])]))
+    }
+
+    @Test(arguments: [403, 404, 405])
+    func aPluginWithoutTheReportRouteIsNotAnError(status: Int) async throws {
+        let transport = FakeHTTPTransport { _ in .json(status, #"{"detail":"Not Found"}"#) }
+        let accepted = try await makeClient(transport: transport).reportOwnSessions(deviceID: "D1", sessionIDs: ["s1"])
+        #expect(accepted == false)
+    }
+
+    @Test func aFailedReportThrowsSoItIsTriedAgain() async throws {
+        let transport = FakeHTTPTransport { _ in .json(500, #"{"detail":"boom"}"#) }
+        await #expect(throws: (any Error).self) {
+            _ = try await makeClient(transport: transport).reportOwnSessions(deviceID: "D1", sessionIDs: ["s1"])
+        }
     }
 }

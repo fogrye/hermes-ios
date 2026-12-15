@@ -31,6 +31,8 @@ final class AppSession {
     let openChats = OpenChatTracker()
     /// This device's notifications with the server's plugin: token, switches, permission, the foreground lease.
     let notifications: NotificationRegistry
+    /// The chats this phone started or wrote into, told to the server's plugin (notices are for these chats only).
+    let ownSessions: OwnSessionReporter
     /// Answers an approval or a question given from a notification's button.
     let notificationAnswers: NotificationAnswerer
     let bots: BotsViewModel
@@ -207,6 +209,12 @@ final class AppSession {
             sleep: sleep, remember: { notificationCache.save("\($0.cacheValue)|\($1.rawValue)") }
         )
         self.notifications = notifications
+        let ownSessions = OwnSessionReporter(
+            service: dashboard as? any NotificationPushServicing, deviceID: LiveActivityPushEnvironment.deviceID(defaults: defaults),
+            store: PerServerDefaults(prefix: "notifications.ownSessions.", server: server, defaults: defaults), sleep: sleep
+        )
+        self.ownSessions = ownSessions
+        notifications.onRegistered = { [weak ownSessions] in ownSessions?.resendKnown() }
         let answers = NotificationAnswerer(gateway: gateway, sleep: sleep)
         answers.profileOf = { stored in
             await identities.prepare(storedID: stored)
@@ -229,7 +237,7 @@ final class AppSession {
         scoped += [prefetcher, chatList, self.projects, awaitingInput, runningTools, bots, self.cron]
         if let rooms { scoped.append(rooms) }
         if let files { scoped.append(files) }
-        scoped += [agentScreens, sessionTasks, notifications, liveActivity]
+        scoped += [agentScreens, sessionTasks, ownSessions, notifications, liveActivity]
         self.scoped = scoped
     }
 

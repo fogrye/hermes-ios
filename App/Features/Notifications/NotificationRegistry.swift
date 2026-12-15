@@ -30,6 +30,8 @@ final class NotificationRegistry {
     @ObservationIgnored private let serverID: String
     @ObservationIgnored private let preferences: () -> NotificationEventPreferences
     @ObservationIgnored private let tracker: OpenChatTracker
+    /// The device was registered (or registered again after being unregistered): the chats it started are reported anew.
+    @ObservationIgnored var onRegistered: (@MainActor () -> Void)?
     @ObservationIgnored private let sleep: Sleep
     @ObservationIgnored private let remember: (NotificationAvailability, NotificationPermission) -> Void
     @ObservationIgnored private var hasAsked: Bool
@@ -137,6 +139,7 @@ final class NotificationRegistry {
         retryTask = nil
         tracker.onChange = nil
         tracker.onShown = nil
+        onRegistered = nil
         await syncTask?.value
         if let service, availability.isReady || confirmed != nil {
             do { try await service.unregisterNotifications(deviceID: deviceID) } catch {
@@ -242,10 +245,13 @@ final class NotificationRegistry {
         }
         do {
             if let wanted {
+                let wasRegistered = confirmed != nil
                 try await service.registerNotifications(deviceID: deviceID, wanted)
                 confirmed = wanted
                 confirmedAbsent = false
                 AppLog.notifications.notice("registered for notifications")
+                // A registration made anew (a launch, a new token, a server that lost it): the server hears again which chats are ours.
+                if !wasRegistered { onRegistered?() }
             } else {
                 try await service.unregisterNotifications(deviceID: deviceID)
                 confirmed = nil

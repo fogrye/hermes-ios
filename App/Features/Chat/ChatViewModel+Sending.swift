@@ -104,6 +104,7 @@ extension ChatViewModel {
             // An earlier attempt may have reached the server without an answer: it is never sent twice.
             if await adoptedStoredCopy(of: message) { return }
             let live = try await ensureSession()
+            context.ownSession(live.storedID)
             runtimeID = live.runtimeID
             var refs: [String] = []
             for attachment in message.attachments {
@@ -224,6 +225,7 @@ extension ChatViewModel {
             if let branch = live.branch { self.workspace.update(branch: branch) }
             self.hasLoadedHistory = true // a session created here has nothing stored to load; a later reattach just refreshes
             self.context.sessionCreated()
+            self.context.ownSession(live.storedID)
             return live
         }
         creationTask = task

@@ -33,6 +33,8 @@ extension DashboardClient: LiveActivityPushServicing {
     public func registerPushToStart(deviceID: String, token: String, environment: PushEnvironment, bundleID: String) async throws {
         let body = try Self.json([
             "token": .string(token), "environment": .string(environment.rawValue), "bundle_id": .string(bundleID),
+            // A turn another client started opens an activity here only when this device started or wrote into its chat.
+            "scope": .string("own"),
         ])
         try await post(.put, "/devices/\(Self.pathComponent(deviceID))/push-to-start", body: body)
     }

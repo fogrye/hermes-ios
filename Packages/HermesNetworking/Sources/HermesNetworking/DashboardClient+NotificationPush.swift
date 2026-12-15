@@ -33,6 +33,8 @@ extension DashboardClient: NotificationPushServicing {
                 "other_client": .bool(prefs.otherClient), "schedule": .bool(prefs.schedule),
             ]),
             "server": .string(registration.server),
+            // Only the chats this device started or wrote into (`reportOwnSessions`); a plugin that predates the scope ignores it.
+            "scope": .string("own"),
         ])
         try await call(.put, "/devices/\(Self.pathComponent(deviceID))/notifications", body: body)
     }
@@ -47,6 +49,18 @@ extension DashboardClient: NotificationPushServicing {
             "open_sessions": .array(openSessions.map(JSONValue.string)),
         ])
         try await call(.post, "/presence", body: body)
+    }
+
+    public func reportOwnSessions(deviceID: String, sessionIDs: [String]) async throws -> Bool {
+        let body = try Self.json(["sessions": .array(sessionIDs.map(JSONValue.string))])
+        let route = Self.notificationRoute + "/devices/\(Self.pathComponent(deviceID))/own-sessions"
+        let (data, response) = try await send(Call(method: .post, path: route, body: body, scope: .side))
+        switch response.statusCode {
+        case 403, 404, 405: return false  // an older plugin, or none: nothing to report to
+        default:
+            try Self.ensureSuccess(data, response)
+            return true
+        }
     }
 
     /// A 404 on a delete is success (nothing to remove); everything else that is not 2xx throws.

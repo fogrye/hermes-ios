@@ -27,7 +27,8 @@ extension ChatSessionContext {
         deleteSession: @escaping @MainActor (SessionKey) -> Void = { _ in },
         positions: TranscriptPositionStore = TranscriptPositionStore(),
         refetchTranscript: @escaping @MainActor (SessionKey) -> Void = { _ in },
-        voice: VoiceSessionCoordinator? = nil
+        voice: VoiceSessionCoordinator? = nil,
+        ownSession: @escaping @MainActor (String) -> Void = { _ in }
     ) -> ChatSessionContext {
         let defaults = TestDefaults.make(prefix: "hermes.tests")
         let server = "http://127.0.0.1:1"
@@ -48,6 +49,7 @@ extension ChatSessionContext {
             refetchTranscript: refetchTranscript
         )
         context.voice = voice
+        context.ownSession = ownSession
         return context
     }
 }
@@ -60,6 +62,11 @@ final class SessionCreations {
 /// The chats a screen asked the list to delete.
 final class DeletedChats {
     var keys: [SessionKey] = []
+}
+
+/// The chats a screen reported as started or written into from this phone.
+final class OwnedSessions {
+    var ids: [String] = []
 }
 
 /// The chats whose saved copy a screen dropped and asked to have fetched again (`ChatSessionContext.refetchTranscript`).
@@ -99,6 +106,8 @@ final class ChatHarness {
     let refetchedChats = RefetchedChats()
     /// What the list says of the chat and the reads the chat reported.
     let readMarks = ReadMarks()
+    /// The stored session ids the chat reported as written from this phone (`ChatSessionContext.ownSession`), in order.
+    let ownedSessions = OwnedSessions()
     /// The voice coordinator and its fakes, when the harness was built with `voice: true`.
     let voiceRig: VoiceRig?
     private var runTask: Task<Void, Never>?
@@ -144,7 +153,8 @@ final class ChatHarness {
             deleteSession: { [deletedChats] key in deletedChats.keys.append(key) },
             positions: positions,
             refetchTranscript: { [refetchedChats] key in refetchedChats.keys.append(key) },
-            voice: voiceRig?.coordinator
+            voice: voiceRig?.coordinator,
+            ownSession: { [ownedSessions] id in ownedSessions.ids.append(id) }
         )
         readMarks.row = listedUnread.flatMap { unread in
             target.storedID.map { SessionSummary(id: $0, unread: unread, profile: target.profile) }

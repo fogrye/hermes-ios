@@ -51,11 +51,15 @@ final class FakeNotificationService: NotificationPushServicing {
         var presences: [(foreground: Bool, open: [String])] = []
         var failRegistrations = 0
         var probeError = false
+        var reports: [[String]] = []
+        var failReports = 0
+        var acceptsReports = true
     }
 
     let state = Mutex(State())
     var calls: [String] { state.withLock { $0.calls } }
     var registrations: [NotificationRegistration] { state.withLock { $0.registrations } }
+    var reports: [[String]] { state.withLock { $0.reports } }
     var presences: [(foreground: Bool, open: [String])] { state.withLock { $0.presences } }
     func update(_ body: (inout State) -> Void) { state.withLock { body(&$0) } }
 
@@ -86,6 +90,19 @@ final class FakeNotificationService: NotificationPushServicing {
         state.withLock {
             $0.calls.append("presence")
             $0.presences.append((foreground, openSessions))
+        }
+    }
+
+    func reportOwnSessions(deviceID: String, sessionIDs: [String]) async throws -> Bool {
+        try state.withLock { state in
+            state.calls.append("own-sessions")
+            if state.failReports > 0 {
+                state.failReports -= 1
+                throw URLError(.timedOut)
+            }
+            guard state.acceptsReports else { return false }
+            state.reports.append(sessionIDs)
+            return true
         }
     }
 }
@@ -145,6 +162,26 @@ struct NotificationRegistryTests {
         #expect(registration?.server == "srv-1" && registration?.profiles.isEmpty == true)
         #expect(registration?.prefs == NotificationEventPreferences())
         #expect(rig.center.remoteRegistrations >= 1, "iOS is asked for a token once notifications are allowed")
+        await rig.registry.stop()
+    }
+
+    @Test func theOwnChatsAreToldAgainWhenTheRegistrationIsMadeAnewButNotWhenOnlyTheTokenRotates() async {
+        let rig = make()
+        var announced = 0
+        rig.registry.onRegistered = { announced += 1 }
+        #expect(await eventually { announced == 1 })
+        rig.registry.tokenReceived("cd34")
+        #expect(await eventually { rig.service.registrations.last?.token == "cd34" })
+        #expect(announced == 1, "a refreshed registration keeps what the server knows")
+        rig.preferences.notifyNeedsInput = false
+        rig.preferences.notifyFinished = false
+        rig.preferences.notifyOtherClient = false
+        rig.preferences.notifySchedule = false
+        rig.registry.preferencesChanged()
+        #expect(await eventually { rig.service.calls.last == "unregister" })
+        rig.preferences.notifySchedule = true
+        rig.registry.preferencesChanged()
+        #expect(await eventually { announced == 2 })
         await rig.registry.stop()
     }
 

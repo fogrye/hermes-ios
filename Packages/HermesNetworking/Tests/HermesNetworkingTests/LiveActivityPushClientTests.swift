@@ -119,7 +119,10 @@ struct LiveActivityPushClientTests {
         )
         #expect(
             requests[0].json
-                == .object(["token": .string("ff00"), "environment": .string("production"), "bundle_id": .string("xyz.kuvshynov.hermes")])
+                == .object([
+                    "token": .string("ff00"), "environment": .string("production"), "bundle_id": .string("xyz.kuvshynov.hermes"),
+                    "scope": .string("own"),
+                ])
         )
         #expect(
             requests[2].json

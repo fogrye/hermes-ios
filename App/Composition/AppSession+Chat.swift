@@ -24,7 +24,8 @@ extension AppSession {
             deleteSession: { [weak chatList] in chatList?.delete(closing: $0) },
             positions: positions,
             refetchTranscript: { [weak prefetcher] in prefetcher?.refetch($0) },
-            voice: voice
+            voice: voice,
+            ownSession: { [weak ownSessions] in ownSessions?.report($0) }
         )
         let model = ChatViewModel(
             target: target,
