@@ -175,8 +175,11 @@ class UXCase: AuditCase {
         return chat
     }
 
-    func waitServerIdle(_ chat: UXChat, timeout: TimeInterval = 90) {
-        UXHost.call("client", args: ["wait-idle", chat.storedID, "--timeout", String(Int(timeout))], timeout: timeout + 20)
+    /// Waits until the server has no running turn in `chat` (`session.active_list`, asked through the second device); whether it did.
+    @discardableResult
+    func waitServerIdle(_ chat: UXChat, timeout: TimeInterval = 90) -> Bool {
+        let reply = UXHost.call("client", args: ["wait-idle", chat.storedID, "--timeout", String(Int(timeout))], timeout: timeout + 20)
+        return reply.ok && reply.out.contains("\"idle\": true")
     }
 
     func jsonString(_ text: String, _ key: String) -> String? {
