@@ -94,6 +94,9 @@ jobs:
         run: |
           udid=$(scripts/ci/simulator.sh "$DEVICE" "$IOS")
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
+          # A just-downloaded runtime's first boot outlasts xcodebuild's own: it failed to install the test host
+          # ("Invalid device state", CoreSimulator server died). Boot it here and wait until it is ready.
+          xcrun simctl bootstatus "$udid" -b > /dev/null
       - name: HermesTests
         env:
           # A UDID: a name means the newest runtime that has it (27.2), never the floor's.
