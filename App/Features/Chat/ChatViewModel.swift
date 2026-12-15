@@ -144,6 +144,8 @@ final class ChatViewModel {
     /// history has the same length and last item (`replaceHistory`).
     @ObservationIgnored var transcriptRevision = 0
     @ObservationIgnored var needsAttach = true
+    /// The pending retries of an attach that failed on a socket that stayed up (`retryAttach`).
+    @ObservationIgnored var attachRetry: Task<Void, Never>?
     /// Events and requests that wait for a resume/create/history load in flight (see `AttachBuffer`).
     @ObservationIgnored var attachBuffer = AttachBuffer()
     /// What other clients added to this chat, read from the stored rows (see `ChatViewModel+OtherClients`).
@@ -380,6 +382,7 @@ final class ChatViewModel {
         otherClients.task?.cancel()
         steerSettle.task?.cancel()
         steerSettle.soon?.cancel()
+        attachRetry?.cancel()
         flush()
         await voice.endAndWait()
         restoreOutboxToDraft()
@@ -438,16 +441,18 @@ final class ChatViewModel {
             case .connected:
                 if needsAttach {
                     needsAttach = false
-                    await attach()
+                    if !(await attach()) { retryAttach() }
                 }
                 // What was sent while the socket was down goes out now, after the history it must not duplicate was read.
                 flushOutbox()
             case .reconnecting, .disconnected:
                 needsAttach = true
+                attachRetry?.cancel()
                 // The runtime id belongs to the dead socket: a send before the re-attach finishes must share its resume.
                 runtime = nil
             case let .failed(reason):
                 needsAttach = true
+                attachRetry?.cancel()
                 // The full-screen error already says it while nothing is shown; otherwise it is a toast.
                 if !hasLoadedHistory, storedSessionID != nil { phase = .failed(reason) } else { errorMessage = reason }
             case .connecting:
@@ -456,12 +461,15 @@ final class ChatViewModel {
         }
     }
 
-    /// Resumes the session on the (re)connected socket and loads the stored transcript.
-    func attach() async {
+    /// Resumes the session on the (re)connected socket and loads the stored transcript. False when that failed (`needsAttach`
+    /// is then set again); a failure shows as a toast, or as the full-screen error while nothing is shown yet, unless
+    /// `announcingFailure` is off (a retry of a failure already announced).
+    @discardableResult
+    func attach(announcingFailure: Bool = true) async -> Bool {
         guard let stored = storedSessionID else {
             // New chat / bot without a Bot Chat yet: the session is created on the first send.
             phase = .ready
-            return
+            return true
         }
         beginHolding()
         defer {
@@ -502,52 +510,20 @@ final class ChatViewModel {
             noteNewContentBelow()
             // The transcript is complete: rows that appear from here on fade in.
             presentation.animatesNewRows = true
+            needsAttach = false
+            return true
         } catch is CancellationError {
-            return
+            return true
         } catch {
+            needsAttach = true
             if hasLoadedHistory {
                 phase = .ready
-                errorMessage = ErrorText.describe(error)
+                if announcingFailure { errorMessage = ErrorText.describe(error) }
             } else {
                 phase = .failed(ErrorText.describe(error))
             }
+            return false
         }
-    }
-
-    /// A message submitted while the history was in flight may be missing from it (the fetch can predate the server's
-    /// write) and `replaceHistory` drops sent messages as "already in the history": put the missing ones back.
-    /// A message is in the history when its server row id (`row-N`) is there; without a row id the text decides.
-    /// Returns whether a turn those messages started is still running even if the resume said idle: one the history lacks
-    /// (the fetch predates it), or one it holds while its reply is not stored yet. A turn the history holds with its reply
-    /// (`historyIsSettled`) already ran and finished inside the read: its events were dropped as "already stored", so
-    /// nothing would ever end a running state set for it (Stop and "Working" for good).
-    func reinstateMessagesSentDuringAttach(historyIsSettled: Bool = false) -> Bool {
-        let sent = attachBuffer.sent
-        attachBuffer.sent = []
-        let ids = Set(transcript.items.map(\.id))
-        var historyTexts = transcript.items.compactMap { item -> String? in
-            if case let .user(message) = item, !message.id.hasPrefix("local-") { return message.text }
-            return nil
-        }
-        var running = false
-        for (message, rowID) in sent.map({ ($0.message, $0.rowID) }) {
-            if let rowID {
-                if ids.contains("row-\(rowID)") {
-                    running = running || !historyIsSettled
-                    continue
-                }
-            } else if let index = historyTexts.firstIndex(of: message.text) {
-                historyTexts.remove(at: index)
-                running = running || !historyIsSettled
-                continue
-            }
-            transcript.appendLocalUserMessage(
-                id: message.id, text: message.text, attachments: message.attachments, at: message.timestamp ?? now()
-            )
-            transcript.updateDelivery(of: message.id, to: .sent)
-            running = true
-        }
-        return running
     }
 
     /// `session.resume` for the stored session; concurrent callers share one request. The runtime id is adopted (and
