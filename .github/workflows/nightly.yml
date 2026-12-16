@@ -8,8 +8,11 @@ name: Nightly
 # Coverage is a report in the run summary and an artifact, never a gate.
 #   uxlab      every UX lab suite in shards, and the small-phone subset; one merged report
 #   audit      the landscape screenshot audit (every screen, portrait and landscape) in light and dark, three jobs each
+#   perf       performance baselines on the Release app: cold launch, scrolling, memory and CPU of opening a chat. Recorded,
+#              never judged: no threshold, so no night fails on a noisy simulator number (the table is in the job summary,
+#              the measurements in the perf-metrics artifact, compared with the previous night's)
 # Not here: HermesUITests and `scripts/test.sh live`, which need a real dashboard and its credentials.
-# A failed scheduled run emails the repository owner. Thirteen macOS jobs share the 5-at-once limit, so most queue: a
+# A failed scheduled run emails the repository owner. Fourteen macOS jobs share the 5-at-once limit, so most queue: a
 # run takes most of the night.
 
 on:
@@ -279,4 +282,71 @@ jobs:
           path: |
             /tmp/hermes-ios/screens/audit-*
             /tmp/hermes-ios/audit/logs
+          retention-days: 14
+
+  perf:
+    name: Performance baselines
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    runs-on: xcode-27
+    timeout-minutes: 90
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          hermes: "true"
+      - name: Previous night's measurements
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # The newest finished nightly run that kept a perf-metrics artifact (a night without new commits runs nothing, a
+        # failed one may have none). Without one the summary simply has no comparison column.
+        run: |
+          mkdir -p "$RUNNER_TEMP/perf-previous"
+          for run in $(gh run list --repo "$GITHUB_REPOSITORY" --workflow nightly.yml --branch main --limit 20 \
+            --json databaseId,status --jq '.[] | select(.status == "completed") | .databaseId'); do
+            if gh run download "$run" --repo "$GITHUB_REPOSITORY" --name perf-metrics --dir "$RUNNER_TEMP/perf-previous" 2> /dev/null; then
+              echo "Compared with the measurements of run $run."
+              break
+            fi
+          done
+      - name: Simulator
+        id: sim
+        run: |
+          udid=$(scripts/ci/simulator.sh "iPhone 18 Pro")
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+      - name: Measure
+        env:
+          UDID: ${{ steps.sim.outputs.udid }}
+          PERF_PREVIOUS: ${{ runner.temp }}/perf-previous/metrics.json
+        run: scripts/perf.sh "$UDID"
+      - name: Job summary
+        if: always() && steps.sim.outcome == 'success'
+        run: cat /tmp/hermes-ios/perf/out/summary.md >> "$GITHUB_STEP_SUMMARY" || true
+      - name: Collect the logs
+        if: always() && steps.sim.outcome == 'success'
+        run: |
+          mkdir -p /tmp/hermes-ios/perf/out/logs
+          cp /tmp/hermes-ios/perf/stack/*.log /tmp/hermes-ios/perf/stack/logs/*.log /tmp/hermes-ios/perf/out/logs/ || true
+      # The comparison file of the next night, kept three months: a trend needs more than the two weeks of the rest.
+      - name: Upload the measurements
+        if: always() && steps.sim.outcome == 'success'
+        uses: actions/upload-artifact@v7
+        with:
+          name: perf-metrics
+          path: |
+            /tmp/hermes-ios/perf/out/metrics.json
+            /tmp/hermes-ios/perf/out/summary.md
+          retention-days: 90
+      - name: Upload the result bundle
+        if: always() && steps.sim.outcome == 'success'
+        uses: actions/upload-artifact@v7
+        with:
+          name: perf-xcresult
+          path: |
+            /tmp/hermes-ios/perf/out/Perf.xcresult
+            /tmp/hermes-ios/perf/out/logs
+            /tmp/hermes-ios/perf/out/screens
           retention-days: 14
