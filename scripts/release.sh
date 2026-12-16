@@ -35,6 +35,15 @@ manual=0
 profile_app="Hermes App Store"
 profile_widgets="Hermes Widgets App Store"
 profile_share="Hermes Share App Store"
+profile_watch="Hermes Watch App Store"
+profile_watch_widgets="Hermes Watch Widgets App Store"
+# Bundle id -> profile, for the export. Only the bundles the archive holds are passed on, so a target that is not built
+# yet (the watch app before it lands) needs no special case.
+profiles_by_bundle="xyz.kuvshynov.hermes=$profile_app
+xyz.kuvshynov.hermes.widgets=$profile_widgets
+xyz.kuvshynov.hermes.share=$profile_share
+xyz.kuvshynov.hermes.watchkitapp=$profile_watch
+xyz.kuvshynov.hermes.watchkitapp.widgets=$profile_watch_widgets"
 ASC_KEY_PATH=${ASC_KEY_PATH:-}
 ASC_KEY_ID=${ASC_KEY_ID:-}
 ASC_ISSUER_ID=${ASC_ISSUER_ID:-}
@@ -136,7 +145,8 @@ xb() {
 
 if [ "$manual" -eq 1 ]; then
     set -- HERMES_SIGN_STYLE=Manual "HERMES_SIGN_IDENTITY=Apple Distribution" \
-        "HERMES_PROFILE_APP=$profile_app" "HERMES_PROFILE_WIDGETS=$profile_widgets" "HERMES_PROFILE_SHARE=$profile_share"
+        "HERMES_PROFILE_APP=$profile_app" "HERMES_PROFILE_WIDGETS=$profile_widgets" "HERMES_PROFILE_SHARE=$profile_share" \
+        "HERMES_PROFILE_WATCH=$profile_watch" "HERMES_PROFILE_WATCH_WIDGETS=$profile_watch_widgets"
 else
     set -- -allowProvisioningUpdates
 fi
@@ -159,7 +169,20 @@ fi
 if [ "$manual" -eq 1 ]; then
     plutil -replace signingStyle -string manual "$options"
     plutil -replace signingCertificate -string "Apple Distribution" "$options"
-    plutil -replace provisioningProfiles -json "{\"xyz.kuvshynov.hermes\":\"$profile_app\",\"xyz.kuvshynov.hermes.widgets\":\"$profile_widgets\",\"xyz.kuvshynov.hermes.share\":\"$profile_share\"}" "$options"
+    # Map every signed bundle in the archive (app, extensions, the watch app and its extensions) to its profile; a bundle
+    # with no profile listed above stops the export with its id, instead of an opaque xcodebuild signing error.
+    /usr/libexec/PlistBuddy -c 'Delete :provisioningProfiles' "$options" 2> /dev/null || true
+    /usr/libexec/PlistBuddy -c 'Add :provisioningProfiles dict' "$options"
+    find "$archive/Products/Applications" \( -name '*.app' -o -name '*.appex' \) -type d > "$tmp/bundles"
+    while IFS= read -r bundle; do
+        id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$bundle/Info.plist")
+        profile=$(printf '%s\n' "$profiles_by_bundle" | awk -F= -v id="$id" '$1 == id { print $2 }')
+        if [ -z "$profile" ]; then
+            echo "error: no App Store profile for $id: add it to profiles_by_bundle in $0" >&2
+            exit 1
+        fi
+        /usr/libexec/PlistBuddy -c "Add :provisioningProfiles:$id string $profile" "$options"
+    done < "$tmp/bundles"
 fi
 if [ "$upload" -eq 1 ]; then
     plutil -replace destination -string upload "$options"
