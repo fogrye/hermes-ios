@@ -12,6 +12,9 @@
 # Simulator: SIMULATOR, a name or a UDID (default "iPhone 18 Pro"; a name means the newest runtime that has it, so an older
 # runtime's device needs its UDID). RESULT_BUNDLE: where xcodebuild writes its .xcresult (default: none).
 # TEST_ATTEMPTS: runs a failed simulator test up to this many times (default 1: a failure is final; per-change CI uses 2).
+# COVERAGE=1 (packages, app): collects code coverage, never as a gate. Raw reports land in COVERAGE_DIR (default
+# .build/coverage: <package>.json per package, app.json plus HermesTests.xcresult for the app); scripts/ci/coverage-summary.py
+# turns them into a table. Without it nothing changes.
 # Live dashboard (read-only tests): HERMES_LIVE_URL, HERMES_LIVE_USERNAME, HERMES_LIVE_PASSWORD.
 # Mutating UI tests (create/delete agents, cron jobs, chats, run model turns): HERMES_UITEST_MUTATE_URL, the URL of a
 # THROWAWAY dashboard that accepts the same username and password; without it those classes skip.
@@ -29,19 +32,34 @@ case "$simulator" in
 *) destination="platform=iOS Simulator,name=$simulator" ;;
 esac
 derived="$root/.build/DerivedData"
+coverage_dir=${COVERAGE_DIR:-"$root/.build/coverage"}
 packages="HermesCore HermesNetworking HermesChat HermesMarkdown HermesMedia HermesVoice HermesShare"
 
 run_packages() {
     # shellcheck disable=SC2048,SC2086 # package names, split on purpose
     for package in ${*:-$packages}; do
         echo "==> $package"
-        (cd "$root/Packages/$package" && env -u HERMES_LIVE swift test --scratch-path "$root/.build/spm/$package")
+        if [ "${COVERAGE:-}" = 1 ]; then
+            mkdir -p "$coverage_dir"
+            (cd "$root/Packages/$package" && env -u HERMES_LIVE swift test --enable-code-coverage --scratch-path "$root/.build/spm/$package")
+            (cd "$root/Packages/$package" && cp "$(swift test --show-codecov-path --scratch-path "$root/.build/spm/$package")" "$coverage_dir/$package.json")
+            echo "Coverage report: $coverage_dir/$package.json"
+        else
+            (cd "$root/Packages/$package" && env -u HERMES_LIVE swift test --scratch-path "$root/.build/spm/$package")
+        fi
     done
 }
 
 run_xcode_tests() {
     scheme=$1
     shift
+    if [ "${COVERAGE:-}" = 1 ]; then
+        mkdir -p "$coverage_dir"
+        RESULT_BUNDLE=${RESULT_BUNDLE:-"$coverage_dir/HermesTests.xcresult"}
+        # xcodebuild refuses to write over an existing result bundle.
+        rm -rf "$RESULT_BUNDLE"
+        set -- "$@" -enableCodeCoverage YES
+    fi
     [ -z "${RESULT_BUNDLE:-}" ] || set -- "$@" -resultBundlePath "$RESULT_BUNDLE"
     [ "${TEST_ATTEMPTS:-1}" -le 1 ] || set -- "$@" -retry-tests-on-failure -test-iterations "$TEST_ATTEMPTS"
     (cd "$root" && xcodegen generate --quiet)
@@ -50,6 +68,10 @@ run_xcode_tests() {
         -destination "$destination" \
         -derivedDataPath "$derived" \
         "$@"
+    if [ "${COVERAGE:-}" = 1 ]; then
+        xcrun xccov view --report --only-targets --json "$RESULT_BUNDLE" > "$coverage_dir/app.json"
+        echo "Coverage report: $coverage_dir/app.json (result bundle: $RESULT_BUNDLE)"
+    fi
 }
 
 require_live() {
