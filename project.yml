@@ -168,6 +168,8 @@ targets:
         type: group
       # Text cut by a lineLimit fades out at its end, as in the iPhone app.
       - path: App/DesignSystem/FadeTruncation.swift
+      # Debug builds: the scripted microphone and recognizer of the simulator voice tests (`HERMES_UITEST_VOICE`).
+      - path: App/Features/Voice/ScriptedVoiceInput.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: xyz.kuvshynov.hermes.watchkitapp

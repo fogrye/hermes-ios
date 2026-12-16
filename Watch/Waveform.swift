@@ -1,4 +1,15 @@
+import HermesWatchKit
 import SwiftUI
+
+/// Reads the model's levels itself, so level updates re-evaluate only this view.
+struct LiveWaveform: View {
+    let model: WatchAppModel
+    var style: Waveform.Style
+
+    var body: some View {
+        Waveform(style: style, levels: model.waveform)
+    }
+}
 
 /// The 26pt waveform row: 14 bars, 3pt wide, 4pt apart.
 struct Waveform: View {
@@ -22,7 +33,7 @@ struct Waveform: View {
             }
         }
         .frame(height: 26)
-        .animation(.easeOut(duration: 0.12), value: levels)
+        .animation(.linear(duration: 0.05), value: levels)
         .accessibilityHidden(true)
     }
 }

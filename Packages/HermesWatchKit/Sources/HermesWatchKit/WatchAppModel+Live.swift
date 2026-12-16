@@ -37,6 +37,23 @@ final class WatchLiveState {
     /// The previous voice session's teardown: a new one starts after it (one microphone, one audio engine).
     var teardown: Task<Void, Never>?
     var lastApprovalID: String?
+    /// Ends a voice chat left waiting for an approval answer.
+    var approvalTask: Task<Void, Never>?
+    /// The app is on screen (active, wrist up).
+    var visible = true
+    /// The newest meter level the voice screen follows, and whether it arrived since the last waveform tick.
+    var level: Float = 0
+    var levelFresh = false
+    var waveformTask: Task<Void, Never>?
+    /// What the complications draw, as last published.
+    var shelf: [ShelfItem] = []
+    var shelfTask: Task<Void, Never>?
+
+    struct ShelfItem: Equatable {
+        var profile: String
+        var title: String
+        var look: AgentLook
+    }
     #if os(watchOS)
     var receiver: WatchConnectivityReceiver?
     #endif
@@ -147,6 +164,12 @@ extension WatchAppModel {
 
     private func adopt(_ account: Account) {
         guard live.account != account else { return }
+        if live.account?.server == account.server {
+            // A refreshed token of the same server: the Watch refreshes its own tokens, so a running chat and the socket stay.
+            try? live.accountStore.save(account)
+            live.account = account
+            return
+        }
         if live.account?.server != account.server {
             agents = []
             recentChats = []
@@ -157,6 +180,24 @@ extension WatchAppModel {
         }
         try? live.accountStore.save(account)
         connect(account)
+    }
+
+    /// The app is on screen (active, wrist up) or not. Off screen: no waveform work, and without a voice chat no socket.
+    /// Back on screen: reconnect when the socket was dropped, else refresh the lists.
+    public func setVisible(_ visible: Bool) {
+        guard demoScreen == nil, live.visible != visible else { return }
+        live.visible = visible
+        if !visible {
+            live.waveformTask?.cancel()
+            live.waveformTask = nil
+            if live.run == nil, live.gateway != nil { disconnect() }
+        } else if live.run == nil, connection == .signedIn, let account = live.account {
+            if live.gateway == nil {
+                connect(account)
+            } else {
+                Task { [weak self] in await self?.refresh() }
+            }
+        }
     }
 
     /// The iPhone signed out, or the server ended the Watch's session: back to "Looking for iPhone…".
@@ -212,7 +253,8 @@ extension WatchAppModel {
                     guard let self else { return }
                     live.gatewayState = state
                     switch state {
-                    case .connected: Task { await self.refresh() }
+                    case .connected:
+                        if live.run == nil { Task { [weak self] in await self?.refresh() } }
                     case .failed: sessionExpired()
                     case .disconnected, .connecting, .reconnecting: break
                     }
@@ -277,10 +319,11 @@ extension WatchAppModel {
         async let fetchedOptions: ModelOptions? = Self.modelOptions(dashboard, profile: profile, wanted: wantsModels)
         let (bots, page, active, options) = await (fetchedBots, fetchedPage, fetchedActive, fetchedOptions)
         guard live.gateway === gateway, !Task.isCancelled else { return }
-        if let options { applyModels(options) }
-        if let bots { publish(bots: bots) }
-        if let page { publish(page: page, active: active) }
-        persistSnapshot()
+        var changed = false
+        if let options, applyModels(options) { changed = true }
+        if let bots, publish(bots: bots) { changed = true }
+        if let page, publish(page: page, active: active) { changed = true }
+        if changed { persistSnapshot() }
         if let bots { await loadPhotos(for: bots, gateway: gateway) }
     }
 
@@ -296,12 +339,12 @@ extension WatchAppModel {
         async let fetchedActive: [ActiveSession]? = try? await gateway.activeSessions()
         let (page, active) = await (fetchedPage, fetchedActive)
         guard live.gateway === gateway, let page else { return }
-        publish(page: page, active: active)
-        persistSnapshot()
+        if publish(page: page, active: active) { persistSnapshot() }
     }
 
     func scheduleChatsRefresh() {
-        guard live.chatsTask == nil else { return }
+        // During a voice chat Home is not shown: one refresh runs when it ends.
+        guard live.chatsTask == nil, live.run == nil else { return }
         live.chatsTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(600))
             guard let self, !Task.isCancelled else { return }
@@ -321,7 +364,8 @@ extension WatchAppModel {
         return WatchAgent(profile: wanted, title: wanted, look: AgentLook(seed: wanted, name: wanted))
     }
 
-    private func publish(bots: [BotProfile]) {
+    @discardableResult
+    private func publish(bots: [BotProfile]) -> Bool {
         let visible = bots.filter { $0.meta?.hidden != true }
         let primary = visible.filter { $0.isDefault }
         let others = visible.filter { !$0.isDefault }.sorted { left, right in
@@ -332,11 +376,12 @@ extension WatchAppModel {
         let names = Set(ordered.map(\.name))
         for name in live.photos.keys where !names.contains(name) { live.photos[name] = nil }
         for bot in ordered where !Self.hasPhoto(bot) { live.photos[bot.name] = nil }
-        publish(agents: ordered.map(makeAgent))
+        return publish(agents: ordered.map(makeAgent))
     }
 
-    private func publish(agents built: [WatchAgent]) {
-        guard built != agents else { return }
+    @discardableResult
+    private func publish(agents built: [WatchAgent]) -> Bool {
+        guard built != agents else { return false }
         agents = built
         // Chats carry their agent's look: they follow a change (a photo that arrived, a rename).
         let remapped = recentChats.map { chat -> WatchChat in
@@ -346,7 +391,7 @@ extension WatchAppModel {
         }
         if remapped != recentChats { recentChats = remapped }
         publishShelf()
-        persistSnapshot()
+        return true
     }
 
     private func makeAgent(from bot: BotProfile) -> WatchAgent {
@@ -360,9 +405,9 @@ extension WatchAppModel {
         return WatchAgent(profile: bot.name, title: bot.title, model: bot.model, look: look)
     }
 
-    /// The agent may have a picture: a custom photo, or a server-side picture that is not a shape.
+    /// The agent may have a picture: a custom photo, or a server-side picture that is not a shape. Never decodes it.
     private static func hasPhoto(_ bot: BotProfile) -> Bool {
-        WatchPhoto.embeddedImage(in: bot) != nil || (bot.hasAvatar && bot.meta?.imageKind != "shape")
+        bot.meta?.image?.hasPrefix("data:") == true || (bot.hasAvatar && bot.meta?.imageKind != "shape")
     }
 
     /// `#RRGGBB` of a stored CSS colour (`#RGB` is widened); anything else leaves the colour to the default.
@@ -401,11 +446,13 @@ extension WatchAppModel {
         publish(agents: agents.compactMap { agent in
             visible.first { $0.name == agent.profile }.map(makeAgent)
         })
+        persistSnapshot()
     }
 
     // MARK: Chats
 
-    private func publish(page: SessionPage, active: [ActiveSession]?) {
+    @discardableResult
+    private func publish(page: SessionPage, active: [ActiveSession]?) -> Bool {
         let waiting: Set<String> = if let active {
             Set(active.filter(\.isAwaitingInput).map(\.storedID))
         } else {
@@ -420,7 +467,9 @@ extension WatchAppModel {
                 lastActive: row.lastActive ?? row.startedAt, waitingForYou: waiting.contains(row.id)
             )
         }
-        if chats != recentChats { recentChats = chats }
+        guard chats != recentChats else { return false }
+        recentChats = chats
+        return true
     }
 
     private static func title(of session: SessionSummary) -> String {
@@ -432,7 +481,7 @@ extension WatchAppModel {
 
     // MARK: Models
 
-    private func applyModels(_ options: ModelOptions) {
+    private func applyModels(_ options: ModelOptions) -> Bool {
         var list: [String] = []
         var providers: [String: String] = [:]
         func add(_ model: String, provider: String?) {
@@ -446,9 +495,12 @@ extension WatchAppModel {
             for model in names { add(model, provider: provider.slug) }
         }
         for agent in agents { if let model = agent.model { add(model, provider: nil) } }
-        models = Array(list.prefix(30))
-        live.modelProviders = providers
+        let trimmed = Array(list.prefix(30))
         live.modelsLoadedAt = Date()
+        guard trimmed != models || providers != live.modelProviders else { return false }
+        models = trimmed
+        live.modelProviders = providers
+        return true
     }
 
     // MARK: Persistence
@@ -475,12 +527,20 @@ extension WatchAppModel {
         }
     }
 
-    /// The agents the complications offer.
+    /// Saved and reloaded only when what the complications draw (profile, title, look) changed; encoded off the main actor.
     private func publishShelf() {
-        WatchAgentShelf.save(agents)
-        #if canImport(WidgetKit)
-        WidgetCenter.shared.reloadAllTimelines()
-        #endif
+        let projection = agents.map { WatchLiveState.ShelfItem(profile: $0.profile, title: $0.title, look: $0.look) }
+        guard projection != live.shelf else { return }
+        live.shelf = projection
+        let shelf = agents
+        let previous = live.shelfTask
+        live.shelfTask = Task.detached(priority: .utility) {
+            await previous?.value
+            WatchAgentShelf.save(shelf)
+            #if canImport(WidgetKit)
+            WidgetCenter.shared.reloadTimelines(ofKind: WatchAgentShelf.widgetKind)
+            #endif
+        }
     }
 }
 

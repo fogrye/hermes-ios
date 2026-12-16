@@ -55,6 +55,7 @@ extension WatchAppModel {
     public func endVoice() {
         guard let run = live.run else {
             if voice != nil { voice = nil }
+            if isInVoice { isInVoice = false }
             return
         }
         live.run = nil
@@ -64,6 +65,8 @@ extension WatchAppModel {
             await previous?.value
             await run.end()
         }
+        // The chat list was not refreshed while the chat ran: once now.
+        if live.gateway != nil { scheduleChatsRefresh() }
     }
 
     /// Allow once or Deny, by tap. The sheet closes at once; when the answer does not arrive the request comes back.
@@ -89,10 +92,15 @@ extension WatchAppModel {
             guard let self, let run, live.run === run else { return }
             endVoice()
         }
+        run.setOutputVolume(volume)
         let previous = live.run
         live.run = run
+        isInVoice = true
         approvalDismissed = false
         live.lastApprovalID = nil
+        live.approvalTask?.cancel()
+        live.approvalTask = nil
+        stopWaveform()
         waveform = Self.flatWaveform
         voice = run.frame().state
         // A conversation that is still ending (its microphone, its audio engine) goes first.
@@ -107,8 +115,12 @@ extension WatchAppModel {
 
     private func clearVoice() {
         voice = nil
+        isInVoice = false
         approvalDismissed = false
         live.lastApprovalID = nil
+        live.approvalTask?.cancel()
+        live.approvalTask = nil
+        stopWaveform()
         waveform = Self.flatWaveform
     }
 
@@ -133,28 +145,78 @@ extension WatchAppModel {
         if approvalID != live.lastApprovalID {
             live.lastApprovalID = approvalID
             approvalDismissed = false
-        }
-        let level: Float
-        switch frame.state.phase {
-        case .listening: level = frame.input
-        case .speaking: level = frame.output
-        default: level = 0
+            live.approvalTask?.cancel()
+            live.approvalTask = nil
+            if approvalID != nil {
+                // An approval nobody answers ends the chat, wrist down or not.
+                live.approvalTask = Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(300))
+                    guard let self, !Task.isCancelled else { return }
+                    live.approvalTask = nil
+                    endVoice()
+                }
+            }
         }
         switch frame.state.phase {
         case .listening, .speaking:
-            var bars = waveform
-            bars.removeFirst()
-            bars.append(Self.bar(for: level))
-            waveform = bars
+            // Quantised: the meter's noise floor in silence must not count as a new level, or the ticker never rests.
+            let raw = frame.state.phase == .listening ? frame.input : frame.output
+            let level: Float = raw < 0.02 ? 0 : (raw * 20).rounded() / 20
+            if level != live.level {
+                live.level = level
+                live.levelFresh = true
+            }
+            let resting = level == 0 && waveform.allSatisfy { $0 == Self.floorBar }
+            if live.visible, !resting { startWaveform() }
         default:
+            live.level = 0
+            live.levelFresh = false
+            stopWaveform()
             if waveform != Self.flatWaveform { waveform = Self.flatWaveform }
         }
     }
 
-    static let flatWaveform = [Double](repeating: 0.1, count: 14)
+    /// Moves the waveform at ~12 Hz from the newest audio level; with no new level it decays toward flat, then stops.
+    private func startWaveform() {
+        guard live.waveformTask == nil else { return }
+        live.waveformTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(83))
+                guard let self, !Task.isCancelled, tickWaveform() else { return }
+            }
+        }
+    }
+
+    private func stopWaveform() {
+        live.waveformTask?.cancel()
+        live.waveformTask = nil
+    }
+
+    /// `false` once the bars are flat and nothing is coming.
+    private func tickWaveform() -> Bool {
+        var level = live.level
+        if live.levelFresh {
+            live.levelFresh = false
+        } else {
+            level = level < 0.02 ? 0 : level * 0.6
+            live.level = level
+        }
+        if level == 0, waveform.allSatisfy({ $0 == Self.floorBar }) {
+            live.waveformTask = nil
+            return false
+        }
+        var bars = waveform
+        bars.removeFirst()
+        bars.append(Self.bar(for: level))
+        waveform = bars
+        return true
+    }
+
+    private static let floorBar = 0.1
+    static let flatWaveform = [Double](repeating: floorBar, count: 14)
 
     /// A bar height (0…1) for a meter level (0…1): quiet speech stays visible.
     private static func bar(for level: Float) -> Double {
-        0.1 + 0.9 * pow(Double(min(max(level, 0), 1)), 0.6)
+        floorBar + 0.9 * pow(Double(min(max(level, 0), 1)), 0.6)
     }
 }

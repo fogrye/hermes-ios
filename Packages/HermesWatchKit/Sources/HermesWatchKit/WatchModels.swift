@@ -193,6 +193,8 @@ public struct WatchSettings: Hashable, Sendable, Codable {
 public enum WatchAgentShelf {
     public static let appGroup = "group.xyz.kuvshynov.hermes.watch"
     static let key = "watch.agents"
+    /// The `kind` of the complication that offers these agents.
+    public static let widgetKind = "TalkToAgentWidget"
 
     public static func save(_ agents: [WatchAgent]) {
         guard let defaults = UserDefaults(suiteName: appGroup), let data = try? JSONEncoder().encode(agents) else { return }

@@ -11,6 +11,12 @@ struct VoiceView: View {
             let compact = proxy.size.width < 180
             if let voice = model.voice {
                 content(voice, compact: compact)
+                    .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+                    .overlay(alignment: .bottom) {
+                        VoiceBottomBar(model: model, phase: phase, compact: compact)
+                            .padding(.bottom, compact ? 11 : 10)
+                            .ignoresSafeArea(.container, edges: .bottom)
+                    }
             }
         }
         .containerBackground(.black, for: .navigation)
@@ -18,9 +24,6 @@ struct VoiceView: View {
             ToolbarItem(placement: .topBarLeading) {
                 Button { showsSettings = true } label: { Image(systemName: "slider.horizontal.3") }
                     .accessibilityLabel("Settings")
-            }
-            ToolbarItemGroup(placement: .bottomBar) {
-                bottomBar
             }
         }
         .sheet(isPresented: $showsSettings) { SettingsSheet(model: model) }
@@ -43,30 +46,36 @@ struct VoiceView: View {
 
     private func content(_ voice: WatchVoiceState, compact: Bool) -> some View {
         let inset: CGFloat = compact ? 12 : 16
+        // Every row sits at the boards' y (46 mm: heading 50, state 76, waveform 102, caption 132, or 104 without a
+        // waveform; 40 mm: 50, 70, 92, 118), shifted by `top` because the system's toolbar row ends a little lower. Fixed
+        // places, not a flowing stack: nothing moves when a state swaps the waveform row or the caption's length changes.
+        let top: CGFloat = compact ? 0 : 8
+        let rows: (state: CGFloat, wave: CGFloat, caption: CGFloat) = compact
+            ? (20, 42, hasWaveformRow ? 68 : 44)
+            : (26, 52, hasWaveformRow ? 82 : 54)
         return ZStack(alignment: .topLeading) {
-            VStack(alignment: .leading, spacing: 0) {
+            ZStack(alignment: .topLeading) {
                 heading(voice)
                 Text(stateTitle)
                     .font(.system(size: compact ? 18 : 20, weight: .semibold))
                     .foregroundStyle(phase == .offline ? WatchTheme.red : WatchTheme.text)
-                    .padding(.top, compact ? 0 : 6)
+                    .lineLimit(1)
+                    .padding(.top, rows.state)
                 if hasWaveformRow {
                     waveformRow
                         .frame(height: 26)
-                        .padding(.top, compact ? 0 : 6)
+                        .padding(.top, rows.wave)
                 }
-                caption(voice, compact: compact)
-                    .padding(.top, compact ? 0 : 4)
+                VoiceCaption(model: model, phase: phase, compact: compact)
+                    .padding(.top, rows.caption)
             }
             .padding(.horizontal, inset)
-            // Right under the toolbar row (the boards' y = 50; the system's row ends a little lower), not under the bar's
-            // whole safe area.
-            .padding(.top, compact ? 48 : 58)
+            .padding(.top, 50 + top)
             if phase == .speaking {
                 volumeIndicator
                     .frame(maxWidth: .infinity, alignment: .trailing)
-                    .padding(.trailing, 2)
-                    .padding(.top, 70)
+                    .padding(.trailing, 4)
+                    .padding(.top, 70 + top)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -121,9 +130,9 @@ struct VoiceView: View {
     @ViewBuilder private var waveformRow: some View {
         switch phase {
         case .listening:
-            Waveform(style: .listening, levels: model.waveform)
+            LiveWaveform(model: model, style: .listening)
         case .speaking:
-            Waveform(style: .speaking, levels: model.waveform)
+            LiveWaveform(model: model, style: .speaking)
         case .muted:
             Waveform(style: .muted, levels: [])
         case .thinking(let tool):
@@ -147,16 +156,40 @@ struct VoiceView: View {
         }
     }
 
-    private func caption(_ voice: WatchVoiceState, compact: Bool) -> some View {
-        let lines = phase == .offline ? (compact ? 2 : 3) : (compact ? 1 : 2)
+    private var volumeIndicator: some View {
+        VStack(spacing: 6) {
+            Image(systemName: "speaker.wave.2.fill")
+                .font(.system(size: 10))
+                .foregroundStyle(WatchTheme.text)
+            Capsule()
+                .fill(Color.white.opacity(0.28))
+                .frame(width: 6, height: 72)
+                .overlay(alignment: .bottom) {
+                    Capsule().fill(WatchTheme.text).frame(width: 6, height: 72 * min(max(model.volume, 0), 1))
+                }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// The caption reads the streaming text itself, so text deltas re-evaluate only this view.
+private struct VoiceCaption: View {
+    let model: WatchAppModel
+    let phase: WatchVoicePhase
+    let compact: Bool
+
+    var body: some View {
+        // The boards: 2 lines (Offline 3) at 46 mm; 1 line at 40 mm, 2 where no waveform row sits above it.
+        let hasWaveformRow = phase != .paused && phase != .offline
+        let lines = compact ? (hasWaveformRow ? 1 : 2) : (phase == .offline ? 3 : 2)
         let height = CGFloat(lines) * 20
-        let tone: Color = switch voice.captionTone {
+        let tone: Color = switch model.voice?.captionTone ?? .tertiary {
         case .primary: WatchTheme.text
         case .secondary: WatchTheme.secondary
         case .tertiary: WatchTheme.tertiary
         }
         // The newest words stay at the bottom; what runs over the top is cut by the fade, never by an ellipsis.
-        return Text(voice.caption)
+        Text(model.voice?.caption ?? "")
             .font(.system(size: 15))
             .lineSpacing(20 - 18)
             .foregroundStyle(tone)
@@ -172,77 +205,5 @@ struct VoiceView: View {
                 }
             }
             .clipped()
-    }
-
-    private var volumeIndicator: some View {
-        VStack(spacing: 6) {
-            Image(systemName: "speaker.wave.2.fill")
-                .font(.system(size: 10))
-                .foregroundStyle(WatchTheme.text)
-            Capsule()
-                .fill(Color.white.opacity(0.28))
-                .frame(width: 6, height: 72)
-                .overlay(alignment: .bottom) {
-                    Capsule().fill(WatchTheme.text).frame(width: 6, height: 72 * min(max(model.volume, 0), 1))
-                }
-        }
-        .accessibilityHidden(true)
-    }
-
-    // MARK: Bottom bar
-
-    @ViewBuilder private var bottomBar: some View {
-        let muted = phase == .muted
-        let mutable = phase != .paused && phase != .offline
-        if muted {
-            // Unmute: solid white, so the muted state reads at a glance.
-            Button { model.toggleMute() } label: {
-                Image(systemName: "mic.slash.fill").foregroundStyle(Color.black)
-            }
-            .tint(WatchTheme.text)
-            .buttonStyle(.borderedProminent)
-            .accessibilityLabel("Unmute")
-        } else {
-            Button { model.toggleMute() } label: {
-                Image(systemName: "mic.slash").foregroundStyle(WatchTheme.text)
-            }
-            .opacity(mutable ? 1 : 0.4)
-            .disabled(!mutable)
-            .accessibilityLabel("Mute")
-        }
-
-        centreButton
-
-        Button { model.endVoice() } label: {
-            Image(systemName: "xmark").foregroundStyle(WatchTheme.red)
-        }
-        .accessibilityLabel("End")
-    }
-
-    @ViewBuilder private var centreButton: some View {
-        switch phase {
-        case .listening:
-            prominent("arrow.up", "Send now", enabled: model.voice?.canSendNow == true)
-        case .thinking, .speaking:
-            prominent("stop.fill", "Interrupt", enabled: true)
-        case .paused:
-            prominent("play.fill", "Resume", enabled: true)
-        case .offline:
-            prominent("arrow.clockwise", "Try again", enabled: true)
-        case .muted, .connecting:
-            Button {} label: { Image(systemName: "arrow.up") }
-                .disabled(true)
-                .accessibilityLabel("Send now")
-        }
-    }
-
-    private func prominent(_ glyph: String, _ label: String, enabled: Bool) -> some View {
-        Button { model.primaryAction() } label: {
-            Image(systemName: glyph).foregroundStyle(WatchTheme.onAmber)
-        }
-        .buttonStyle(.glassProminent)
-        .tint(WatchTheme.amber)
-        .disabled(!enabled)
-        .accessibilityLabel(label)
     }
 }

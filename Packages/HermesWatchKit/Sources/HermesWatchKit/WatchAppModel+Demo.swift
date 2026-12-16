@@ -103,6 +103,7 @@ extension WatchAppModel {
             model.voice = voice(.listening, seconds: 23, caption: dockerQuestion, approval: approval)
             model.waveform = Self.bars([6, 10, 16, 22, 14, 8, 12, 20, 24, 18, 10, 6, 9, 15])
         }
+        model.isInVoice = model.voice != nil
         return model
     }
 

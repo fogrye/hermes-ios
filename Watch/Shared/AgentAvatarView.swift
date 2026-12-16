@@ -4,7 +4,7 @@ import UIKit
 
 /// An agent's avatar on the Watch: its photo, the Hermes mark, or Desktop's coloured shape with an emoji or initials.
 /// Drawn only from the look it is given. Compiled into the Watch app and the widget extension.
-struct AgentAvatarView: View {
+struct AgentAvatarView: View, Equatable {
     var look: AgentLook
     var size: CGFloat
     var waitingDot: Bool
@@ -33,7 +33,7 @@ struct AgentAvatarView: View {
     }
 
     @ViewBuilder private var drawing: some View {
-        if let data = look.photo, let image = UIImage(data: data) {
+        if let data = look.photo, let image = WatchAvatarImageCache.image(for: data) {
             Image(uiImage: image)
                 .resizable()
                 .scaledToFill()
@@ -76,6 +76,24 @@ struct AgentAvatarView: View {
         guard let first = words.first?.first else { return "?" }
         if words.count > 1, let second = words[1].first { return String(first).uppercased() + String(second).uppercased() }
         return String(first).uppercased()
+    }
+}
+
+/// Decoded photos, so a body pass never decodes `Data` again. Main actor: only view bodies use it.
+@MainActor
+private enum WatchAvatarImageCache {
+    private static let cache: NSCache<NSData, UIImage> = {
+        let cache = NSCache<NSData, UIImage>()
+        cache.countLimit = 16
+        return cache
+    }()
+
+    static func image(for data: Data) -> UIImage? {
+        let key = data as NSData
+        if let hit = cache.object(forKey: key) { return hit }
+        guard let image = UIImage(data: data) else { return nil }
+        cache.setObject(image, forKey: key)
+        return image
     }
 }
 

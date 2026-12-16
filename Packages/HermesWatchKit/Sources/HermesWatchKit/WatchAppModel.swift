@@ -30,7 +30,11 @@ public final class WatchAppModel {
     /// Voices Settings › Voice offers (System voice first).
     public internal(set) var voices: [WatchVoiceChoice] = [WatchVoiceChoice(identifier: nil, name: "System voice")]
     /// Crown volume while speaking, 0…1.
-    public var volume: Double = 0.7
+    public var volume: Double = 0.7 {
+        didSet { live.run?.setOutputVolume(volume) }
+    }
+    /// A voice chat is on screen (from its start until it ends); views switch screens on this, not on `voice != nil`.
+    public internal(set) var isInVoice = false
     /// Live waveform bar heights, 0…1 (always 14 bars).
     public internal(set) var waveform: [Double] = Array(repeating: 0.2, count: 14)
 

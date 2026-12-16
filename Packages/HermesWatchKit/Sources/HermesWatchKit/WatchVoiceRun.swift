@@ -46,6 +46,10 @@ final class WatchVoiceRun {
     private let environment: Environment
     @ObservationIgnored private var startTask: Task<Void, Never>?
     @ObservationIgnored private var eventsTask: Task<Void, Never>?
+    /// The stop-phrases fetch, started with the chat so it overlaps the connection instead of following it.
+    @ObservationIgnored private var phrasesTask: Task<VoiceStopPhrases, Never>?
+    @ObservationIgnored private var audio: (any VoiceAudio)?
+    @ObservationIgnored private var outputVolume: Float = 0.7
     /// Called when the conversation ended by itself (a stop phrase, a long silence).
     @ObservationIgnored var onFinished: (@MainActor () -> Void)?
 
@@ -69,7 +73,29 @@ final class WatchVoiceRun {
         }
     }
 
+    /// The Crown volume (0…1), applied to playback now and whenever the audio engine is (re)built.
+    func setOutputVolume(_ volume: Double) {
+        outputVolume = Float(min(max(volume, 0), 1))
+        applyOutputVolume()
+    }
+
+    private func applyOutputVolume() {
+        #if os(iOS) || os(watchOS)
+        (audio as? VoiceAudioEngine)?.setOutputVolume(outputVolume)
+        #endif
+    }
+
     private func open() async {
+        if phrasesTask == nil {
+            let dashboard = environment.dashboard
+            let profile: String? = switch target {
+            case let .new(profile, _): profile
+            case let .resume(key): key.profile
+            }
+            phrasesTask = Task {
+                await Self.bounded(VoiceStopPhrases.builtIn) { try await dashboard.voiceStopPhrases(profile: profile) }
+            }
+        }
         do {
             let host = try await readyHost()
             guard !isEnded, !Task.isCancelled else { return }
@@ -99,14 +125,14 @@ final class WatchVoiceRun {
     }
 
     private func begin(_ host: WatchVoiceHost) async {
-        guard let audio = Self.makeAudio() else {
+        guard let audio = WatchVoiceTestHooks.makeAudio?() ?? Self.makeAudio() else {
             failure = "Voice isn't available on this device."
             return
         }
         let profile = host.profile
         let dashboard = environment.dashboard
         let settings = environment.settings
-        let stopPhrases = await Self.bounded(VoiceStopPhrases.builtIn) { try await dashboard.voiceStopPhrases(profile: profile) }
+        let stopPhrases = await phrasesTask?.value ?? VoiceStopPhrases.builtIn
         guard !isEnded, !Task.isCancelled else { return }
         let options = VoiceOptions(
             inputMode: .handsFree,
@@ -119,7 +145,7 @@ final class WatchVoiceRun {
             stopPhrases: stopPhrases,
             approveByVoice: settings.approveByVoice
         )
-        let recognizer = ServerRecognizer(
+        let recognizer: any VoiceRecognizing = WatchVoiceTestHooks.makeRecognizer?() ?? ServerRecognizer(
             service: dashboard,
             sockets: URLSessionVoiceSockets(),
             profile: profile,
@@ -132,6 +158,8 @@ final class WatchVoiceRun {
         }
         let conversation = VoiceConversation(host: host, audio: audio, recognizer: recognizer, speaker: speaker, options: options)
         audio.setLevels(conversation.levels)
+        self.audio = audio
+        applyOutputVolume()
         self.conversation = conversation
         let events = conversation.events()
         eventsTask = Task { [weak self] in
@@ -164,8 +192,11 @@ final class WatchVoiceRun {
         startTask = nil
         eventsTask?.cancel()
         eventsTask = nil
+        phrasesTask?.cancel()
+        phrasesTask = nil
         let closing = conversation
         conversation = nil
+        audio = nil
         await closing?.end()
         host?.stop()
     }
@@ -212,9 +243,11 @@ final class WatchVoiceRun {
             tone = .secondary
         } else if let conversation {
             let user = conversation.userText
-            let reply = host?.replyCaption() ?? ""
+            // The reply caption is built only where it is shown.
+            func replyCaption() -> String { host?.replyCaption() ?? "" }
             // Spoken replies off: the reply is read on the screen, then stays until the user speaks again.
-            let readsReply = !speaksReplies && !reply.isEmpty
+            let reply = !speaksReplies ? replyCaption() : ""
+            let readsReply = !reply.isEmpty
             switch conversation.phase {
             case .idle, .connecting:
                 phase = .connecting
@@ -244,25 +277,16 @@ final class WatchVoiceRun {
             case .speaking:
                 phase = .speaking
                 output = conversation.levels.output
-                if reply.isEmpty {
+                let spoken = speaksReplies ? replyCaption() : reply
+                if spoken.isEmpty {
                     caption = user
                     tone = .secondary
                 } else {
-                    caption = reply
+                    caption = spoken
                 }
             case let .paused(reason):
                 tone = .secondary
-                switch reason {
-                case .offline:
-                    phase = .offline
-                    caption = WatchVoiceText.offline
-                case .interrupted:
-                    phase = .paused
-                    caption = WatchVoiceText.paused
-                case .audioFailed:
-                    phase = .paused
-                    caption = WatchVoiceText.microphoneStopped
-                }
+                (phase, caption) = Self.paused(reason)
             }
         }
         let state = WatchVoiceState(
@@ -270,6 +294,15 @@ final class WatchVoiceRun {
             canSendNow: canSend, approval: host?.pendingApprovalRequest.map(card(for:))
         )
         return Frame(state: state, input: input, output: output)
+    }
+
+    /// What a paused conversation shows: Offline for a lost connection, Paused when something took the microphone.
+    private static func paused(_ reason: VoicePauseReason) -> (WatchVoicePhase, String) {
+        switch reason {
+        case .offline: (.offline, WatchVoiceText.offline)
+        case .interrupted: (.paused, WatchVoiceText.paused)
+        case .audioFailed: (.paused, WatchVoiceText.microphoneStopped)
+        }
     }
 
     private func card(for request: ApprovalRequest) -> WatchApproval {
