@@ -32,6 +32,10 @@ final class SettingsViewModel {
     @ObservationIgnored private let storage: CacheStorage?
     /// What the stored chats take on disk; `nil` until it is read (the row shows a placeholder of the same size).
     private(set) var storedBytes: Int?
+    /// The MetricKit reports kept on this device; `nil` where the screen has none to offer.
+    let diagnostics: DiagnosticsStore?
+    /// How many reports are stored; `nil` until counted (the row shows a placeholder of the same size).
+    private(set) var diagnosticsCount: Int?
 
     init(
         account: Account,
@@ -40,6 +44,7 @@ final class SettingsViewModel {
         catalog: ModelCatalog,
         filter: ModelFilterStore,
         storage: CacheStorage? = nil,
+        diagnostics: DiagnosticsStore? = nil,
         now: @escaping () -> Date = Date.init,
         staleAfter: TimeInterval = 30,
         signOut: @escaping () async -> Void
@@ -50,6 +55,7 @@ final class SettingsViewModel {
         self.catalog = catalog
         self.filter = filter
         self.storage = storage
+        self.diagnostics = diagnostics
         self.now = now
         self.staleAfter = staleAfter
         signOutAction = signOut
@@ -71,6 +77,21 @@ final class SettingsViewModel {
         guard let storage else { return }
         await storage.clear()
         await refreshStorage()
+    }
+
+    // MARK: Diagnostics
+
+    /// Counts the stored reports (off the main actor).
+    func refreshDiagnostics() async {
+        guard let diagnostics else { return }
+        diagnosticsCount = await diagnostics.count()
+    }
+
+    /// The reader deletes every stored report.
+    func deleteDiagnostics() async {
+        guard let diagnostics else { return }
+        await diagnostics.removeAll()
+        await refreshDiagnostics()
     }
 
     // MARK: Display values

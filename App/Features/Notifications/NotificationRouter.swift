@@ -138,6 +138,8 @@ final class HermesAppDelegate: NSObject, UIApplicationDelegate {
         #if DEBUG
         StallMeter.startIfRequested()
         #endif
+        // Before the first scene connects: MetricKit hands over the payloads of earlier runs to whoever subscribed by then.
+        MetricKitReporter.shared.start()
         let center = UNUserNotificationCenter.current()
         center.delegate = NotificationCenterDelegate.shared
         // Registered at every launch: a notification that arrives while the app is not running uses the categories registered last.

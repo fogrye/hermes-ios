@@ -69,6 +69,8 @@ struct SettingsView: View {
                     }
                 }
 
+                DiagnosticsSettingsGroup(model: model)
+
                 GraphiteGroup(title: "About") {
                     GraphiteRow(title: "Version") { GraphiteValue(text: Self.appVersion, mono: true) }
                 }
