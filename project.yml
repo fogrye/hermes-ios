@@ -28,6 +28,10 @@ settings:
     CURRENT_PROJECT_VERSION: "23"
     ENABLE_USER_SCRIPT_SANDBOXING: "YES"
     SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: "NO"
+    # String catalogs (Localizable.xcstrings in App/Resources, Widgets/Resources, ShareExtension/Resources): the build
+    # extracts every SwiftUI string literal into them, and they are compiled instead of legacy .strings files.
+    SWIFT_EMIT_LOC_STRINGS: "YES"
+    LOCALIZATION_PREFERS_STRING_CATALOGS: "YES"
 
 packages:
   HermesCore:

@@ -1,0 +1,1884 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    " " : {
+      "extractionState" : "automatic"
+    },
+    " · %@" : {
+      "extractionState" : "automatic"
+    },
+    " · 88:88" : {
+      "extractionState" : "automatic"
+    },
+    "!" : {
+      "extractionState" : "automatic"
+    },
+    "\"%@\" is removed from %@'s memory. This can't be undone." : {
+      "extractionState" : "automatic"
+    },
+    "%@\n%@" : {
+      "extractionState" : "automatic"
+    },
+    "%@ %@" : {
+      "extractionState" : "automatic"
+    },
+    "%@ %@%@" : {
+      "extractionState" : "automatic"
+    },
+    "%@ / %@" : {
+      "extractionState" : "automatic"
+    },
+    "%@ attachment %@" : {
+      "extractionState" : "automatic"
+    },
+    "%@ budget" : {
+      "extractionState" : "automatic"
+    },
+    "%@ is stuck" : {
+      "extractionState" : "automatic"
+    },
+    "%@ is waiting for your answer" : {
+      "extractionState" : "automatic"
+    },
+    "%@ models" : {
+      "extractionState" : "automatic"
+    },
+    "%@ needs your approval" : {
+      "extractionState" : "automatic"
+    },
+    "%@ of %@" : {
+      "extractionState" : "automatic"
+    },
+    "%@ of %@ characters" : {
+      "extractionState" : "automatic"
+    },
+    "%@ of %@ characters of %@" : {
+      "extractionState" : "automatic"
+    },
+    "%@ of %@ tokens" : {
+      "extractionState" : "automatic"
+    },
+    "%@ · %@" : {
+      "extractionState" : "automatic"
+    },
+    "%@ · Tap to preview" : {
+      "extractionState" : "automatic"
+    },
+    "%@%@" : {
+      "extractionState" : "automatic"
+    },
+    "%@%@ · %@" : {
+      "extractionState" : "automatic"
+    },
+    "%@, %@ tokens" : {
+      "extractionState" : "automatic"
+    },
+    "%@, %lld agents" : {
+      "extractionState" : "automatic"
+    },
+    "%@/" : {
+      "extractionState" : "automatic"
+    },
+    "%@: %@" : {
+      "extractionState" : "automatic"
+    },
+    "%lld" : {
+      "extractionState" : "automatic"
+    },
+    "%lld Queued" : {
+      "extractionState" : "automatic"
+    },
+    "%lld Queued — paused" : {
+      "extractionState" : "automatic"
+    },
+    "%lld done · %@" : {
+      "extractionState" : "automatic"
+    },
+    "%lld failed · %@" : {
+      "extractionState" : "automatic"
+    },
+    "%lld items" : {
+      "extractionState" : "automatic"
+    },
+    "%lld more from earlier turns" : {
+      "extractionState" : "automatic"
+    },
+    "%lld of %lld" : {
+      "extractionState" : "automatic"
+    },
+    "%lld of %lld characters used" : {
+      "extractionState" : "automatic"
+    },
+    "%lld of %lld done" : {
+      "extractionState" : "automatic"
+    },
+    "%lld uploads failed" : {
+      "extractionState" : "automatic"
+    },
+    "%lld%%" : {
+      "extractionState" : "automatic"
+    },
+    "+%lld" : {
+      "extractionState" : "automatic"
+    },
+    "+%lld more" : {
+      "extractionState" : "automatic"
+    },
+    "+%lld −%lld" : {
+      "extractionState" : "automatic"
+    },
+    "../%@" : {
+      "extractionState" : "automatic"
+    },
+    "/" : {
+      "extractionState" : "automatic"
+    },
+    "0" : {
+      "extractionState" : "automatic"
+    },
+    "0 9 * * * or weekdays at 9am" : {
+      "extractionState" : "automatic"
+    },
+    "1" : {
+      "extractionState" : "automatic"
+    },
+    "1 item" : {
+      "extractionState" : "automatic"
+    },
+    "1 more from earlier turns" : {
+      "extractionState" : "automatic"
+    },
+    "@" : {
+      "extractionState" : "automatic"
+    },
+    "@%@" : {
+      "extractionState" : "automatic"
+    },
+    "A branch name has no spaces." : {
+      "extractionState" : "automatic"
+    },
+    "A cron expression, or plain words like “every 2h” or “weekdays at 9am”." : {
+      "extractionState" : "automatic"
+    },
+    "A file with this name is already in this folder." : {
+      "extractionState" : "automatic"
+    },
+    "A goal keeps Hermes working across turns until a judge decides it is achieved, or its turn budget runs out." : {
+      "extractionState" : "automatic"
+    },
+    "A model picked while Hermes is working applies from the next turn." : {
+      "extractionState" : "automatic"
+    },
+    "A project is a folder on the Hermes host that chats run in." : {
+      "extractionState" : "automatic"
+    },
+    "Add" : {
+      "extractionState" : "automatic"
+    },
+    "Add a folder on the host" : {
+      "extractionState" : "automatic"
+    },
+    "Add project" : {
+      "extractionState" : "automatic"
+    },
+    "Add to %@" : {
+      "extractionState" : "automatic"
+    },
+    "Add to Favorites" : {
+      "extractionState" : "automatic"
+    },
+    "Add to Queue" : {
+      "extractionState" : "automatic"
+    },
+    "Added to this agent's project list." : {
+      "extractionState" : "automatic"
+    },
+    "Advanced" : {
+      "extractionState" : "automatic"
+    },
+    "Ag" : {
+      "extractionState" : "automatic"
+    },
+    "Agent" : {
+      "extractionState" : "automatic"
+    },
+    "Agent %lld of %lld" : {
+      "extractionState" : "automatic"
+    },
+    "Agent Settings" : {
+      "extractionState" : "automatic"
+    },
+    "Agent not deleted" : {
+      "extractionState" : "automatic"
+    },
+    "Agent options" : {
+      "extractionState" : "automatic"
+    },
+    "Agents" : {
+      "extractionState" : "automatic"
+    },
+    "All Chats" : {
+      "extractionState" : "automatic"
+    },
+    "Allow Network by Default" : {
+      "extractionState" : "automatic"
+    },
+    "Allow Once" : {
+      "extractionState" : "automatic"
+    },
+    "Also required" : {
+      "extractionState" : "automatic"
+    },
+    "Answer" : {
+      "extractionState" : "automatic"
+    },
+    "Approve by Voice" : {
+      "extractionState" : "automatic"
+    },
+    "Archive" : {
+      "extractionState" : "automatic"
+    },
+    "Archived" : {
+      "extractionState" : "automatic"
+    },
+    "Artifact Not Found" : {
+      "extractionState" : "automatic"
+    },
+    "Artifact options" : {
+      "extractionState" : "automatic"
+    },
+    "Artifacts" : {
+      "extractionState" : "automatic"
+    },
+    "Attach" : {
+      "extractionState" : "automatic"
+    },
+    "Automatic color" : {
+      "extractionState" : "automatic"
+    },
+    "Back" : {
+      "extractionState" : "automatic"
+    },
+    "Background Updates" : {
+      "extractionState" : "automatic"
+    },
+    "Based on" : {
+      "extractionState" : "automatic"
+    },
+    "Bot Chat" : {
+      "extractionState" : "automatic"
+    },
+    "Bots" : {
+      "extractionState" : "automatic"
+    },
+    "Branch name" : {
+      "extractionState" : "automatic"
+    },
+    "Built-in only" : {
+      "extractionState" : "automatic"
+    },
+    "Camera" : {
+      "extractionState" : "automatic"
+    },
+    "Can you look at the failing login test and tell me what you would check first?" : {
+      "extractionState" : "automatic"
+    },
+    "Can't Load Picture" : {
+      "extractionState" : "automatic"
+    },
+    "Can't Open" : {
+      "extractionState" : "automatic"
+    },
+    "Can't Open File" : {
+      "extractionState" : "automatic"
+    },
+    "Can't Open Files" : {
+      "extractionState" : "automatic"
+    },
+    "Can't Open Folder" : {
+      "extractionState" : "automatic"
+    },
+    "Cancel" : {
+      "extractionState" : "automatic"
+    },
+    "Cancel Thread Reply" : {
+      "extractionState" : "automatic"
+    },
+    "Cancel editing" : {
+      "extractionState" : "automatic"
+    },
+    "Cancel recording" : {
+      "extractionState" : "automatic"
+    },
+    "Cancel transcription" : {
+      "extractionState" : "automatic"
+    },
+    "Catch up once" : {
+      "extractionState" : "automatic"
+    },
+    "Change Photo" : {
+      "extractionState" : "automatic"
+    },
+    "Change the model?" : {
+      "extractionState" : "automatic"
+    },
+    "Changes" : {
+      "extractionState" : "automatic"
+    },
+    "Chat" : {
+      "extractionState" : "automatic"
+    },
+    "Chat options" : {
+      "extractionState" : "automatic"
+    },
+    "Chats" : {
+      "extractionState" : "automatic"
+    },
+    "Check your connection and try again." : {
+      "extractionState" : "automatic"
+    },
+    "Choose File" : {
+      "extractionState" : "automatic"
+    },
+    "Choose Files…" : {
+      "extractionState" : "automatic"
+    },
+    "Choose Photo" : {
+      "extractionState" : "automatic"
+    },
+    "Choose another agent" : {
+      "extractionState" : "automatic"
+    },
+    "Choose model" : {
+      "extractionState" : "automatic"
+    },
+    "Choose where this chat runs" : {
+      "extractionState" : "automatic"
+    },
+    "Choose…" : {
+      "extractionState" : "automatic"
+    },
+    "Clear" : {
+      "extractionState" : "automatic"
+    },
+    "Clear %@?" : {
+      "extractionState" : "automatic"
+    },
+    "Clear %@…" : {
+      "extractionState" : "automatic"
+    },
+    "Clear Default" : {
+      "extractionState" : "automatic"
+    },
+    "Clear Goal" : {
+      "extractionState" : "automatic"
+    },
+    "Clear Saved Chats" : {
+      "extractionState" : "automatic"
+    },
+    "Clear saved chats?" : {
+      "extractionState" : "automatic"
+    },
+    "Clear the goal?" : {
+      "extractionState" : "automatic"
+    },
+    "Close" : {
+      "extractionState" : "automatic"
+    },
+    "Close search" : {
+      "extractionState" : "automatic"
+    },
+    "Code" : {
+      "extractionState" : "automatic"
+    },
+    "Collapsed" : {
+      "extractionState" : "automatic"
+    },
+    "Collapsed. Double tap to expand." : {
+      "extractionState" : "automatic"
+    },
+    "Collapses the reasoning" : {
+      "extractionState" : "automatic"
+    },
+    "Collapses the tool calls" : {
+      "extractionState" : "automatic"
+    },
+    "Color %@" : {
+      "extractionState" : "automatic"
+    },
+    "Completed jobs can be re-armed on the host with `hermes cron resume`." : {
+      "extractionState" : "automatic"
+    },
+    "Compress Context…" : {
+      "extractionState" : "automatic"
+    },
+    "Connect to your Hermes dashboard" : {
+      "extractionState" : "automatic"
+    },
+    "Content" : {
+      "extractionState" : "automatic"
+    },
+    "Context usage" : {
+      "extractionState" : "automatic"
+    },
+    "Continue" : {
+      "extractionState" : "automatic"
+    },
+    "Continue lets the members go on for one more round of messages." : {
+      "extractionState" : "automatic"
+    },
+    "Copies this agent's settings, skills, instructions and memory." : {
+      "extractionState" : "automatic"
+    },
+    "Copy" : {
+      "extractionState" : "automatic"
+    },
+    "Copy API keys" : {
+      "extractionState" : "automatic"
+    },
+    "Copy Image" : {
+      "extractionState" : "automatic"
+    },
+    "Copy My Text" : {
+      "extractionState" : "automatic"
+    },
+    "Copy Path" : {
+      "extractionState" : "automatic"
+    },
+    "Copy Text" : {
+      "extractionState" : "automatic"
+    },
+    "Copy result" : {
+      "extractionState" : "automatic"
+    },
+    "Couldn't Load Picture" : {
+      "extractionState" : "automatic"
+    },
+    "Couldn't Search" : {
+      "extractionState" : "automatic"
+    },
+    "Couldn't load bots" : {
+      "extractionState" : "automatic"
+    },
+    "Couldn't load models" : {
+      "extractionState" : "automatic"
+    },
+    "Couldn't load skills" : {
+      "extractionState" : "automatic"
+    },
+    "Couldn't load the runs." : {
+      "extractionState" : "automatic"
+    },
+    "Couldn't load tools" : {
+      "extractionState" : "automatic"
+    },
+    "Couldn't open chat" : {
+      "extractionState" : "automatic"
+    },
+    "Couldn't open the group chat" : {
+      "extractionState" : "automatic"
+    },
+    "Couldn't read the worktrees." : {
+      "extractionState" : "automatic"
+    },
+    "Couldn't send. Try again." : {
+      "extractionState" : "automatic"
+    },
+    "Couldn't stop it. Try again." : {
+      "extractionState" : "automatic"
+    },
+    "Couldn't upload %@" : {
+      "extractionState" : "automatic"
+    },
+    "Create" : {
+      "extractionState" : "automatic"
+    },
+    "Current" : {
+      "extractionState" : "automatic"
+    },
+    "Custom job" : {
+      "extractionState" : "automatic"
+    },
+    "Date" : {
+      "extractionState" : "automatic"
+    },
+    "Default" : {
+      "extractionState" : "automatic"
+    },
+    "Default model" : {
+      "extractionState" : "automatic"
+    },
+    "Delegated %lld tasks" : {
+      "extractionState" : "automatic"
+    },
+    "Delete" : {
+      "extractionState" : "automatic"
+    },
+    "Delete %@?" : {
+      "extractionState" : "automatic"
+    },
+    "Delete Agent" : {
+      "extractionState" : "automatic"
+    },
+    "Delete Memory" : {
+      "extractionState" : "automatic"
+    },
+    "Delete Project" : {
+      "extractionState" : "automatic"
+    },
+    "Delete Section" : {
+      "extractionState" : "automatic"
+    },
+    "Delete project?" : {
+      "extractionState" : "automatic"
+    },
+    "Delete this memory?" : {
+      "extractionState" : "automatic"
+    },
+    "Deliver to" : {
+      "extractionState" : "automatic"
+    },
+    "Deny" : {
+      "extractionState" : "automatic"
+    },
+    "Description" : {
+      "extractionState" : "automatic"
+    },
+    "Details" : {
+      "extractionState" : "automatic"
+    },
+    "Detecting gateway authentication..." : {
+      "extractionState" : "automatic"
+    },
+    "Dictation" : {
+      "extractionState" : "automatic"
+    },
+    "Disband Group Chat" : {
+      "extractionState" : "automatic"
+    },
+    "Disband this group chat?" : {
+      "extractionState" : "automatic"
+    },
+    "Discard" : {
+      "extractionState" : "automatic"
+    },
+    "Discard Changes" : {
+      "extractionState" : "automatic"
+    },
+    "Discard your changes?" : {
+      "extractionState" : "automatic"
+    },
+    "Dismiss" : {
+      "extractionState" : "automatic"
+    },
+    "Done" : {
+      "extractionState" : "automatic"
+    },
+    "Done:" : {
+      "extractionState" : "automatic"
+    },
+    "Downloading" : {
+      "extractionState" : "automatic"
+    },
+    "Duplicate Agent" : {
+      "extractionState" : "automatic"
+    },
+    "Edit" : {
+      "extractionState" : "automatic"
+    },
+    "Edit & Resend" : {
+      "extractionState" : "automatic"
+    },
+    "Edit Details" : {
+      "extractionState" : "automatic"
+    },
+    "Edit Models" : {
+      "extractionState" : "automatic"
+    },
+    "Edit Project" : {
+      "extractionState" : "automatic"
+    },
+    "Editing message" : {
+      "extractionState" : "automatic"
+    },
+    "Edit…" : {
+      "extractionState" : "automatic"
+    },
+    "Emoji" : {
+      "extractionState" : "automatic"
+    },
+    "Emoji (optional)" : {
+      "extractionState" : "automatic"
+    },
+    "Empty Table" : {
+      "extractionState" : "automatic"
+    },
+    "End Voice Conversation" : {
+      "extractionState" : "automatic"
+    },
+    "End voice mode" : {
+      "extractionState" : "automatic"
+    },
+    "Ends the Hermes voice conversation." : {
+      "extractionState" : "automatic"
+    },
+    "Every entry of %@ is removed from %@'s memory. This can't be undone." : {
+      "extractionState" : "automatic"
+    },
+    "Every repository Hermes knows is a project already. Scan the host to look for more." : {
+      "extractionState" : "automatic"
+    },
+    "Everyone" : {
+      "extractionState" : "automatic"
+    },
+    "Expanded" : {
+      "extractionState" : "automatic"
+    },
+    "Expanded. Double tap to collapse." : {
+      "extractionState" : "automatic"
+    },
+    "Expands the reasoning" : {
+      "extractionState" : "automatic"
+    },
+    "Failed" : {
+      "extractionState" : "automatic"
+    },
+    "Failed:" : {
+      "extractionState" : "automatic"
+    },
+    "Fast mode" : {
+      "extractionState" : "automatic"
+    },
+    "File" : {
+      "extractionState" : "automatic"
+    },
+    "Files" : {
+      "extractionState" : "automatic"
+    },
+    "Files that are off stay saved but aren't used in chats." : {
+      "extractionState" : "automatic"
+    },
+    "Files, pictures, code and canvases from this chat show up here." : {
+      "extractionState" : "automatic"
+    },
+    "Fill in the required credentials first" : {
+      "extractionState" : "automatic"
+    },
+    "Filter this folder" : {
+      "extractionState" : "automatic"
+    },
+    "Find Repositories" : {
+      "extractionState" : "automatic"
+    },
+    "Finish recording" : {
+      "extractionState" : "automatic"
+    },
+    "Folders" : {
+      "extractionState" : "automatic"
+    },
+    "For “%@”" : {
+      "extractionState" : "automatic"
+    },
+    "Forked from " : {
+      "extractionState" : "automatic"
+    },
+    "Forked from another chat" : {
+      "extractionState" : "automatic"
+    },
+    "Fresh" : {
+      "extractionState" : "automatic"
+    },
+    "Gateway URL" : {
+      "extractionState" : "automatic"
+    },
+    "Go" : {
+      "extractionState" : "automatic"
+    },
+    "Goal" : {
+      "extractionState" : "automatic"
+    },
+    "Goal · %@" : {
+      "extractionState" : "automatic"
+    },
+    "Goal, %@: %@" : {
+      "extractionState" : "automatic"
+    },
+    "Group By" : {
+      "extractionState" : "automatic"
+    },
+    "Group Chat" : {
+      "extractionState" : "automatic"
+    },
+    "Group Chats" : {
+      "extractionState" : "automatic"
+    },
+    "Group chat disbanded" : {
+      "extractionState" : "automatic"
+    },
+    "Handle" : {
+      "extractionState" : "automatic"
+    },
+    "Header" : {
+      "extractionState" : "automatic"
+    },
+    "Hermes" : {
+      "extractionState" : "automatic"
+    },
+    "Hermes couldn't reach the model list on this gateway." : {
+      "extractionState" : "automatic"
+    },
+    "Hermes didn't take that. The agent may have finished." : {
+      "extractionState" : "automatic"
+    },
+    "Hermes estimated this; the model's own count may differ." : {
+      "extractionState" : "automatic"
+    },
+    "Hermes no longer has this agent running." : {
+      "extractionState" : "automatic"
+    },
+    "Hermes reports the context window once the conversation has started." : {
+      "extractionState" : "automatic"
+    },
+    "Hermes shows its suggested models again. Favorites and custom models stay." : {
+      "extractionState" : "automatic"
+    },
+    "Hermes stops working toward it." : {
+      "extractionState" : "automatic"
+    },
+    "Hidden" : {
+      "extractionState" : "automatic"
+    },
+    "Hidden agents leave the Bots tab but stay here." : {
+      "extractionState" : "automatic"
+    },
+    "Hide" : {
+      "extractionState" : "automatic"
+    },
+    "Hide from Bots" : {
+      "extractionState" : "automatic"
+    },
+    "Hides %@" : {
+      "extractionState" : "automatic"
+    },
+    "Hides details" : {
+      "extractionState" : "automatic"
+    },
+    "Hold to talk" : {
+      "extractionState" : "automatic"
+    },
+    "How should it behave?" : {
+      "extractionState" : "automatic"
+    },
+    "In %@." : {
+      "extractionState" : "automatic"
+    },
+    "In use" : {
+      "extractionState" : "automatic"
+    },
+    "Initials" : {
+      "extractionState" : "automatic"
+    },
+    "Instructions" : {
+      "extractionState" : "automatic"
+    },
+    "Instructions changed elsewhere" : {
+      "extractionState" : "automatic"
+    },
+    "Instructions not saved" : {
+      "extractionState" : "automatic"
+    },
+    "Interrupt by Speaking" : {
+      "extractionState" : "automatic"
+    },
+    "It may have been deleted elsewhere." : {
+      "extractionState" : "automatic"
+    },
+    "Its chats, memory, skills and settings are removed from Hermes. This cannot be undone." : {
+      "extractionState" : "automatic"
+    },
+    "Its messages are deleted for everyone. The bots keep their own chats." : {
+      "extractionState" : "automatic"
+    },
+    "Keep Both" : {
+      "extractionState" : "automatic"
+    },
+    "Keep Editing" : {
+      "extractionState" : "automatic"
+    },
+    "Keep Mine" : {
+      "extractionState" : "automatic"
+    },
+    "Keyboard Shortcuts" : {
+      "extractionState" : "automatic"
+    },
+    "Last check" : {
+      "extractionState" : "automatic"
+    },
+    "Later" : {
+      "extractionState" : "automatic"
+    },
+    "Lead" : {
+      "extractionState" : "automatic"
+    },
+    "Leave empty to clear." : {
+      "extractionState" : "automatic"
+    },
+    "Leave empty to clear. Hermes then names the chat from its first message." : {
+      "extractionState" : "automatic"
+    },
+    "Leave empty to use the members’ names." : {
+      "extractionState" : "automatic"
+    },
+    "Lets the command that Hermes asked about run this one time." : {
+      "extractionState" : "automatic"
+    },
+    "Links" : {
+      "extractionState" : "automatic"
+    },
+    "Live Activities" : {
+      "extractionState" : "automatic"
+    },
+    "Live activity" : {
+      "extractionState" : "automatic"
+    },
+    "Loading artifacts" : {
+      "extractionState" : "automatic"
+    },
+    "Loading attachment" : {
+      "extractionState" : "automatic"
+    },
+    "Loading projects…" : {
+      "extractionState" : "automatic"
+    },
+    "Long-press a link for Open in Safari." : {
+      "extractionState" : "automatic"
+    },
+    "Looking for repositories…" : {
+      "extractionState" : "automatic"
+    },
+    "Lowercase letters, digits, - and _." : {
+      "extractionState" : "automatic"
+    },
+    "MEMORY.md and USER.md, nothing else" : {
+      "extractionState" : "automatic"
+    },
+    "Main checkout" : {
+      "extractionState" : "automatic"
+    },
+    "Make Default" : {
+      "extractionState" : "automatic"
+    },
+    "Make primary folder" : {
+      "extractionState" : "automatic"
+    },
+    "Medium" : {
+      "extractionState" : "automatic"
+    },
+    "Memory" : {
+      "extractionState" : "automatic"
+    },
+    "Memory Provider" : {
+      "extractionState" : "automatic"
+    },
+    "Memory not saved" : {
+      "extractionState" : "automatic"
+    },
+    "Memory removed" : {
+      "extractionState" : "automatic"
+    },
+    "Memory unavailable" : {
+      "extractionState" : "automatic"
+    },
+    "Mention %@" : {
+      "extractionState" : "automatic"
+    },
+    "Mention a bot with @ to ask only that bot. Without a mention, everyone may answer." : {
+      "extractionState" : "automatic"
+    },
+    "Mention in Chat" : {
+      "extractionState" : "automatic"
+    },
+    "Mention this folder in chat" : {
+      "extractionState" : "automatic"
+    },
+    "Message the group" : {
+      "extractionState" : "automatic"
+    },
+    "Missed runs" : {
+      "extractionState" : "automatic"
+    },
+    "Missed runs are the ones that came due while Hermes was not running." : {
+      "extractionState" : "automatic"
+    },
+    "Model" : {
+      "extractionState" : "automatic"
+    },
+    "Model not changed" : {
+      "extractionState" : "automatic"
+    },
+    "More for this queued message" : {
+      "extractionState" : "automatic"
+    },
+    "Morning briefing" : {
+      "extractionState" : "automatic"
+    },
+    "Move" : {
+      "extractionState" : "automatic"
+    },
+    "Move Down" : {
+      "extractionState" : "automatic"
+    },
+    "Move Up" : {
+      "extractionState" : "automatic"
+    },
+    "Move to Section" : {
+      "extractionState" : "automatic"
+    },
+    "Mute" : {
+      "extractionState" : "automatic"
+    },
+    "Mute Microphone" : {
+      "extractionState" : "automatic"
+    },
+    "Mutes or unmutes the microphone during a Hermes voice conversation." : {
+      "extractionState" : "automatic"
+    },
+    "Name" : {
+      "extractionState" : "automatic"
+    },
+    "Needs %@." : {
+      "extractionState" : "automatic"
+    },
+    "Needs you" : {
+      "extractionState" : "automatic"
+    },
+    "New Agent" : {
+      "extractionState" : "automatic"
+    },
+    "New Chat" : {
+      "extractionState" : "automatic"
+    },
+    "New Chat Here" : {
+      "extractionState" : "automatic"
+    },
+    "New Chat in…" : {
+      "extractionState" : "automatic"
+    },
+    "New Chat with…" : {
+      "extractionState" : "automatic"
+    },
+    "New Face" : {
+      "extractionState" : "automatic"
+    },
+    "New Folder" : {
+      "extractionState" : "automatic"
+    },
+    "New Folder…" : {
+      "extractionState" : "automatic"
+    },
+    "New Group Chat" : {
+      "extractionState" : "automatic"
+    },
+    "New Job" : {
+      "extractionState" : "automatic"
+    },
+    "New Project" : {
+      "extractionState" : "automatic"
+    },
+    "New Section" : {
+      "extractionState" : "automatic"
+    },
+    "New Section…" : {
+      "extractionState" : "automatic"
+    },
+    "New Worktree" : {
+      "extractionState" : "automatic"
+    },
+    "New Worktree…" : {
+      "extractionState" : "automatic"
+    },
+    "New chat" : {
+      "extractionState" : "automatic"
+    },
+    "New chat with %@" : {
+      "extractionState" : "automatic"
+    },
+    "New chats start in the default project." : {
+      "extractionState" : "automatic"
+    },
+    "New memories wait for your approval. Review them in a chat with /memory pending." : {
+      "extractionState" : "automatic"
+    },
+    "New session" : {
+      "extractionState" : "automatic"
+    },
+    "No %@ jobs" : {
+      "extractionState" : "automatic"
+    },
+    "No Artifacts Yet" : {
+      "extractionState" : "automatic"
+    },
+    "No Repositories" : {
+      "extractionState" : "automatic"
+    },
+    "No Results for “%@”" : {
+      "extractionState" : "automatic"
+    },
+    "No agents here. Use “Move to Section” on an agent." : {
+      "extractionState" : "automatic"
+    },
+    "No bots yet." : {
+      "extractionState" : "automatic"
+    },
+    "No chats yet" : {
+      "extractionState" : "automatic"
+    },
+    "No context data yet" : {
+      "extractionState" : "automatic"
+    },
+    "No details" : {
+      "extractionState" : "automatic"
+    },
+    "No folders. Edit the project to add one." : {
+      "extractionState" : "automatic"
+    },
+    "No goal" : {
+      "extractionState" : "automatic"
+    },
+    "No loaded chat matches “%@”, and the server did not answer." : {
+      "extractionState" : "automatic"
+    },
+    "No messages yet" : {
+      "extractionState" : "automatic"
+    },
+    "No project" : {
+      "extractionState" : "automatic"
+    },
+    "No projects yet. Create one from the Chats menu → Projects." : {
+      "extractionState" : "automatic"
+    },
+    "No reading yet" : {
+      "extractionState" : "automatic"
+    },
+    "No runs yet" : {
+      "extractionState" : "automatic"
+    },
+    "None" : {
+      "extractionState" : "automatic"
+    },
+    "Not available offline" : {
+      "extractionState" : "automatic"
+    },
+    "Not delivered" : {
+      "extractionState" : "automatic"
+    },
+    "Not now" : {
+      "extractionState" : "automatic"
+    },
+    "Not on the Host" : {
+      "extractionState" : "automatic"
+    },
+    "Notes every member reads" : {
+      "extractionState" : "automatic"
+    },
+    "Nothing in This Turn" : {
+      "extractionState" : "automatic"
+    },
+    "Notifications" : {
+      "extractionState" : "automatic"
+    },
+    "Nov 13 07:30" : {
+      "extractionState" : "automatic"
+    },
+    "OK" : {
+      "extractionState" : "automatic"
+    },
+    "Off" : {
+      "extractionState" : "automatic"
+    },
+    "Off for Hermes in the iOS Settings app" : {
+      "extractionState" : "automatic"
+    },
+    "On" : {
+      "extractionState" : "automatic"
+    },
+    "Only %@ chats are searched." : {
+      "extractionState" : "automatic"
+    },
+    "Only Hidden Items" : {
+      "extractionState" : "automatic"
+    },
+    "Open" : {
+      "extractionState" : "automatic"
+    },
+    "Open Settings" : {
+      "extractionState" : "automatic"
+    },
+    "Open in Files" : {
+      "extractionState" : "automatic"
+    },
+    "Open in browser" : {
+      "extractionState" : "automatic"
+    },
+    "Open links in" : {
+      "extractionState" : "automatic"
+    },
+    "Opening" : {
+      "extractionState" : "automatic"
+    },
+    "Opening chat" : {
+      "extractionState" : "automatic"
+    },
+    "Opens the address" : {
+      "extractionState" : "automatic"
+    },
+    "Opens the model picker" : {
+      "extractionState" : "automatic"
+    },
+    "Opens the original chat" : {
+      "extractionState" : "automatic"
+    },
+    "Opens the project" : {
+      "extractionState" : "automatic"
+    },
+    "Optional" : {
+      "extractionState" : "automatic"
+    },
+    "Options for %@" : {
+      "extractionState" : "automatic"
+    },
+    "Password" : {
+      "extractionState" : "automatic"
+    },
+    "Paste session token" : {
+      "extractionState" : "automatic"
+    },
+    "Paths on the Hermes host. New chats start in the starred folder." : {
+      "extractionState" : "automatic"
+    },
+    "Pause" : {
+      "extractionState" : "automatic"
+    },
+    "Pause Before Sending" : {
+      "extractionState" : "automatic"
+    },
+    "Pause Goal" : {
+      "extractionState" : "automatic"
+    },
+    "Paused" : {
+      "extractionState" : "automatic"
+    },
+    "Photo Library" : {
+      "extractionState" : "automatic"
+    },
+    "Pick automatically" : {
+      "extractionState" : "automatic"
+    },
+    "Pick the apps to connect in Hermes Desktop. This chat carries on when you are done there." : {
+      "extractionState" : "automatic"
+    },
+    "Pin" : {
+      "extractionState" : "automatic"
+    },
+    "Pin First Column" : {
+      "extractionState" : "automatic"
+    },
+    "Pinned" : {
+      "extractionState" : "automatic"
+    },
+    "Play animation" : {
+      "extractionState" : "automatic"
+    },
+    "Previews the file" : {
+      "extractionState" : "automatic"
+    },
+    "Primary" : {
+      "extractionState" : "automatic"
+    },
+    "Primary folder" : {
+      "extractionState" : "automatic"
+    },
+    "Project" : {
+      "extractionState" : "automatic"
+    },
+    "Project Not Found" : {
+      "extractionState" : "automatic"
+    },
+    "Project options" : {
+      "extractionState" : "automatic"
+    },
+    "Projects" : {
+      "extractionState" : "automatic"
+    },
+    "Projects…" : {
+      "extractionState" : "automatic"
+    },
+    "Prompt" : {
+      "extractionState" : "automatic"
+    },
+    "Provider" : {
+      "extractionState" : "automatic"
+    },
+    "Providers add to the built-in files, never replace them." : {
+      "extractionState" : "automatic"
+    },
+    "Quality gates" : {
+      "extractionState" : "automatic"
+    },
+    "Queued" : {
+      "extractionState" : "automatic"
+    },
+    "Queued:" : {
+      "extractionState" : "automatic"
+    },
+    "Ran %lld agents" : {
+      "extractionState" : "automatic"
+    },
+    "Read" : {
+      "extractionState" : "automatic"
+    },
+    "Reasoning" : {
+      "extractionState" : "automatic"
+    },
+    "Recent" : {
+      "extractionState" : "automatic"
+    },
+    "Recent chats are kept on this iPhone so they open at once, offline too. They load again from the server." : {
+      "extractionState" : "automatic"
+    },
+    "Recording, %lld seconds" : {
+      "extractionState" : "automatic"
+    },
+    "Refuses the command that Hermes asked about." : {
+      "extractionState" : "automatic"
+    },
+    "Remove" : {
+      "extractionState" : "automatic"
+    },
+    "Remove %@" : {
+      "extractionState" : "automatic"
+    },
+    "Remove Photo" : {
+      "extractionState" : "automatic"
+    },
+    "Remove Worktree" : {
+      "extractionState" : "automatic"
+    },
+    "Remove and Discard Changes" : {
+      "extractionState" : "automatic"
+    },
+    "Remove from Favorites" : {
+      "extractionState" : "automatic"
+    },
+    "Remove from Section" : {
+      "extractionState" : "automatic"
+    },
+    "Rename" : {
+      "extractionState" : "automatic"
+    },
+    "Rename Group Chat" : {
+      "extractionState" : "automatic"
+    },
+    "Rename session" : {
+      "extractionState" : "automatic"
+    },
+    "Replace" : {
+      "extractionState" : "automatic"
+    },
+    "Reply in Thread" : {
+      "extractionState" : "automatic"
+    },
+    "Reply to @%@" : {
+      "extractionState" : "automatic"
+    },
+    "Replying in thread: %@" : {
+      "extractionState" : "automatic"
+    },
+    "Repositories" : {
+      "extractionState" : "automatic"
+    },
+    "Repositories Hermes has chatted in. Pick one to make it a project; Scan Host looks through more folders." : {
+      "extractionState" : "automatic"
+    },
+    "Request" : {
+      "extractionState" : "automatic"
+    },
+    "Reset" : {
+      "extractionState" : "automatic"
+    },
+    "Reset the model list?" : {
+      "extractionState" : "automatic"
+    },
+    "Reset to Defaults" : {
+      "extractionState" : "automatic"
+    },
+    "Response stopped" : {
+      "extractionState" : "automatic"
+    },
+    "Restore" : {
+      "extractionState" : "automatic"
+    },
+    "Result" : {
+      "extractionState" : "automatic"
+    },
+    "Resume" : {
+      "extractionState" : "automatic"
+    },
+    "Resume Goal" : {
+      "extractionState" : "automatic"
+    },
+    "Retry" : {
+      "extractionState" : "automatic"
+    },
+    "Return Key" : {
+      "extractionState" : "automatic"
+    },
+    "Row %@" : {
+      "extractionState" : "automatic"
+    },
+    "Run Now" : {
+      "extractionState" : "automatic"
+    },
+    "Running" : {
+      "extractionState" : "automatic"
+    },
+    "Running now…" : {
+      "extractionState" : "automatic"
+    },
+    "Running:" : {
+      "extractionState" : "automatic"
+    },
+    "Runtime session" : {
+      "extractionState" : "automatic"
+    },
+    "Safari" : {
+      "extractionState" : "automatic"
+    },
+    "Save" : {
+      "extractionState" : "automatic"
+    },
+    "Save and Use" : {
+      "extractionState" : "automatic"
+    },
+    "Save to Files" : {
+      "extractionState" : "automatic"
+    },
+    "Save to Photos" : {
+      "extractionState" : "automatic"
+    },
+    "Say something to the group" : {
+      "extractionState" : "automatic"
+    },
+    "Schedules" : {
+      "extractionState" : "automatic"
+    },
+    "Script runs have no transcript; the list shows the start of their output." : {
+      "extractionState" : "automatic"
+    },
+    "Search All Chats" : {
+      "extractionState" : "automatic"
+    },
+    "Search chats" : {
+      "extractionState" : "automatic"
+    },
+    "Search memory" : {
+      "extractionState" : "automatic"
+    },
+    "Search models" : {
+      "extractionState" : "automatic"
+    },
+    "Search sessions" : {
+      "extractionState" : "automatic"
+    },
+    "Search skills" : {
+      "extractionState" : "automatic"
+    },
+    "Searching…" : {
+      "extractionState" : "automatic"
+    },
+    "Section" : {
+      "extractionState" : "automatic"
+    },
+    "Send" : {
+      "extractionState" : "automatic"
+    },
+    "Send Again" : {
+      "extractionState" : "automatic"
+    },
+    "Send While Working" : {
+      "extractionState" : "automatic"
+    },
+    "Send now" : {
+      "extractionState" : "automatic"
+    },
+    "Send to this agent" : {
+      "extractionState" : "automatic"
+    },
+    "Sending…" : {
+      "extractionState" : "automatic"
+    },
+    "Sent with every member’s turn. %@ bytes." : {
+      "extractionState" : "automatic"
+    },
+    "Sent. It reads this at its next step." : {
+      "extractionState" : "automatic"
+    },
+    "Server default" : {
+      "extractionState" : "automatic"
+    },
+    "Set Goal" : {
+      "extractionState" : "automatic"
+    },
+    "Settings" : {
+      "extractionState" : "automatic"
+    },
+    "Share" : {
+      "extractionState" : "automatic"
+    },
+    "Show" : {
+      "extractionState" : "automatic"
+    },
+    "Show All" : {
+      "extractionState" : "automatic"
+    },
+    "Show All Artifacts" : {
+      "extractionState" : "automatic"
+    },
+    "Show All Chats" : {
+      "extractionState" : "automatic"
+    },
+    "Show Hidden Items" : {
+      "extractionState" : "automatic"
+    },
+    "Show Reasoning" : {
+      "extractionState" : "automatic"
+    },
+    "Show Rendered" : {
+      "extractionState" : "automatic"
+    },
+    "Show Source" : {
+      "extractionState" : "automatic"
+    },
+    "Show Table" : {
+      "extractionState" : "automatic"
+    },
+    "Show Tool Calls" : {
+      "extractionState" : "automatic"
+    },
+    "Show all" : {
+      "extractionState" : "automatic"
+    },
+    "Show all %lld" : {
+      "extractionState" : "automatic"
+    },
+    "Show fewer" : {
+      "extractionState" : "automatic"
+    },
+    "Show in Bots" : {
+      "extractionState" : "automatic"
+    },
+    "Show in Chat" : {
+      "extractionState" : "automatic"
+    },
+    "Show less" : {
+      "extractionState" : "automatic"
+    },
+    "Show worktrees" : {
+      "extractionState" : "automatic"
+    },
+    "Showing the first %@ characters of %@." : {
+      "extractionState" : "automatic"
+    },
+    "Shows %@" : {
+      "extractionState" : "automatic"
+    },
+    "Shows arguments and result" : {
+      "extractionState" : "automatic"
+    },
+    "Shows the agents" : {
+      "extractionState" : "automatic"
+    },
+    "Shows the goal" : {
+      "extractionState" : "automatic"
+    },
+    "Shows the tool calls" : {
+      "extractionState" : "automatic"
+    },
+    "Shows the workspace" : {
+      "extractionState" : "automatic"
+    },
+    "Sign In" : {
+      "extractionState" : "automatic"
+    },
+    "Sign in to %@ first, second factor included. Then Hermes continues with its own sign-in." : {
+      "extractionState" : "automatic"
+    },
+    "Sign in to the proxy again" : {
+      "extractionState" : "automatic"
+    },
+    "Sign out" : {
+      "extractionState" : "automatic"
+    },
+    "Sign out of Hermes?" : {
+      "extractionState" : "automatic"
+    },
+    "Signed in to the sign-in proxy" : {
+      "extractionState" : "automatic"
+    },
+    "Signed-in account" : {
+      "extractionState" : "automatic"
+    },
+    "Skills" : {
+      "extractionState" : "automatic"
+    },
+    "Skip" : {
+      "extractionState" : "automatic"
+    },
+    "Skip them" : {
+      "extractionState" : "automatic"
+    },
+    "Sort By" : {
+      "extractionState" : "automatic"
+    },
+    "Sort and filter" : {
+      "extractionState" : "automatic"
+    },
+    "Spawned by Hermes" : {
+      "extractionState" : "automatic"
+    },
+    "Spoken Replies" : {
+      "extractionState" : "automatic"
+    },
+    "Start from" : {
+      "extractionState" : "automatic"
+    },
+    "Start without bundled skills" : {
+      "extractionState" : "automatic"
+    },
+    "Starts a hands-free voice conversation with Hermes." : {
+      "extractionState" : "automatic"
+    },
+    "Status" : {
+      "extractionState" : "automatic"
+    },
+    "Steer this agent" : {
+      "extractionState" : "automatic"
+    },
+    "Steered" : {
+      "extractionState" : "automatic"
+    },
+    "Steering goes to this agent only, not to Hermes." : {
+      "extractionState" : "automatic"
+    },
+    "Steering…" : {
+      "extractionState" : "automatic"
+    },
+    "Stop" : {
+      "extractionState" : "automatic"
+    },
+    "Stop agent" : {
+      "extractionState" : "automatic"
+    },
+    "Stop waiting" : {
+      "extractionState" : "automatic"
+    },
+    "Stop waiting for %@" : {
+      "extractionState" : "automatic"
+    },
+    "Stopped" : {
+      "extractionState" : "automatic"
+    },
+    "Stopped:" : {
+      "extractionState" : "automatic"
+    },
+    "Submit" : {
+      "extractionState" : "automatic"
+    },
+    "Succeeded · 52s" : {
+      "extractionState" : "automatic"
+    },
+    "Suggestions" : {
+      "extractionState" : "automatic"
+    },
+    "Take Photo" : {
+      "extractionState" : "automatic"
+    },
+    "Talk Mode" : {
+      "extractionState" : "automatic"
+    },
+    "Talk to Hermes" : {
+      "extractionState" : "automatic"
+    },
+    "The checked project is where new chats start." : {
+      "extractionState" : "automatic"
+    },
+    "The file was removed after this chat made it." : {
+      "extractionState" : "automatic"
+    },
+    "The lead" : {
+      "extractionState" : "automatic"
+    },
+    "The sign-in proxy in front of %@ no longer accepts this device. You are still signed in to Hermes." : {
+      "extractionState" : "automatic"
+    },
+    "These instructions were saved somewhere else since you opened them. Keep your version or use the one on Hermes?" : {
+      "extractionState" : "automatic"
+    },
+    "Thinking about it…" : {
+      "extractionState" : "automatic"
+    },
+    "This Hermes host has no memory providers." : {
+      "extractionState" : "automatic"
+    },
+    "This Turn" : {
+      "extractionState" : "automatic"
+    },
+    "This agent can't be steered from here." : {
+      "extractionState" : "automatic"
+    },
+    "This chat isn't saved on this device. It opens when Hermes is reachable again." : {
+      "extractionState" : "automatic"
+    },
+    "This file has no rows." : {
+      "extractionState" : "automatic"
+    },
+    "This file isn't on the host any more." : {
+      "extractionState" : "automatic"
+    },
+    "This folder has %lld hidden item%@." : {
+      "extractionState" : "automatic"
+    },
+    "This gateway doesn't require a sign-in." : {
+      "extractionState" : "automatic"
+    },
+    "This gateway is behind a sign-in proxy" : {
+      "extractionState" : "automatic"
+    },
+    "This group chat no longer exists." : {
+      "extractionState" : "automatic"
+    },
+    "This job no longer exists" : {
+      "extractionState" : "automatic"
+    },
+    "This job runs a script. A prompt is optional." : {
+      "extractionState" : "automatic"
+    },
+    "This note changed elsewhere" : {
+      "extractionState" : "automatic"
+    },
+    "This project is gone" : {
+      "extractionState" : "automatic"
+    },
+    "This request shows nothing that could be reviewed, so it can only be denied." : {
+      "extractionState" : "automatic"
+    },
+    "This server doesn't offer file browsing." : {
+      "extractionState" : "automatic"
+    },
+    "Time" : {
+      "extractionState" : "automatic"
+    },
+    "To: %@" : {
+      "extractionState" : "automatic"
+    },
+    "Too large to play" : {
+      "extractionState" : "automatic"
+    },
+    "Tools" : {
+      "extractionState" : "automatic"
+    },
+    "Try Again" : {
+      "extractionState" : "automatic"
+    },
+    "Try again" : {
+      "extractionState" : "automatic"
+    },
+    "Turn stopped" : {
+      "extractionState" : "automatic"
+    },
+    "Turns" : {
+      "extractionState" : "automatic"
+    },
+    "Undo" : {
+      "extractionState" : "automatic"
+    },
+    "Unmute" : {
+      "extractionState" : "automatic"
+    },
+    "Unpin" : {
+      "extractionState" : "automatic"
+    },
+    "Unread" : {
+      "extractionState" : "automatic"
+    },
+    "Use Built-in Memory Only" : {
+      "extractionState" : "automatic"
+    },
+    "Use Hermes' model" : {
+      "extractionState" : "automatic"
+    },
+    "Use Theirs" : {
+      "extractionState" : "automatic"
+    },
+    "Use This Provider" : {
+      "extractionState" : "automatic"
+    },
+    "Use a session token" : {
+      "extractionState" : "automatic"
+    },
+    "Use model" : {
+      "extractionState" : "automatic"
+    },
+    "Use this model?" : {
+      "extractionState" : "automatic"
+    },
+    "Used by new chats with %@. A chat that is running keeps the tools it started with." : {
+      "extractionState" : "automatic"
+    },
+    "Used for new chats with this agent." : {
+      "extractionState" : "automatic"
+    },
+    "Username" : {
+      "extractionState" : "automatic"
+    },
+    "Username or email" : {
+      "extractionState" : "automatic"
+    },
+    "Verdict" : {
+      "extractionState" : "automatic"
+    },
+    "Version %lld of %lld" : {
+      "extractionState" : "automatic"
+    },
+    "View" : {
+      "extractionState" : "automatic"
+    },
+    "Voice Mode" : {
+      "extractionState" : "automatic"
+    },
+    "Voice Sounds" : {
+      "extractionState" : "automatic"
+    },
+    "Waiting for its first step" : {
+      "extractionState" : "automatic"
+    },
+    "Waiting for your answer" : {
+      "extractionState" : "automatic"
+    },
+    "Waiting on" : {
+      "extractionState" : "automatic"
+    },
+    "Waiting to send" : {
+      "extractionState" : "automatic"
+    },
+    "Web preview %@" : {
+      "extractionState" : "automatic"
+    },
+    "What fills it" : {
+      "extractionState" : "automatic"
+    },
+    "What is it for?" : {
+      "extractionState" : "automatic"
+    },
+    "What is this agent for?" : {
+      "extractionState" : "automatic"
+    },
+    "What is this group for?" : {
+      "extractionState" : "automatic"
+    },
+    "What should Hermes work toward?" : {
+      "extractionState" : "automatic"
+    },
+    "Who answers" : {
+      "extractionState" : "automatic"
+    },
+    "Why it failed" : {
+      "extractionState" : "automatic"
+    },
+    "With %@" : {
+      "extractionState" : "automatic"
+    },
+    "Working" : {
+      "extractionState" : "automatic"
+    },
+    "Working Indicator" : {
+      "extractionState" : "automatic"
+    },
+    "Working in the background. The result lands here." : {
+      "extractionState" : "automatic"
+    },
+    "Working…" : {
+      "extractionState" : "automatic"
+    },
+    "Workspace" : {
+      "extractionState" : "automatic"
+    },
+    "Worktrees" : {
+      "extractionState" : "automatic"
+    },
+    "You'll need to sign in again to use %@." : {
+      "extractionState" : "automatic"
+    },
+    "Your answer" : {
+      "extractionState" : "automatic"
+    },
+    "chats" : {
+      "extractionState" : "automatic"
+    },
+    "connecting…" : {
+      "extractionState" : "automatic"
+    },
+    "default" : {
+      "extractionState" : "automatic"
+    },
+    "file · 2.4 KB" : {
+      "extractionState" : "automatic"
+    },
+    "full" : {
+      "extractionState" : "automatic"
+    },
+    "handle" : {
+      "extractionState" : "automatic"
+    },
+    "https://gateway.example.com/hermes" : {
+      "extractionState" : "automatic"
+    },
+    "next: %@" : {
+      "extractionState" : "automatic"
+    },
+    "no telemetry · talks only to your server" : {
+      "extractionState" : "automatic"
+    },
+    "of %lld–%lld bots picked" : {
+      "extractionState" : "automatic"
+    },
+    "or" : {
+      "extractionState" : "automatic"
+    },
+    "remote" : {
+      "extractionState" : "automatic"
+    },
+    "report-q3.csv" : {
+      "extractionState" : "automatic"
+    },
+    "sent in order when the turn ends" : {
+      "extractionState" : "automatic"
+    },
+    "start from · model · instructions · skills" : {
+      "extractionState" : "automatic"
+    },
+    "·" : {
+      "extractionState" : "automatic"
+    },
+    "—" : {
+      "extractionState" : "automatic"
+    },
+    "“%@” already exists" : {
+      "extractionState" : "automatic"
+    },
+    "“%@” is removed from Hermes. Its folders and chats stay where they are." : {
+      "extractionState" : "automatic"
+    }
+  },
+  "version" : "1.0"
+}

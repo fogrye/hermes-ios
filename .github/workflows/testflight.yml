@@ -1,5 +1,7 @@
 name: TestFlight
 
+# Actions are pinned to commit SHAs (the version stays in the trailing comment); Dependabot updates them.
+
 # Ships main to TestFlight once CI has passed on a push to main (or by hand), when the app's inputs (App, Widgets,
 # ShareExtension, Packages, Config, project.yml) changed since the last shipped build. Each shipped commit gets the tag
 # testflight/<version>-<build>; the next run compares against the nearest one.
@@ -43,7 +45,7 @@ jobs:
       ship: ${{ steps.plan.outputs.ship }}
       sha: ${{ steps.plan.outputs.sha }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 0
@@ -72,7 +74,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.plan.outputs.sha }}
       - uses: ./.github/actions/setup

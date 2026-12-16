@@ -1,5 +1,7 @@
 name: CI
 
+# Actions are pinned to commit SHAs (the version stays in the trailing comment); Dependabot updates them.
+
 # Per change: test only what the change reaches (scripts/ci/plan.py maps the changed files to packages, HermesTests suites
 # and UX lab suites) and, on a pull request, record UX lab evidence (screenshots, video, accessibility tree, app log per
 # scenario) for the screens it touches. A push to main runs the same plan against the previous main; its success is what
@@ -31,7 +33,7 @@ jobs:
       app: ${{ steps.plan.outputs.app }}
       ux: ${{ steps.plan.outputs.ux }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - name: Map the change to tests
@@ -53,7 +55,7 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
         with:
           swiftlint: ${{ needs.plan.outputs.lint }}
@@ -75,7 +77,7 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
       - name: Simulator
         id: sim
@@ -101,7 +103,7 @@ jobs:
         run: scripts/ci/warnings.sh "$RUNNER_TEMP/app.log"
       - name: Upload the result bundle
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: HermesTests-xcresult
           path: ${{ runner.temp }}/HermesTests.xcresult
@@ -119,7 +121,7 @@ jobs:
     env:
       RUN: pr-${{ github.event.pull_request.number }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
         with:
           hermes: "true"
@@ -147,7 +149,7 @@ jobs:
       - name: Upload the evidence
         id: upload
         if: always() && steps.sim.outcome == 'success'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ux-evidence-${{ env.RUN }}
           path: /tmp/hermes-ios/screens/uxlab/${{ env.RUN }}

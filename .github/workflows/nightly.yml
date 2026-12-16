@@ -1,8 +1,11 @@
 name: Nightly
 
+# Actions are pinned to commit SHAs (the version stays in the trailing comment); Dependabot updates them.
+
 # Everything, once a night, when main has moved since the last nightly run (a manual run always runs):
-#   packages   SwiftLint and every package suite
-#   app        every HermesTests suite on iOS 27 and on the deployment floor (an iOS 26 runtime, downloaded)
+#   packages   SwiftLint and every package suite, with code coverage
+#   app        every HermesTests suite on iOS 27 (with code coverage) and on the deployment floor (an iOS 26 runtime, downloaded)
+# Coverage is a report in the run summary and an artifact, never a gate.
 #   uxlab      every UX lab suite in shards, and the small-phone subset; one merged report
 #   audit      the landscape screenshot audit (every screen, portrait and landscape) in light and dark, three jobs each
 # Not here: HermesUITests and `scripts/test.sh live`, which need a real dashboard and its credentials.
@@ -56,12 +59,27 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
         with:
           swiftlint: "true"
       - run: scripts/lint.sh
-      - run: scripts/test.sh packages
+      - name: Packages
+        env:
+          COVERAGE: "1"
+          COVERAGE_DIR: ${{ runner.temp }}/coverage/packages
+        run: scripts/test.sh packages
+      # Informational only: no step fails on a coverage number.
+      - name: Package coverage
+        if: success()
+        run: scripts/ci/coverage-summary.py packages "$RUNNER_TEMP/coverage/packages" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload the package coverage
+        if: success()
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-packages
+          path: ${{ runner.temp }}/coverage/packages
+          retention-days: 14
 
   app:
     name: HermesTests (${{ matrix.device }}, iOS ${{ matrix.ios }})
@@ -80,7 +98,7 @@ jobs:
             ios: "26.5"
             download: true
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
       - name: Download the iOS ${{ matrix.ios }} runtime
         if: matrix.download
@@ -107,15 +125,28 @@ jobs:
           # A UDID: a name means the newest runtime that has it (27.2), never the floor's.
           SIMULATOR: ${{ steps.sim.outputs.udid }}
           RESULT_BUNDLE: ${{ runner.temp }}/HermesTests.xcresult
+          # Coverage is collected on the newest runtime only, and only reported.
+          COVERAGE: ${{ matrix.ios == '27.2' && '1' || '' }}
+          COVERAGE_DIR: ${{ runner.temp }}/coverage/app
         run: |
           set -o pipefail
           scripts/test.sh app 2>&1 | tee "$RUNNER_TEMP/app.log"
       - name: No build warnings
         if: success() || failure()
         run: scripts/ci/warnings.sh "$RUNNER_TEMP/app.log"
+      - name: App coverage
+        if: success() && matrix.ios == '27.2'
+        run: scripts/ci/coverage-summary.py app "$RUNNER_TEMP/coverage/app/app.json" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload the app coverage
+        if: success() && matrix.ios == '27.2'
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-app
+          path: ${{ runner.temp }}/coverage/app/app.json
+          retention-days: 14
       - name: Upload the result bundle
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: HermesTests-iOS-${{ matrix.ios }}-xcresult
           path: ${{ runner.temp }}/HermesTests.xcresult
@@ -144,7 +175,7 @@ jobs:
             device: iPhone 17e
             suites: UXSubsetTests
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
         with:
           hermes: "true"
@@ -170,7 +201,7 @@ jobs:
             "/tmp/hermes-ios/screens/uxlab/nightly/logs/$SHARD/" || true
       - name: Upload the evidence
         if: always() && steps.sim.outcome == 'success'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: uxlab-${{ matrix.name }}
           path: /tmp/hermes-ios/screens/uxlab/nightly
@@ -183,8 +214,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: uxlab-*
           path: ${{ runner.temp }}/nightly
@@ -195,7 +226,7 @@ jobs:
         run: |
           python3 scripts/ux/ux_host.py report --out "$RUNNER_TEMP/nightly"
           scripts/ci/ux-summary.sh "$RUNNER_TEMP/nightly/report.md" "" "$RESULT" >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: uxlab-report
           path: ${{ runner.temp }}/nightly/report.md
@@ -223,7 +254,7 @@ jobs:
           - group: workspace-offline
             classes: WorkspaceAuditTests,OfflineAuditTests
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
         with:
           hermes: "true"
@@ -242,7 +273,7 @@ jobs:
         run: scripts/landscape-audit.sh "$UDID" "$APPEARANCE" --only "$CLASSES" --sheet
       - name: Upload the screenshots
         if: always() && steps.sim.outcome == 'success'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: audit-${{ matrix.appearance }}-${{ matrix.group }}
           path: |
