@@ -310,6 +310,25 @@ targets:
     dependencies:
       - target: Hermes
 
+  # The nightly's performance baselines (scripts/perf.sh): cold launch, scrolling, memory and CPU of opening a chat, measured on
+  # the Release app. Shares the audit's base case and helpers; its own target and scheme, so nothing else ever runs it.
+  HermesPerfTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: Tests/HermesPerfTests
+        type: group
+      - path: Tests/HermesAuditUITests/AuditCase.swift
+      - path: Tests/HermesAuditUITests/AuditChatHelpers.swift
+      - path: Tests/HermesUITests/Support/UITestSupport.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: xyz.kuvshynov.hermes.perftests
+        GENERATE_INFOPLIST_FILE: "YES"
+        TARGETED_DEVICE_FAMILY: "1"
+    dependencies:
+      - target: Hermes
+
 schemes:
   Hermes:
     build:
@@ -363,3 +382,16 @@ schemes:
         "-AppleLanguages (en)": true
       targets:
         - name: HermesUXLabTests
+  HermesPerfTests:
+    build:
+      targets:
+        Hermes: all
+        HermesPerfTests: [test]
+    # Release: the numbers are those of the build users get (no testability, whole-module optimisation).
+    test:
+      config: Release
+      commandLineArguments:
+        "-AppleLocale en_US": true
+        "-AppleLanguages (en)": true
+      targets:
+        - name: HermesPerfTests
