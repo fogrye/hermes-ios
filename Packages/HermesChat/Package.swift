@@ -5,7 +5,7 @@ import PackageDescription
 // HermesChat: pure transcript logic (history projection, live-event reducer, content parsing, tool presentation).
 let package = Package(
     name: "HermesChat",
-    platforms: [.iOS(.v26), .macOS(.v26)],
+    platforms: [.iOS(.v26), .macOS(.v26), .watchOS(.v26)],
     products: [
         .library(name: "HermesGateway", targets: ["HermesGateway"]),
         .library(name: "HermesChat", targets: ["HermesChat"]),

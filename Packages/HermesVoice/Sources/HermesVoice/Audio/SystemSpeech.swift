@@ -4,10 +4,18 @@ import Foundation
 /// On-device speech: `AVSpeechSynthesizer` rendered to PCM so it plays through the same engine as server speech.
 public final class SystemSpeech: VoiceSpeaking {
     private let language: String
+    private let voiceIdentifier: String?
+    private let rate: Float?
     private let tuning: VoiceTuning
 
-    public init(locale: Locale, tuning: VoiceTuning = .standard) {
+    /// - Parameters:
+    ///   - voiceIdentifier: an `AVSpeechSynthesisVoice` identifier (`availableVoices(language:)`); `nil`, or a voice that is
+    ///     not on the device, speaks with the system voice of `locale`.
+    ///   - rate: `AVSpeechUtterance.rate` (`AVSpeechUtteranceMinimumSpeechRate…MaximumSpeechRate`); `nil` is the default rate.
+    public init(locale: Locale, voiceIdentifier: String? = nil, rate: Float? = nil, tuning: VoiceTuning = .standard) {
         language = locale.identifier(.bcp47)
+        self.voiceIdentifier = voiceIdentifier
+        self.rate = rate
         self.tuning = tuning
     }
 
@@ -15,7 +23,19 @@ public final class SystemSpeech: VoiceSpeaking {
 
     public func begin() async -> any VoiceSpeechSession {
         let synthesizer = SystemSpeechSynthesizer(tuning: tuning)
-        return SystemSpeechSession(synthesizer: synthesizer, language: language, tuning: tuning)
+        return SystemSpeechSession(
+            synthesizer: synthesizer, language: language, voiceIdentifier: voiceIdentifier, rate: rate, tuning: tuning
+        )
+    }
+
+    /// The voices installed on this device that speak `language` (a BCP-47 tag or just its language code), by name.
+    public static func availableVoices(language: String) -> [(identifier: String, name: String)] {
+        let code = language.split(separator: "-").first.map { $0.lowercased() } ?? language.lowercased()
+        var seen = Set<String>()
+        return AVSpeechSynthesisVoice.speechVoices()
+            .filter { $0.language.split(separator: "-").first?.lowercased() == code }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            .compactMap { seen.insert($0.name).inserted ? (identifier: $0.identifier, name: $0.name) : nil }
     }
 }
 
@@ -85,11 +105,14 @@ actor SystemSpeechSynthesizer {
     func speak(
         _ text: String,
         language: String,
+        voiceIdentifier: String?,
+        rate: Float?,
         onAudio: @escaping @Sendable (Data, Double) -> Void,
         onDone: @escaping @Sendable (Bool) -> Void
     ) {
         let utterance = AVSpeechUtterance(string: text)
-        utterance.voice = AVSpeechSynthesisVoice(language: language)
+        utterance.voice = voiceIdentifier.flatMap { AVSpeechSynthesisVoice(identifier: $0) } ?? AVSpeechSynthesisVoice(language: language)
+        if let rate { utterance.rate = rate }
         let state = SpeechCallbackState(minimum: tuning.speechChunkMinimum)
         let queue = queue
         // The synthesizer delivers its buffers on the main queue: hand each one to this actor's queue at once (in order) and
@@ -118,6 +141,8 @@ actor SystemSpeechSynthesizer {
 actor SystemSpeechSession: VoiceSpeechSession {
     private let synthesizer: SystemSpeechSynthesizer
     private let language: String
+    private let voiceIdentifier: String?
+    private let rate: Float?
     private let stream: AsyncStream<VoiceSpeechEvent>
     private let continuation: AsyncStream<VoiceSpeechEvent>.Continuation
     private var sentences: IncrementalSpeechSentenceBuffer
@@ -127,9 +152,11 @@ actor SystemSpeechSession: VoiceSpeechSession {
     private var isEnded = false
     private var gotAudio = false
 
-    init(synthesizer: SystemSpeechSynthesizer, language: String, tuning: VoiceTuning) {
+    init(synthesizer: SystemSpeechSynthesizer, language: String, voiceIdentifier: String?, rate: Float?, tuning: VoiceTuning) {
         self.synthesizer = synthesizer
         self.language = language
+        self.voiceIdentifier = voiceIdentifier
+        self.rate = rate
         sentences = IncrementalSpeechSentenceBuffer(tuning: tuning)
         (stream, continuation) = AsyncStream<VoiceSpeechEvent>.makeStream()
     }
@@ -173,8 +200,8 @@ actor SystemSpeechSession: VoiceSpeechSession {
         let next = pending.removeFirst()
         isSpeaking = true
         let output = continuation
-        await synthesizer.speak(next, language: language, onAudio: { pcm, rate in
-            output.yield(.audio(pcm: pcm, sampleRate: rate))
+        await synthesizer.speak(next, language: language, voiceIdentifier: voiceIdentifier, rate: rate, onAudio: { pcm, sampleRate in
+            output.yield(.audio(pcm: pcm, sampleRate: sampleRate))
         }, onDone: { [weak self] produced in
             Task { await self?.utteranceDone(produced: produced) }
         })

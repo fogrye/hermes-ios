@@ -5,7 +5,7 @@ import PackageDescription
 // HermesMarkdownUI: SwiftUI rendering of the parsed blocks.
 let package = Package(
     name: "HermesMarkdown",
-    platforms: [.iOS(.v26), .macOS(.v26)],
+    platforms: [.iOS(.v26), .macOS(.v26), .watchOS(.v26)],
     products: [
         .library(name: "HermesMarkdown", targets: ["HermesMarkdown"]),
         .library(name: "HermesMarkdownUI", targets: ["HermesMarkdownUI"]),
