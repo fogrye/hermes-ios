@@ -165,6 +165,7 @@ final class AppSession {
                     await transcripts.clear()
                 }
             ),
+            diagnostics: .standard,
             signOut: signOut
         )
         prefetcher = HistoryPrefetcher(dashboard: dashboard, cache: transcripts)

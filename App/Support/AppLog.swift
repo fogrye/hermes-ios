@@ -13,4 +13,6 @@ nonisolated enum AppLog {
     static let share = Logger(subsystem: subsystem, category: "share")
     /// Regular notifications (registration with the server's plugin, permission, answers given from a notification).
     static let notifications = Logger(subsystem: subsystem, category: "notifications")
+    /// MetricKit reports (crashes, hangs, exceptions, metrics) received from iOS and kept on the device.
+    static let diagnostics = Logger(subsystem: subsystem, category: "diagnostics")
 }
