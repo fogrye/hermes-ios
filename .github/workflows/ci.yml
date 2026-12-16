@@ -32,6 +32,7 @@ jobs:
       packages: ${{ steps.plan.outputs.packages }}
       app: ${{ steps.plan.outputs.app }}
       ux: ${{ steps.plan.outputs.ux }}
+      watch: ${{ steps.plan.outputs.watch }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,7 +52,7 @@ jobs:
   packages:
     name: Lint and packages
     needs: plan
-    if: needs.plan.outputs.lint == 'true' || needs.plan.outputs.packages != ''
+    if: needs.plan.outputs.lint == 'true' || needs.plan.outputs.packages != '' || needs.plan.outputs.watch == 'true'
     runs-on: xcode-27
     timeout-minutes: 45
     steps:
@@ -69,6 +70,17 @@ jobs:
         run: |
           # shellcheck disable=SC2086
           scripts/test.sh packages $PACKAGES
+      # The watch app has no simulator tests: building it (with zero warnings) is its check.
+      - name: Watch app build
+        if: needs.plan.outputs.watch == 'true'
+        run: |
+          set -o pipefail
+          xcodegen generate --quiet
+          xcodebuild build -project Hermes.xcodeproj -scheme HermesWatch -destination 'generic/platform=watchOS Simulator' \
+            -derivedDataPath .build/DerivedData-watch 2>&1 | tee "$RUNNER_TEMP/watch.log"
+      - name: No watch build warnings
+        if: needs.plan.outputs.watch == 'true' && (success() || failure())
+        run: scripts/ci/warnings.sh "$RUNNER_TEMP/watch.log"
 
   app:
     name: HermesTests

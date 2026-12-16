@@ -155,6 +155,9 @@ public struct WatchVoiceChoice: Identifiable, Hashable, Sendable {
     public var name: String
     public var id: String { identifier ?? "system" }
 
+    /// The platform's own voice, first in the list.
+    public static var system: Self { Self(identifier: nil, name: String(localized: "System voice", bundle: .module)) }
+
     public init(identifier: String?, name: String) {
         self.identifier = identifier
         self.name = name

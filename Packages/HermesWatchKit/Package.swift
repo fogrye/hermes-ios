@@ -5,6 +5,8 @@ import PackageDescription
 // the voice session over the gateway and the watch's settings. The iPhone app links it for the hand-off payload only.
 let package = Package(
     name: "HermesWatchKit",
+    // The voice screen's status lines and fallback titles live in Resources/Localizable.xcstrings.
+    defaultLocalization: "en",
     platforms: [.iOS(.v26), .macOS(.v26), .watchOS(.v26)],
     products: [.library(name: "HermesWatchKit", targets: ["HermesWatchKit"])],
     dependencies: [
@@ -20,8 +22,10 @@ let package = Package(
                 "HermesCore", "HermesNetworking", "HermesVoice",
                 .product(name: "HermesGateway", package: "HermesChat"),
                 .product(name: "HermesChat", package: "HermesChat"),
-            ]
+            ],
+            resources: [.process("Resources/Localizable.xcstrings")]
         ),
+        .testTarget(name: "HermesWatchKitTests", dependencies: ["HermesWatchKit", "HermesCore"]),
     ],
     swiftLanguageModes: [.v6]
 )

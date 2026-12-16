@@ -111,7 +111,7 @@ extension WatchAppModel {
         Task { [weak self] in
             let found = await WatchVoices.installed(language: language)
             guard let self else { return }
-            voices = [WatchVoiceChoice(identifier: nil, name: "System voice")] + found
+            voices = [WatchVoiceChoice.system] + found
         }
     }
 
@@ -472,11 +472,11 @@ extension WatchAppModel {
         return true
     }
 
-    private static func title(of session: SessionSummary) -> String {
+    static func title(of session: SessionSummary) -> String {
         for text in [session.title, session.preview] {
             if let text = text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty { return text }
         }
-        return "Untitled session"
+        return String(localized: "Untitled session", bundle: .module)
     }
 
     // MARK: Models

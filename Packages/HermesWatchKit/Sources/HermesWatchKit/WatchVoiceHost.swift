@@ -357,7 +357,7 @@ final class WatchVoiceHost: VoiceTurnHosting {
     }
 
     /// What an approval asks, as a short phrase that completes "Hermes wants to …" when it is read aloud.
-    private static func spokenSummary(of approval: ApprovalRequest) -> String {
+    static func spokenSummary(of approval: ApprovalRequest) -> String {
         let limit = 80
         let description = approval.description.trimmingCharacters(in: .whitespacesAndNewlines)
         let tool = approval.toolName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -369,13 +369,13 @@ final class WatchVoiceHost: VoiceTurnHosting {
         }
         let action: String
         if !line.isEmpty {
-            action = "run the command \(line)"
+            action = String(localized: "run the command \(line)", bundle: .module)
         } else if !tool.isEmpty {
-            action = "use \(tool)"
+            action = String(localized: "use \(tool)", bundle: .module)
         } else {
-            return description.isEmpty ? "continue" : description
+            return description.isEmpty ? String(localized: "continue", bundle: .module) : description
         }
-        return description.isEmpty ? action : "\(action) (\(description))"
+        return description.isEmpty ? action : String(localized: "\(action) (\(description))", bundle: .module)
     }
 }
 
@@ -397,10 +397,12 @@ struct WatchVoiceError: LocalizedError {
 
 /// What the voice screen says when it cannot go on.
 enum WatchVoiceText {
-    static let muted = "Hermes can't hear you until you unmute."
-    static let paused = "A call or another app took the microphone."
-    static let microphoneStopped = "The microphone stopped working."
-    static let offline = "Can't reach your Hermes server. Check Wi-Fi or cellular."
+    static var muted: String { String(localized: "Hermes can't hear you until you unmute.", bundle: .module) }
+    static var paused: String { String(localized: "A call or another app took the microphone.", bundle: .module) }
+    static var microphoneStopped: String { String(localized: "The microphone stopped working.", bundle: .module) }
+    static var offline: String {
+        String(localized: "Can't reach your Hermes server. Check Wi-Fi or cellular.", bundle: .module)
+    }
 
     static func describe(_ error: any Error) -> String {
         if let gateway = error as? GatewayError {

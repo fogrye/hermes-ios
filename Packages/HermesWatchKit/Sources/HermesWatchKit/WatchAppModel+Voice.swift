@@ -212,11 +212,11 @@ extension WatchAppModel {
         return true
     }
 
-    private static let floorBar = 0.1
+    static let floorBar = 0.1
     static let flatWaveform = [Double](repeating: floorBar, count: 14)
 
     /// A bar height (0…1) for a meter level (0…1): quiet speech stays visible.
-    private static func bar(for level: Float) -> Double {
+    static func bar(for level: Float) -> Double {
         floorBar + 0.9 * pow(Double(min(max(level, 0), 1)), 0.6)
     }
 }

@@ -126,7 +126,7 @@ final class WatchVoiceRun {
 
     private func begin(_ host: WatchVoiceHost) async {
         guard let audio = WatchVoiceTestHooks.makeAudio?() ?? Self.makeAudio() else {
-            failure = "Voice isn't available on this device."
+            failure = String(localized: "Voice isn't available on this device.", bundle: .module)
             return
         }
         let profile = host.profile
@@ -309,8 +309,9 @@ final class WatchVoiceRun {
         let tool = request.toolName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let reason = request.description.trimmingCharacters(in: .whitespacesAndNewlines)
         return WatchApproval(
-            id: request.id, agent: agent, key: host?.key, tool: tool.isEmpty ? "command" : tool, command: request.command,
-            reason: reason.isEmpty ? nil : reason
+            id: request.id, agent: agent, key: host?.key,
+            tool: tool.isEmpty ? String(localized: "command", bundle: .module) : tool,
+            command: request.command, reason: reason.isEmpty ? nil : reason
         )
     }
 

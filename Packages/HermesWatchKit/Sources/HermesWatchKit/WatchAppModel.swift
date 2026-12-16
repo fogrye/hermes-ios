@@ -28,7 +28,7 @@ public final class WatchAppModel {
     /// Model ids Settings › Model offers.
     public internal(set) var models: [String] = []
     /// Voices Settings › Voice offers (System voice first).
-    public internal(set) var voices: [WatchVoiceChoice] = [WatchVoiceChoice(identifier: nil, name: "System voice")]
+    public internal(set) var voices: [WatchVoiceChoice] = [WatchVoiceChoice.system]
     /// Crown volume while speaking, 0…1.
     public var volume: Double = 0.7 {
         didSet { live.run?.setOutputVolume(volume) }
