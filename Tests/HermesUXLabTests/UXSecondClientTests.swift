@@ -47,7 +47,9 @@ final class UXSecondClientTests: UXCase {
         let rows = serverHistory(chat)
         guard let first = rows.first(where: { $0.role == "user" }) else { return XCTFail("no stored user row") }
         let edited = marker("edited short")
-        UXHost.client("edit", chat.storedID, String(first.id), edited, "--wait")
+        // A refused edit leaves the server's history as it was: no verdict about the app, the harness did not drive the scenario.
+        let edit = UXHost.client("edit", chat.storedID, String(first.id), edited, "--wait")
+        guard edit.ok else { return XCTFail("the second device's edit failed: \(edit.out)") }
         // The phone must follow: the old turns are replaced by the edited one.
         let followed = wait(25) { self.shownUserTexts.contains { $0.contains(edited) } && !self.shownUserTexts.contains { $0.contains("second short") } }
         if !followed { finding("sync", "after another device edited the first message, the phone still shows the old history (25 s): \(shownUserTexts.map { String($0.prefix(20)) })") }
