@@ -57,12 +57,12 @@ struct TalkToAgentProvider: AppIntentTimelineProvider {
     func recommendations() -> [AppIntentRecommendation<TalkToAgentIntent>] {
         let agents = WatchAgentShelf.load()
         guard !agents.isEmpty else {
-            return [AppIntentRecommendation(intent: TalkToAgentIntent(), description: Text(verbatim: "Talk to Hermes"))]
+            return [AppIntentRecommendation(intent: TalkToAgentIntent(), description: Text("Talk to Hermes"))]
         }
         return agents.map { agent in
             AppIntentRecommendation(
                 intent: TalkToAgentIntent(agent: AgentEntity(agent)),
-                description: Text(verbatim: "Talk to \(agent.title)"))
+                description: Text("Talk to \(agent.title)"))
         }
     }
 

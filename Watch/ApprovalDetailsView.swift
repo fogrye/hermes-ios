@@ -10,7 +10,7 @@ struct ApprovalDetailsView: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 6) {
                     AgentAvatarView(look: approval.agent.look, size: 22)
-                    let dot = Text(" · ").font(.system(size: 15)).foregroundStyle(WatchTheme.tertiary)
+                    let dot = Text(verbatim: " · ").font(.system(size: 15)).foregroundStyle(WatchTheme.tertiary)
                     let tool = Text(approval.tool).font(.system(size: 13, design: .monospaced))
                         .foregroundStyle(WatchTheme.tertiary)
                     Text("\(approval.agent.title)\(dot)\(tool)")
