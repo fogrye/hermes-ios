@@ -1,0 +1,57 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Agent" : {
+      "extractionState" : "automatic"
+    },
+    "Allow Once" : {
+      "extractionState" : "automatic"
+    },
+    "Chat" : {
+      "extractionState" : "automatic"
+    },
+    "Deny" : {
+      "extractionState" : "automatic"
+    },
+    "End" : {
+      "extractionState" : "automatic"
+    },
+    "End Voice Conversation" : {
+      "extractionState" : "automatic"
+    },
+    "Ends the Hermes voice conversation." : {
+      "extractionState" : "automatic"
+    },
+    "Lets the command that Hermes asked about run this one time." : {
+      "extractionState" : "automatic"
+    },
+    "Mute" : {
+      "extractionState" : "automatic"
+    },
+    "Mute Microphone" : {
+      "extractionState" : "automatic"
+    },
+    "Mutes or unmutes the microphone during a Hermes voice conversation." : {
+      "extractionState" : "automatic"
+    },
+    "Open Hermes to answer" : {
+      "extractionState" : "automatic"
+    },
+    "Refuses the command that Hermes asked about." : {
+      "extractionState" : "automatic"
+    },
+    "Request" : {
+      "extractionState" : "automatic"
+    },
+    "Runtime session" : {
+      "extractionState" : "automatic"
+    },
+    "Tap to answer in Hermes" : {
+      "extractionState" : "automatic"
+    },
+    "Unmute" : {
+      "extractionState" : "automatic"
+    }
+  },
+  "version" : "1.0"
+}
