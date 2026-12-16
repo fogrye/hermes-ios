@@ -32,7 +32,7 @@ runs:
     # SwiftPM's shared cache holds the package checkouts and binary artifacts (WebRTC's 100 MB xcframework, whose download
     # timed out once and failed a nightly job): every derived data path resolves from it.
     - name: Cache Swift packages
-      uses: actions/cache@v6
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/Library/Caches/org.swift.swiftpm
         key: swiftpm-${{ runner.os }}-${{ hashFiles('project.yml', 'Packages/*/Package.swift', 'Packages/*/Package.resolved') }}
@@ -62,7 +62,7 @@ runs:
 
     - name: Install uv
       if: inputs.hermes == 'true'
-      uses: astral-sh/setup-uv@v10.4.2
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       with:
         # Its cache keys on lock files in this repository; Hermes' uv.lock lives in the checkout made later.
         enable-cache: false
