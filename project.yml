@@ -4,6 +4,7 @@ options:
   xcodeVersion: "27.0"
   deploymentTarget:
     iOS: "26.0"
+    watchOS: "26.0"
   createIntermediateGroups: true
   developmentLanguage: en
 
@@ -46,6 +47,8 @@ packages:
     exactVersion: 153.0.0
   HermesShare:
     path: Packages/HermesShare
+  HermesWatchKit:
+    path: Packages/HermesWatchKit
 
 targets:
   Hermes:
@@ -146,10 +149,109 @@ targets:
       - package: HermesVoice
       - package: WebRTC
       - package: HermesShare
+      - package: HermesWatchKit
       - target: HermesWidgets
         embed: true
       - target: HermesShareExtension
         embed: true
+      # The Apple Watch app (voice mode): xcodegen puts it in Embed Watch Content.
+      - target: HermesWatch
+        embed: true
+
+  # Apple Watch app: Home, agents, settings and the voice conversation. Talks to the server itself; the iPhone only hands
+  # over the account (WatchConnectivity application context).
+  HermesWatch:
+    type: application
+    platform: watchOS
+    sources:
+      - path: Watch
+        type: group
+      # Text cut by a lineLimit fades out at its end, as in the iPhone app.
+      - path: App/DesignSystem/FadeTruncation.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: xyz.kuvshynov.hermes.watchkitapp
+        PROVISIONING_PROFILE_SPECIFIER: $(HERMES_PROFILE_WATCH)
+        PRODUCT_NAME: Hermes
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        INFOPLIST_KEY_CFBundleDisplayName: Hermes
+        SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+        SDKROOT: watchos
+        TARGETED_DEVICE_FAMILY: "4"
+    entitlements:
+      path: Watch/Supporting/HermesWatch.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.xyz.kuvshynov.hermes.watch
+    info:
+      path: Watch/Supporting/Info.plist
+      properties:
+        CFBundleDisplayName: $(INFOPLIST_KEY_CFBundleDisplayName)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        WKApplication: true
+        WKCompanionAppBundleIdentifier: xyz.kuvshynov.hermes
+        WKRunsIndependentlyOfCompanionApp: false
+        NSMicrophoneUsageDescription: Hermes uses the microphone for voice conversations.
+        # Voice conversations keep running while the wrist is down.
+        UIBackgroundModes:
+          - audio
+        # Same rules as the iPhone app: plain http only for local networking and Tailscale MagicDNS.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+          NSExceptionDomains:
+            ts.net:
+              NSIncludesSubdomains: true
+              NSExceptionAllowsInsecureHTTPLoads: true
+        # hermes://voice?profile=…: what a complication opens.
+        CFBundleURLTypes:
+          - CFBundleURLName: xyz.kuvshynov.hermes.watchkitapp
+            CFBundleURLSchemes:
+              - hermes
+    dependencies:
+      - package: HermesWatchKit
+      - package: HermesCore
+      - package: HermesVoice
+      - target: HermesWatchWidgets
+        embed: true
+
+  # Watch face complications: talk to an agent.
+  HermesWatchWidgets:
+    type: app-extension
+    platform: watchOS
+    sources:
+      - path: WatchWidgets
+        type: group
+      # Shared with the Watch app: the avatar and the palette.
+      - path: Watch/Shared
+        type: group
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: xyz.kuvshynov.hermes.watchkitapp.widgets
+        PROVISIONING_PROFILE_SPECIFIER: $(HERMES_PROFILE_WATCH_WIDGETS)
+        PRODUCT_NAME: HermesWatchWidgets
+        INFOPLIST_KEY_CFBundleDisplayName: Hermes
+        SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+        SKIP_INSTALL: "YES"
+        SDKROOT: watchos
+        TARGETED_DEVICE_FAMILY: "4"
+    entitlements:
+      path: WatchWidgets/Supporting/HermesWatchWidgets.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.xyz.kuvshynov.hermes.watch
+    info:
+      path: WatchWidgets/Supporting/Info.plist
+      properties:
+        CFBundleDisplayName: $(INFOPLIST_KEY_CFBundleDisplayName)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    dependencies:
+      - package: HermesWatchKit
 
   # Live Activity (Lock Screen, Dynamic Island) of a running turn, with the Allow Once / Deny buttons.
   HermesWidgets:
@@ -323,6 +425,13 @@ schemes:
         "-AppleLanguages (en)": true
       targets:
         - name: HermesTests
+  HermesWatch:
+    build:
+      targets:
+        HermesWatch: all
+    run:
+      config: Debug
+      executable: HermesWatch
   HermesUITests:
     build:
       targets:
