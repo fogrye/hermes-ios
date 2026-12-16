@@ -32,7 +32,7 @@ struct ApprovalDetailsView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            .padding(.horizontal, 4)
+            .padding(.horizontal, 8)
         }
         .containerBackground(.black, for: .navigation)
         .navigationBarTitleDisplayMode(.inline)

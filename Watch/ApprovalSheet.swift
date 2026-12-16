@@ -58,7 +58,8 @@ struct ApprovalSheet: View {
                                 .id("hint")
                         }
                     }
-                    .padding(.horizontal, 4)
+                    // The boards' 8 pt inset (Home's too): nothing runs into the screen's rounded corners.
+                    .padding(.horizontal, 8)
                 }
                 .onAppear {
                     if model.demoScreen == .approvalMore { proxy.scrollTo("hint", anchor: .bottom) }
