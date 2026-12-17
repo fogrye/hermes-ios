@@ -51,8 +51,8 @@ struct ChatCrossDeviceTests {
         #expect(harness.model.answered.isEmpty)
     }
 
-    @Test("an edit made on another device replaces the transcript once its turn ends, instead of splicing into the old one")
-    func editedElsewhere() async {
+    @Test("an edit made on another device replaces the old turns while its turn still runs, under the reply that streams")
+    func editedElsewhereWhileItsTurnRuns() async {
         let harness = ChatHarness(target: .session(Fixture.summary()), history: Fixture.history())
         await harness.start()
         defer { harness.stop() }
@@ -60,9 +60,67 @@ struct ChatCrossDeviceTests {
 
         harness.emit(.messageStart(turnID: "t"), runtimeID: "rt-s1")
         harness.emit(.messageDelta(text: "new reply", segment: 0, turnID: "t"), runtimeID: "rt-s1")
+
+        // No end of the turn is needed (a server that hangs after the edit never sends one): the stored rows read at its start say
+        // what the old turns became.
+        #expect(await eventually { harness.model.transcript.userTexts == ["edited"] })
+        #expect(harness.model.transcript.isRunning)
+        #expect(harness.model.transcript.assistantTexts == ["new reply"], "the reply once: the events', not the store's copy of it")
+        #expect(harness.model.transcript.items.first?.id == "row-7")
+
+        harness.emit(.messageDelta(text: " and more", segment: 0, turnID: "t"), runtimeID: "rt-s1")
+        #expect(await eventually { harness.model.transcript.assistantTexts == ["new reply and more"] })
+        harness.emit(
+            .messageComplete(MessageCompletion(text: "new reply and more", status: .complete, finalAssistantRowID: 8)), runtimeID: "rt-s1"
+        )
+        #expect(await eventually { !harness.model.transcript.isRunning })
+        await drainMainActor()
+        #expect(harness.model.transcript.userTexts == ["edited"])
+        #expect(harness.model.transcript.assistantTexts == ["new reply and more"])
+    }
+
+    @Test("a read that does not reach the start of the chat cannot tell what the old turns became: that waits for the turn's end")
+    func editedElsewhereBeyondTheTail() async {
+        let harness = ChatHarness(target: .session(Fixture.summary()), history: Fixture.history())
+        await harness.start()
+        defer { harness.stop() }
+        let tail = (0..<ChatViewModel.storedTailLimit).map { index in
+            RawMessage(
+                rowID: 100 + index, role: index.isMultiple(of: 2) ? .user : .assistant, content: "m\(index)",
+                timestamp: Date(timeIntervalSince1970: 100 + Double(index))
+            )
+        }
+        harness.dashboard.update { $0.recentMessagesResult = .success(tail); $0.messagesResult = .success(edited) }
+
+        harness.emit(.messageStart(turnID: "t"), runtimeID: "rt-s1")
+        harness.emit(.messageDelta(text: "new reply", segment: 0, turnID: "t"), runtimeID: "rt-s1")
+        #expect(await eventually { harness.dashboard.calls.contains("recentMessages(s1)") && harness.model.otherClients.task == nil })
+        #expect(harness.model.otherClients.reloadAfterTurn)
+        #expect(harness.model.transcript.userTexts == ["List two fruits"])
+
         harness.emit(
             .messageComplete(MessageCompletion(text: "new reply", status: .complete, finalAssistantRowID: 8)), runtimeID: "rt-s1"
         )
+        #expect(await eventually { harness.model.transcript.userTexts == ["edited"] })
+    }
+
+    @Test("an edit made on another device whose turn is over by the time the rows come in replaces the transcript, not splices into it")
+    func editedElsewhere() async {
+        let harness = ChatHarness(target: .session(Fixture.summary()), history: Fixture.history())
+        await harness.start()
+        defer { harness.stop() }
+        let gate = AsyncGate()
+        harness.dashboard.update { $0.recentMessagesResult = .success(edited); $0.messagesResult = .success(edited) }
+        harness.dashboard.update { $0.recentMessagesGate = gate }
+
+        harness.emit(.messageStart(turnID: "t"), runtimeID: "rt-s1")
+        #expect(await eventually { harness.dashboard.calls.contains("recentMessages(s1)") }, "the read is under way, held")
+        harness.emit(.messageDelta(text: "new reply", segment: 0, turnID: "t"), runtimeID: "rt-s1")
+        harness.emit(
+            .messageComplete(MessageCompletion(text: "new reply", status: .complete, finalAssistantRowID: 8)), runtimeID: "rt-s1"
+        )
+        #expect(await eventually { !harness.model.transcript.isRunning })
+        gate.open()
 
         #expect(await eventually { harness.model.transcript.userTexts == ["edited"] })
         #expect(harness.model.transcript.items.first?.id == "row-7")

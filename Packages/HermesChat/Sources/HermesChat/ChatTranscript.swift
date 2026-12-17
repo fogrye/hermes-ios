@@ -92,9 +92,18 @@ public struct ChatTranscript: Sendable, Equatable {
     /// merge with the local messages is left to do.
     public mutating func replaceHistory(_ history: ProjectedHistory) {
         let projected = history.items
+        items = projected + localMessagesKept(among: items[...], against: projected)
+        lastSeq = nil
+        turn = nil
+        replyStartID = nil
+        awaitsReplyStart = false
+    }
+
+    /// The local user messages among `candidates` that the stored `projected` items do not hold, and that therefore stay.
+    private func localMessagesKept(among candidates: ArraySlice<TranscriptItem>, against projected: [TranscriptItem]) -> [TranscriptItem] {
         var historyUsers = Self.storedUsers(in: projected)
         let skew: TimeInterval = 300
-        let local = items.filter { item in
+        return candidates.filter { item in
             // A row of the stored history (`row-N`, a steer row too) is not a local message: the new history has the final word.
             guard case let .user(message) = item, !message.id.hasPrefix("row-"), message.delivery != .sent else { return false }
             // Never submitted (the outbox): nothing the server stored can be it, not even a row with the same text.
@@ -104,11 +113,30 @@ public struct ChatTranscript: Sendable, Equatable {
             if match.consumes { historyUsers.remove(at: match.index) }
             return false
         }
-        items = projected + local
-        lastSeq = nil
-        turn = nil
-        replyStartID = nil
-        awaitsReplyStart = false
+    }
+
+    /// Another client rewrote the history (an edit, a rewind) and the turn it started runs here. `history` is the whole stored
+    /// transcript (the caller read all of it): its rows replace what stands before the turn, up to and including the turn's own
+    /// message, which is the newest stored user message this transcript does not hold (the gateway writes it at submit, before the
+    /// turn runs; a steer row is no turn's message). The turn's output so far stays after it, as the events built it, and what the
+    /// store already holds of that reply is left out (the events carry it). Nothing waits for the turn's end, so a reader never sees
+    /// the old turns above the new reply. Returns `false`, changing nothing, when there is nothing to place by: no turn that this
+    /// transcript saw start and that still runs, or no stored user message that is new here.
+    @discardableResult
+    public mutating func replaceHistoryBeneathRunningTurn(from history: ProjectedHistory, at now: Date = Date()) -> Bool {
+        guard isRunning, let running = turn else { return false }
+        let present = Set(items.map(\.id))
+        guard let own = history.items.lastIndex(where: { item in
+            if case let .user(message) = item { !present.contains(item.id) && message.delivery != .steered } else { false }
+        }), case let .user(message) = history.items[own] else { return false }
+        let stored = Array(history.items[...own])
+        let start = min(running.startIndex, items.count)
+        let kept = localMessagesKept(among: items[..<start], against: stored)
+        let output = Array(items[start...])
+        items = stored + kept + output
+        turn?.startIndex = stored.count + kept.count
+        if message.delivery == .sent, let sentAt = message.timestamp { anchorTurnStart(sentAt, source: .userMessage, now: now) }
+        return true
     }
 
     // MARK: - Local user messages
@@ -197,28 +225,6 @@ public struct ChatTranscript: Sendable, Equatable {
         var text: String
         var timestamp: Date?
         var isSteer: Bool
-    }
-
-    /// The user rows of a stored history, for matching local messages against: text, time, and whether it is a steer row (which
-    /// carries every steer taken at its boundary, joined by newlines).
-    private static func storedUsers(in items: [TranscriptItem]) -> [(text: String, timestamp: Date?, isSteer: Bool)] {
-        items.compactMap { item in
-            guard case let .user(message) = item else { return nil }
-            return (message.text, message.timestamp, message.delivery == .steered)
-        }
-    }
-
-    /// The stored row a local message became: the same text, not older than the message minus a clock-skew allowance. A steer
-    /// also matches the steer row that carries its text among others (that row stays for the next steer: `consumes` is false).
-    private static func storedMatch(
-        of message: UserMessage, sentAt: Date, among stored: [(text: String, timestamp: Date?, isSteer: Bool)], skew: TimeInterval
-    ) -> (index: Int, consumes: Bool)? {
-        let earliest = sentAt.addingTimeInterval(-skew)
-        for (index, row) in stored.enumerated() where (row.timestamp ?? .distantFuture) >= earliest {
-            if row.text == message.text { return (index, true) }
-            if message.delivery.isSteer, row.isSteer, SteerMarker.carries(row.text, message.text) { return (index, false) }
-        }
-        return nil
     }
 
     // MARK: - Steers
