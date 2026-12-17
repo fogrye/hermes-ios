@@ -204,9 +204,9 @@ def classify(plan, path, closure):
                     path == "scripts/ux-lab.sh" or parts[1] in ("ux", "mock")):
         plan.ux.update(BROAD_UX)
         return
-    if parts[:2] in (["Tests", "HermesAuditUITests"], ["Tests", "HermesUITests"]) or path in (
-            "scripts/landscape-audit.sh", "scripts/landscape-contact-sheet.py"):
-        # The audit and the live UI flows run nightly (the audit) or against a live dashboard (the flows), not per change.
+    if parts[:2] in (["Tests", "HermesAuditUITests"], ["Tests", "HermesUITests"], ["Tests", "HermesPerfTests"]) or path in (
+            "scripts/landscape-audit.sh", "scripts/landscape-contact-sheet.py", "scripts/perf.sh"):
+        # The audit and the performance baselines run nightly, the live UI flows against a live dashboard: not per change.
         plan.reasons.append("%s: covered by the nightly run only" % path)
         return
     plan.full("unknown path %s" % path)

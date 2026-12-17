@@ -54,9 +54,19 @@ final class FakeNotificationService: NotificationPushServicing {
         var reports: [[String]] = []
         var failReports = 0
         var acceptsReports = true
+        /// The next chat report waits for `releaseReport()` before it reaches the server.
+        var holdNextReport = false
     }
 
     let state = Mutex(State())
+    private let heldReport = Mutex<CheckedContinuation<Void, Never>?>(nil)
+    var isHoldingReport: Bool { heldReport.withLock { $0 != nil } }
+    func releaseReport() {
+        heldReport.withLock {
+            $0?.resume()
+            $0 = nil
+        }
+    }
     var calls: [String] { state.withLock { $0.calls } }
     var registrations: [NotificationRegistration] { state.withLock { $0.registrations } }
     var reports: [[String]] { state.withLock { $0.reports } }
@@ -94,7 +104,12 @@ final class FakeNotificationService: NotificationPushServicing {
     }
 
     func reportOwnSessions(deviceID: String, sessionIDs: [String]) async throws -> Bool {
-        try state.withLock { state in
+        let hold = state.withLock { state in
+            defer { state.holdNextReport = false }
+            return state.holdNextReport
+        }
+        if hold { await withCheckedContinuation { continuation in heldReport.withLock { $0 = continuation } } }
+        return try state.withLock { state in
             state.calls.append("own-sessions")
             if state.failReports > 0 {
                 state.failReports -= 1
