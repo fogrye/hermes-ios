@@ -1,0 +1,27 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "%@" : {
+      "extractionState" : "automatic"
+    },
+    "Agent" : {
+      "extractionState" : "automatic"
+    },
+    "HERMES" : {
+      "extractionState" : "automatic"
+    },
+    "Start a voice chat with an agent." : {
+      "extractionState" : "automatic"
+    },
+    "Talk to %@" : {
+      "extractionState" : "automatic"
+    },
+    "Talk to agent" : {
+      "extractionState" : "automatic"
+    },
+    "Talk to Hermes" : {
+      "extractionState" : "automatic"
+    }
+  },
+  "version" : "1.0"
+}

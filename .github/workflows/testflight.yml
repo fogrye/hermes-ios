@@ -3,8 +3,8 @@ name: TestFlight
 # Actions are pinned to commit SHAs (the version stays in the trailing comment); Dependabot updates them.
 
 # Ships main to TestFlight once CI has passed on a push to main (or by hand), when the app's inputs (App, Widgets,
-# ShareExtension, Packages, Config, project.yml) changed since the last shipped build. Each shipped commit gets the tag
-# testflight/<version>-<build>; the next run compares against the nearest one.
+# ShareExtension, Watch, WatchWidgets, Packages, Config, project.yml) changed since the last shipped build. Each shipped
+# commit gets the tag testflight/<version>-<build>; the next run compares against the nearest one.
 #
 # Build number: CURRENT_PROJECT_VERSION in project.yml (23, the last local release) plus the run number, e.g. 23 + 13 = 36.
 # A plain integer that grows with every run and is never committed; keep CURRENT_PROJECT_VERSION as it is (lowering it

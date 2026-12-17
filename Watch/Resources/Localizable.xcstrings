@@ -1,0 +1,63 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "%@%@%@" : {
+      "extractionState" : "automatic"
+    },
+    "Agent for new chats" : {
+      "extractionState" : "automatic"
+    },
+    "Allow once" : {
+      "extractionState" : "automatic"
+    },
+    "Approve by Voice" : {
+      "extractionState" : "automatic"
+    },
+    "Close" : {
+      "extractionState" : "automatic"
+    },
+    "Deny" : {
+      "extractionState" : "automatic"
+    },
+    "End" : {
+      "extractionState" : "automatic"
+    },
+    "Looking for iPhone…" : {
+      "extractionState" : "automatic"
+    },
+    "Mute" : {
+      "extractionState" : "automatic"
+    },
+    "New chat" : {
+      "extractionState" : "automatic"
+    },
+    "New chats" : {
+      "extractionState" : "automatic"
+    },
+    "Open Hermes on your iPhone and keep it close. Your Watch signs in to the same server and agents." : {
+      "extractionState" : "automatic"
+    },
+    "Or say approve or deny." : {
+      "extractionState" : "automatic"
+    },
+    "Running %@" : {
+      "extractionState" : "automatic"
+    },
+    "Settings" : {
+      "extractionState" : "automatic"
+    },
+    "Unmute" : {
+      "extractionState" : "automatic"
+    },
+    "Waiting for you" : {
+      "extractionState" : "automatic"
+    },
+    "Wants to run" : {
+      "extractionState" : "automatic"
+    },
+    "with %@" : {
+      "extractionState" : "automatic"
+    }
+  },
+  "version" : "1.0"
+}

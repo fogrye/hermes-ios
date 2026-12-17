@@ -1,5 +1,6 @@
 import Foundation
 import HermesCore
+import HermesWatchKit
 import Observation
 
 /// Root of the app: decides between Login and the main UI, and moves between them.
@@ -49,6 +50,9 @@ final class AppModel {
     @ObservationIgnored private let loginDebounce: Duration
     @ObservationIgnored private var sessionGeneration = 0
     @ObservationIgnored private var scopedStore: SessionScopedAccountStore?
+    /// Hands the account to the paired Apple Watch.
+    @ObservationIgnored private let watchSender = WatchHandoffSender()
+    @ObservationIgnored private var watchResend: Task<Void, Never>?
     /// Teardown of the previous session (stop gateway, then clear the Keychain). A new sign-in waits for it.
     @ObservationIgnored private var teardown: Task<Void, Never>?
 
@@ -89,6 +93,7 @@ final class AppModel {
             return
         }
         guard let account = stored else {
+            watchSender.send(account: nil, newChatProfile: nil)
             #if DEBUG
             if let token = options.sessionToken, let server = options.prefilledServer,
                let address = try? ServerAddress.parse(server) {
@@ -148,7 +153,9 @@ final class AppModel {
     private func enter(_ account: Account) -> AppSession {
         sessionGeneration += 1
         let generation = sessionGeneration
-        let scoped = SessionScopedAccountStore(base: store)
+        let scoped = SessionScopedAccountStore(base: store) { [weak self] saved in
+            Task { @MainActor in self?.accountRefreshed(saved, generation: generation) }
+        }
         scopedStore = scoped
         let hooks = SessionHooks(
             onSessionExpired: { [weak self] in
@@ -166,7 +173,20 @@ final class AppModel {
         session.proxySignIn = { [weak self] in await self?.renewProxySession(generation: generation) }
         phase = .signedIn(session)
         session.begin()
+        watchResend?.cancel()
+        watchSender.send(account: account, newChatProfile: nil)
         return session
+    }
+
+    /// A token refresh saved a new account: the Watch gets it too (debounced; refreshes can come in bursts).
+    private func accountRefreshed(_ account: Account, generation: Int) {
+        guard generation == sessionGeneration else { return }
+        watchResend?.cancel()
+        watchResend = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled, let self, generation == sessionGeneration else { return }
+            watchSender.send(account: account, newChatProfile: nil)
+        }
     }
 
     /// The proxy took over or gave the gateway back: the session shows the prompt; nobody is signed out.
@@ -218,6 +238,8 @@ final class AppModel {
         sessionGeneration += 1
         scopedStore?.revoke()
         scopedStore = nil
+        watchResend?.cancel()
+        watchSender.send(account: nil, newChatProfile: nil)
         phase = .signedOut(makeLoginModel(initialURL: session.account.server.description, notice: notice))
         let task = Task { [store, onSignedOut] in
             await session.end()

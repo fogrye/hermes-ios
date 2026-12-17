@@ -84,6 +84,11 @@ public final class VoiceAudioEngine: VoiceAudio {
         return stream
     }
 
+    /// Playback volume, 0…1 (clamped); kept across engine rebuilds.
+    public func setOutputVolume(_ volume: Float) {
+        commands.yield(.setOutputVolume(min(max(volume, 0), 1)))
+    }
+
     public func setInputMuted(_ muted: Bool) {
         mic.setMuted(muted)
         commands.yield(.setInputMuted(muted))
