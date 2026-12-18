@@ -160,6 +160,40 @@ struct SteerTests {
         #expect(delivery(next, "local-2") == .sent)
     }
 
+    /// The gateway's events of the turn's end and of the next turn, applied one second apart from `start` seconds on.
+    private func apply(_ kinds: [GatewayEvent.Kind], to chat: inout ChatTranscript, from start: Double) {
+        for (offset, kind) in kinds.enumerated() {
+            chat.apply(GatewayEvent(sessionID: "s", seq: offset + 1, kind: kind), at: base.addingTimeInterval(start + Double(offset)))
+        }
+    }
+
+    private func complete(_ text: String) -> GatewayEvent.Kind {
+        .messageComplete(MessageCompletion(text: text, status: .complete))
+    }
+
+    @Test("a steer is sent, not queued, once a later turn has begun, even when that turn has ended too by the time it is settled")
+    func finalizeAfterALaterTurnEnded() {
+        var chat = transcript(steering: ["leftover"])
+        // The gateway ran the leftover as the next turn, a short one, before the read of the stored rows that settles the first
+        // turn's end came back: the turn that would have made it `.sent` is over, and nothing will ever start another.
+        apply([complete("Done"), .messageStart(turnID: "t2"), complete("Ok")], to: &chat, from: 20)
+        #expect(!chat.isRunning)
+        #expect(chat.finalizeSteers(interrupted: false) == ["local-2"])
+        #expect(delivery(chat, "local-2") == .sent)
+    }
+
+    @Test("a steer is judged by the turn it was sent into: one sent into a later turn is queued when that turn ends")
+    func finalizeJudgesTheTurnTheSteerWasSentInto() {
+        var chat = ChatTranscript(history: turnRows)
+        chat.setRunning(true, at: base)
+        apply([complete("Done"), .messageStart(turnID: "t2")], to: &chat, from: 20)
+        chat.appendLocalUserMessage(id: "local-9", text: "again", attachments: [], at: base.addingTimeInterval(22))
+        chat.acceptMidTurnMessage(id: "local-9", as: .steering, at: base.addingTimeInterval(22))
+        chat.apply(GatewayEvent(sessionID: "s", seq: 3, kind: complete("Ok")), at: base.addingTimeInterval(23))
+        #expect(chat.finalizeSteers(interrupted: false) == ["local-9"])
+        #expect(delivery(chat, "local-9") == .queued, "no turn began after the one it was sent into")
+    }
+
     @Test("a stopped turn drops the steer: it fails, and Retry can send it again")
     func finalizeAfterAStop() {
         var chat = transcript(steering: ["leftover"])
