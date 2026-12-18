@@ -24,6 +24,8 @@ final class WatchVoiceRun {
         var gateway: any GatewayServicing
         var dashboard: any WatchDashboard
         var settings: WatchSettings
+        /// Opens `gateway`'s socket; called once the audio session is active (see `open()`).
+        var connect: @MainActor () async -> Void
     }
 
     /// What the screen shows at this moment, and the two levels the waveform follows.
@@ -49,6 +51,8 @@ final class WatchVoiceRun {
     /// The stop-phrases fetch, started with the chat so it overlaps the connection instead of following it.
     @ObservationIgnored private var phrasesTask: Task<VoiceStopPhrases, Never>?
     @ObservationIgnored private var audio: (any VoiceAudio)?
+    /// The gateway was opened (once per run; a retry reconnects it instead).
+    @ObservationIgnored private var connected = false
     @ObservationIgnored private var outputVolume: Float = 0.7
     /// Called when the conversation ended by itself (a stop phrase, a long silence).
     @ObservationIgnored var onFinished: (@MainActor () -> Void)?
@@ -97,6 +101,14 @@ final class WatchVoiceRun {
             }
         }
         do {
+            // watchOS opens a WebSocket on a real watch only while the app's audio session is active (TN3135; the simulator
+            // always does): the conversation's session goes on before the gateway and the recognizer's sockets connect.
+            try Self.activateAudioSession()
+            guard !isEnded, !Task.isCancelled else { return }
+            if !connected {
+                connected = true
+                await environment.connect()
+            }
             let host = try await readyHost()
             guard !isEnded, !Task.isCancelled else { return }
             await begin(host)
@@ -316,6 +328,16 @@ final class WatchVoiceRun {
     }
 
     // MARK: Platform pieces
+
+    /// The conversation's audio session (`VoiceAudioCore.applySession`'s), made active now. A no-op where sockets need none.
+    private static func activateAudioSession() throws {
+        #if os(watchOS)
+        guard WatchVoiceTestHooks.makeAudio == nil else { return }
+        let session = AVAudioSession.sharedInstance()
+        try session.setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetoothHFP])
+        try session.setActive(true)
+        #endif
+    }
 
     private static func makeAudio() -> (any VoiceAudio)? {
         #if os(iOS) || os(watchOS)

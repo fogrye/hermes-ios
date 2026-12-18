@@ -60,13 +60,15 @@ extension WatchAppModel {
         }
         live.run = nil
         clearVoice()
+        let gateway = releaseGateway()
         let previous = live.teardown
         live.teardown = Task {
             await previous?.value
             await run.end()
+            await gateway?.stop()
         }
         // The chat list was not refreshed while the chat ran: once now.
-        if live.gateway != nil { scheduleChatsRefresh() }
+        if live.dashboard != nil { scheduleChatsRefresh() }
     }
 
     /// Allow once or Deny, by tap. The sheet closes at once; when the answer does not arrive the request comes back.
@@ -83,10 +85,15 @@ extension WatchAppModel {
     // MARK: Session
 
     private func begin(agent: WatchAgent, target: WatchVoiceRun.Target) {
-        guard connection == .signedIn, let gateway = live.gateway, let dashboard = live.dashboard else { return }
+        guard connection == .signedIn, let dashboard = live.dashboard else { return }
+        // The previous chat's gateway (if it is still ending) goes with it; this chat opens its own once its audio is on.
+        let previousGateway = releaseGateway()
+        let gateway = makeGateway(dashboard)
         let run = WatchVoiceRun(
             agent: agent, target: target,
-            environment: WatchVoiceRun.Environment(gateway: gateway, dashboard: dashboard, settings: settings)
+            environment: WatchVoiceRun.Environment(
+                gateway: gateway, dashboard: dashboard, settings: settings, connect: { await gateway.start() }
+            )
         )
         run.onFinished = { [weak self, weak run] in
             guard let self, let run, live.run === run else { return }
@@ -108,6 +115,7 @@ extension WatchAppModel {
         live.teardown = Task {
             await waiting?.value
             await previous?.end()
+            await previousGateway?.stop()
             run.start()
         }
         follow(run)

@@ -318,6 +318,29 @@ struct DashboardClientReadTests {
         #expect(page.sessions.map(\.id) == ["a"])
     }
 
+    @Test func listProfilesReadsTheAgentsAndTheirLookOverHTTP() async throws {
+        let transport = FakeHTTPTransport { _ in
+            .json("""
+            {"profiles":[
+              {"name":"default","is_default":true,"model":"m1","display_name":"","ui_meta":{}},
+              {"name":"ops","is_default":false,"display_name":"Ops",
+               "ui_meta":{"hermes-bots":{"color":"#0a8","emoji":"O","hidden":false}}},
+              {"display_name":"no name"}
+            ],"unfinished_deletes":[]}
+            """)
+        }
+        let bots = try await makeClient(transport: transport).listProfiles()
+        let request = try #require(transport.requests.first)
+        #expect(request.method == "GET")
+        #expect(request.path == "/api/profiles")
+        // A row without a name is left out, not the whole list.
+        #expect(bots.map(\.name) == ["default", "ops"])
+        #expect(bots[0].isDefault && bots[0].title == "Hermes" && bots[0].model == "m1")
+        #expect(bots[1].title == "Ops")
+        #expect(bots[1].meta?.color == "#0a8")
+        #expect(bots[1].meta?.emoji == "O")
+    }
+
     @Test func searchEncodesTheQuery() async throws {
         let transport = FakeHTTPTransport { _ in .json(#"{"results":[{"id":"r1"}]}"#) }
         let results = try await makeClient(transport: transport).searchSessions(query: "c++ & more", profile: nil, limit: 20)
