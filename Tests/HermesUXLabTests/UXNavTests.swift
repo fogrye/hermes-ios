@@ -67,16 +67,31 @@ final class UXNavTests: UXCase {
         let chat = fixtureChat("open-during-turn", send: "short hello")
         start()
         pause(1)
-        let started = Date()
-        UXHost.client("send", chat.storedID, marker("otherdevice drip"))
+        let beforeSend = Date()
+        // `slow`: a delta every 0.6 s for about a minute, so the turn outlives the head start and the opening below even on a
+        // loaded runner (a `drip` turn is over after 24 s, and ends under the reader on a slow one).
+        UXHost.client("send", chat.storedID, marker("otherdevice slow"))
+        // The server stamps the turn when it takes the message (`prompt.submit`), which is after this call began (the client
+        // process starts, connects and resumes the chat first, seconds on a loaded runner) and before it returned. The turn is
+        // therefore at least `afterSend` old and at most `beforeSend` old, whatever the load.
+        let afterSend = Date()
+        // The turn has been running for a while when the phone opens the chat: a clock that restarted at the opening would
+        // count from here on and fall behind by this head start, whatever the opening itself takes.
+        pause(Self.turnHeadStart)
         open(chat)
         shot("opened-mid-turn")
         XCTAssertTrue(waitRunning(15), "the chat opened mid-turn does not show the running turn (no Stop)")
         pause(1)
         // One clock: the header's m:ss counts from the turn's start on the server, not from the moment of opening.
+        let readAt = Date()
         if let shown = headerTimerSeconds().map(Double.init) {
-            let elapsed = Date().timeIntervalSince(started)
-            if elapsed - shown > 6 { finding("timer", "the header counts \(Int(shown)) s though the turn started \(Int(elapsed)) s ago: the clock restarted when the chat opened") }
+            let atLeast = readAt.timeIntervalSince(afterSend)
+            let atMost = Date().timeIntervalSince(beforeSend)
+            note("header counts \(Int(shown)) s; the turn was \(Int(atLeast))-\(Int(atMost)) s old when it was read")
+            // The label ticks once a second and is read from a snapshot that takes a moment: a few seconds of slack, far less than
+            // the head start a restarted clock would be missing.
+            if shown < atLeast - Self.clockSlack { finding("timer", "the header counts \(Int(shown)) s though the turn is at least \(Int(atLeast)) s old (the other device's message was accepted that long ago): the clock restarted when the chat opened") }
+            if shown > atMost + Self.clockSlack { finding("timer", "the header counts \(Int(shown)) s though the turn is at most \(Int(atMost)) s old (the other device sent that long ago)") }
         } else {
             finding("header", "no working timer in the header of a chat opened mid-turn: \(tree()?.first("chat.header.state")?.label ?? "no state line")")
         }
@@ -84,6 +99,11 @@ final class UXNavTests: UXCase {
         stopButton.tap()
         verifySettled(chat, "opened mid-turn, stopped")
     }
+
+    /// How long the other device's turn runs before the phone opens the chat, and the slack the header's clock is allowed
+    /// against the lab's own (its label ticks once a second and the snapshot it is read from takes a moment).
+    private static let turnHeadStart: TimeInterval = 10
+    private static let clockSlack: Double = 4
 
     func testDeepLinkToDeletedChat() throws {
         let chat = fixtureChat("deeplink-deleted", send: "short hello")
