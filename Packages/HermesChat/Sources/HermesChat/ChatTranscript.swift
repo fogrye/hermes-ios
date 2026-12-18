@@ -264,8 +264,10 @@ public struct ChatTranscript: Sendable, Equatable {
 
     /// The turn ended and a steer is still `.steering`: it was not taken in. A stopped turn drops it (the gateway clears the
     /// pending steer on interrupt): `.failed`, with a Retry. Otherwise the gateway runs it as the next turn (a steer left over at
-    /// the end of a turn is queued as the next prompt): `.queued` until that turn starts, `.sent` when it already has.
-    /// Returns the ids of the messages it settled.
+    /// the end of a turn is queued as the next prompt): `.queued` until that turn starts, `.sent` when it already has. A turn
+    /// that began after the one the steer was sent into has it, running or not: the stored rows are read before a turn's end
+    /// is settled, and on a slow server that read outlasts the whole next turn, whose start would have flipped `.queued` to
+    /// `.sent` and has gone by. Returns the ids of the messages it settled.
     @discardableResult
     public mutating func finalizeSteers(interrupted: Bool) -> [String] {
         var finalized: [String] = []
@@ -273,7 +275,7 @@ public struct ChatTranscript: Sendable, Equatable {
             guard case var .user(message) = items[index], message.delivery == .steering else { continue }
             message.delivery = interrupted
                 ? .failed("The turn was stopped before it took this message.")
-                : (isRunning ? .sent : .queued)
+                : (isRunning || turnCounter > (message.steerTurn ?? turnCounter) ? .sent : .queued)
             items[index] = .user(message)
             finalized.append(message.id)
         }
@@ -902,6 +904,7 @@ extension ChatTranscript {
     public mutating func acceptMidTurnMessage(id: String, as delivery: UserMessage.Delivery, at now: Date) {
         guard let index = items.firstIndex(where: { $0.id == id }), case var .user(message) = items[index] else { return }
         message.delivery = delivery
+        if delivery == .steering { message.steerTurn = turn?.number ?? turnCounter + 1 }
         items.remove(at: index)
         sealStreaming(at: now)
         items.append(.user(message))

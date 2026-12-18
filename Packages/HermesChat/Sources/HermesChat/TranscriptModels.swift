@@ -82,6 +82,10 @@ public struct UserMessage: Identifiable, Hashable, Sendable, Codable {
     public var attachments: [MessageAttachment]
     public var timestamp: Date?
     public var delivery: Delivery
+    /// The turn (as `ChatTranscript` numbers them) a steer was sent into; `nil` for any other message. A steer the turn never
+    /// took is judged by it when that turn's end is settled: a turn that began after it has run the steer, however many have
+    /// come and gone since (`ChatTranscript.finalizeSteers`).
+    public var steerTurn: Int?
 
     public init(id: String, text: String, attachments: [MessageAttachment] = [], timestamp: Date? = nil, delivery: Delivery = .sent) {
         self.id = id

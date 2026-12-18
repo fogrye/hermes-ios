@@ -187,22 +187,22 @@ final class ComposerViewModel {
 
     // MARK: Burst taps
 
-    /// A second tap this soon after a tap on Send is the same burst, not a new decision.
+    /// A tap this soon after the previous tap on the primary button is the same burst, not a new decision. Measured between
+    /// the touches themselves (`TouchClock`), never between the moments their actions run: the first tap's redraw keeps the main
+    /// thread busy, so the actions of the next taps of a burst run late, and together.
     nonisolated static let burstWindow: TimeInterval = 0.4
-    @ObservationIgnored private var lastSendTapAt: Date?
+    @ObservationIgnored private var lastPrimaryTapAt: TimeInterval?
 
-    /// The primary button was tapped as Send: the control under the finger is about to become the microphone (until the
-    /// server announces the turn) and then Stop.
-    func noteSendTap(at now: Date = Date()) {
-        lastSendTapAt = now
-    }
-
-    /// Whether a tap on the primary button is the tail of a burst that began with Send (a double tap, a triple tap). The
-    /// control that replaced Send under the finger (microphone, Stop) ignores it: it would start a recording and its
-    /// permission prompt, or stop the turn the first tap started.
-    func isBurstTap(at now: Date = Date()) -> Bool {
-        guard let lastSendTapAt else { return false }
-        return now.timeIntervalSince(lastSendTapAt) < Self.burstWindow
+    /// The primary button was tapped, the finger going down at `time` (seconds since boot). Returns whether the tap is the tail
+    /// of a burst (a double tap, a triple tap): a tap within `burstWindow` of the one before it, which may itself have been
+    /// one. The control that replaces Send under the finger (the microphone until the server announces the turn, then Stop) and
+    /// Stop (the microphone again once the turn ends) ignore such a tap: it would start a recording and its permission prompt,
+    /// or stop the turn the first tap started. Send itself acts on every tap (an empty field disables it).
+    @discardableResult
+    func registerPrimaryTap(at time: TimeInterval) -> Bool {
+        defer { lastPrimaryTapAt = time }
+        guard let last = lastPrimaryTapAt else { return false }
+        return time - last < Self.burstWindow
     }
 
     /// "Add to queue" needs a message: a typed slash command runs at once and cannot wait in the queue.
