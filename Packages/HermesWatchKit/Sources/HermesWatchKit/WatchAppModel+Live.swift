@@ -20,10 +20,12 @@ final class WatchLiveState {
     let accountStore: any AccountStoring = KeychainAccountStore(service: "xyz.kuvshynov.hermes.watch.account")
     var started = false
     var account: Account?
+    /// Everything outside a voice chat goes over plain HTTPS: watchOS refuses a WebSocket on a real watch unless the app
+    /// holds an active audio session (TN3135), so the gateway exists only while a voice chat runs.
     var dashboard: DashboardClient?
+    /// The running voice chat's gateway, and the task that follows its state (an authentication rejection signs out).
     var gateway: GatewayClient?
-    var gatewayState: GatewayConnectionState = .disconnected
-    var connectionTasks: [Task<Void, Never>] = []
+    var gatewayWatch: Task<Void, Never>?
     var refreshTask: Task<Void, Never>?
     var chatsTask: Task<Void, Never>?
     var writeTask: Task<Void, Never>?
@@ -190,13 +192,8 @@ extension WatchAppModel {
         if !visible {
             live.waveformTask?.cancel()
             live.waveformTask = nil
-            if live.run == nil, live.gateway != nil { disconnect() }
-        } else if live.run == nil, connection == .signedIn, let account = live.account {
-            if live.gateway == nil {
-                connect(account)
-            } else {
-                Task { [weak self] in await self?.refresh() }
-            }
+        } else if live.run == nil, connection == .signedIn {
+            Task { [weak self] in await self?.refresh() }
         }
     }
 
@@ -226,7 +223,7 @@ extension WatchAppModel {
         }
     }
 
-    /// Builds the services of `account` and follows them.
+    /// Builds the account's HTTP client and loads the lists. The gateway is made per voice chat (`makeGateway`).
     private func connect(_ account: Account) {
         endVoice()
         disconnect()
@@ -234,61 +231,54 @@ extension WatchAppModel {
         let expired: @Sendable () -> Void = { [weak self] in
             Task { @MainActor in self?.sessionExpired() }
         }
-        let dashboard = DashboardClient(
+        live.dashboard = DashboardClient(
             account: account, store: live.accountStore,
             onProxySessionChange: { lapsed in if lapsed { expired() } },
             onSessionExpired: expired
         )
-        let gateway = GatewayClient(connectionRequest: { try await dashboard.gatewayConnectionRequest() })
-        live.dashboard = dashboard
-        live.gateway = gateway
         connection = .signedIn
+        Task { [weak self] in await self?.refresh() }
+    }
 
+    /// A gateway for one voice chat, not started: the run opens it once its audio session is active. A rejected sign-in
+    /// on it signs the Watch out, as one on the dashboard does.
+    func makeGateway(_ dashboard: DashboardClient) -> GatewayClient {
+        let gateway = GatewayClient(connectionRequest: {
+            var request = try await dashboard.gatewayConnectionRequest()
+            // Marked as the audio stream it rides on (TN3135's exemption is for streaming audio).
+            request.networkServiceType = .avStreaming
+            return request
+        })
         let states = gateway.connectionStates()
-        let events = gateway.events()
-        let requests = gateway.serverRequests()
-        live.connectionTasks = [
-            Task { [weak self] in
-                for await state in states {
-                    guard let self else { return }
-                    live.gatewayState = state
-                    switch state {
-                    case .connected:
-                        if live.run == nil { Task { [weak self] in await self?.refresh() } }
-                    case .failed: sessionExpired()
-                    case .disconnected, .connecting, .reconnecting: break
-                    }
+        live.gatewayWatch?.cancel()
+        live.gatewayWatch = Task { [weak self] in
+            for await state in states {
+                guard let self else { return }
+                if case .failed = state {
+                    sessionExpired()
+                    return
                 }
-            },
-            Task { [weak self] in
-                for await event in events {
-                    guard let self else { return }
-                    if case .sessionsChanged = event.kind { scheduleChatsRefresh() }
-                }
-            },
-            Task { [weak self] in
-                for await _ in requests {
-                    guard let self else { return }
-                    scheduleChatsRefresh()
-                }
-            },
-        ]
-        Task { await gateway.start() }
+            }
+        }
+        live.gateway = gateway
+        return gateway
+    }
+
+    /// Lets go of the voice chat's gateway (after the run ended).
+    func releaseGateway() -> GatewayClient? {
+        live.gatewayWatch?.cancel()
+        live.gatewayWatch = nil
+        defer { live.gateway = nil }
+        return live.gateway
     }
 
     private func disconnect() {
-        for task in live.connectionTasks { task.cancel() }
-        live.connectionTasks = []
         live.refreshTask?.cancel()
         live.refreshTask = nil
         live.chatsTask?.cancel()
         live.chatsTask = nil
-        let gateway = live.gateway
-        Task { await gateway?.stop() }
         live.dashboard?.close()
-        live.gateway = nil
         live.dashboard = nil
-        live.gatewayState = .disconnected
     }
 }
 
@@ -297,7 +287,7 @@ extension WatchAppModel {
 extension WatchAppModel {
     /// Reloads the agents, the recent chats and (now and then) the model list. Concurrent callers share one load.
     public func refresh() async {
-        guard demoScreen == nil, connection == .signedIn, live.gateway != nil else { return }
+        guard demoScreen == nil, connection == .signedIn, live.dashboard != nil else { return }
         if let running = live.refreshTask {
             await running.value
             return
@@ -309,22 +299,20 @@ extension WatchAppModel {
     }
 
     private func performRefresh() async {
-        guard let gateway = live.gateway, let dashboard = live.dashboard else { return }
-        await gateway.reconnectNow()
+        guard let dashboard = live.dashboard else { return }
         let wantsModels = live.modelsLoadedAt.map { Date().timeIntervalSince($0) > 600 } ?? true
         let profile = ProfileScope.normalized(settings.newChatProfile)
-        async let fetchedBots: [BotProfile]? = try? await gateway.listBots()
+        async let fetchedBots: [BotProfile]? = try? await dashboard.listProfiles()
         async let fetchedPage: SessionPage? = try? await dashboard.listSessions(profile: ProfileScope.all, limit: 60, offset: 0)
-        async let fetchedActive: [ActiveSession]? = try? await gateway.activeSessions()
         async let fetchedOptions: ModelOptions? = Self.modelOptions(dashboard, profile: profile, wanted: wantsModels)
-        let (bots, page, active, options) = await (fetchedBots, fetchedPage, fetchedActive, fetchedOptions)
-        guard live.gateway === gateway, !Task.isCancelled else { return }
+        let (bots, page, options) = await (fetchedBots, fetchedPage, fetchedOptions)
+        guard live.dashboard === dashboard, !Task.isCancelled else { return }
         var changed = false
         if let options, applyModels(options) { changed = true }
         if let bots, publish(bots: bots) { changed = true }
-        if let page, publish(page: page, active: active) { changed = true }
+        if let page, publish(page: page) { changed = true }
         if changed { persistSnapshot() }
-        if let bots { await loadPhotos(for: bots, gateway: gateway) }
+        if let bots { await loadPhotos(for: bots, dashboard: dashboard) }
     }
 
     nonisolated private static func modelOptions(_ dashboard: DashboardClient, profile: String?, wanted: Bool) async -> ModelOptions? {
@@ -332,14 +320,12 @@ extension WatchAppModel {
         return try? await dashboard.modelOptions(profile: profile)
     }
 
-    /// Only the recent chats (a `sessions.changed` push, a new request).
+    /// Only the recent chats (a voice chat ended).
     func refreshChats() async {
-        guard demoScreen == nil, let gateway = live.gateway, let dashboard = live.dashboard else { return }
-        async let fetchedPage: SessionPage? = try? await dashboard.listSessions(profile: ProfileScope.all, limit: 60, offset: 0)
-        async let fetchedActive: [ActiveSession]? = try? await gateway.activeSessions()
-        let (page, active) = await (fetchedPage, fetchedActive)
-        guard live.gateway === gateway, let page else { return }
-        if publish(page: page, active: active) { persistSnapshot() }
+        guard demoScreen == nil, let dashboard = live.dashboard else { return }
+        let page = try? await dashboard.listSessions(profile: ProfileScope.all, limit: 60, offset: 0)
+        guard live.dashboard === dashboard, let page else { return }
+        if publish(page: page) { persistSnapshot() }
     }
 
     func scheduleChatsRefresh() {
@@ -419,23 +405,17 @@ extension WatchAppModel {
         return "#" + value.uppercased()
     }
 
-    /// Fetches and downsamples the photos that are new or changed, one at a time, and shows them in place.
-    private func loadPhotos(for bots: [BotProfile], gateway: GatewayClient) async {
+    /// Downsamples the photos that are new or changed, one at a time, and shows them in place. Only a photo embedded in the
+    /// agent's look: an avatar file is read over the gateway (`profiles.get_asset`), which the Watch has only during voice.
+    private func loadPhotos(for bots: [BotProfile], dashboard: DashboardClient) async {
         let pending = bots.filter { bot in
             Self.hasPhoto(bot) && bot.meta?.hidden != true && live.photos[bot.name]?.revision != (bot.metaRevision ?? -1)
         }
         guard !pending.isEmpty else { return }
         for bot in pending.prefix(16) {
-            guard live.gateway === gateway, !Task.isCancelled else { return }
+            guard live.dashboard === dashboard, !Task.isCancelled else { return }
             let revision = bot.metaRevision ?? -1
-            var source = WatchPhoto.embeddedImage(in: bot)
-            if source == nil {
-                do {
-                    source = try await gateway.botAvatar(profile: bot.name)
-                } catch {
-                    continue  // asked again at the next refresh
-                }
-            }
+            let source = WatchPhoto.embeddedImage(in: bot)
             var photo: Data?
             if let source, bot.meta?.imageKind == "photo" || !WatchPhoto.isFaceRaster(source) {
                 photo = await WatchPhoto.thumbnail(from: source)
@@ -451,20 +431,17 @@ extension WatchAppModel {
 
     // MARK: Chats
 
+    /// No chat is marked "Waiting for you": which chats wait for an answer is the gateway's `session.active_list`, and the
+    /// Watch has no gateway outside a voice chat.
     @discardableResult
-    private func publish(page: SessionPage, active: [ActiveSession]?) -> Bool {
-        let waiting: Set<String> = if let active {
-            Set(active.filter(\.isAwaitingInput).map(\.storedID))
-        } else {
-            Set(recentChats.filter(\.waitingForYou).map(\.key.id))
-        }
+    private func publish(page: SessionPage) -> Bool {
         let rows = page.sessions
             .filter { !$0.hidden && !$0.archived }
             .sorted { ($0.lastActive ?? $0.startedAt ?? .distantPast) > ($1.lastActive ?? $1.startedAt ?? .distantPast) }
         let chats = rows.prefix(20).map { row in
             WatchChat(
                 key: SessionKey(row), title: Self.title(of: row), agent: agent(forProfile: row.profile),
-                lastActive: row.lastActive ?? row.startedAt, waitingForYou: waiting.contains(row.id)
+                lastActive: row.lastActive ?? row.startedAt, waitingForYou: false
             )
         }
         guard chats != recentChats else { return false }

@@ -572,3 +572,21 @@ public actor DashboardClient: DashboardServicing, CronServicing, MemoryServicing
         return .sessionExpired
     }
 }
+
+extension DashboardClient {
+    /// `GET /api/profiles`: the agents over plain HTTP, for a client that cannot hold the gateway's WebSocket (watchOS allows
+    /// one only during audio). Rows carry what `profiles.list` does except `has_avatar`, `last_session` and the `ui_meta`
+    /// revisions; a row that does not decode is left out.
+    public func listProfiles() async throws -> [BotProfile] {
+        struct Envelope: Decodable {
+            struct Row: Decodable {
+                var profile: BotProfile?
+                init(from decoder: any Decoder) throws { profile = try? BotProfile(from: decoder) }
+            }
+
+            var profiles: [Row]
+        }
+        let envelope: Envelope = try await getJSON("/api/profiles")
+        return envelope.profiles.compactMap(\.profile)
+    }
+}
