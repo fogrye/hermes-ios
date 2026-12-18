@@ -267,6 +267,26 @@ struct ChatAttachTests {
         #expect(await eventually { harness.model.transcript.pendingRequests.map(\.id) == ["srq-open"] })
     }
 
+    @Test("a socket the probe dropped goes connecting, connected with no reconnecting between, and attaches again")
+    func probeDroppedSocketAttachesAgain() async {
+        let harness = ChatHarness(target: .session(Fixture.summary()), history: Fixture.history()) { _, gateway in
+            gateway.update { $0.resumeRunning = true }
+        }
+        await harness.start()
+        defer { harness.stop() }
+        #expect(harness.model.isRunning)
+
+        // The server restarted meanwhile: its new gateway has no turn in this session. (`GatewayClient.reconnectNow()` closes a
+        // silent socket and opens another at once: `connected`, `connecting`, `connected`, see `GatewayClientReconnectTests`.)
+        harness.gateway.update { $0.resumeRunning = false }
+        let before = harness.gateway.calls.filter { $0.hasPrefix("resume(") }.count
+        harness.gateway.setConnectionState(.connecting)
+        harness.gateway.setConnectionState(.connected)
+        #expect(await eventually { !harness.model.isRunning })
+        #expect(harness.gateway.calls.filter { $0.hasPrefix("resume(") }.count == before + 1)
+        #expect(harness.model.composer.primaryAction != .stop)
+    }
+
     @Test("approval.cancelled names the approval queue's id, and an empty list withdraws every approval")
     func approvalCancelledByQueueID() async {
         let harness = ChatHarness(target: .session(Fixture.summary()), history: Fixture.history())
