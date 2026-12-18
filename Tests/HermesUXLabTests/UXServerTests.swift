@@ -25,17 +25,22 @@ final class UXServerTests: UXCase {
         pause(5)
         shot("after-server-restart")
         checkChatScreen("after the whole server restarted mid-turn")
-        // The turn died with the gateway: the app must not stay on "working" for ever.
-        if !wait(60, { !self.stopButton.exists }) {
+        // The turn died with the gateway: the app must not stay on "working" for ever. It learns that by reconnecting (once the
+        // server answers again the socket's next attempt is at most 11 s away) and re-attaching (the resume and the history reads
+        // against a dashboard that has just started: seconds each on a loaded runner), so the wait does not crowd the app with
+        // accessibility snapshots while that is under way.
+        if !waitPaced(60, { !self.stopButton.exists }) {
             finding("stale", "after a server restart the chat still shows the turn as running 60 s later (Stop and the working header stay)")
             stopButton.tap()
         }
         pause(2)
         checkIdle("server restarted mid-turn")
         checkChatScreen("server restarted mid-turn settled")
-        // The chat is usable again.
+        // The chat is usable again. The first turn after a restart starts the session's agent from cold, which outlasts a minute
+        // on a loaded runner (the CI recordings: 65 s of "Thinking" before the first word of a one-line answer): the chat may only
+        // be called stale once the server's own turn is over.
         send(marker("after restart short"))
-        _ = waitIdle(60)
+        _ = waitIdle(following: chat, 60)
         checkIdle("a send after the server restart")
         checkMatchesServer(chat, "after the server restart")
     }
@@ -101,11 +106,18 @@ final class UXServerTests: UXCase {
         let chat = startOnFixture("auth-expiry")
         typeDraft(marker("expired short"))  // half-typed when the session dies
         UXHost.stack("rotate-secret")  // the dashboard restarts and no longer accepts the phone's token: an expired session
-        let revoked = Date()
+        let revoked = Date()  // the dashboard answers again (`stack` returns when it is ready): the app's part starts here
         shot("after-rotate")
-        // The socket drops with the dashboard, its reconnect and every REST call now answer 401: the app has to notice by itself
-        // (nobody taps anything) and say why the user is looking at a sign-in screen.
-        let login = element("login.url").waitForExistence(timeout: 40)
+        // The socket dropped with the dashboard, its reconnect and every REST call now answer 401/403: the app has to notice by
+        // itself (nobody taps anything) and say why the user is looking at a sign-in screen. Its part of the wait is the sleep before
+        // the socket's next attempt (at most `GatewayClient.Timing.maxBackoff`, 10 s, plus 1 s of jitter: the app slept through the
+        // restart, which took 4 s on a dev Mac and 23 to 85 s on CI) and then the refused upgrade, `/api/auth/me` answering 401 and the Login screen
+        // (under a second on a dev Mac). The clock starts when the dashboard is back, so a slow restart is not charged to the app,
+        // and the limit leaves room for a loaded runner. The screen is asked once every 1.5 s, in one snapshot: a poll back to back
+        // crowds the app's main thread out on that runner.
+        let limit = 30
+        let giveUp = 60
+        let login = waitPaced(TimeInterval(giveUp)) { self.tree()?.exists("login.url") == true }
         let seconds = Int(Date().timeIntervalSince(revoked))
         shot("auth-expired-state")
         note("login shown \(seconds) s after the session was revoked: \(login)")
@@ -113,9 +125,9 @@ final class UXServerTests: UXCase {
         if !login {
             let tree = tree()
             if tree?.exists("chat.loading") == true { finding("stale", "the app spins on 'loading' with an expired session") }
-            finding("auth", "40 s after the session was revoked the app is not at the login screen and shows no sign-in prompt (state: \(tree?.first("chat.title")?.label ?? "no chat title"))")
+            finding("auth", "\(giveUp) s after the session was revoked the app is not at the login screen and shows no sign-in prompt (state: \(tree?.first("chat.title")?.label ?? "no chat title"))")
         } else {
-            if seconds > 20 { finding("auth", "the session was revoked and the app took \(seconds) s to leave the chat for the sign-in screen") }
+            if seconds > limit { finding("auth", "the session was revoked and the app took \(seconds) s to leave the chat for the sign-in screen (limit \(limit) s)") }
             pause(2)  // the detection of the prefilled address runs now: it must not wipe the notice
             if tree()?.node(labelContains: "session expired") == nil {
                 finding("auth", "the sign-in screen does not say the session expired (no notice 2 s after it appeared)")
