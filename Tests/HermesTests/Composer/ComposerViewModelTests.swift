@@ -125,20 +125,55 @@ struct ComposerViewModelTests {
         #expect(changes.withLock { $0 } == 2, "clearing the text flips send → dictate")
     }
 
-    @Test("a tap right after a tap on Send is a burst: the microphone and Stop that replace Send under the finger ignore it")
-    func burstTapsAfterSend() {
+    @Test("a tap right after a tap on the primary button is a burst: what replaces Send, and Stop, ignores it")
+    func burstTapsOnThePrimaryButton() {
         let composer = make()
-        let start = Date(timeIntervalSince1970: 1_000)
-        #expect(!composer.isBurstTap(at: start), "no Send tap yet: the first tap on the microphone is a real one")
+        let start: TimeInterval = 1_000  // seconds since boot, the clock of `UITouch.timestamp`
+        #expect(!composer.registerPrimaryTap(at: start), "no tap before it: the first tap on the microphone is a real one")
 
-        composer.noteSendTap(at: start)
-        #expect(composer.isBurstTap(at: start.addingTimeInterval(0.1)), "a double tap")
-        #expect(composer.isBurstTap(at: start.addingTimeInterval(ComposerViewModel.burstWindow - 0.01)), "a slower third tap")
-        #expect(!composer.isBurstTap(at: start.addingTimeInterval(ComposerViewModel.burstWindow + 0.01)), "a deliberate tap later")
-        #expect(!composer.isBurstTap(at: start.addingTimeInterval(5)))
+        #expect(composer.registerPrimaryTap(at: start + 0.1), "a double tap")
+        #expect(composer.registerPrimaryTap(at: start + ComposerViewModel.burstWindow - 0.01), "a slower third tap")
+        #expect(composer.registerPrimaryTap(at: start + 0.45), "each tap extends the burst: this one is 0.06 s after the one before")
+        #expect(!composer.registerPrimaryTap(at: start + 0.45 + ComposerViewModel.burstWindow + 0.01), "a deliberate tap later")
+        #expect(!composer.registerPrimaryTap(at: start + 5))
 
-        composer.noteSendTap(at: start.addingTimeInterval(10))
-        #expect(composer.isBurstTap(at: start.addingTimeInterval(10.2)), "every send starts its own window")
+        #expect(!composer.registerPrimaryTap(at: start + 10), "every burst starts its own window")
+        #expect(composer.registerPrimaryTap(at: start + 10.2))
+    }
+
+    @Test("a busy main thread does not turn a burst into slow taps: the window runs between the touches, not between the actions")
+    func burstTapsHandledLate() {
+        let composer = make()
+        let clock = TouchClock()
+        let start: TimeInterval = 1_000
+        // The finger of the tap on Send went down at `start`; its action ran at once and the redraw it caused kept the main
+        // thread busy for most of a second: the next two taps of the burst (0.1 s and 0.2 s after the first) are handled only
+        // then, one after the other.
+        clock.began(at: start)
+        #expect(!composer.registerPrimaryTap(at: clock.touchTime(handledAt: start)))
+        clock.began(at: start + 0.1)
+        #expect(composer.registerPrimaryTap(at: clock.touchTime(handledAt: start + 0.8)), "0.1 s after the touch, handled 0.8 s later")
+        clock.began(at: start + 0.2)
+        #expect(composer.registerPrimaryTap(at: clock.touchTime(handledAt: start + 0.8)))
+
+        // The same moments of handling without the touches' own times are what the burst window used to measure.
+        clock.began(at: start + 5)
+        #expect(!composer.registerPrimaryTap(at: clock.touchTime(handledAt: start + 5.5)), "a tap 4.8 s after the burst is deliberate")
+    }
+
+    @Test("an action that is not a touch is timed by when it runs, and a touch is taken for one action only")
+    func touchClockFallsBackToHandlingTime() {
+        let clock = TouchClock()
+        #expect(clock.touchTime(handledAt: 50) == 50, "VoiceOver's activation: no finger went down")
+
+        clock.began(at: 100)
+        #expect(clock.touchTime(handledAt: 100.6) == 100)
+        #expect(clock.touchTime(handledAt: 100.7) == 100.7, "the touch was taken by the action before")
+
+        clock.began(at: 200)
+        #expect(clock.touchTime(handledAt: 200 + TouchClock.maxLag + 1) == 200 + TouchClock.maxLag + 1, "too old to be this action's")
+        clock.began(at: 300)
+        #expect(clock.touchTime(handledAt: 299.9) == 299.9, "never later than the moment of handling")
     }
 
     // MARK: Attachments
