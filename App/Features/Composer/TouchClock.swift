@@ -63,7 +63,7 @@ final class TouchClockObserverView: UIView {
 
 /// Reports the time of each finger-down to a clock. Fails in `touchesBegan`, so the window's own handling of the touch (and
 /// every other recognizer's) goes on exactly as without it.
-private final class TouchStamper: UIGestureRecognizer, UIGestureRecognizerDelegate {
+final class TouchStamper: UIGestureRecognizer, UIGestureRecognizerDelegate {
     private let clock: TouchClock
 
     init(clock: TouchClock) {

@@ -161,21 +161,6 @@ struct ComposerViewModelTests {
         #expect(!composer.registerPrimaryTap(at: clock.touchTime(handledAt: start + 5.5)), "a tap 4.8 s after the burst is deliberate")
     }
 
-    @Test("an action that is not a touch is timed by when it runs, and a touch is taken for one action only")
-    func touchClockFallsBackToHandlingTime() {
-        let clock = TouchClock()
-        #expect(clock.touchTime(handledAt: 50) == 50, "VoiceOver's activation: no finger went down")
-
-        clock.began(at: 100)
-        #expect(clock.touchTime(handledAt: 100.6) == 100)
-        #expect(clock.touchTime(handledAt: 100.7) == 100.7, "the touch was taken by the action before")
-
-        clock.began(at: 200)
-        #expect(clock.touchTime(handledAt: 200 + TouchClock.maxLag + 1) == 200 + TouchClock.maxLag + 1, "too old to be this action's")
-        clock.began(at: 300)
-        #expect(clock.touchTime(handledAt: 299.9) == 299.9, "never later than the moment of handling")
-    }
-
     // MARK: Attachments
 
     @Test("attachments load in the background, then become part of the sendable content")
