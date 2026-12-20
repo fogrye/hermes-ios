@@ -14,6 +14,10 @@ final class UXServerTests: UXCase {
         shot("after-restart")
         checkChatScreen("after the dashboard restarted mid-turn")
         note("header while the dashboard was restarting: \(tree()?.first("chat.title")?.label ?? "none")")
+        // The restart kills the turn; the server then writes a crash-recovery note and runs the turn again from a cold agent
+        // (over a minute on a loaded runner: the CI run showed "Thinking 1m 21s" after the app had looked idle in the gap). The
+        // phone is stale only if it still shows a turn once that one has a stored reply.
+        if !waitServerReply(chat) { note("the server stored no reply within \(Int(Self.serverTurnBudget)) s of the restart") }
         verifySettled(chat, "dashboard restarted mid-turn", timeout: 120)
     }
 
