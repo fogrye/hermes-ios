@@ -56,6 +56,12 @@ final class UXNavTests: UXCase {
         let frames = headerFrames(before)
         edgeSwipe(to: 0.2, hold: 0.6)
         pause(1.5)
+        // On CI the swipe sometimes completes the pop instead of cancelling it: the CI run's finding screenshot is the Chats list,
+        // so the header was compared with the list's. Every cancelled-swipe scenario does this there (the mid-stream and landscape
+        // ones always) and none on a Mac; the likely cause is the drag reaching the gesture as a jump plus a stationary hold on a
+        // stalling runner, which reads as a fling (not verified). The lab could not drive the gesture: an ERROR, as in
+        // `testBackSwipeCancelledMidStream`, not a finding about the header.
+        XCTAssertTrue(tree()?.exists("chat.transcript") == true, "the chat is gone after a cancelled swipe: the swipe completed the pop")
         checkLayout("after a cancelled back swipe, keyboard up")
         checkKeyboard("after a cancelled back swipe")
         if let after = tree() { compareHeader(frames, headerFrames(after), "cancelled back swipe, keyboard up") }
