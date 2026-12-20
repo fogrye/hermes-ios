@@ -68,9 +68,10 @@ final class UXNavTests: UXCase {
         start()
         pause(1)
         let beforeSend = Date()
-        // `slow`: a delta every 0.6 s for about a minute, so the turn outlives the head start and the opening below even on a
-        // loaded runner (a `drip` turn is over after 24 s, and ends under the reader on a slow one).
-        UXHost.client("send", chat.storedID, marker("otherdevice slow"))
+        // `hold`: a turn that runs until it is stopped (the end of this scenario), so it outlives the head start and the opening
+        // below on any runner. A `drip` turn is over after 24 s and a `slow` one is a finite stream too: on CI the second one was
+        // answered and over under the reader (the CI run's screenshot shows the finished reply and no Stop).
+        UXHost.client("send", chat.storedID, marker("otherdevice hold"))
         // The server stamps the turn when it takes the message (`prompt.submit`), which is after this call began (the client
         // process starts, connects and resumes the chat first, seconds on a loaded runner) and before it returned. The turn is
         // therefore at least `afterSend` old and at most `beforeSend` old, whatever the load.
