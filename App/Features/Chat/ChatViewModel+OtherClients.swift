@@ -28,6 +28,11 @@ struct OtherClientSync {
 /// - **`sessions.changed`** while nothing runs, and **returning to the app**: a quiet read of the same tail, throttled; a
 ///   message another client sent while no turn runs here (or any case the splice cannot place) reloads the whole history,
 ///   as opening the chat does.
+/// - **An edit or rewind elsewhere** (the stored rows no longer hold a message this transcript shows) while its turn runs: when
+///   the read reached the start of the chat, its rows replace what stands before the turn right away
+///   (`ChatTranscript.replaceHistoryBeneathRunningTurn`), under the turn's own output, so the old turns never stay above the new
+///   reply for as long as the turn takes (or the server leaves it hanging). A read that does not reach the start of the chat
+///   cannot say what the old part holds, so that replacement waits for the turn's end.
 extension ChatViewModel {
     /// How many of the newest stored rows a look at the tail reads: enough for several turns with tool calls.
     nonisolated static let storedTailLimit = 60
@@ -125,7 +130,14 @@ extension ChatViewModel {
             transcriptDidChange()
         case .needsReload:
             if transcript.isRunning {
-                otherClients.reloadAfterTurn = true
+                var placed = false
+                if complete { updateTranscript { placed = $0.replaceHistoryBeneathRunningTurn(from: projection, at: now()) } }
+                if placed {
+                    context.transcripts.remove(SessionKey(id: stored, profile: target.profile))
+                    transcriptDidChange()
+                } else {
+                    otherClients.reloadAfterTurn = true
+                }
             } else {
                 await reloadForOtherClients()
             }

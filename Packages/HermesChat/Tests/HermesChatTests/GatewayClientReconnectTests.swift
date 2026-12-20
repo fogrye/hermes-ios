@@ -56,10 +56,14 @@ struct GatewayClientReconnectTests {
         await h.client.stop()
     }
 
-    @Test("connected and silent: the socket is dropped and reconnected without a backoff delay")
+    @Test("connected and silent: the socket is dropped and reconnected without a backoff delay, reported as connecting, not reconnecting")
     func silentProbeReconnectsAtOnce() async throws {
         let h = Harness()
+        var states = h.client.connectionStates().makeAsyncIterator()
         let first = try await h.connect()
+        #expect(await states.next() == .disconnected)
+        #expect(await states.next() == .connecting)
+        #expect(await states.next() == .connected)
 
         await h.client.reconnectNow()
         try await h.sleeper.waitForSleeper(.seconds(3))
@@ -68,6 +72,10 @@ struct GatewayClientReconnectTests {
         #expect(first.isClosed)
         #expect(!h.sleeper.waiting(.seconds(1)))
         #expect(h.sleeper.recorded.isEmpty)
+        // No `reconnecting` (that one carries a delay): a screen that waits for it to learn the socket dropped never learns
+        // of this drop, so `connecting` has to count as one (`ChatViewModel.consume(states)`).
+        #expect(await states.next() == .connecting)
+        #expect(await states.next() == .connected)
         await h.client.stop()
     }
 }

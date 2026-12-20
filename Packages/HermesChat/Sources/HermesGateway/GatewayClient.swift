@@ -19,7 +19,10 @@ public actor GatewayClient: GatewayServicing {
         public var heartbeatInterval: Duration? = .seconds(15)
         /// Drop the socket when no response arrived for this long while a ping is unanswered.
         public var heartbeatDeadline: TimeInterval = 45
-        public var maxBackoff: TimeInterval = 30
+        /// The longest wait between two reconnect attempts: 1, 2, 4, 8 s, then every 10 s. A refused connection costs the server
+        /// nothing, and a restart or a deploy is over in seconds to a minute, so a longer sleep only keeps the phone on
+        /// "Connecting…" (or a revoked session on its chat) for the rest of it after the server is back.
+        public var maxBackoff: TimeInterval = 10
         /// How long `reconnectNow()` waits for a ping answer before it drops the socket.
         public var probeDeadline: Duration = .seconds(3)
 
@@ -207,7 +210,7 @@ public actor GatewayClient: GatewayServicing {
         return timer
     }
 
-    /// 1·2ⁿ seconds plus jitter, capped.
+    /// 1·2ⁿ seconds plus jitter, capped at `Timing.maxBackoff`.
     func backoff(attempt: Int) -> TimeInterval {
         let exponent = Double(min(max(attempt - 1, 0), 16))
         return min(timing.maxBackoff, pow(2, exponent) + jitter())
