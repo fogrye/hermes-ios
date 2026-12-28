@@ -7,7 +7,7 @@ import XCTest
 final class UXSecondClientTests: UXCase {
     func testOtherDeviceSendsIntoOpenChat() throws {
         let chat = startOnFixture("other-sends")
-        let text = marker("fromother drip")
+        let text = marker("fromother endless")
         UXHost.client("send", chat.storedID, text)
         XCTAssertTrue(waitRunning(20), "the phone does not show the turn another device started (no Stop)")
         // The other device's message shows up as a user bubble without a reload.
@@ -115,7 +115,7 @@ final class UXSecondClientTests: UXCase {
     func testApprovalAnsweredOnAnotherDevice() throws {
         let chat = startOnFixture("approval-elsewhere")
         sendAndWait(marker("approve please"))
-        XCTAssertTrue(app.buttons["approval.once"].firstMatch.waitForExistence(timeout: 40), "the approval card never showed on the phone")
+        XCTAssertTrue(app.buttons["approval.once"].firstMatch.waitForExistence(timeout: Self.cardBudget), "the approval card never showed on the phone")
         before()
         UXHost.client("answer", chat.storedID, "once", "--kind", "approval", timeout: 60)
         if !wait(25, { self.tree()?.exists("approval.once") == false }) {
@@ -130,7 +130,7 @@ final class UXSecondClientTests: UXCase {
     func testClarifyAnsweredOnAnotherDevice() throws {
         let chat = startOnFixture("clarify-elsewhere")
         sendAndWait(marker("clarify please"))
-        XCTAssertTrue(wait(40) { self.tree()?.exists("clarify.skip") == true }, "the clarify card never showed")
+        XCTAssertTrue(waitPaced(Self.cardBudget, every: 0.5) { self.tree()?.exists("clarify.skip") == true }, "the clarify card never showed")
         shot("clarify-card")
         checkChatScreen("clarify card shown")
         checkKeyboard("clarify card shown")
@@ -144,7 +144,7 @@ final class UXSecondClientTests: UXCase {
     func testClarifyLeftUnanswered() throws {
         let chat = startOnFixture("clarify-unanswered")
         sendAndWait(marker("clarify typed please"))
-        XCTAssertTrue(wait(40) { self.tree()?.exists("clarify.skip") == true }, "the clarify card never showed")
+        XCTAssertTrue(waitPaced(Self.cardBudget, every: 0.5) { self.tree()?.exists("clarify.skip") == true }, "the clarify card never showed")
         // The card sits there while the phone is touched in other ways (scroll, rotate, background): nothing may change it.
         for step in 0..<3 {
             pause(10)

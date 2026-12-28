@@ -36,7 +36,7 @@ final class UXHeaderTests: UXCase {
         checkLayout("idle header")
         if let label = tree()?.first("chat.header.state")?.label { finding("header", "an idle chat's header says '\(label)'") }
         // Working.
-        sendAndWait(marker("hdr drip"))
+        sendAndWait(marker("hdr endless"))
         pause(2)
         shot("state-working")
         expectSame(idle, titleFrame(), "working")
@@ -47,7 +47,7 @@ final class UXHeaderTests: UXCase {
         expectSame(idle, titleFrame(), "idle after stop")
         // Waiting for the user.
         send(marker("approve please"))
-        _ = app.buttons["approval.once"].firstMatch.waitForExistence(timeout: 40)
+        _ = app.buttons["approval.once"].firstMatch.waitForExistence(timeout: Self.cardBudget)
         pause(1)
         shot("state-waiting")
         expectSame(idle, titleFrame(), "waiting for you")
@@ -91,7 +91,7 @@ final class UXHeaderTests: UXCase {
             shot("title-\(index)")
             checkLayout("title \(index) idle")
             let idle = titleFrame()
-            sendAndWait(marker("ht drip"))
+            sendAndWait(marker("ht endless"))
             pause(2)
             checkLayout("title \(index) working")
             expectSame(idle, titleFrame(), "title \(index) working")

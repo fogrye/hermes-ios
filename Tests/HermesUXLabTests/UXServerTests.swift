@@ -231,7 +231,7 @@ final class UXServerTests: UXCase {
 
     func testRaggedStream() throws {
         let chat = startOnFixture("ragged-stream")
-        sendAndWait(marker("ragged long"))
+        sendAndWait(marker("ragged endless"))
         for sample in 0..<6 {
             pause(5)
             checkChatScreen("ragged stream sample \(sample)")

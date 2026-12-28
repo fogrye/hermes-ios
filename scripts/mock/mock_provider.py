@@ -203,7 +203,7 @@ def scenario(u):
         return [], " \n"
     if "wideline" in u:   # one unbreakable 400-character token (a hash, a URL) in prose and in a code span
         return [], "Token: " + "a1b2c3d4e5" * 40 + " end.\n\nSpan: `" + "x" * 160 + "`"
-    if "drip" in u or "ragged" in u or "midreset" in u:   # a steady stream of the long answer (drip), with irregular stalls (ragged), or cut off by a dropped connection (midreset)
+    if "drip" in u or "ragged" in u or "midreset" in u or "endless" in u:   # a steady stream of the long answer (drip), with irregular stalls (ragged), cut off by a dropped connection (midreset), or over and over until the app stops it (endless)
         return [], LONG
     if "hold" in u or "stall" in u:   # a turn that never ends on its own (`hold`: one chunk; `stall`: no text at all), until the app stops it
         return [], LONG
@@ -316,7 +316,7 @@ class Handler(BaseHTTPRequestHandler):
         if tools_done == 0 or u not in self.server.cache:
             self.server.cache[u] = scenario(u)
         steps, final = self.server.cache[u]
-        delay = 900 if "hold" in u else 0.6 if "slow" in u else 0.22 if "drip" in u else 0.05
+        delay = 900 if "hold" in u else 0.6 if "slow" in u else 0.22 if "drip" in u or "endless" in u else 0.05
         ragged = "ragged" in u   # irregular stalls (0 to 2.5 s) between chunks
         reset_after = 3 if "midreset" in u and tools_done == 0 else 0   # the provider connection dies after three chunks
         step = steps[tools_done] if tools_done < len(steps) else None
@@ -348,7 +348,8 @@ class Handler(BaseHTTPRequestHandler):
                                   "function": {"name": step[0], "arguments": json.dumps(step[1])}}]})
             send({}, "tool_calls")
         else:
-            for count, i in enumerate(range(0, len(text), 12)):
+            pieces = range(0, len(text), 12)
+            for count, i in enumerate(itertools.cycle(pieces) if "endless" in u else pieces):
                 send({"content": text[i:i + 12]})
                 if reset_after and count + 1 >= reset_after:
                     self.wfile.flush()

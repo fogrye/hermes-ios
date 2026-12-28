@@ -14,9 +14,13 @@ final class UXVoiceTests: UXCase {
     }
 
     /// The state line of the bar ("Listening", "Thinking", …), or "" while it is not shown.
-    private var voiceState: String {
-        let state = element("voice.state")
-        return state.exists ? state.label : ""
+    private var voiceState: String { tree()?.first("voice.state")?.label ?? "" }
+
+    /// Polls a voice conversation: one snapshot per question, with a pause in between for the app to work in, for as long as the
+    /// server may take over the turns in it. (A conversation starts with a new chat, whose agent starts from cold: over a minute
+    /// on a loaded runner, where a fixed 90 s for the whole conversation ended it in "Thinking".)
+    private func follow(_ condition: () -> Bool) -> Bool {
+        waitPaced(Self.serverTurnBudget, every: 0.4, condition)
     }
 
     func testScriptedConversationThenStopPhrase() throws {
@@ -34,10 +38,11 @@ final class UXVoiceTests: UXCase {
         // The scripted line becomes a user row, the turn runs, the reply is spoken, and the loop goes back to listening.
         var seen = Set<String>()
         var replied = false
-        let finished = wait(90) {
-            let state = self.voiceState
+        let finished = follow {
+            guard let tree = self.tree() else { return false }
+            let state = tree.first("voice.state")?.label ?? ""
             if !state.isEmpty { seen.insert(state) }
-            if !replied, let tree = self.tree() {
+            if !replied {
                 replied = tree.userBubbles.contains { $0.text.contains(hello) } && !tree.assistantBlocks.isEmpty
             }
             return replied && state.hasPrefix("Listening")
@@ -85,7 +90,7 @@ final class UXVoiceTests: UXCase {
         var samples = 0
         var sawLongTextLive = false
         // One snapshot per poll: the bar goes away at the end of the scenario, and a query racing with that fails.
-        let finished = wait(90) {
+        let finished = follow {
             guard let tree = self.tree() else { return false }
             guard let bar = tree.first("voice.bar") else { return true }
             let state = tree.first("voice.state")?.label ?? ""
@@ -145,7 +150,7 @@ final class UXVoiceTests: UXCase {
         var askedWithCard = false
         // The bar says what to say while the card is on screen; the state line never changes the bar's size.
         var heights = Set<Int>()
-        let ended = wait(150) {
+        let ended = follow {
             guard let tree = self.tree() else { return false }
             guard tree.exists("voice.bar") else { return true }
             let state = tree.first("voice.state")?.label ?? ""
@@ -207,7 +212,7 @@ final class UXVoiceTests: UXCase {
 
         var states = Set<String>()
         var asked = false
-        let answered = wait(90) {
+        let answered = follow {
             guard let tree = self.tree() else { return false }
             let state = tree.first("voice.state")?.label ?? ""
             if !state.isEmpty { states.insert(state) }

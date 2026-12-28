@@ -35,11 +35,14 @@ extension UXCase {
 
     /// Idle: no Stop button (the turn ended) and no message still waiting to be sent (the outbox sends it once the connection
     /// is back, and its turn starts then), then a moment for the reconcile with the stored history.
+    ///
+    /// Asks in one snapshot, twice a second: two queries back to back were two snapshots each time, all served by the main thread
+    /// that has to end the turn (a third of the lab's time on CI went into queries like these).
     func waitIdle(_ timeout: TimeInterval = 90, settle: TimeInterval = 2.5) -> Bool {
-        let quiet = { !self.stopButton.exists && !self.element("chat.delivery.waiting").exists }
+        let quiet = { self.tree().map { !$0.exists("composer.stop") && !$0.exists("chat.delivery.waiting") } ?? false }
         let deadline = Date().addingTimeInterval(timeout)
         while true {
-            let ok = wait(max(1, deadline.timeIntervalSinceNow), quiet)
+            let ok = waitPaced(max(1, deadline.timeIntervalSinceNow), every: 0.5, quiet)
             pause(settle)
             if !ok || quiet() { return ok }  // a turn that began while settling is waited out too
         }
@@ -49,6 +52,9 @@ extension UXCase {
     /// from cold (after a dashboard restart, or on a chat nobody has resumed for a while) first discovers tools and sets up the
     /// model, which takes well over a minute on a loaded CI runner; the app shows such a turn as running, and rightly so.
     nonisolated static let serverTurnBudget: TimeInterval = 300
+
+    /// How long a turn may take to ask its question (an approval or a clarify card): the same cold start, then one tool call.
+    nonisolated static let cardBudget: TimeInterval = 150
 
     /// `waitIdle` for a turn that may outlast `timeout` on the server. The app is stale only when it still shows a turn the
     /// server no longer runs, so when the chat is still busy after `timeout` this waits for the server's own turn to end and
@@ -64,9 +70,12 @@ extension UXCase {
 
     /// Opens a fixture chat from the list (the row's identifier carries the stored id; the label the title).
     func open(_ chat: UXChat, file: StaticString = #filePath, line: UInt = #line) {
-        popToRoot("chats.list")
-        if !element("chats.list").exists { openTab("chats") }
         var row = app.buttons["chat.row.\(chat.storedID)"]
+        // Right after a launch the list is on screen with the row: nothing to pop (looking for it cost about 10 s on CI).
+        if !(row.exists && row.isHittable) {
+            popToRoot("chats.list")
+            if !element("chats.list").exists { openTab("chats") }
+        }
         if !row.waitForExistence(timeout: 12) {
             row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'chat.row.' AND label CONTAINS %@", chat.title)).firstMatch
         }
@@ -77,12 +86,14 @@ extension UXCase {
         }
         XCTAssertTrue(row.exists, "no list row for \(chat.title)", file: file, line: line)
         for attempt in 0..<3 {
+            // The row is gone: the last tap did open the chat, whose page is only slow to show (a second tap would hit nothing).
+            if attempt > 0, !row.exists { break }
             if !row.isHittable { _ = wait(4) { row.isHittable } }
             row.tap()
             if element("chat.transcript").waitForExistence(timeout: attempt == 0 ? 8 : 6) { break }
             note("the list row for \(chat.title) did not open on tap \(attempt + 1) (a swallowed tap)")
         }
-        XCTAssertTrue(element("chat.transcript").waitForExistence(timeout: 12), "the chat \(chat.title) did not open", file: file, line: line)
+        XCTAssertTrue(element("chat.transcript").waitForExistence(timeout: 30), "the chat \(chat.title) did not open", file: file, line: line)
         pause(1.2)
     }
 
@@ -158,6 +169,22 @@ extension UXCase {
         let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.0, dy: 0.5)).withOffset(CGVector(dx: 2, dy: 0))
         let to = app.coordinate(withNormalizedOffset: CGVector(dx: fraction, dy: 0.5))
         from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: hold)
+    }
+
+    /// A back swipe let go long before half way, which leaves the chat on screen. `prepare` runs before each try (put the screen into
+    /// the state to compare with, take the pictures). On a CI runner the synthesized drag sometimes completes the pop instead (8 of
+    /// 11 runs of the mid-stream scenario, never on a Mac): the gesture was not the one asked for, so the chat is opened again and
+    /// swiped again. Only when no try of `tries` stays is the scenario an ERROR.
+    func cancelBackSwipe(in chat: UXChat, tries: Int = 4, prepare: () -> Void) {
+        for attempt in 1...tries {
+            prepare()
+            edgeSwipe(to: 0.2, hold: 0.6)
+            pause(1.5)
+            if element("chat.transcript").exists { return }
+            note("back swipe \(attempt) of \(tries) completed the pop instead of being cancelled")
+            if attempt < tries { open(chat) }
+        }
+        XCTFail("no back swipe of \(tries) could be cancelled: each one completed the pop")
     }
 
     func goBack() {
