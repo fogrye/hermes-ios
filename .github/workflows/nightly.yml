@@ -6,10 +6,10 @@ name: Nightly
 #   packages   SwiftLint and every package suite, with code coverage
 #   app        every HermesTests suite on iOS 27 (with code coverage) and on the deployment floor (an iOS 26 runtime, downloaded)
 # Coverage is a report in the run summary and an artifact, never a gate.
-#   uxlab      every UX lab suite in shards, and the small-phone subset; one merged report
+#   uxlab      every UX lab scenario in shards (uxlab.yml), and the small-phone subset; one merged report
 #   audit      the landscape screenshot audit (every screen, portrait and landscape) in light and dark, three jobs each
 # Not here: HermesUITests and `scripts/test.sh live`, which need a real dashboard and its credentials.
-# A failed scheduled run emails the repository owner. Thirteen macOS jobs share the 5-at-once limit, so most queue: a
+# A failed scheduled run emails the repository owner. Seventeen macOS jobs share the 5-at-once limit, so most queue: a
 # run takes most of the night.
 
 on:
@@ -31,22 +31,37 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: read
+      contents: read
     outputs:
       run: ${{ steps.gate.outputs.run }}
+      ux_shards: ${{ steps.shards.outputs.ux_shards }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Every scenario on the big phone (the quarantined ones too: the report says how they do), the layout subset on the small one.
+      - id: shards
+        run: |
+          big=$(scripts/ux/ux_plan.py shards --minutes 45 --max 6)
+          small=$(scripts/ux/ux_plan.py shards --only UXSubsetTests --max 1)
+          echo "ux_shards=$(jq -cn --argjson big "$big" --argjson small "$small" \
+            '$big + ($small | map(. + {name: "small-phone", device: "iPhone 17e"}))')" >> "$GITHUB_OUTPUT"
       - id: gate
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
           RUN_ID: ${{ github.run_id }}
         run: |
-          # The commit the previous nightly run (finished, not cancelled) ran on.
-          last=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow nightly.yml --branch main --limit 30 \
+          # The commit the previous nightly run (finished, not cancelled) ran on, and how it ended.
+          read -r last ended <<< "$(gh run list --repo "$GITHUB_REPOSITORY" --workflow nightly.yml --branch main --limit 30 \
             --json databaseId,headSha,status,conclusion \
-            --jq "[.[] | select(.databaseId != $RUN_ID and .status == \"completed\" and .conclusion != \"cancelled\")][0].headSha // \"\"")
+            --jq "[.[] | select(.databaseId != $RUN_ID and .status == \"completed\" and .conclusion != \"cancelled\")][0] | \"\(.headSha) \(.conclusion)\"")"
           if [ "$EVENT" = schedule ] && [ "$last" = "$GITHUB_SHA" ]; then
             echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "No commits since the last nightly run ($last): skipped." >> "$GITHUB_STEP_SUMMARY"
+            echo "No commits since the last nightly run ($last, $ended): skipped." >> "$GITHUB_STEP_SUMMARY"
+            # A skipped night says what the last real one said: a green skip hid a red main for ten nights.
+            if [ "$ended" != success ]; then
+              echo "::error title=Nightly::main is still at $last, whose nightly run ended with '$ended'"
+              exit 1
+            fi
           else
             echo "run=true" >> "$GITHUB_OUTPUT"
             echo "Nightly run on $GITHUB_SHA (previous: ${last:-none})." >> "$GITHUB_STEP_SUMMARY"
@@ -153,59 +168,14 @@ jobs:
           retention-days: 14
 
   uxlab:
-    name: UX lab (${{ matrix.name }})
+    name: UX lab
     needs: gate
     if: needs.gate.outputs.run == 'true'
-    runs-on: xcode-27
-    timeout-minutes: 240
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: send-nav-content
-            device: iPhone 18 Pro
-            suites: UXSendTests,UXNavTests,UXContentTests,UXHeaderTests
-          - name: lifecycle-server
-            device: iPhone 18 Pro
-            suites: UXLifecycleTests,UXServerTests,UXSecondClientTests
-          - name: lists-search-voice
-            device: iPhone 18 Pro
-            suites: UXSearchTests,UXListTests,UXGroupTests,UXAttachmentTests,UXBotChatCacheTests,UXVoiceTests
-          - name: small-phone-subset
-            device: iPhone 17e
-            suites: UXSubsetTests
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/setup
-        with:
-          hermes: "true"
-      - name: Simulator
-        id: sim
-        env:
-          DEVICE: ${{ matrix.device }}
-        run: |
-          udid=$(scripts/ci/simulator.sh "$DEVICE")
-          echo "udid=$udid" >> "$GITHUB_OUTPUT"
-      - name: UX lab
-        env:
-          UDID: ${{ steps.sim.outputs.udid }}
-          SUITES: ${{ matrix.suites }}
-        run: scripts/ux-lab.sh "$UDID" --only "$SUITES" --run nightly
-      - name: Collect the logs
-        if: always() && steps.sim.outcome == 'success'
-        env:
-          SHARD: ${{ matrix.name }}
-        run: |
-          mkdir -p "/tmp/hermes-ios/screens/uxlab/nightly/logs/$SHARD"
-          cp /tmp/hermes-ios/uxlab/stack/*.log /tmp/hermes-ios/uxlab/stack/logs/*.log \
-            "/tmp/hermes-ios/screens/uxlab/nightly/logs/$SHARD/" || true
-      - name: Upload the evidence
-        if: always() && steps.sim.outcome == 'success'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: uxlab-${{ matrix.name }}
-          path: /tmp/hermes-ios/screens/uxlab/nightly
-          retention-days: 14
+    uses: ./.github/workflows/uxlab.yml
+    with:
+      shards: ${{ needs.gate.outputs.ux_shards }}
+      run: nightly
+      prefix: uxlab
 
   uxlab-report:
     name: UX lab report
@@ -213,23 +183,30 @@ jobs:
     if: always() && needs.gate.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      OUT: ${{ github.workspace }}/nightly
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: uxlab-*
-          path: ${{ runner.temp }}/nightly
+          pattern: uxlab-results-*
+          path: ${{ env.OUT }}
           merge-multiple: true
       - name: Merge the shards' reports
         env:
+          EVIDENCE: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}#artifacts
           RESULT: ${{ needs.uxlab.result }}
         run: |
-          python3 scripts/ux/ux_host.py report --out "$RUNNER_TEMP/nightly"
-          scripts/ci/ux-summary.sh "$RUNNER_TEMP/nightly/report.md" "" "$RESULT" >> "$GITHUB_STEP_SUMMARY"
+          code=0
+          mkdir -p "$OUT"
+          python3 scripts/ux/ux_host.py report --out "$OUT" || code=$?
+          scripts/ci/ux-summary.sh "$OUT/report.md" "$EVIDENCE" "$RESULT" >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
         with:
           name: uxlab-report
-          path: ${{ runner.temp }}/nightly/report.md
+          path: ${{ env.OUT }}/report.md
           overwrite: true
           retention-days: 14
 

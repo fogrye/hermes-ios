@@ -14,6 +14,9 @@ inputs:
   swiftlint:
     description: Install SwiftLint for scripts/lint.sh
     default: "false"
+  build:
+    description: Prepare for building the project (XcodeGen, the Swift package cache); a job that only runs tests does without
+    default: "true"
   hermes:
     description: Install Hermes Agent (scripts/ci/install-hermes.sh) and put it first on PATH
     default: "false"
@@ -32,6 +35,7 @@ runs:
     # SwiftPM's shared cache holds the package checkouts and binary artifacts (WebRTC's 100 MB xcframework, whose download
     # timed out once and failed a nightly job): every derived data path resolves from it.
     - name: Cache Swift packages
+      if: inputs.build == 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/Library/Caches/org.swift.swiftpm
@@ -39,6 +43,7 @@ runs:
         restore-keys: swiftpm-${{ runner.os }}-
 
     - name: Install XcodeGen
+      if: inputs.build == 'true'
       shell: bash
       env:
         XCODEGEN_VERSION: ${{ inputs.xcodegen-version }}

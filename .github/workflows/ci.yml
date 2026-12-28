@@ -32,6 +32,7 @@ jobs:
       packages: ${{ steps.plan.outputs.packages }}
       app: ${{ steps.plan.outputs.app }}
       ux: ${{ steps.plan.outputs.ux }}
+      ux_shards: ${{ steps.plan.outputs.ux_shards }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -109,69 +110,53 @@ jobs:
           path: ${{ runner.temp }}/HermesTests.xcresult
           retention-days: 14
 
-  evidence:
-    name: UX lab evidence
+  uxlab:
+    name: UX lab
     needs: plan
     if: github.event_name == 'pull_request' && needs.plan.outputs.ux != ''
-    runs-on: xcode-27
-    timeout-minutes: 180
+    uses: ./.github/workflows/uxlab.yml
+    with:
+      shards: ${{ needs.plan.outputs.ux_shards }}
+      run: pr-${{ github.event.pull_request.number }}
+      prefix: ux
+      retention: 30
+
+  # The required check: the shards' results in one report, on the pull request.
+  evidence:
+    name: UX lab evidence
+    needs: [plan, uxlab]
+    if: always() && github.event_name == 'pull_request' && needs.plan.outputs.ux != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       pull-requests: write
     env:
-      RUN: pr-${{ github.event.pull_request.number }}
+      OUT: ${{ github.workspace }}/pr-${{ github.event.pull_request.number }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/setup
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          hermes: "true"
-      - name: Simulator
-        id: sim
-        run: |
-          udid=$(scripts/ci/simulator.sh "iPhone 18 Pro")
-          echo "udid=$udid" >> "$GITHUB_OUTPUT"
-      - name: UX lab
-        id: lab
-        env:
-          UDID: ${{ steps.sim.outputs.udid }}
-          SUITES: ${{ needs.plan.outputs.ux }}
-        # The verdict comes after the evidence is uploaded (scripts/ci/ux-verdict.sh).
-        run: |
-          code=0
-          scripts/ux-lab.sh "$UDID" --only "$SUITES" --run "$RUN" || code=$?
-          echo "exit=$code" >> "$GITHUB_OUTPUT"
-      - name: Collect the logs
-        # The build and xcodebuild test logs, the dashboard's and the mock provider's, next to the evidence.
-        if: always() && steps.sim.outcome == 'success'
-        run: |
-          mkdir -p "/tmp/hermes-ios/screens/uxlab/$RUN/logs"
-          cp /tmp/hermes-ios/uxlab/stack/*.log /tmp/hermes-ios/uxlab/stack/logs/*.log "/tmp/hermes-ios/screens/uxlab/$RUN/logs/" || true
-      - name: Upload the evidence
-        id: upload
-        if: always() && steps.sim.outcome == 'success'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ux-evidence-${{ env.RUN }}
-          path: /tmp/hermes-ios/screens/uxlab/${{ env.RUN }}
-          if-no-files-found: warn
-          retention-days: 30
+          pattern: ux-results-*
+          path: ${{ env.OUT }}
+          merge-multiple: true
       - name: Report
-        if: always() && steps.upload.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
-          ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
-          LAB: exit ${{ steps.lab.outputs.exit }}
+          EVIDENCE: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}#artifacts
+          LAB: ${{ needs.uxlab.result }}
           SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
         run: |
-          scripts/ci/ux-summary.sh "/tmp/hermes-ios/screens/uxlab/$RUN/report.md" "$ARTIFACT_URL" "$LAB" > "$RUNNER_TEMP/comment.md"
+          code=0
+          mkdir -p "$OUT"
+          python3 scripts/ux/ux_host.py report --out "$OUT" || code=$?
+          scripts/ci/ux-summary.sh "$OUT/report.md" "$EVIDENCE" "$LAB" > "$RUNNER_TEMP/comment.md"
           cat "$RUNNER_TEMP/comment.md" >> "$GITHUB_STEP_SUMMARY"
-          # A fork's pull request gets a read-only token: its evidence stays in the run summary and the artifact.
+          # A fork's pull request gets a read-only token: its report stays in the run summary.
           if [ "$SAME_REPO" = true ]; then
             gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --edit-last --create-if-none --body-file "$RUNNER_TEMP/comment.md"
           fi
-      - name: Verdict
-        if: always() && steps.lab.outcome == 'success'
-        env:
-          CODE: ${{ steps.lab.outputs.exit }}
-        run: scripts/ci/ux-verdict.sh "/tmp/hermes-ios/screens/uxlab/$RUN" "$CODE"
+          # A shard that could not run left no results to report: that is red too.
+          [ "$LAB" = success ] || { echo "::error title=UX lab::the UX lab jobs ended with '$LAB'"; code=1; }
+          exit "$code"
