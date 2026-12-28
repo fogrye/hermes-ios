@@ -1,5 +1,6 @@
 import Foundation
 import HermesCore
+import HermesNetworking
 import HermesWatchKit
 import Observation
 
@@ -74,6 +75,19 @@ final class AppModel {
         self.loginDebounce = loginDebounce
         self.onSignedOut = onSignedOut
         self.makeSession = makeSession
+        watchSender.renewTokens = { [weak self] stale in await self?.tokensForWatch(replacing: stale) }
+    }
+
+    /// The Watch's access token ran out: this process holds the sign-in's refresh token alone and answers with a fresh access
+    /// token (never the refresh token). A request that woke the app waits a moment for the sign-in to be read.
+    private func tokensForWatch(replacing stale: String) async -> TokenSet? {
+        for _ in 0..<40 {
+            if case .launching = phase { try? await Task.sleep(for: .milliseconds(250)) } else { break }
+        }
+        guard case let .signedIn(session) = phase, let client = session.dashboard as? DashboardClient else { return nil }
+        guard var tokens = try? await client.tokens(replacing: stale) else { return nil }
+        tokens.refreshToken = nil
+        return tokens
     }
 
     // MARK: Launch

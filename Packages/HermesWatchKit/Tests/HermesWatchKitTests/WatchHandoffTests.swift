@@ -19,6 +19,38 @@ struct WatchHandoffTests {
         #expect(received == sent)
     }
 
+    @Test func theHandoffNeverCarriesTheRefreshToken() throws {
+        let sent = WatchHandoff(account: Self.account, newChatProfile: nil)
+        guard case let .bearer(tokens) = try #require(sent.account).credential else {
+            Issue.record("not a bearer account")
+            return
+        }
+        #expect(tokens.refreshToken == nil)
+        #expect(tokens.accessToken == "a" && tokens.expiresAt == Date(timeIntervalSince1970: 2_000), "the access token is handed over")
+        let data = try #require(try sent.context()[WatchHandoff.contextKey] as? Data)
+        #expect(!String(decoding: data, as: UTF8.self).contains("\"r\""), "nothing of the refresh token is on the wire")
+    }
+
+    @Test func aHandoffFromABuildThatStillSentTheRefreshTokenIsStrippedOnArrival() throws {
+        struct Legacy: Codable {
+            var account: Account?
+            var newChatProfile: String?
+            var sentAt: Date
+        }
+        let legacy = try JSONEncoder().encode(Legacy(account: Self.account, newChatProfile: "ops", sentAt: Date(timeIntervalSince1970: 1_000)))
+        #expect(String(decoding: legacy, as: UTF8.self).contains("\"r\""), "the fixture does carry it")
+        let received = try #require(WatchHandoff.decode(context: [WatchHandoff.contextKey: legacy]))
+        #expect(received.account == Self.account.withoutRefreshToken)
+        #expect(received.newChatProfile == "ops")
+    }
+
+    @Test func onlyABearerAccountLosesAnything() {
+        var session = Self.account
+        session.credential = .sessionToken("secret-token")
+        #expect(session.withoutRefreshToken == session)
+        #expect(Account(server: Self.account.server, credential: .none).withoutRefreshToken.credential == .none)
+    }
+
     @Test func signedOutHandoffStaysADecodableHandoff() throws {
         let sent = WatchHandoff(account: nil, newChatProfile: nil)
         let received = try #require(WatchHandoff.decode(context: try sent.context()))
