@@ -261,11 +261,12 @@ extension UXCase {
         }
         guard count > 0 else { return "the files differ but no pixel does (metadata)" }
         let summary = "\(count) pixels differ, x \(Int(Double(minX) / scale))…\(Int(Double(maxX) / scale)) pt, y \(Int(Double(minY) / scale))…\(Int(Double(maxY) / scale)) pt, largest channel step \(step)"
-        // iOS 26.5's glass redraws the soft shadow under its capsules with a different dither each time: a few pixels, one or two
-        // levels apart, on the shadows' rims (the back swipe's red diff shows them there, nothing of ours). That is the system's
-        // own bar, not a change to it: noted, not a finding. Anything brighter or more widespread is.
-        if step <= 3, count <= 64 {
-            note("the bar's glass shadow dithers differently: \(summary)")
+        // The system's glass is not redrawn the same each time: iOS 26.5 dithers the soft shadow under its capsules anew, and after a
+        // cancelled swipe 27.2 keeps the capsules' shading of the swipe's last frame until something under the bar redraws (contour
+        // lines over the capsules, one or two of 255 levels apart). Nobody can see that, wherever it is: noted, not a finding. A
+        // title, button or fade that moved differs by a hundred levels and more.
+        if step <= 3 {
+            note("the bar's glass is shaded differently: \(summary)")
             return nil
         }
         return summary
