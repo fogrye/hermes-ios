@@ -162,10 +162,12 @@ class Host:
     def start_stream(self):
         handle = open(self.log_path, "a", buffering=1)
         predicate = 'process == "Hermes"'
+        # At the debug level the system's log daemon handles every debug line of every process, whatever the predicate drops later.
+        level = "debug" if os.environ.get("UX_LOG") in ("all", "debug") else "info"
         if os.environ.get("UX_LOG") != "all":
             predicate += ' AND (subsystem BEGINSWITH "xyz.kuvshynov" OR messageType == error OR messageType == fault)'
         self.stream = subprocess.Popen(
-            ["xcrun", "simctl", "spawn", self.udid, "log", "stream", "--level", "debug", "--style", "compact",
+            ["xcrun", "simctl", "spawn", self.udid, "log", "stream", "--level", level, "--style", "compact",
              "--predicate", predicate], stdout=handle, stderr=subprocess.DEVNULL)
 
     def handle(self, path):

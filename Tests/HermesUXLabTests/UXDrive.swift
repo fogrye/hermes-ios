@@ -33,13 +33,15 @@ extension UXCase {
 
     func waitRunning(_ timeout: TimeInterval = 20) -> Bool { wait(timeout) { self.stopButton.exists } }
 
-    /// Idle: no Stop button (the turn ended) and no message still waiting to be sent (the outbox sends it once the connection
-    /// is back, and its turn starts then), then a moment for the reconcile with the stored history.
+    /// Idle: no Stop button (the turn ended), no status line (it shows from the moment a message goes out, seconds before the
+    /// server starts the turn and Stop appears on a loaded runner: "idle" was read in that gap) and no message still waiting to be
+    /// sent (the outbox sends it once the connection is back, and its turn starts then), then a moment for the reconcile with the
+    /// stored history.
     ///
     /// Asks in one snapshot, twice a second: two queries back to back were two snapshots each time, all served by the main thread
     /// that has to end the turn (a third of the lab's time on CI went into queries like these).
     func waitIdle(_ timeout: TimeInterval = 90, settle: TimeInterval = 2.5) -> Bool {
-        let quiet = { self.tree().map { !$0.exists("composer.stop") && !$0.exists("chat.delivery.waiting") } ?? false }
+        let quiet = { self.tree().map { !$0.exists("composer.stop") && !$0.exists("chat.status") && !$0.exists("chat.delivery.waiting") } ?? false }
         let deadline = Date().addingTimeInterval(timeout)
         while true {
             let ok = waitPaced(max(1, deadline.timeIntervalSinceNow), every: 0.5, quiet)
