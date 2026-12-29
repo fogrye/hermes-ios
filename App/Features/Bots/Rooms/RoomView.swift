@@ -66,6 +66,7 @@ struct RoomView: View {
                         .frame(maxWidth: .infinity)
                 }
             }
+            .keepsKeyboardRoomInBackSwipe()
     }
 }
 

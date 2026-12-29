@@ -53,6 +53,7 @@ struct ChatView: View {
             // (part of the composer) would shrink the room it asks for. The height is already what the bars and the keyboard
             // leave (subtracting the safe-area insets again took the keyboard off twice).
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerRoom.value = $0 }
+            .keepsKeyboardRoomInBackSwipe()
             .onChange(of: scenePhase) { _, phase in
                 guard phase == .active else { return }
                 model.appBecameActive()

@@ -9,7 +9,8 @@ Commands (each prints one JSON document on stdout):
     create [--profile P] [--title T] [--send TEXT] [--hidden]   a new chat (optionally with a first message); prints the stored id; --hidden --title "Bot Chat" makes the agent's Bot Chat
     send ID TEXT [--wait]                            prompt.submit (the id is the stored id); --wait blocks until the turn ends
     steer ID TEXT | stop ID                          session.steer / session.interrupt
-    edit ID ROW_ID TEXT                              prompt.submit with truncate_before_row_id (edit & resend, regenerate)
+    edit ID ROW_ID TEXT [--wait]                     edit & resend of a user row: the `rewind` mutation of that row, then a plain submit
+                                                     (a server without session authority: one prompt.submit with truncate_before_row_id)
     answer ID CHOICE|TEXT [--kind approval|clarify]  waits for a server request of the chat and answers it
     rename ID TITLE | pin ID [--off] | archive ID | delete ID     REST mutations (fenced: mutation-snapshot first)
     history ID                                       the stored messages (REST), compact: [{id, role, text, tool_calls}]
@@ -35,6 +36,23 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
+
+
+class RPCError(RuntimeError):
+    """A JSON-RPC error answer: `error` is its `{code, message, data}` object, `reason` the typed refusal in `data.reason`."""
+
+    def __init__(self, method, error):
+        super().__init__("%s: %s" % (method, error))
+        self.error = error
+
+    @property
+    def data(self):
+        return (self.error.get("data") if isinstance(self.error, dict) else None) or {}
+
+    @property
+    def reason(self):
+        return self.data.get("reason")
 
 
 class Rest:
@@ -233,8 +251,44 @@ class Gateway:
         finally:
             self.pending.pop(rid, None)
         if "error" in reply:
-            raise RuntimeError("%s: %s" % (method, reply["error"]))
+            raise RPCError(method, reply["error"])
         return reply.get("result", {})
+
+    def mutate(self, runtime_id, operation, payload, revision, generation, profile=None):
+        """`session.mutate`: the revision-fenced, retry-idempotent edit of a session, as the app and Desktop send it. The
+        fences are what the session's resume snapshot named (`revision`, `execution_generation`); a refusal that names the
+        current ones (`revision_conflict`, `stale_generation`: a turn or another viewer wrote meanwhile) is applied once
+        more at those, as a new request."""
+        for refences_left in (1, 0):
+            params = {
+                "session_id": runtime_id, "request_id": str(uuid.uuid4()), "expected_revision": revision,
+                "expected_generation": generation, "operation": operation, "payload": payload,
+            }
+            if profile:
+                params["profile"] = profile
+            try:
+                return self.call("session.mutate", params)
+            except RPCError as refusal:
+                if not refences_left or refusal.reason not in ("revision_conflict", "stale_generation") or refusal.data.get("revision") is None:
+                    raise
+                revision = refusal.data["revision"]
+                generation = refusal.data.get("execution_generation", generation)
+
+    def edit(self, runtime_id, resumed, row_id, text, profile=None):
+        """Edit & resend of the user row `row_id`: drops that turn and everything after it, then sends `text`. A server with
+        session authority (its resume answer `resumed` names the fences) refuses the truncation keys of `prompt.submit` as
+        `invalid_params`; its cut is the `rewind` mutation of the row, then a plain submit (Desktop's `splitRewindSubmit`, the
+        app's `GatewayClient.submit(truncating:)`). One that predates it takes both in one `prompt.submit`."""
+        revision, generation = resumed.get("revision"), resumed.get("execution_generation")
+        if revision is None or generation is None:
+            return self.call("prompt.submit", {
+                "session_id": runtime_id, "text": text, "truncate_before_row_id": row_id,
+                "confirm_truncate": True, "confirm_empty_truncate": True})
+        self.mutate(runtime_id, "rewind", {"target_message_id": row_id}, revision, generation, profile)
+        plain = {"session_id": runtime_id, "text": text}
+        if profile:
+            plain["profile"] = profile
+        return self.call("prompt.submit", plain)
 
     def reply(self, request_id, result):
         self._send_frame(1, (json.dumps({"jsonrpc": "2.0", "id": request_id, "result": result}) + "\n").encode())
@@ -351,18 +405,17 @@ def main():
             return emit({"stored_id": stored, "runtime_id": runtime})
         if args.cmd in ("send", "steer", "edit", "stop", "answer", "wait-idle", "watch", "spam-events"):
             runtime, info = gateway.resume(args.id, args.profile)
-            if args.cmd == "send":
+            if args.cmd in ("send", "edit"):
                 started = time.time()
-                result = gateway.call("prompt.submit", {"session_id": runtime, "text": args.text})
+                if args.cmd == "send":
+                    result = gateway.call("prompt.submit", {"session_id": runtime, "text": args.text})
+                else:
+                    result = gateway.edit(runtime, info, args.row_id, args.text, args.profile)
                 if args.wait:
                     gateway.wait_event(runtime, "message.complete", 120, started)
                 return emit(result)
             if args.cmd == "steer":
                 return emit(gateway.call("session.steer", {"session_id": runtime, "text": args.text}))
-            if args.cmd == "edit":
-                return emit(gateway.call("prompt.submit", {
-                    "session_id": runtime, "text": args.text, "truncate_before_row_id": args.row_id,
-                    "confirm_truncate": True, "confirm_empty_truncate": True}))
             if args.cmd == "stop":
                 return emit(gateway.call("session.interrupt", {"session_id": runtime}))
             if args.cmd == "answer":

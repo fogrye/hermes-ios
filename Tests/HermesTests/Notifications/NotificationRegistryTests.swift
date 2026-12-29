@@ -68,6 +68,10 @@ final class FakeNotificationService: NotificationPushServicing {
         }
     }
     var calls: [String] { state.withLock { $0.calls } }
+    /// The calls that register or remove the device. A lease renewal ("presence") is recorded from its own executor hop, so it
+    /// can land after a removal that was requested later (a loaded CI runner did: the last call was "presence"); what a test
+    /// says about the registration is said about these.
+    var registrationCalls: [String] { state.withLock { $0.calls.filter { $0 == "register" || $0 == "unregister" } } }
     var registrations: [NotificationRegistration] { state.withLock { $0.registrations } }
     var reports: [[String]] { state.withLock { $0.reports } }
     var presences: [(foreground: Bool, open: [String])] { state.withLock { $0.presences } }
@@ -193,7 +197,7 @@ struct NotificationRegistryTests {
         rig.preferences.notifyOtherClient = false
         rig.preferences.notifySchedule = false
         rig.registry.preferencesChanged()
-        #expect(await eventually { rig.service.calls.last == "unregister" })
+        #expect(await eventually { rig.service.registrationCalls.last == "unregister" })
         rig.preferences.notifySchedule = true
         rig.registry.preferencesChanged()
         #expect(await eventually { announced == 2 })
@@ -275,7 +279,7 @@ struct NotificationRegistryTests {
         rig.preferences.notifyOtherClient = false
         rig.preferences.notifySchedule = false
         rig.registry.preferencesChanged()
-        #expect(await eventually { rig.service.calls.last == "unregister" })
+        #expect(await eventually { rig.service.registrationCalls.last == "unregister" })
         rig.preferences.notifySchedule = true
         rig.registry.preferencesChanged()
         #expect(await eventually { rig.service.registrations.count == 2 })
@@ -306,7 +310,7 @@ struct NotificationRegistryTests {
         let rig = make()
         #expect(await eventually { rig.service.registrations.count == 1 })
         await rig.registry.stop()
-        #expect(rig.service.calls.last == "unregister")
+        #expect(rig.service.registrationCalls.last == "unregister")
         #expect(rig.center.removedAll == 1 && rig.center.badges.last == 0)
         rig.registry.tokenReceived("zz99")
         rig.registry.preferencesChanged()

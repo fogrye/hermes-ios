@@ -3,21 +3,25 @@
 #
 #   scripts/ux-lab.sh <simulator-udid-or-name> [options]
 #
-#     --only Suite[/testName][,…]   run only these (suites: UXSendTests, UXNavTests, UXLifecycleTests, UXServerTests,
-#                                   UXSecondClientTests, UXContentTests, UXListTests, UXHeaderTests, UXGroupTests,
-#                                   UXAttachmentTests, UXSearchTests, UXBotChatCacheTests, UXSubsetTests, UXVoiceTests); default all
+#     --only Suite[/testName][,…]   run only these (scripts/ux/ux_plan.py list prints them); default all
 #     --subset                      the small-phone subset (UXSubset: portrait and landscape checks of the layout-sensitive scenarios)
 #     --run NAME                    run folder name (default: a timestamp); the same name from several devices fills one report
 #     --keep-stack                  do not reset the isolated stack first (quick re-runs)
-#     --no-build                    reuse the build of an earlier run
+#     --no-build                    reuse the build of an earlier run (or one made elsewhere and unpacked into UX_DERIVED)
+#     --build-only                  build the tests for any simulator and stop (no simulator, no servers)
 #     --appearance light|dark       (default light)
 #
 # One run, one device: the script boots the simulator if needed, resets and starts the isolated stack (dashboard + mock
 # provider, `scripts/mock/audit-stack.sh`), starts the host bridge (`scripts/ux/ux_host.py`: server faults, the second client,
 # video, os_log slices, crash reports), builds and runs the XCUITest target HermesUXLabTests, and writes
 #
-#     $UX_SCREENS/<run>/report.md                      pass / fail / error per scenario and device, with evidence links
+#     $UX_SCREENS/<run>/report.md                      one verdict per scenario and device, with evidence links
 #     $UX_SCREENS/<run>/<device>-<ios>/<suite>/<scenario>/{before,after}.png, tree.txt, app.log, video.mp4, result.json
+#
+# A scenario that does not pass gets one more attempt, in a run of its own, and the report shows both: `<scenario>.attempt-1` keeps
+# the first one's evidence, a broken invariant (FAIL) stays red whatever the second attempt says, and a scenario the harness could
+# not drive (ERROR) is red when it fails twice and FLAKY when the second attempt passes. (xcodebuild's -retry-tests-on-failure did
+# neither: a failing scenario ends the runner process, and xcodebuild then goes on with the next test without repeating it.)
 #
 # Environment: UX_ROOT (stack folder, default /tmp/hermes-ios/uxlab/stack), UX_DASH_PORT (18973), UX_MOCK_PORT (18974),
 # UX_SCREENS (/tmp/hermes-ios/screens/uxlab), UX_DERIVED (<repo>/.build/DD-UXLab). Never run two labs on one simulator, nor one
@@ -39,7 +43,20 @@ usage() {
     exit 2
 }
 
+build_tests() {
+    cd "$root"
+    for attempt in 1 2 3 4 5; do xcodegen generate --quiet && break; [ "$attempt" = 5 ] && exit 1; sleep $((attempt * 3)); done
+    mkdir -p "$AUDIT_ROOT/logs"
+    echo "==> building the UX lab tests"
+    xcodebuild build-for-testing -project Hermes.xcodeproj -scheme HermesUXLabTests -derivedDataPath "$derived" "$@" \
+        > "$AUDIT_ROOT/logs/build.log" 2>&1 || { echo "build failed: $AUDIT_ROOT/logs/build.log" >&2; exit 1; }
+}
+
 [ $# -ge 1 ] || usage
+if [ "$1" = --build-only ]; then
+    build_tests -destination "generic/platform=iOS Simulator" ARCHS=arm64
+    exit 0
+fi
 target=$1
 shift
 only=""
@@ -116,42 +133,49 @@ host_pid=$!
 
 # MARK: Build
 
-cd "$root"
-for attempt in 1 2 3 4 5; do xcodegen generate --quiet && break; [ "$attempt" = 5 ] && exit 1; sleep $((attempt * 3)); done
-mkdir -p "$AUDIT_ROOT/logs"
-if [ "$build" = 1 ]; then
-    echo "==> building the UX lab tests"
-    xcodebuild build-for-testing -project Hermes.xcodeproj -scheme HermesUXLabTests -destination "id=$udid" \
-        -derivedDataPath "$derived" > "$AUDIT_ROOT/logs/build-$tag.log" 2>&1 || { echo "build failed: $AUDIT_ROOT/logs/build-$tag.log" >&2; exit 1; }
-fi
+if [ "$build" = 1 ]; then build_tests -destination "id=$udid"; fi
+# The newest test run description of the build: the tests need neither the project nor its sources.
+# shellcheck disable=SC2012
+testrun=$(ls -t "$derived"/Build/Products/HermesUXLabTests_*.xctestrun 2> /dev/null | sed -n 1p)
+[ -n "$testrun" ] || { echo "no build of the UX lab tests in $derived (run without --no-build)" >&2; exit 1; }
 
 # MARK: Run
 
-selection=""
+# Runs the scenarios named in the file $1; $2 names the result bundle and the log. A scenario that hangs is ended after 15 minutes
+# (the slowest one takes 13 on a CI runner).
+run_scenarios() {
+    selection=$(sed 's|^|-only-testing:HermesUXLabTests/|' "$1")
+    "$root/scripts/clean.sh" path "$AUDIT_ROOT/logs/$2.xcresult" > /dev/null 2>&1 || true
+    code=0
+    # shellcheck disable=SC2086
+    TEST_RUNNER_HERMES_AUDIT_SERVER="$server" \
+    TEST_RUNNER_HERMES_AUDIT_TOKEN="$token" \
+    TEST_RUNNER_HERMES_AUDIT_TAG="$tag" \
+    TEST_RUNNER_HERMES_AUDIT_SCREENS="$out/$tag/_audit" \
+    TEST_RUNNER_UX_OUT="$out" \
+    TEST_RUNNER_UX_CTL="$ctl" \
+    TEST_RUNNER_UX_TAG="$tag" \
+    TEST_RUNNER_UX_UDID="$udid" \
+        xcodebuild test-without-building -xctestrun "$testrun" -destination "id=$udid" $selection \
+        -test-timeouts-enabled YES -default-test-execution-time-allowance 900 -maximum-test-execution-time-allowance 900 \
+        -resultBundlePath "$AUDIT_ROOT/logs/$2.xcresult" > "$AUDIT_ROOT/logs/$2.log" 2>&1 || code=$?
+    echo "==> $(wc -l < "$1" | tr -d ' ') scenario(s), xcodebuild exit $code ($AUDIT_ROOT/logs/$2.log)"
+}
+
+mkdir -p "$out/$tag" "$AUDIT_ROOT/logs"
 if [ "$subset" = 1 ] && [ -z "$only" ]; then only="UXSubsetTests"; fi
-if [ -n "$only" ]; then
-    for item in $(echo "$only" | tr ',' ' '); do selection="$selection -only-testing:HermesUXLabTests/$item"; done
+# What was asked for, next to the results: the report calls a scenario that left none MISSING. Shards of one run share the folder.
+expected="$out/$tag/expected-$(printf '%s' "$only" | cksum | cut -d' ' -f1).txt"
+python3 "$root/scripts/ux/ux_plan.py" list --only "$only" > "$expected"
+run_scenarios "$expected" "run-$tag"
+python3 "$root/scripts/ux/ux_host.py" again --out "$out" --tag "$tag" > "$AUDIT_ROOT/again.txt"
+if [ -s "$AUDIT_ROOT/again.txt" ]; then
+    echo "==> once more: $(tr '\n' ' ' < "$AUDIT_ROOT/again.txt")"
+    "$stack" start  # the scenario that failed may have left the servers down
+    run_scenarios "$AUDIT_ROOT/again.txt" "run-$tag-again"
 fi
-"$root/scripts/clean.sh" path "$AUDIT_ROOT/logs/run-$tag.xcresult" > /dev/null 2>&1 || true
-code=0
-# shellcheck disable=SC2086
-TEST_RUNNER_HERMES_AUDIT_SERVER="$server" \
-TEST_RUNNER_HERMES_AUDIT_TOKEN="$token" \
-TEST_RUNNER_HERMES_AUDIT_TAG="$tag" \
-TEST_RUNNER_HERMES_AUDIT_SCREENS="$out/$tag/_audit" \
-TEST_RUNNER_UX_OUT="$out" \
-TEST_RUNNER_UX_CTL="$ctl" \
-TEST_RUNNER_UX_TAG="$tag" \
-TEST_RUNNER_UX_UDID="$udid" \
-    xcodebuild test-without-building -project Hermes.xcodeproj -scheme HermesUXLabTests -destination "id=$udid" \
-    -derivedDataPath "$derived" -retry-tests-on-failure -test-iterations 2 $selection \
-    -resultBundlePath "$AUDIT_ROOT/logs/run-$tag.xcresult" > "$AUDIT_ROOT/logs/run-$tag.log" 2>&1 || code=$?
-echo "==> xcodebuild exit $code ($AUDIT_ROOT/logs/run-$tag.log)"
 
 # MARK: Report
 
+echo "==> report $out/report.md"
 python3 "$root/scripts/ux/ux_host.py" report --out "$out"
-fails=$(find "$out/$tag" -name result.json -exec grep -l '"status" *: *"\(FAIL\|ERROR\)"' {} + 2> /dev/null | wc -l | tr -d ' ')
-echo "==> $fails scenario(s) failed or errored on $tag; report $out/report.md"
-[ "$fails" = 0 ] || exit 1
-exit 0

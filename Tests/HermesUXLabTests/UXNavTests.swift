@@ -32,16 +32,13 @@ final class UXNavTests: UXCase {
 
     func testBackSwipeCancelledMidStream() throws {
         let chat = startOnFixture("back-cancel-stream")
-        sendAndWait(marker("bcs drip"))
+        sendAndWait(marker("bcs endless"))
         pause(2)
-        guard let before = tree() else { return XCTFail("no tree") }
-        let frames = headerFrames(before)
-        edgeSwipe(to: 0.2, hold: 0.6)  // let go before half: the chat stays
-        pause(1.5)
+        var frames = HeaderFrames(children: [])
+        cancelBackSwipe(in: chat) { if let tree = tree() { frames = headerFrames(tree) } }
         checkLayout("after a cancelled back swipe while streaming")
         guard let after = tree() else { return XCTFail("no tree after") }
         compareHeader(frames, headerFrames(after), "cancelled back swipe while streaming")
-        XCTAssertTrue(after.exists("chat.transcript"), "the chat is gone after a cancelled swipe")
         if isRunning { stopButton.tap() }
         _ = waitIdle(60)
         checkMatchesServer(chat, "back swipe cancelled mid-stream")
@@ -49,34 +46,50 @@ final class UXNavTests: UXCase {
 
     func testBackSwipeCancelledIdleKeyboardUp() throws {
         let chat = startOnFixture("back-cancel-idle")
-        typeDraft(marker("kb"))  // keyboard up, nothing sent
-        pause(1)
-        let barBefore = navBarPNG()
-        guard let before = tree() else { return XCTFail("no tree") }
-        let frames = headerFrames(before)
-        edgeSwipe(to: 0.2, hold: 0.6)
-        pause(1.5)
+        var barBefore = Data()
+        var frames = HeaderFrames(children: [])
+        cancelBackSwipe(in: chat) {
+            typeDraft(marker("kb"))  // keyboard up, nothing sent
+            pause(1)
+            barBefore = navBarPNG()
+            if let tree = tree() { frames = headerFrames(tree) }
+        }
         checkLayout("after a cancelled back swipe, keyboard up")
         checkKeyboard("after a cancelled back swipe")
         if let after = tree() { compareHeader(frames, headerFrames(after), "cancelled back swipe, keyboard up") }
         if let change = barChange(from: barBefore, to: navBarPNG(), name: "bar") { finding("header", "the navigation bar's pixels differ after a cancelled back swipe (keyboard up): \(change)") }
-        _ = chat
     }
 
     func testOpenChatDuringRunningTurn() throws {
         let chat = fixtureChat("open-during-turn", send: "short hello")
         start()
         pause(1)
-        let started = Date()
-        UXHost.client("send", chat.storedID, marker("otherdevice drip"))
+        let beforeSend = Date()
+        // `hold`: a turn that runs until it is stopped (the end of this scenario), so it outlives the head start and the opening
+        // below on any runner. A `drip` turn is over after 24 s and a `slow` one is a finite stream too: on CI the second one was
+        // answered and over under the reader (the CI run's screenshot shows the finished reply and no Stop).
+        UXHost.client("send", chat.storedID, marker("otherdevice hold"))
+        // The server stamps the turn when it takes the message (`prompt.submit`), which is after this call began (the client
+        // process starts, connects and resumes the chat first, seconds on a loaded runner) and before it returned. The turn is
+        // therefore at least `afterSend` old and at most `beforeSend` old, whatever the load.
+        let afterSend = Date()
+        // The turn has been running for a while when the phone opens the chat: a clock that restarted at the opening would
+        // count from here on and fall behind by this head start, whatever the opening itself takes.
+        pause(Self.turnHeadStart)
         open(chat)
         shot("opened-mid-turn")
         XCTAssertTrue(waitRunning(15), "the chat opened mid-turn does not show the running turn (no Stop)")
         pause(1)
         // One clock: the header's m:ss counts from the turn's start on the server, not from the moment of opening.
+        let readAt = Date()
         if let shown = headerTimerSeconds().map(Double.init) {
-            let elapsed = Date().timeIntervalSince(started)
-            if elapsed - shown > 6 { finding("timer", "the header counts \(Int(shown)) s though the turn started \(Int(elapsed)) s ago: the clock restarted when the chat opened") }
+            let atLeast = readAt.timeIntervalSince(afterSend)
+            let atMost = Date().timeIntervalSince(beforeSend)
+            note("header counts \(Int(shown)) s; the turn was \(Int(atLeast))-\(Int(atMost)) s old when it was read")
+            // The label ticks once a second and is read from a snapshot that takes a moment: a few seconds of slack, far less than
+            // the head start a restarted clock would be missing.
+            if shown < atLeast - Self.clockSlack { finding("timer", "the header counts \(Int(shown)) s though the turn is at least \(Int(atLeast)) s old (the other device's message was accepted that long ago): the clock restarted when the chat opened") }
+            if shown > atMost + Self.clockSlack { finding("timer", "the header counts \(Int(shown)) s though the turn is at most \(Int(atMost)) s old (the other device sent that long ago)") }
         } else {
             finding("header", "no working timer in the header of a chat opened mid-turn: \(tree()?.first("chat.header.state")?.label ?? "no state line")")
         }
@@ -84,6 +97,11 @@ final class UXNavTests: UXCase {
         stopButton.tap()
         verifySettled(chat, "opened mid-turn, stopped")
     }
+
+    /// How long the other device's turn runs before the phone opens the chat, and the slack the header's clock is allowed
+    /// against the lab's own (its label ticks once a second and the snapshot it is read from takes a moment).
+    private static let turnHeadStart: TimeInterval = 10
+    private static let clockSlack: Double = 4
 
     func testDeepLinkToDeletedChat() throws {
         let chat = fixtureChat("deeplink-deleted", send: "short hello")
@@ -154,7 +172,7 @@ final class UXNavTests: UXCase {
 
     func testSwitchModelMidTurn() throws {
         let chat = startOnFixture("model-mid-turn")
-        sendAndWait(marker("modelswitch drip"))
+        sendAndWait(marker("modelswitch endless"))
         app.buttons["composer.model"].tap()
         XCTAssertTrue(element("model.picker").waitForExistence(timeout: 8), "the model picker did not open")
         shot("picker-mid-turn")

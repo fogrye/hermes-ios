@@ -199,7 +199,7 @@ struct DashboardClientSingleHolderTests {
         let expired = Counter()
         await #expect(throws: AuthError.sessionExpired) {
             let set = tokens(refresh: nil, expiresAt: clock.now.addingTimeInterval(-5))
-            try await makeClient(set, clock: clock, expired: expired, transport: transport).me()
+            _ = try await makeClient(set, clock: clock, expired: expired, transport: transport).me()
         }
         #expect(expired.value == 1)
         #expect(transport.requests(path: refresh).isEmpty)

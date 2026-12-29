@@ -7,12 +7,13 @@ import XCTest
 final class UXSecondClientTests: UXCase {
     func testOtherDeviceSendsIntoOpenChat() throws {
         let chat = startOnFixture("other-sends")
-        let text = marker("fromother drip")
+        let text = marker("fromother endless")
         UXHost.client("send", chat.storedID, text)
         XCTAssertTrue(waitRunning(20), "the phone does not show the turn another device started (no Stop)")
-        // The other device's message shows up as a user bubble without a reload.
-        if !wait(15, { self.shownUserTexts.contains { $0.contains(text) } }) {
-            finding("sync", "the message another device sent never appeared in the open chat (15 s)")
+        // The other device's message shows up as a user bubble without a reload and while the turn still runs (it only ends when it
+        // is stopped below). No event carries it: the phone reads the stored rows, which took 13 s on a starved CI runner.
+        if !waitPaced(45, every: 0.5, { self.shownUserTexts.contains { $0.contains(text) } }) {
+            finding("sync", "the message another device sent did not appear in the open chat while its turn ran (45 s)")
         }
         pause(3)
         shot("other-streaming")
@@ -47,7 +48,9 @@ final class UXSecondClientTests: UXCase {
         let rows = serverHistory(chat)
         guard let first = rows.first(where: { $0.role == "user" }) else { return XCTFail("no stored user row") }
         let edited = marker("edited short")
-        UXHost.client("edit", chat.storedID, String(first.id), edited, "--wait")
+        // A refused edit leaves the server's history as it was: no verdict about the app, the harness did not drive the scenario.
+        let edit = UXHost.client("edit", chat.storedID, String(first.id), edited, "--wait")
+        guard edit.ok else { return XCTFail("the second device's edit failed: \(edit.out)") }
         // The phone must follow: the old turns are replaced by the edited one.
         let followed = wait(25) { self.shownUserTexts.contains { $0.contains(edited) } && !self.shownUserTexts.contains { $0.contains("second short") } }
         if !followed { finding("sync", "after another device edited the first message, the phone still shows the old history (25 s): \(shownUserTexts.map { String($0.prefix(20)) })") }
@@ -55,6 +58,29 @@ final class UXSecondClientTests: UXCase {
         shot("after-remote-edit")
         checkChatScreen("another device edited the chat")
         checkMatchesServer(chat, "another device edited the chat")
+    }
+
+    /// The same edit, but its turn does not end on its own: the old turns must not stay above the new reply for as long as the
+    /// turn runs (the phone used to wait for the turn's end before it replaced them).
+    func testOtherDeviceEditsWhileItsTurnRuns() throws {
+        let chat = fixtureChat("other-edits-running", send: "short hello")
+        UXHost.client("send", chat.storedID, "second short", "--wait")
+        waitServerIdle(chat)
+        start()
+        open(chat)
+        before()
+        guard let first = serverHistory(chat).first(where: { $0.role == "user" }) else { return XCTFail("no stored user row") }
+        let edited = marker("edited hold")
+        // No `--wait`: the turn only ends when it is stopped.
+        let edit = UXHost.client("edit", chat.storedID, String(first.id), edited)
+        guard edit.ok else { return XCTFail("the second device's edit failed: \(edit.out)") }
+        XCTAssertTrue(waitRunning(20), "the phone does not show the turn the edit started (no Stop)")
+        let followed = wait(25) { self.shownUserTexts.contains { $0.contains(edited) } && !self.shownUserTexts.contains { $0.contains("second short") } }
+        if !followed { finding("sync", "after another device edited the first message, the phone still shows the old history while the edit's turn runs (25 s): \(shownUserTexts.map { String($0.prefix(20)) })") }
+        shot("edited-while-running")
+        checkChatScreen("another device's edit, its turn running")
+        stopButton.tap()
+        verifySettled(chat, "another device's edit, stopped here", unique: [edited])
     }
 
     func testOtherDeviceRenamesThenDeletes() throws {
@@ -90,7 +116,7 @@ final class UXSecondClientTests: UXCase {
     func testApprovalAnsweredOnAnotherDevice() throws {
         let chat = startOnFixture("approval-elsewhere")
         sendAndWait(marker("approve please"))
-        XCTAssertTrue(app.buttons["approval.once"].firstMatch.waitForExistence(timeout: 40), "the approval card never showed on the phone")
+        XCTAssertTrue(app.buttons["approval.once"].firstMatch.waitForExistence(timeout: Self.cardBudget), "the approval card never showed on the phone")
         before()
         UXHost.client("answer", chat.storedID, "once", "--kind", "approval", timeout: 60)
         if !wait(25, { self.tree()?.exists("approval.once") == false }) {
@@ -105,7 +131,7 @@ final class UXSecondClientTests: UXCase {
     func testClarifyAnsweredOnAnotherDevice() throws {
         let chat = startOnFixture("clarify-elsewhere")
         sendAndWait(marker("clarify please"))
-        XCTAssertTrue(wait(40) { self.tree()?.exists("clarify.skip") == true }, "the clarify card never showed")
+        XCTAssertTrue(waitPaced(Self.cardBudget, every: 0.5) { self.tree()?.exists("clarify.skip") == true }, "the clarify card never showed")
         shot("clarify-card")
         checkChatScreen("clarify card shown")
         checkKeyboard("clarify card shown")
@@ -119,7 +145,7 @@ final class UXSecondClientTests: UXCase {
     func testClarifyLeftUnanswered() throws {
         let chat = startOnFixture("clarify-unanswered")
         sendAndWait(marker("clarify typed please"))
-        XCTAssertTrue(wait(40) { self.tree()?.exists("clarify.skip") == true }, "the clarify card never showed")
+        XCTAssertTrue(waitPaced(Self.cardBudget, every: 0.5) { self.tree()?.exists("clarify.skip") == true }, "the clarify card never showed")
         // The card sits there while the phone is touched in other ways (scroll, rotate, background): nothing may change it.
         for step in 0..<3 {
             pause(10)

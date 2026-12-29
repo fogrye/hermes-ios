@@ -6,7 +6,7 @@ import XCTest
 final class UXLifecycleTests: UXCase {
     func testRotateDuringStream() throws {
         let chat = startOnFixture("rotate-stream")
-        sendAndWait(marker("rot drip"))
+        sendAndWait(marker("rot endless"))
         for turn in 0..<3 {
             rotate(landscape: true)
             checkChatScreen("landscape \(turn) while streaming")
@@ -110,7 +110,7 @@ final class UXLifecycleTests: UXCase {
 
     func testDarkLightSwitchMidChat() throws {
         let chat = startOnFixture("dark-light", send: "tool please")
-        sendAndWait(marker("theme drip"))
+        sendAndWait(marker("theme endless"))
         simDirty = true
         UXHost.sim("ui", "$UDID", "appearance", "dark")
         pause(2)
@@ -155,7 +155,7 @@ final class UXLifecycleTests: UXCase {
         note("Reduce Motion written to the simulator's defaults (ok=\(write.ok)); the app's own reading of it is not observable from here")
         start()
         open(chat)
-        sendAndWait(marker("rm drip"))
+        sendAndWait(marker("rm endless"))
         pause(3)
         checkChatScreen("streaming with Reduce Motion")
         if isRunning { stopButton.tap() }

@@ -16,6 +16,19 @@ final class UXHeaderTests: UXCase {
         }
     }
 
+    /// The header's state line when it names the connection ("Connecting…", "Offline", "Sign-in required"), lower-cased; `nil`
+    /// once the socket is back.
+    private func connectionLine() -> String? {
+        guard let label = tree()?.first("chat.header.state")?.label.lowercased() else { return nil }
+        return ["connecting", "offline", "sign-in required"].contains { label.contains($0) } ? label : nil
+    }
+
+    /// The most a reconnect takes once the server is back: the gateway waits 1, 2, 4, 8, 16 and then 30 s between attempts (plus up
+    /// to a second of jitter; `GatewayClient.Timing.maxBackoff`), so a dashboard that becomes ready just after an attempt failed
+    /// is found by the next one, up to 31 s later, and the attempt itself (ticket, socket, `gateway.ready`, the chat's re-attach)
+    /// is several times slower on a loaded runner. A fixed pause shorter than that judges the app before it was told to look.
+    private static let reconnectBudget: TimeInterval = 75
+
     func testHeaderBoxStableAcrossStates() throws {
         let chat = startOnFixture("header-states")
         let idle = titleFrame()
@@ -23,7 +36,7 @@ final class UXHeaderTests: UXCase {
         checkLayout("idle header")
         if let label = tree()?.first("chat.header.state")?.label { finding("header", "an idle chat's header says '\(label)'") }
         // Working.
-        sendAndWait(marker("hdr drip"))
+        sendAndWait(marker("hdr endless"))
         pause(2)
         shot("state-working")
         expectSame(idle, titleFrame(), "working")
@@ -34,7 +47,7 @@ final class UXHeaderTests: UXCase {
         expectSame(idle, titleFrame(), "idle after stop")
         // Waiting for the user.
         send(marker("approve please"))
-        _ = app.buttons["approval.once"].firstMatch.waitForExistence(timeout: 40)
+        _ = app.buttons["approval.once"].firstMatch.waitForExistence(timeout: Self.cardBudget)
         pause(1)
         shot("state-waiting")
         expectSame(idle, titleFrame(), "waiting for you")
@@ -51,7 +64,13 @@ final class UXHeaderTests: UXCase {
         note("header offline: \(tree()?.first("chat.header.state")?.label ?? "none")")
         checkLayout("offline header")
         UXHost.stack("dash-start")
-        pause(10)
+        let dashboardBack = Date()
+        let reconnected = wait(Self.reconnectBudget) { self.connectionLine() == nil }
+        note("the header left its connection state \(Int(Date().timeIntervalSince(dashboardBack))) s after the dashboard was ready again")
+        if !reconnected {
+            finding("stale", "header states, end: the header still says '\(connectionLine() ?? "?")' \(Int(Self.reconnectBudget)) s after the dashboard was back (the gateway retries at least every 31 s)")
+        }
+        pause(2)
         expectSame(idle, titleFrame(), "reconnected")
         checkIdle("header states, end")
         _ = chat
@@ -72,7 +91,7 @@ final class UXHeaderTests: UXCase {
             shot("title-\(index)")
             checkLayout("title \(index) idle")
             let idle = titleFrame()
-            sendAndWait(marker("ht drip"))
+            sendAndWait(marker("ht endless"))
             pause(2)
             checkLayout("title \(index) working")
             expectSame(idle, titleFrame(), "title \(index) working")

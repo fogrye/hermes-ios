@@ -96,4 +96,66 @@ struct ChatTranscriptOtherClientTests {
         var window = ChatTranscript(history: rows())
         #expect(window.adoptStoredUserMessages(from: ProjectedHistory(rows: [edited[1]]), tailIsComplete: false) == .upToDate)
     }
+
+    private func streaming(_ text: String, seq: Int) -> GatewayEvent {
+        GatewayEvent(sessionID: "s", seq: seq, kind: .messageDelta(text: text, segment: 0, turnID: "t"))
+    }
+
+    @Test("an edit made elsewhere replaces the old turns while its turn runs, under the output the turn has so far")
+    func editedWhileItsTurnRuns() {
+        var transcript = running(ChatTranscript(history: rows()))
+        transcript.apply(streaming("new reply", seq: 2), at: base.addingTimeInterval(21))
+        // The store holds the edited message and, already, the half the turn wrote of its reply.
+        let stored = [
+            RawMessage(rowID: 7, role: .user, content: "edited", timestamp: base.addingTimeInterval(20)),
+            RawMessage(rowID: 8, role: .assistant, content: "new", timestamp: base.addingTimeInterval(21)),
+        ]
+        let placed = transcript.replaceHistoryBeneathRunningTurn(from: ProjectedHistory(rows: stored), at: base.addingTimeInterval(22))
+        #expect(placed)
+        #expect(transcript.userTexts == ["edited"])
+        #expect(transcript.items.map(\.id).first == "row-7")
+        #expect(transcript.items.map(\.kindName) == ["user", "assistant"], "the reply is the events', not the store's half of it")
+        #expect(transcript.assistantTexts == ["new reply"])
+        #expect(transcript.isRunning)
+        // The turn goes on into the same bubble and ends as any turn does.
+        transcript.apply(streaming(" and more", seq: 3), at: base.addingTimeInterval(23))
+        #expect(transcript.assistantTexts == ["new reply and more"])
+        transcript.apply(
+            GatewayEvent(sessionID: "s", seq: 4, kind: .messageComplete(MessageCompletion(text: "new reply and more", status: .complete))),
+            at: base.addingTimeInterval(24)
+        )
+        #expect(!transcript.isRunning)
+        #expect(transcript.items.map(\.kindName) == ["user", "assistant"])
+        #expect(transcript.userTexts == ["edited"])
+    }
+
+    @Test("an edit of a later message keeps the turns before it")
+    func editedLaterWhileItsTurnRuns() {
+        let history = rows([
+            RawMessage(rowID: 3, role: .user, content: "second", timestamp: base.addingTimeInterval(2)),
+            RawMessage(rowID: 4, role: .assistant, content: "second reply", timestamp: base.addingTimeInterval(3)),
+        ])
+        var transcript = running(ChatTranscript(history: history))
+        transcript.apply(streaming("fresh", seq: 2), at: base.addingTimeInterval(21))
+        let stored = rows([RawMessage(rowID: 7, role: .user, content: "second, edited", timestamp: base.addingTimeInterval(20))])
+        let placed = transcript.replaceHistoryBeneathRunningTurn(from: ProjectedHistory(rows: stored))
+        #expect(placed)
+        #expect(transcript.userTexts == ["first", "second, edited"])
+        #expect(transcript.items.map(\.kindName) == ["user", "assistant", "user", "assistant"])
+        #expect(transcript.assistantTexts == ["reply", "fresh"])
+    }
+
+    @Test("without a running turn, or without a message that is new here, nothing is placed and nothing changes")
+    func nothingToPlaceBy() {
+        let edited = [RawMessage(rowID: 7, role: .user, content: "edited", timestamp: base.addingTimeInterval(20))]
+        var idle = ChatTranscript(history: rows())
+        let idlePlaced = idle.replaceHistoryBeneathRunningTurn(from: ProjectedHistory(rows: edited))
+        #expect(!idlePlaced)
+        #expect(idle.userTexts == ["first"])
+        var busy = running(ChatTranscript(history: rows()))
+        let before = busy
+        let busyPlaced = busy.replaceHistoryBeneathRunningTurn(from: ProjectedHistory(rows: rows()))
+        #expect(!busyPlaced)
+        #expect(busy == before)
+    }
 }

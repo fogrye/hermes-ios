@@ -9,7 +9,8 @@ Prints `key=value` lines for $GITHUB_OUTPUT and writes a Markdown summary to --s
     lint       true when SwiftLint has anything to look at
     packages   the SwiftPM packages to test: the changed ones and every package that depends on them (space-separated)
     app        HermesTests suites to run: "all", "none" or suite names (space-separated)
-    ux         UX lab suites for recorded evidence (comma-separated, for `scripts/ux-lab.sh --only`), or empty
+    ux         UX lab suites and scenarios for recorded evidence (comma-separated, for `scripts/ux-lab.sh --only`), or empty
+    ux_shards  the same selection split over parallel jobs (JSON list, scripts/ux/ux_plan.py), without the quarantined ones
     ship       true when the app binary's inputs changed (the TestFlight workflow builds only then)
     watch      true when the Apple Watch app's inputs changed (Watch, WatchWidgets, HermesWatchKit or a package it uses):
                CI builds the HermesWatch scheme (the watch app has no simulator tests or UX lab suites)
@@ -21,12 +22,15 @@ a feature or a suite is added.
 
 import argparse
 import glob
+import json
 import os
 import re
 import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(ROOT, "scripts", "ux"))
+import ux_plan  # noqa: E402
 
 # App/Features/<name>: (Tests/HermesTests folders, UX lab suites).
 FEATURES = {
@@ -35,7 +39,7 @@ FEATURES = {
     "Bots": (["Bots", "Rooms"], ["UXGroupTests", "UXBotChatCacheTests"]),
     "Chat": (["Chat"], ["UXSendTests", "UXNavTests", "UXContentTests", "UXHeaderTests"]),
     "Chats": (["Chats"], ["UXListTests", "UXSearchTests"]),
-    "Composer": (["Composer"], ["UXSendTests", "UXAttachmentTests"]),
+    "Composer": (["Composer"], ["UXSendTests", "UXAttachmentTests", "UXDictationTests"]),
     "Files": (["Files"], ["UXAttachmentTests"]),
     "Keyboard": (["Composer"], ["UXSendTests"]),
     "LiveActivity": (["LiveActivity"], []),
@@ -48,7 +52,7 @@ FEATURES = {
     "Settings": (["Settings"], ["UXLifecycleTests"]),
     "Share": (["Share"], []),
     "Shell": (["Shell"], ["UXLifecycleTests", "UXNavTests"]),
-    "Voice": (["Voice"], ["UXVoiceTests"]),
+    "Voice": (["Voice"], ["UXVoiceTests", "UXDictationTests"]),
     # The iPhone's side of the Apple Watch hand-off (WatchConnectivity): no screen and no simulator test.
     "Watch": ([], []),
 }
@@ -59,8 +63,8 @@ PACKAGE_UX = {
     "HermesNetworking": ["UXServerTests", "UXSecondClientTests"],
     "HermesChat": ["UXSendTests", "UXServerTests"],
     "HermesMarkdown": ["UXContentTests"],
-    "HermesMedia": ["UXAttachmentTests", "UXVoiceTests"],
-    "HermesVoice": ["UXVoiceTests"],
+    "HermesMedia": ["UXAttachmentTests", "UXVoiceTests", "UXDictationTests"],
+    "HermesVoice": ["UXVoiceTests", "UXDictationTests"],
     "HermesShare": [],
     # The iPhone only uses it to hand the account to the Watch; the watch app itself is built (see `watch`).
     "HermesWatchKit": [],
@@ -141,7 +145,35 @@ def app_suites(plan):
     return sorted(suites_in(files))
 
 
-def classify(plan, path, closure):
+def changed_scenarios(path, base, head):
+    """The scenarios of a UX lab suite a change touches: the edited `test…` methods, or the whole suite when anything outside
+    them (a helper) changed. A deleted suite: none."""
+    suite = os.path.basename(path)[:-len(".swift")]
+    if not os.path.isfile(os.path.join(ROOT, path)):
+        return []
+    with open(os.path.join(ROOT, path)) as handle:
+        lines = handle.read().splitlines()
+    owner, current = {}, None  # line number -> the scenario whose body holds it
+    for number, line in enumerate(lines, 1):
+        start = re.match(r"    func (\w+)\s*\(", line)
+        if start:
+            current = start.group(1) if start.group(1).startswith("test") else None
+        owner[number] = current
+        if line == "    }":
+            current = None
+    diff = subprocess.run(["git", "diff", "-U0", "--no-renames", base, head, "--", path], cwd=ROOT, check=True, capture_output=True,
+                          text=True).stdout
+    touched = set()
+    for start, count in re.findall(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@", diff, re.M):
+        first, length = int(start), int(count or 1)
+        for number in range(first, first + max(length, 1)):
+            if length and not lines[number - 1].strip():
+                continue  # a blank line between two methods belongs to neither
+            touched.add(owner.get(number))
+    return [suite] if None in touched else ["%s/%s" % (suite, name) for name in sorted(touched)]
+
+
+def classify(plan, path, closure, base, head):
     parts = path.split("/")
     if INERT.search(path):
         return
@@ -196,8 +228,7 @@ def classify(plan, path, closure):
             plan.app_dirs.add(parts[2])
         return
     if parts[:2] == ["Tests", "HermesUXLabTests"]:
-        suite = parts[-1][:-len(".swift")] if path.endswith(".swift") else ""
-        plan.ux.add(suite if suite.endswith("Tests") else BROAD_UX[0])
+        plan.ux.update(changed_scenarios(path, base, head) if path.endswith("Tests.swift") else BROAD_UX)
         return
     if path in ("Tests/HermesAuditUITests/AuditCase.swift", "Tests/HermesAuditUITests/AuditChatHelpers.swift",
                 "Tests/HermesUITests/Support/UITestSupport.swift") or parts[0] == "scripts" and (
@@ -213,12 +244,14 @@ def classify(plan, path, closure):
 
 
 def changed(base, head):
+    """The merge base of the two revisions and the files changed since; `None` when they share no history here."""
     merge_base = subprocess.run(["git", "merge-base", base, head], cwd=ROOT, capture_output=True, text=True)
     if merge_base.returncode != 0:
         return None
-    out = subprocess.run(["git", "diff", "--name-only", "--no-renames", merge_base.stdout.strip(), head], cwd=ROOT,
-                         check=True, capture_output=True, text=True).stdout
-    return [line for line in out.splitlines() if line]
+    since = merge_base.stdout.strip()
+    out = subprocess.run(["git", "diff", "--name-only", "--no-renames", since, head], cwd=ROOT, check=True, capture_output=True,
+                         text=True).stdout
+    return since, [line for line in out.splitlines() if line]
 
 
 def main():
@@ -240,10 +273,10 @@ def main():
             plan.full("%s is not in this clone's history" % args.base)
             plan.ship = True
         else:
-            files = found
+            since, files = found
             closure = dependents()
             for path in files:
-                classify(plan, path, closure)
+                classify(plan, path, closure, since, args.head)
 
     if plan.app_all:
         app = "all"
@@ -252,11 +285,14 @@ def main():
     else:
         app = "none"
 
+    scenarios = ux_plan.expand(sorted(plan.ux), ux_plan.load("quarantine.json")) if plan.ux else []
+    shards = ux_plan.shards(scenarios) if scenarios else []
     outputs = {
         "lint": str(plan.lint).lower(),
         "packages": " ".join(sorted(plan.packages)),
         "app": app,
-        "ux": ",".join(sorted(plan.ux)),
+        "ux": ",".join(sorted(plan.ux)) if scenarios else "",
+        "ux_shards": json.dumps(shards),
         "ship": str(plan.ship).lower(),
         "watch": str(plan.watch).lower(),
     }
@@ -268,6 +304,8 @@ def main():
     lines.append("| Packages | %s |" % (outputs["packages"] or "none"))
     lines.append("| HermesTests | %s |" % app)
     lines.append("| UX lab evidence | %s |" % (outputs["ux"].replace(",", " ") or "none"))
+    if shards:
+        lines.append("| UX lab scenarios | %d in %d job(s), about %d min each |" % (len(scenarios), len(shards), max(s["minutes"] for s in shards)))
     lines.append("| Watch app build | %s |" % ("yes" if plan.watch else "no"))
     lines.append("| TestFlight inputs changed | %s |" % ("yes" if plan.ship else "no"))
     if plan.reasons:

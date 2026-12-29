@@ -37,6 +37,8 @@ struct ComposerView: View {
     /// The queue's popover, which stands in for its strip while a phone on its side has the keyboard up.
     @State private var showsQueue = false
     @Environment(\.composerRoom) private var room
+    /// When the fingers of the primary button's taps went down (see `ComposerViewModel.registerPrimaryTap`).
+    @State private var touches = TouchClock()
     @Namespace private var glassNamespace
 
     private static let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
@@ -322,7 +324,7 @@ struct ComposerView: View {
 
     private var voiceButton: some View {
         Button {
-            guard !model.isBurstTap() else { return }
+            guard !tapIsBurst() else { return }
             model.haptics.recordStart()
             model.voice?.start()
         } label: {
@@ -354,19 +356,20 @@ struct ComposerView: View {
         } label: {
             primaryGlyph(action)
         } primaryAction: {
+            let isBurst = tapIsBurst()
             switch action {
             case .send:
-                model.noteSendTap()
                 actions.send()
             case .stop:
-                if !model.isBurstTap() { actions.stop() }
+                if !isBurst { actions.stop() }
             case .dictate:
-                if !model.isBurstTap() { model.startDictation() }
+                if !isBurst { model.startDictation() }
             }
         }
         .menuStyle(.button)
         .menuIndicator(.hidden)
         .buttonStyle(.plain)
+        .background { TouchClockObserver(clock: touches) }
         .disabled(action == .send && !model.isSendEnabled)
         .animation(.smooth(duration: 0.2), value: action)
         .accessibilityLabel(Self.label(for: action))
@@ -377,6 +380,14 @@ struct ComposerView: View {
             }
         }
         .frame(height: controlHeight)
+    }
+
+    /// Registers a tap on the primary button or the waveform beside it, taken at the moment its finger went down (see
+    /// `ComposerViewModel.registerPrimaryTap`); true when it is the tail of a burst.
+    private func tapIsBurst() -> Bool {
+        let handled = ProcessInfo.processInfo.systemUptime
+        let touched = touches.touchTime(handledAt: handled)
+        return model.registerPrimaryTap(at: touched)
     }
 
     /// While a phone on its side has the keyboard up: the count of queued messages; a tap lists them (Send now / Edit /
