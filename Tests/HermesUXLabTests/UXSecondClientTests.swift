@@ -7,12 +7,14 @@ import XCTest
 final class UXSecondClientTests: UXCase {
     func testOtherDeviceSendsIntoOpenChat() throws {
         let chat = startOnFixture("other-sends")
-        let text = marker("fromother drip")
+        let text = marker("fromother slow")  // streams for about 65 s: still running when the message is looked for
         UXHost.client("send", chat.storedID, text)
         XCTAssertTrue(waitRunning(20), "the phone does not show the turn another device started (no Stop)")
-        // The other device's message shows up as a user bubble without a reload.
-        if !wait(15, { self.shownUserTexts.contains { $0.contains(text) } }) {
-            finding("sync", "the message another device sent never appeared in the open chat (15 s)")
+        // The other device's message shows up as a user bubble without a reload and while the turn still runs. No event carries it:
+        // the phone reads the stored rows, which took 13 s on a starved CI runner (its video shows the bubble right after the 15 s
+        // this allowed).
+        if !waitPaced(40, every: 0.5, { self.shownUserTexts.contains { $0.contains(text) } }) {
+            finding("sync", "the message another device sent did not appear in the open chat while its turn ran (40 s)")
         }
         pause(3)
         shot("other-streaming")
