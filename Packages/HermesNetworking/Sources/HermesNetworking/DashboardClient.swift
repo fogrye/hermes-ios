@@ -13,7 +13,19 @@ import os
 /// ticket) that is refused or answered by a sign-in proxy is first checked against `/api/auth/me`: when that still answers,
 /// only the request fails (`DashboardError.http`), and when the proxy answers it too the proxy session has lapsed
 /// (`AuthError.proxySessionExpired`, `onProxySessionChange(true)`): the account stays and the user signs in to the proxy again.
+///
+/// One sign-in has one refresh grant and the server rotates it on every use, so exactly one holder may refresh it: a second
+/// holder's refresh with the already-rotated token reads as theft and the server revokes the whole grant. A holder that is not
+/// that one (the Watch: the iPhone owns the grant) is given `renewTokens` and no refresh token; it asks the owner for a fresh
+/// access token and never calls `/auth/native/refresh`.
+///
+/// A refresh that fails for a reason that says nothing about the grant (a 5xx, a 429, no network) is not repeated by every
+/// request: the next attempt waits (2 s, doubling, at most 5 min, or what `Retry-After` asks), and callers in the meantime get
+/// the last failure without a request being made. 400, 401 and 403 still end the account.
 public actor DashboardClient: DashboardServicing, CronServicing, MemoryServicing, ProxySessionRenewing {
+    /// Asks the owner of the sign-in for an access token to replace `stale`; whatever it returns is used without a refresh token.
+    public typealias TokenRenewal = @Sendable (_ stale: TokenSet) async throws -> TokenSet
+
     public internal(set) var account: Account
 
     let store: (any AccountStoring)?
@@ -23,7 +35,14 @@ public actor DashboardClient: DashboardServicing, CronServicing, MemoryServicing
     let now: @Sendable () -> Date
     private let onSessionExpired: @Sendable () -> Void
     let onProxySessionChange: @Sendable (_ lapsed: Bool) -> Void
-    private var refreshTask: Task<Void, any Error>?
+    nonisolated let renewal: TokenRenewal?
+    var refreshTask: Task<Void, any Error>?
+    /// Refreshes in a row that failed for a reason other than the grant, and when the next one may go out.
+    var refreshFailures = 0
+    var refreshBlock: (until: Date, error: any Error)?
+    var retryAfterHint: TimeInterval?
+    static let refreshBackoffBase: TimeInterval = 2
+    static let refreshBackoffCap: TimeInterval = 300
     var didExpire = false
     /// The proxy answered the core API in place of the gateway; cleared by the next answer from the gateway itself.
     var proxyLapsed = false
@@ -45,8 +64,10 @@ public actor DashboardClient: DashboardServicing, CronServicing, MemoryServicing
         transport: any HTTPTransport = URLSessionHTTPTransport(),
         now: @escaping @Sendable () -> Date = Date.init,
         onProxySessionChange: @escaping @Sendable (_ lapsed: Bool) -> Void = { _ in },
+        renewTokens: TokenRenewal? = nil,
         onSessionExpired: @escaping @Sendable () -> Void
     ) {
+        self.renewal = renewTokens
         self.account = account
         self.store = store
         let gate = RequestGate()
@@ -502,23 +523,12 @@ public actor DashboardClient: DashboardServicing, CronServicing, MemoryServicing
         return try gatewayAnswered(request, data, response, htmlSuccessIsChallenge: account.isBehindSignInProxy)
     }
 
-    /// Single-flight refresh. `staleAccessToken` is the token that just failed (or is about to expire): when the
-    /// account already holds a different one, another caller refreshed in the meantime.
-    func refresh(replacing staleAccessToken: String) async throws {
-        guard case let .bearer(current) = account.credential else { throw expire() }
-        guard current.accessToken == staleAccessToken else { return }
-        if let inFlight = refreshTask {
-            try await inFlight.value
+    func performRefresh(current: TokenSet) async throws {
+        if let renewal {
+            try await renew(current, through: renewal)
             return
         }
         guard let refreshToken = current.refreshToken else { throw expire() }
-        let task = Task { try await self.performRefresh(current: current, refreshToken: refreshToken) }
-        refreshTask = task
-        defer { refreshTask = nil }
-        try await task.value
-    }
-
-    private func performRefresh(current: TokenSet, refreshToken: String) async throws {
         var body: [String: Any] = ["refresh_token": refreshToken]
         if let provider = current.provider { body["provider"] = provider }
         let request = URLRequest.make(.post, account.server.url("/auth/native/refresh"), json: body)
@@ -536,6 +546,7 @@ public actor DashboardClient: DashboardServicing, CronServicing, MemoryServicing
         case 400, 401, 403:
             throw expire()
         default:
+            retryAfterHint = response.value(forHTTPHeaderField: "Retry-After").flatMap(TimeInterval.init)
             throw DashboardError.http(status: response.statusCode, detail: errorDetail(in: data))
         }
     }
@@ -544,7 +555,7 @@ public actor DashboardClient: DashboardServicing, CronServicing, MemoryServicing
     /// flight during sign-out (store cleared) or an account switch must not resurrect the old account; the new tokens
     /// then live in memory only. The check is load-then-save, so a clear racing in between the two calls could still
     /// lose; the `AccountStoring` contract has no atomic compare-and-set.
-    private func persistIfStillSignedIn(replacing replaced: TokenSet) {
+    func persistIfStillSignedIn(replacing replaced: TokenSet) {
         guard let store else { return }
         let stored: Account?
         do {

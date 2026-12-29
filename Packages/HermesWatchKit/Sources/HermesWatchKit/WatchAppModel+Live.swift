@@ -23,6 +23,8 @@ final class WatchLiveState {
     var dashboard: DashboardClient?
     var gateway: GatewayClient?
     var gatewayState: GatewayConnectionState = .disconnected
+    /// How the Watch gets a new access token: it asks the iPhone (nil: it cannot, so a refused token ends the session).
+    var renewTokens: DashboardClient.TokenRenewal?
     var connectionTasks: [Task<Void, Never>] = []
     var refreshTask: Task<Void, Never>?
     var chatsTask: Task<Void, Never>?
@@ -76,7 +78,12 @@ extension WatchAppModel {
         live.handoffProfile = WatchStorage.loadHandoffProfile()
         settings = stored
         applyHandoffProfile()
-        if let account = try? live.accountStore.load() {
+        if var account = try? live.accountStore.load() {
+            // A copy stored by an earlier build holds the iPhone's refresh token; using it would get the sign-in revoked.
+            if account != account.withoutRefreshToken {
+                account = account.withoutRefreshToken
+                try? live.accountStore.save(account)
+            }
             live.account = account
             connection = .signedIn
             if let snapshot = WatchStorage.loadSnapshot(), snapshot.server == account.server.description {
@@ -121,6 +128,10 @@ extension WatchAppModel {
             Task { @MainActor in self?.receive(handoff: handoff) }
         }
         live.receiver = receiver
+        live.renewTokens = { [weak receiver] stale in
+            guard let receiver else { throw WatchRenewalError.phoneUnreachable }
+            return try await receiver.renewTokens(replacing: stale.accessToken)
+        }
         receiver.activate()
         #endif
     }
@@ -144,7 +155,7 @@ extension WatchAppModel {
         WatchStorage.save(handoffProfile: handoff.newChatProfile)
         applyHandoffProfile()
 
-        // The Watch refreshes its own tokens: only an account that differs from the last one received replaces its own.
+        // The hand-off holds no refresh token: the Watch asks the iPhone for a new access token when its own runs out.
         let incoming = WatchStorage.digest(of: handoff.account)
         let previous = WatchStorage.loadAccountDigest()
         WatchStorage.save(accountDigest: incoming)
@@ -165,9 +176,12 @@ extension WatchAppModel {
     private func adopt(_ account: Account) {
         guard live.account != account else { return }
         if live.account?.server == account.server {
-            // A refreshed token of the same server: the Watch refreshes its own tokens, so a running chat and the socket stay.
+            // New tokens of the same server: a running chat and the socket stay; the client takes the newer access token.
             try? live.accountStore.save(account)
             live.account = account
+            if case let .bearer(tokens) = account.credential, let dashboard = live.dashboard {
+                Task { await dashboard.adopt(newer: tokens) }
+            }
             return
         }
         if live.account?.server != account.server {
@@ -237,6 +251,7 @@ extension WatchAppModel {
         let dashboard = DashboardClient(
             account: account, store: live.accountStore,
             onProxySessionChange: { lapsed in if lapsed { expired() } },
+            renewTokens: live.renewTokens,
             onSessionExpired: expired
         )
         let gateway = GatewayClient(connectionRequest: { try await dashboard.gatewayConnectionRequest() })

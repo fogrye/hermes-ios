@@ -112,7 +112,7 @@ extension DashboardClient {
         try gate.checkOpen()
         if didExpire { throw AuthError.sessionExpired }
 
-        if case let .bearer(tokens) = account.credential, tokens.needsRefresh(now: now()) {
+        if case let .bearer(tokens) = account.credential, dueForRefresh(tokens) {
             do {
                 try await refresh(replacing: tokens.accessToken)
             } catch AuthError.sessionExpired {
@@ -138,7 +138,7 @@ extension DashboardClient {
             }
         }
 
-        guard case let .bearer(tokens) = credentialUsed, tokens.refreshToken != nil else { throw expire() }
+        guard case let .bearer(tokens) = credentialUsed, tokens.refreshToken != nil || renewal != nil else { throw expire() }
         try await refresh(replacing: tokens.accessToken)
         let second = try await attempt(request(), deliver: deliver)
         guard second.1.statusCode == 401 else { return second }
