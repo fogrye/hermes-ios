@@ -511,9 +511,15 @@ struct TranscriptCollapseTests {
         host.update(base + [Self.reply(streaming: false), Self.user, Self.status()])
         await host.settle()
         host.stop()
-        let offsets = host.samples.map(\.offset)
-        for (before, after) in zip(offsets, offsets.dropFirst()) {
-            #expect(after >= before - 0.01, "the content moved down: \(before) → \(after)")
+        // A layout pass reads the model's offset, which already has its new value; a display link tick reads the presentation
+        // layer, which shows it only after Core Animation committed the pass, so on a loaded machine a tick can still show the
+        // old offset after a layout pass saw the new one (CI: 124 → 71.67, the offset before the send, in two runs of four).
+        // Each source is judged on its own path, as `aReaderIsNotMoved` does; the ticks are what the reader sees.
+        for source in [Sample.Source.layout, .tick] {
+            let offsets = host.samples.filter { $0.source == source }.map(\.offset)
+            for (before, after) in zip(offsets, offsets.dropFirst()) {
+                #expect(after >= before - 0.01, "the content moved down (\(source)): \(before) → \(after)")
+            }
         }
         #expect(abs(host.distance) < 1, "the end is followed")
         host.close()

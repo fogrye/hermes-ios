@@ -70,6 +70,11 @@ final class UXSendTests: UXCase {
         tapSendNow()
         pause(1)
         checkChatScreen("two quick sends")
+        // The second message went into the running turn (or ran as the next one): its "Steering…" / "Queued" caption goes when the
+        // app has read the stored rows, which on a loaded server takes seconds after the turn ended. A caption that never goes
+        // is the finding below, when `checkIdle` still sees it.
+        _ = waitIdle()
+        _ = wait(30) { !(self.tree()?.exists("chat.delivery.steering") ?? false) && !(self.tree()?.exists("chat.delivery.queued") ?? false) }
         verify(chat, "two quick sends settled", unique: [a, b])
         let rows = serverHistory(chat).filter { $0.role == "user" }.map(\.text)
         if !rows.contains(where: { $0.contains(a) }) || !rows.contains(where: { $0.contains(b) }) {
@@ -81,8 +86,14 @@ final class UXSendTests: UXCase {
 
     func testTripleTapStop() throws {
         let chat = openFixture("triple-tap-stop")
+        let repliesBefore = tree()?.assistantBlocks.count ?? 0
         sendAndWait(marker("stoptest hold"))
         XCTAssertTrue(isRunning, "the held turn is not running")
+        // The held turn streams one chunk and then waits for Stop. "Response stopped" is a caption of the reply the turn wrote: a
+        // turn stopped before its first chunk has none to carry it, and the app marks nothing then (as Desktop does). Stop shows
+        // as soon as the message is on its way, seconds before the first chunk on a loaded runner: wait for the reply.
+        let hasReply = wait(120) { (self.tree()?.assistantBlocks.count ?? 0) > repliesBefore }
+        if !hasReply { note("the held turn wrote no reply within 120 s: stopped without one") }
         burstTap(stopButton, 3)
         pause(2)
         if let alert = systemAlert() {
@@ -92,9 +103,11 @@ final class UXSendTests: UXCase {
             finding("accidental-dictation", "a triple tap on Stop started a voice recording (the later taps landed on the microphone that replaces Stop)")
         }
         checkChatScreen("after the stop burst")
-        let notices = Set((tree()?.all("chat.reply.stopped") ?? []).map { $0.row ?? "\($0.frame)" }).count
-        if notices != 1 { finding("duplicate", "\(notices) Stopped notices after one stop") }
+        // The caption comes with the end of the turn (the gateway's answer to the interrupt, which is not due within a fixed
+        // pause on a loaded runner): count it once the turn is over.
         verify(chat, "stop burst settled")
+        let notices = Set((tree()?.all("chat.reply.stopped") ?? []).map { $0.row ?? "\($0.frame)" }).count
+        if notices > 1 || (hasReply && notices == 0) { finding("duplicate", "\(notices) Stopped notices after one stop") }
         // The chat still works.
         send(marker("after-stop short"))
         _ = waitIdle(40)

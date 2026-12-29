@@ -182,6 +182,19 @@ class UXCase: AuditCase {
         return reply.ok && reply.out.contains("\"idle\": true")
     }
 
+    /// Waits until the stored history of `chat` ends in a reply (the last row is the assistant's), polling the server every few
+    /// seconds; whether it did. After a restart the server writes a crash-recovery note and starts the turn again from a cold
+    /// agent, so for a while nothing runs and `waitServerIdle` (and the app) say idle before that next turn begins; only a
+    /// stored reply says the work is over.
+    @discardableResult
+    func waitServerReply(_ chat: UXChat, timeout: TimeInterval = UXCase.serverTurnBudget) -> Bool {
+        wait(timeout) {
+            let answered = self.serverHistory(chat).last?.role == "assistant"
+            if !answered { self.pause(3) }
+            return answered
+        }
+    }
+
     func jsonString(_ text: String, _ key: String) -> String? {
         guard let start = text.firstIndex(of: "{"), let data = String(text[start...]).data(using: .utf8),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }

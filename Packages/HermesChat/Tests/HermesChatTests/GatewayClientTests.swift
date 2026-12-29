@@ -416,7 +416,7 @@ struct GatewayClientTests {
         await client.stop()
     }
 
-    @Test("backoff doubles, adds jitter and caps at 30 s; a successful handshake resets it")
+    @Test("backoff doubles, adds jitter and caps at 10 s; a successful handshake resets it")
     func backoffSchedule() async throws {
         let h = Harness(jitter: 0.5)
         h.sleeper.setAutoRelease { $0 < .seconds(100) }
@@ -425,7 +425,7 @@ struct GatewayClientTests {
         try await eventually("connected") { h.sockets.sockets.count == 1 }
         try await eventually("all delays recorded") { h.sleeper.recorded.count == 7 }
         let expectedDelays: [Duration] = [
-            .seconds(1.5), .seconds(2.5), .seconds(4.5), .seconds(8.5), .seconds(16.5), .seconds(30), .seconds(30),
+            .seconds(1.5), .seconds(2.5), .seconds(4.5), .seconds(8.5), .seconds(10), .seconds(10), .seconds(10),
         ]
         #expect(h.sleeper.recorded == expectedDelays)
 

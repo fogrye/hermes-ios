@@ -445,7 +445,11 @@ final class ChatViewModel {
                 }
                 // What was sent while the socket was down goes out now, after the history it must not duplicate was read.
                 flushOutbox()
-            case .reconnecting, .disconnected:
+            case .reconnecting, .disconnected, .connecting:
+                // `.connecting` is a drop too: a socket that `reconnectNow()` found silent is closed and opened again at once, so
+                // it goes `connected`, `connecting`, `connected` without a `reconnecting` in between (and a connect that is
+                // only starting has no runtime and attaches anyway). Skipping the attach there left a turn that ended or died
+                // with the server on screen as "Working" for good.
                 needsAttach = true
                 attachRetry?.cancel()
                 // The runtime id belongs to the dead socket: a send before the re-attach finishes must share its resume.
@@ -455,8 +459,6 @@ final class ChatViewModel {
                 attachRetry?.cancel()
                 // The full-screen error already says it while nothing is shown; otherwise it is a toast.
                 if !hasLoadedHistory, storedSessionID != nil { phase = .failed(reason) } else { errorMessage = reason }
-            case .connecting:
-                break
             }
         }
     }

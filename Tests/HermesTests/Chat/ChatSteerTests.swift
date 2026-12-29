@@ -116,6 +116,28 @@ struct ChatSteerTests {
         #expect(await eventually { delivery(h) == .sent && h.model.steerSettle.task == nil })
     }
 
+    @Test("when the next turn has run and ended by the time the end is settled, the row is sent, not queued for good")
+    func nextTurnAlreadyOver() async {
+        let h = await harness()
+        defer { h.stop() }
+        await steer("leftover", in: h)
+        // The read of the stored rows that settles the end is slow (a loaded server). Meanwhile the gateway runs the leftover as
+        // the next turn, a short one, to its end: nothing is queued any more, and no later `message.start` will say so.
+        let gate = AsyncGate()
+        h.dashboard.update { $0.recentMessagesGate = gate }
+        let reads = h.dashboard.calls.filter { $0 == "recentMessages(s1)" }.count
+        let events = h.model.eventCount
+        h.emit(.messageComplete(MessageCompletion(text: "Done", status: .complete)), runtimeID: "rt-s1")
+        #expect(await eventually { h.dashboard.calls.filter { $0 == "recentMessages(s1)" }.count > reads }, "the read of the end is held")
+        h.emit(.messageStart(turnID: "t2"), runtimeID: "rt-s1")
+        h.emit(.messageComplete(MessageCompletion(text: "Sure.", status: .complete)), runtimeID: "rt-s1")
+        #expect(await eventually { h.model.eventCount == events + 3 && !h.model.isRunning }, "the next turn ran and ended")
+        gate.open()
+        #expect(await eventually { h.model.steerSettle.task == nil })
+        #expect(delivery(h) == .sent)
+        #expect(!h.model.transcript.items.contains { if case let .user(message) = $0 { message.delivery == .queued } else { false } })
+    }
+
     @Test("a stopped turn drops the steer: the row fails and Retry sends it again")
     func stoppedTurn() async {
         let h = await harness()

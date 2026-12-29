@@ -16,6 +16,21 @@ extension UXCase {
     @discardableResult
     func wait(_ timeout: TimeInterval, _ condition: () -> Bool) -> Bool { UITestSupport.waitUntil(timeout: timeout, condition) }
 
+    /// `wait` for something the *app itself* has to do first (reconnect, re-attach, leave for the sign-in screen), asking once every
+    /// `interval` seconds instead of back to back. Every question about the screen is an accessibility snapshot that the app's main
+    /// thread has to serve; `wait` asks again 0.1 s after each answer, which on a loaded runner leaves the main actor, where the
+    /// app does that work, little else to run (the CI `app.log` of `authExpiryMidSession`: the main thread logged 1,200 to 2,000
+    /// lines a second of snapshot work while the sign-out detection that follows the refused socket waited ten seconds to start).
+    @discardableResult
+    func waitPaced(_ timeout: TimeInterval, every interval: TimeInterval = 1.5, _ condition: () -> Bool) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition() {
+            if Date() >= deadline { return false }
+            pause(interval)
+        }
+        return true
+    }
+
     func waitRunning(_ timeout: TimeInterval = 20) -> Bool { wait(timeout) { self.stopButton.exists } }
 
     /// Idle: no Stop button (the turn ended) and no message still waiting to be sent (the outbox sends it once the connection

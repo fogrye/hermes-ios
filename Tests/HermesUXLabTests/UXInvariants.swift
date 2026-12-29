@@ -23,15 +23,23 @@ extension UXCase {
     }
 
     /// The main thread answers: a tiny query (the window's frame) comes back within a second. XCUI waits for the app to be idle
-    /// first, so a main thread that is blocked (a hang) or a screen that never settles shows as a slow answer. The best of three.
+    /// first, so a main thread that is blocked (a hang) or a screen that never settles shows as a slow answer. The answer takes
+    /// about 10 ms on an idle Mac, also while a huge reply streams; a CI runner stalls the whole simulator for a second or two
+    /// now and then (a 2 s answer in a run whose lab step took 3 h), which is not the app. So the best of up to five tries,
+    /// half a second apart, ends at the first one within the limit: a stall of the runner passes by, while a blocked main
+    /// thread or a screen that never settles is slow every time.
     func checkResponsive(_ when: String, limit: TimeInterval = 1.0) {
         guard app.state == .runningForeground else { return }
         var best = TimeInterval.infinity
-        for _ in 0..<3 {
+        var tries = 0
+        while tries < 5, best > limit {
+            if tries > 0 { pause(0.5) }
             let start = Date()
             _ = app.windows.firstMatch.frame
             best = min(best, Date().timeIntervalSince(start))
+            tries += 1
         }
+        note("responsive \(when): \(String(format: "%.2f", best)) s after \(tries) \(tries == 1 ? "try" : "tries") (limit \(limit) s)")
         if best > limit { finding("responsive", "\(when): the app took \(String(format: "%.1f", best)) s to answer a trivial query (hang or never idle)") }
     }
 
@@ -176,9 +184,12 @@ extension UXCase {
         guard let tree = tree() else { return }
         let rows = serverHistory(chat)
         guard !rows.isEmpty else { return finding("server-match", "\(when): the server has no stored rows for \(chat.title)") }
-        // Backend-authored rows ("[System: The previous response was cut off by a network error …]", a steer's wrapper) are
-        // stored as user rows but are notes in the app, never bubbles.
-        let stored = rows.filter { $0.role == "user" && !$0.text.contains("[OUT-OF-BAND USER MESSAGE") && !$0.text.hasPrefix("[System:") }.map { squash($0.text) }
+        // Backend-authored rows ("[System: The previous response was cut off by a network error …]", a steer's wrapper, the
+        // "[System note: Your previous turn was interrupted mid-run …]" a restarted gateway writes before the first turn) are
+        // stored as user rows but are notes in the app (`auto_continue` is "Resumed interrupted turn"), never bubbles.
+        let stored = rows.filter {
+            $0.role == "user" && !$0.text.contains("[OUT-OF-BAND USER MESSAGE") && !$0.text.hasPrefix("[System:") && !$0.text.hasPrefix("[System note: Your previous turn")
+        }.map { squash($0.text) }
         let shown = tree.userBubbles.map { squash($0.text) }.filter { !$0.isEmpty }
         // Bubbles of the visible window must be a contiguous run of the stored list (older ones are scrolled away).
         if !shown.isEmpty, !stored.isEmpty {
