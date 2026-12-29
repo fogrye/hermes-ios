@@ -32,16 +32,13 @@ final class UXNavTests: UXCase {
 
     func testBackSwipeCancelledMidStream() throws {
         let chat = startOnFixture("back-cancel-stream")
-        sendAndWait(marker("bcs drip"))
+        sendAndWait(marker("bcs endless"))
         pause(2)
-        guard let before = tree() else { return XCTFail("no tree") }
-        let frames = headerFrames(before)
-        edgeSwipe(to: 0.2, hold: 0.6)  // let go before half: the chat stays
-        pause(1.5)
+        var frames = HeaderFrames(children: [])
+        cancelBackSwipe(in: chat) { if let tree = tree() { frames = headerFrames(tree) } }
         checkLayout("after a cancelled back swipe while streaming")
         guard let after = tree() else { return XCTFail("no tree after") }
         compareHeader(frames, headerFrames(after), "cancelled back swipe while streaming")
-        XCTAssertTrue(after.exists("chat.transcript"), "the chat is gone after a cancelled swipe")
         if isRunning { stopButton.tap() }
         _ = waitIdle(60)
         checkMatchesServer(chat, "back swipe cancelled mid-stream")
@@ -49,24 +46,18 @@ final class UXNavTests: UXCase {
 
     func testBackSwipeCancelledIdleKeyboardUp() throws {
         let chat = startOnFixture("back-cancel-idle")
-        typeDraft(marker("kb"))  // keyboard up, nothing sent
-        pause(1)
-        let barBefore = navBarPNG()
-        guard let before = tree() else { return XCTFail("no tree") }
-        let frames = headerFrames(before)
-        edgeSwipe(to: 0.2, hold: 0.6)
-        pause(1.5)
-        // On CI the swipe sometimes completes the pop instead of cancelling it: the CI run's finding screenshot is the Chats list,
-        // so the header was compared with the list's. Every cancelled-swipe scenario does this there (the mid-stream and landscape
-        // ones always) and none on a Mac; the likely cause is the drag reaching the gesture as a jump plus a stationary hold on a
-        // stalling runner, which reads as a fling (not verified). The lab could not drive the gesture: an ERROR, as in
-        // `testBackSwipeCancelledMidStream`, not a finding about the header.
-        XCTAssertTrue(tree()?.exists("chat.transcript") == true, "the chat is gone after a cancelled swipe: the swipe completed the pop")
+        var barBefore = Data()
+        var frames = HeaderFrames(children: [])
+        cancelBackSwipe(in: chat) {
+            typeDraft(marker("kb"))  // keyboard up, nothing sent
+            pause(1)
+            barBefore = navBarPNG()
+            if let tree = tree() { frames = headerFrames(tree) }
+        }
         checkLayout("after a cancelled back swipe, keyboard up")
         checkKeyboard("after a cancelled back swipe")
         if let after = tree() { compareHeader(frames, headerFrames(after), "cancelled back swipe, keyboard up") }
         if let change = barChange(from: barBefore, to: navBarPNG(), name: "bar") { finding("header", "the navigation bar's pixels differ after a cancelled back swipe (keyboard up): \(change)") }
-        _ = chat
     }
 
     func testOpenChatDuringRunningTurn() throws {
@@ -181,7 +172,7 @@ final class UXNavTests: UXCase {
 
     func testSwitchModelMidTurn() throws {
         let chat = startOnFixture("model-mid-turn")
-        sendAndWait(marker("modelswitch drip"))
+        sendAndWait(marker("modelswitch endless"))
         app.buttons["composer.model"].tap()
         XCTAssertTrue(element("model.picker").waitForExistence(timeout: 8), "the model picker did not open")
         shot("picker-mid-turn")

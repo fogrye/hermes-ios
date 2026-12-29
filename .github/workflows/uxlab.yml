@@ -1,0 +1,129 @@
+name: UX lab
+
+# Actions are pinned to commit SHAs (the version stays in the trailing comment); Dependabot updates them.
+
+# The UX lab in parallel jobs, for a pull request (ci.yml) and for the nightly run (nightly.yml): one job builds the tests, each
+# shard unpacks that build and runs its scenarios on a simulator, a dashboard and a mock provider of its own. A shard is red when
+# one of its scenarios is (scripts/ux/ux_host.py `verdict_of`) or when it could not run; its results are in the artifact
+# `<prefix>-results-<shard>` (small, for the merged report) and its evidence in `<prefix>-evidence-<shard>`.
+
+on:
+  workflow_call:
+    inputs:
+      shards:
+        description: JSON list of {name, only, minutes, device?} (scripts/ux/ux_plan.py shards)
+        type: string
+        required: true
+      run:
+        description: The run's name, in the report's title
+        type: string
+        required: true
+      prefix:
+        description: What the artifacts' names start with
+        type: string
+        required: true
+      retention:
+        type: number
+        default: 14
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+      - name: Build the tests
+        env:
+          UX_DERIVED: ${{ runner.temp }}/uxlab
+          UX_ROOT: /tmp/hermes-ios/uxlab/stack
+        run: |
+          scripts/ux-lab.sh --build-only
+          # A tar keeps the symbolic links and the executable bits an artifact drops.
+          tar -C "$UX_DERIVED" -czf "$RUNNER_TEMP/uxlab-build.tgz" \
+            --exclude '*.swiftmodule' --exclude '*.o' --exclude '*.dSYM' --exclude 'Debug-watchsimulator' Build/Products
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.prefix }}-build
+          path: ${{ runner.temp }}/uxlab-build.tgz
+          compression-level: 0
+          retention-days: 1
+      - name: Upload the build log
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.prefix }}-build-log
+          path: /tmp/hermes-ios/uxlab/stack/logs/build.log
+          retention-days: ${{ inputs.retention }}
+
+  shard:
+    name: ${{ matrix.shard.name }}
+    needs: build
+    runs-on: xcode-27
+    # A shard is planned for 30 to 60 minutes: one that takes twice that is broken, not slow.
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(inputs.shards) }}
+    env:
+      RUN: ${{ inputs.run }}
+      UX_DERIVED: ${{ github.workspace }}/.build/DD-UXLab
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+        with:
+          build: "false"
+          hermes: "true"
+      - name: Simulator
+        id: sim
+        env:
+          DEVICE: ${{ matrix.shard.device || 'iPhone 18 Pro' }}
+        run: |
+          udid=$(scripts/ci/simulator.sh "$DEVICE")
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.prefix }}-build
+          path: ${{ runner.temp }}
+      - name: Unpack the build
+        run: |
+          mkdir -p "$UX_DERIVED"
+          tar -C "$UX_DERIVED" -xzf "$RUNNER_TEMP/uxlab-build.tgz"
+      - name: UX lab
+        env:
+          UDID: ${{ steps.sim.outputs.udid }}
+          ONLY: ${{ matrix.shard.only }}
+          # Recording costs the runner's 3 cores about a quarter of the lab's time: only a second attempt is recorded here.
+          UX_VIDEO: again
+        run: scripts/ux-lab.sh "$UDID" --no-build --only "$ONLY" --run "$RUN"
+      - name: Collect the logs
+        # The xcodebuild test logs, the dashboard's, Hermes' own and the mock provider's, next to the evidence.
+        if: always() && steps.sim.outcome == 'success'
+        env:
+          SHARD: ${{ matrix.shard.name }}
+        run: |
+          mkdir -p "/tmp/hermes-ios/screens/uxlab/$RUN/logs/$SHARD"
+          cp /tmp/hermes-ios/uxlab/stack/*.log /tmp/hermes-ios/uxlab/stack/logs/*.log \
+            /tmp/hermes-ios/uxlab/stack/home/logs/agent.log /tmp/hermes-ios/uxlab/stack/home/logs/errors.log \
+            "/tmp/hermes-ios/screens/uxlab/$RUN/logs/$SHARD/" || true
+      - name: Upload the results
+        if: always() && steps.sim.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.prefix }}-results-${{ matrix.shard.name }}
+          path: |
+            /tmp/hermes-ios/screens/uxlab/${{ inputs.run }}/**/result.json
+            /tmp/hermes-ios/screens/uxlab/${{ inputs.run }}/**/expected-*.txt
+          retention-days: ${{ inputs.retention }}
+      - name: Upload the evidence
+        if: always() && steps.sim.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.prefix }}-evidence-${{ matrix.shard.name }}
+          path: /tmp/hermes-ios/screens/uxlab/${{ inputs.run }}
+          retention-days: ${{ inputs.retention }}

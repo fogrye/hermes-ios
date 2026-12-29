@@ -15,7 +15,7 @@ final class UXSubsetTests: UXCase {
             shot("keyboard-\(side)")
             checkLayout("keyboard up \(side)")
             checkKeyboard("keyboard up \(side)")
-            composerField.typeText(" drip")
+            composerField.typeText(" endless")  // runs until it is stopped below: "Add to Queue" is only there while a turn runs
             tapSendNow()
             _ = waitRunning(10)
             pause(2)
@@ -40,7 +40,7 @@ final class UXSubsetTests: UXCase {
     func testApprovalCardBothOrientations() throws {
         let chat = startOnFixture("subset-approval")
         sendAndWait(marker("approve please"))
-        XCTAssertTrue(app.buttons["approval.once"].firstMatch.waitForExistence(timeout: 40), "no approval card")
+        XCTAssertTrue(app.buttons["approval.once"].firstMatch.waitForExistence(timeout: Self.cardBudget), "no approval card")
         inBothOrientations {
             let side = isLandscape ? "landscape" : "portrait"
             pause(1)
@@ -58,13 +58,12 @@ final class UXSubsetTests: UXCase {
     }
 
     func testHeaderBackSwipeAndSheetsBothOrientations() throws {
-        _ = startOnFixture("subset-header", send: "tool please")
+        let chat = startOnFixture("subset-header", send: "tool please")
         inBothOrientations {
             let side = isLandscape ? "landscape" : "portrait"
             checkLayout("header \(side)")
-            let barBefore = navBarPNG()
-            edgeSwipe(to: 0.2, hold: 0.6)
-            pause(1.5)
+            var barBefore = Data()
+            cancelBackSwipe(in: chat) { barBefore = navBarPNG() }
             checkLayout("after a cancelled back swipe \(side)")
             if let change = barChange(from: barBefore, to: navBarPNG(), name: "bar-\(side)") { finding("header", "the navigation bar changed after a cancelled back swipe in \(side): \(change)") }
             tap(app.buttons["chat.context"], "the context gauge")

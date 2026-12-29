@@ -169,7 +169,7 @@ final class UXSendTests: UXCase {
         let chat = openFixture("approval-burst")
         sendAndWait(marker("approve please"))
         let allow = app.buttons["approval.once"].firstMatch
-        XCTAssertTrue(allow.waitForExistence(timeout: 40), "the approval card never showed")
+        XCTAssertTrue(allow.waitForExistence(timeout: Self.cardBudget), "the approval card never showed")
         checkChatScreen("approval card shown")
         checkKeyboard("approval card shown")
         burstTap(allow, 3)
@@ -185,7 +185,7 @@ final class UXSendTests: UXCase {
         let chat = openFixture("approval-deny-allow")
         sendAndWait(marker("approve please"))
         let deny = app.buttons["approval.deny"].firstMatch
-        XCTAssertTrue(deny.waitForExistence(timeout: 40), "the approval card never showed")
+        XCTAssertTrue(deny.waitForExistence(timeout: Self.cardBudget), "the approval card never showed")
         let allow = app.buttons["approval.once"].firstMatch
         deny.tap()
         if allow.exists, allow.isHittable { allow.tap() }  // a card that is still there after Deny

@@ -206,14 +206,16 @@ final class UXServerTests: UXCase {
         // retrying automatically in 17s …"). The turn is not over, so the app must not call it finished; but a chat that only
         // keeps saying "working" under a half-written reply hides that nothing is coming: the retry has to be on screen.
         var status = ""
-        let surfaced = wait(40) {
+        // The server says so only once it has noticed the cut and its own retry failed: 40 s was too short on a starved CI runner,
+        // where one REST call took 13 s. The retries go on for minutes, so the line is still there to be read.
+        let surfaced = waitPaced(90) {
             status = self.tree()?.first("chat.status")?.label ?? ""
             return status.lowercased().contains("provider")
         }
         shot("provider-gone")
         note("status line while the provider is gone: \(status.isEmpty ? "none" : status)")
         if !surfaced {
-            finding("stale", "the provider went away mid-turn and 40 s later the chat only says it is working: nothing about the provider retrying (status line: '\(status)')")
+            finding("stale", "the provider went away mid-turn and 90 s later the chat only says it is working: nothing about the provider retrying (status line: '\(status)')")
         }
         checkChatScreen("provider went away mid-turn")
         // The reader's way out is Stop; the turn ends at once and the chat is idle.
@@ -231,7 +233,7 @@ final class UXServerTests: UXCase {
 
     func testRaggedStream() throws {
         let chat = startOnFixture("ragged-stream")
-        sendAndWait(marker("ragged long"))
+        sendAndWait(marker("ragged endless"))
         for sample in 0..<6 {
             pause(5)
             checkChatScreen("ragged stream sample \(sample)")
