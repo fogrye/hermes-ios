@@ -82,7 +82,7 @@ final class UXContentTests: UXCase {
         for (prompt, what) in [("emojireply", "emoji"), ("rtlreply", "right-to-left"), ("codeonly", "code only"), ("wideline", "an unbroken token"), ("blankreply", "a blank reply")] {
             send(marker(prompt))
             _ = waitRunning(8)
-            _ = waitIdle(40, settle: 2)
+            _ = waitIdle(following: chat, 40)
             shot("reply-\(prompt)")
             checkIdle("after \(what)")
             checkChatScreen("after \(what)")

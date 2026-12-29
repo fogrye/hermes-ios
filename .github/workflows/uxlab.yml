@@ -86,7 +86,6 @@ jobs:
         run: |
           udid=$(scripts/ci/simulator.sh "$DEVICE")
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
-          scripts/ci/quiet-simulator.sh "$udid"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ inputs.prefix }}-build
@@ -99,6 +98,8 @@ jobs:
         env:
           UDID: ${{ steps.sim.outputs.udid }}
           ONLY: ${{ matrix.shard.only }}
+          # Recording costs the runner's 3 cores about a quarter of the lab's time: only a second attempt is recorded here.
+          UX_VIDEO: again
         run: scripts/ux-lab.sh "$UDID" --no-build --only "$ONLY" --run "$RUN"
       - name: Collect the logs
         # The xcodebuild test logs, the dashboard's and the mock provider's, next to the evidence.

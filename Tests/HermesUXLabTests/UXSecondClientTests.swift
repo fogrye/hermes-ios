@@ -10,9 +10,10 @@ final class UXSecondClientTests: UXCase {
         let text = marker("fromother endless")
         UXHost.client("send", chat.storedID, text)
         XCTAssertTrue(waitRunning(20), "the phone does not show the turn another device started (no Stop)")
-        // The other device's message shows up as a user bubble without a reload.
-        if !wait(15, { self.shownUserTexts.contains { $0.contains(text) } }) {
-            finding("sync", "the message another device sent never appeared in the open chat (15 s)")
+        // The other device's message shows up as a user bubble without a reload and while the turn still runs (it only ends when it
+        // is stopped below). No event carries it: the phone reads the stored rows, which took 13 s on a starved CI runner.
+        if !waitPaced(45, every: 0.5, { self.shownUserTexts.contains { $0.contains(text) } }) {
+            finding("sync", "the message another device sent did not appear in the open chat while its turn ran (45 s)")
         }
         pause(3)
         shot("other-streaming")

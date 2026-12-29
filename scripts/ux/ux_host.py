@@ -21,7 +21,8 @@ Ops:
 
 `serve` also streams the app's os_log (`log stream`) for the whole run into <out>/app-stream.log and cuts it per scenario: the
 app's own subsystem at every level, and errors and faults of everything else in the process. UX_LOG=all streams every system
-framework's debug lines too: 1.5 GB in a CI run, 90 % of it UserDefaults, XCTest and CFBundle chatter. UX_VIDEO=off records no videos.
+framework's debug lines too: 1.5 GB in a CI run, 90 % of it UserDefaults, XCTest and CFBundle chatter. UX_VIDEO=off records no videos,
+UX_VIDEO=again only those of second attempts.
 """
 import argparse
 import datetime
@@ -89,12 +90,17 @@ class Host:
             return self.mark_end(req["dir"])
         return {"ok": False, "out": "unknown op %r" % kind, "code": 2}
 
+    @staticmethod
+    def records(directory):
+        mode = os.environ.get("UX_VIDEO", "on")
+        return mode == "on" or (mode == "again" and os.path.isdir(directory + FIRST))
+
     def mark_start(self, directory, video):
         os.makedirs(directory, exist_ok=True)
         with self.lock:
             self.t0[directory] = (time.time(), self.log_size())
             self.current = directory
-            if video and os.environ.get("UX_VIDEO") != "off":
+            if video and self.records(directory):
                 path = os.path.join(directory, "video.mp4")
                 if os.path.exists(path):
                     os.remove(path)
