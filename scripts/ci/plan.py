@@ -12,6 +12,8 @@ Prints `key=value` lines for $GITHUB_OUTPUT and writes a Markdown summary to --s
     ux         UX lab suites and scenarios for recorded evidence (comma-separated, for `scripts/ux-lab.sh --only`), or empty
     ux_shards  the same selection split over parallel jobs (JSON list, scripts/ux/ux_plan.py), without the quarantined ones
     ship       true when the app binary's inputs changed (the TestFlight workflow builds only then)
+    watch      true when the Apple Watch app's inputs changed (Watch, WatchWidgets, HermesWatchKit or a package it uses):
+               CI builds the HermesWatch scheme (the watch app has no simulator tests or UX lab suites)
 
 A path nothing below knows widens the plan (every package, every HermesTests suite and the UX lab subset) rather than
 skipping it. The tables map a feature folder to the HermesTests folders and UX lab suites that cover it; extend them when
@@ -51,6 +53,8 @@ FEATURES = {
     "Share": (["Share"], []),
     "Shell": (["Shell"], ["UXLifecycleTests", "UXNavTests"]),
     "Voice": (["Voice"], ["UXVoiceTests", "UXDictationTests"]),
+    # The iPhone's side of the Apple Watch hand-off (WatchConnectivity): no screen and no simulator test.
+    "Watch": ([], []),
 }
 
 # Packages/<name>: the UX lab suites that exercise it through the app.
@@ -61,9 +65,13 @@ PACKAGE_UX = {
     "HermesMarkdown": ["UXContentTests"],
     "HermesMedia": ["UXAttachmentTests", "UXVoiceTests", "UXDictationTests"],
     "HermesVoice": ["UXVoiceTests", "UXDictationTests"],
-    "HermesWatchKit": [],
     "HermesShare": [],
+    # The iPhone only uses it to hand the account to the Watch; the watch app itself is built (see `watch`).
+    "HermesWatchKit": [],
 }
+
+# The Apple Watch app and its complications, and the package that holds their logic.
+WATCH_PACKAGE = "HermesWatchKit"
 
 # The layout-sensitive scenarios in both orientations: the evidence for a change that reaches every screen.
 BROAD_UX = ["UXSubsetTests"]
@@ -72,7 +80,7 @@ BROAD_UX = ["UXSubsetTests"]
 INERT = re.compile(r"(^|/)[^/]*\.md$|^LICENSE$|^Design/|^\.githooks/|^\.gitignore$|^Config/ExportOptions\.plist$"
                    r"|^scripts/(release|clean|render-icon)\.sh$")
 # The app binary's inputs (what TestFlight ships).
-SHIPPED = re.compile(r"^(App|Widgets|ShareExtension|Packages|Config)/|^project\.yml$")
+SHIPPED = re.compile(r"^(App|Widgets|ShareExtension|Watch|WatchWidgets|Packages|Config)/|^project\.yml$")
 TEST_TYPE = re.compile(r"^(?:@[\w.]+(?:\([^)\n]*\))?\s+)*(?:final\s+)?(?:struct|class)\s+(\w+Tests)\b", re.M)
 
 
@@ -85,10 +93,11 @@ class Plan:
         self.app_files = set()
         self.ux = set()
         self.ship = False
+        self.watch = False
         self.reasons = []
 
     def full(self, why):
-        self.lint = self.app_all = True
+        self.lint = self.app_all = self.watch = True
         self.packages.update(packages())
         self.ux.update(BROAD_UX)
         self.reasons.append("everything: %s" % why)
@@ -181,6 +190,8 @@ def classify(plan, path, closure, base, head):
         name = parts[1]
         plan.packages.add(name)
         plan.packages.update(closure.get(name, ()))
+        if name == WATCH_PACKAGE or WATCH_PACKAGE in closure.get(name, ()):
+            plan.watch = True
         plan.app_all = True
         plan.ux.update(PACKAGE_UX.get(name, BROAD_UX))
         return
@@ -196,7 +207,11 @@ def classify(plan, path, closure, base, head):
         return
     if parts[0] == "App" or path == "project.yml" or parts[0] == "Config":
         plan.app_all = True
+        plan.watch = plan.watch or parts[0] != "App"
         plan.ux.update(BROAD_UX)
+        return
+    if parts[0] in ("Watch", "WatchWidgets"):
+        plan.watch = True
         return
     if parts[0] == "Widgets":
         plan.app_dirs.add("LiveActivity")
@@ -220,9 +235,9 @@ def classify(plan, path, closure, base, head):
                     path == "scripts/ux-lab.sh" or parts[1] in ("ux", "mock")):
         plan.ux.update(BROAD_UX)
         return
-    if parts[:2] in (["Tests", "HermesAuditUITests"], ["Tests", "HermesUITests"]) or path in (
-            "scripts/landscape-audit.sh", "scripts/landscape-contact-sheet.py"):
-        # The audit and the live UI flows run nightly (the audit) or against a live dashboard (the flows), not per change.
+    if parts[:2] in (["Tests", "HermesAuditUITests"], ["Tests", "HermesUITests"], ["Tests", "HermesPerfTests"]) or path in (
+            "scripts/landscape-audit.sh", "scripts/landscape-contact-sheet.py", "scripts/perf.sh"):
+        # The audit and the performance baselines run nightly, the live UI flows against a live dashboard: not per change.
         plan.reasons.append("%s: covered by the nightly run only" % path)
         return
     plan.full("unknown path %s" % path)
@@ -279,6 +294,7 @@ def main():
         "ux": ",".join(sorted(plan.ux)) if scenarios else "",
         "ux_shards": json.dumps(shards),
         "ship": str(plan.ship).lower(),
+        "watch": str(plan.watch).lower(),
     }
     for key, value in outputs.items():
         print("%s=%s" % (key, value))
@@ -290,6 +306,7 @@ def main():
     lines.append("| UX lab evidence | %s |" % (outputs["ux"].replace(",", " ") or "none"))
     if shards:
         lines.append("| UX lab scenarios | %d in %d job(s), about %d min each |" % (len(scenarios), len(shards), max(s["minutes"] for s in shards)))
+    lines.append("| Watch app build | %s |" % ("yes" if plan.watch else "no"))
     lines.append("| TestFlight inputs changed | %s |" % ("yes" if plan.ship else "no"))
     if plan.reasons:
         lines += [""] + ["- %s" % reason for reason in plan.reasons]

@@ -27,6 +27,8 @@ actor VoiceAudioCore {
     var isRunning = false
     var isInterrupted = false
     var isInputMuted = false
+    /// Playback volume 0…1, kept across engine rebuilds.
+    var outputVolume: Float = 1
     var forcedBuiltInMicrophone = false
     var sessionObservers: [NSObjectProtocol] = []
     var configurationObserver: NSObjectProtocol?
@@ -84,6 +86,9 @@ actor VoiceAudioCore {
             case .setInputMuted(let muted):
                 isInputMuted = muted
                 applyVoiceProcessingMute()
+            case .setOutputVolume(let volume):
+                outputVolume = volume
+                player?.volume = volume
             }
         }
         stop()
@@ -149,6 +154,7 @@ actor VoiceAudioCore {
                 try engine.inputNode.setVoiceProcessingEnabled(true)
             }
             let player = AVAudioPlayerNode()
+            player.volume = outputVolume
             engine.attach(player)
             guard let format = AVAudioFormat(standardFormatWithSampleRate: outputRate, channels: 1) else {
                 throw DictationError.failed("Unsupported audio format.")

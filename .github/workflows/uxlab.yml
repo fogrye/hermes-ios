@@ -102,13 +102,15 @@ jobs:
           UX_VIDEO: again
         run: scripts/ux-lab.sh "$UDID" --no-build --only "$ONLY" --run "$RUN"
       - name: Collect the logs
-        # The xcodebuild test logs, the dashboard's and the mock provider's, next to the evidence.
+        # The xcodebuild test logs, the dashboard's, Hermes' own and the mock provider's, next to the evidence.
         if: always() && steps.sim.outcome == 'success'
         env:
           SHARD: ${{ matrix.shard.name }}
         run: |
           mkdir -p "/tmp/hermes-ios/screens/uxlab/$RUN/logs/$SHARD"
-          cp /tmp/hermes-ios/uxlab/stack/*.log /tmp/hermes-ios/uxlab/stack/logs/*.log "/tmp/hermes-ios/screens/uxlab/$RUN/logs/$SHARD/" || true
+          cp /tmp/hermes-ios/uxlab/stack/*.log /tmp/hermes-ios/uxlab/stack/logs/*.log \
+            /tmp/hermes-ios/uxlab/stack/home/logs/agent.log /tmp/hermes-ios/uxlab/stack/home/logs/errors.log \
+            "/tmp/hermes-ios/screens/uxlab/$RUN/logs/$SHARD/" || true
       - name: Upload the results
         if: always() && steps.sim.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

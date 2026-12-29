@@ -58,6 +58,30 @@ struct OwnSessionReporterTests {
         rig.reporter.stop()
     }
 
+    @Test func aChatReportedAgainWhileItsReportIsOnTheWayIsNeitherLostNorDoubled() async {
+        let clock = FixedClock()
+        let service = FakeNotificationService()
+        service.update { $0.holdNextReport = true }
+        let rig = make(service: service, now: { clock.now })
+        rig.reporter.report("s1")
+        #expect(await eventually { service.isHoldingReport })
+        rig.reporter.report("s1")
+        service.releaseReport()
+        #expect(await eventually { service.reports.count == 1 })
+        await Task.yield()
+        #expect(service.reports == [["s1"]], "a report a moment ago is still recent while it is on the way")
+
+        service.update { $0.holdNextReport = true }
+        clock.now = clock.now.addingTimeInterval(OwnSessionReporter.renewAfter + 1)
+        rig.reporter.report("s1")
+        #expect(await eventually { service.isHoldingReport })
+        clock.now = clock.now.addingTimeInterval(OwnSessionReporter.renewAfter + 1)
+        rig.reporter.report("s1")
+        service.releaseReport()
+        #expect(await eventually { service.reports.count == 3 }, "a renewal due while one is on the way goes out after it")
+        rig.reporter.stop()
+    }
+
     @Test func aFailedReportIsTriedAgain() async {
         let service = FakeNotificationService()
         service.update { $0.failReports = 2 }

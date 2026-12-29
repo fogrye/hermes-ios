@@ -1,0 +1,42 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "%@ (%@)" : {
+      "extractionState" : "automatic"
+    },
+    "A call or another app took the microphone." : {
+      "extractionState" : "automatic"
+    },
+    "Can't reach your Hermes server. Check Wi-Fi or cellular." : {
+      "extractionState" : "automatic"
+    },
+    "Hermes can't hear you until you unmute." : {
+      "extractionState" : "automatic"
+    },
+    "System voice" : {
+      "extractionState" : "automatic"
+    },
+    "The microphone stopped working." : {
+      "extractionState" : "automatic"
+    },
+    "Untitled session" : {
+      "extractionState" : "automatic"
+    },
+    "Voice isn't available on this device." : {
+      "extractionState" : "automatic"
+    },
+    "command" : {
+      "extractionState" : "automatic"
+    },
+    "continue" : {
+      "extractionState" : "automatic"
+    },
+    "run the command %@" : {
+      "extractionState" : "automatic"
+    },
+    "use %@" : {
+      "extractionState" : "automatic"
+    }
+  },
+  "version" : "1.0"
+}

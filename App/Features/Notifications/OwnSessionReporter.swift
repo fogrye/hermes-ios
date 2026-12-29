@@ -92,7 +92,12 @@ final class OwnSessionReporter: SessionScoped {
         task = Task { [weak self, sleep] in
             var failures = 0
             while let self, !queued.isEmpty, !isStopped {
+                // The batch leaves the queue and counts as sent when the request starts, so a chat reported again while it
+                // is in flight is either recent (skipped) or queued anew, never folded into the batch already on its way.
                 let batch = Array(queued.prefix(OwnSessions.batchLimit))
+                queued.removeFirst(batch.count)
+                let at = now()
+                for id in batch { sentAt[id] = at }
                 do {
                     let accepted = try await service.reportOwnSessions(deviceID: deviceID, sessionIDs: batch)
                     guard accepted else {
@@ -102,10 +107,9 @@ final class OwnSessionReporter: SessionScoped {
                         break
                     }
                     failures = 0
-                    let at = now()
-                    for id in batch { sentAt[id] = at }
-                    queued.removeAll { batch.contains($0) }
                 } catch {
+                    for id in batch where sentAt[id] == at { sentAt[id] = nil }
+                    queued.insert(contentsOf: batch.filter { !queued.contains($0) }, at: 0)
                     if Task.isCancelled { break }
                     failures += 1
                     AppLog.notifications.notice("chats not reported: \(String(describing: error), privacy: .private)")

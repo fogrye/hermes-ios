@@ -5,7 +5,7 @@ import PackageDescription
 // Keychain account storage.
 let package = Package(
     name: "HermesNetworking",
-    platforms: [.iOS(.v26), .macOS(.v26)],
+    platforms: [.iOS(.v26), .macOS(.v26), .watchOS(.v26)],
     products: [.library(name: "HermesNetworking", targets: ["HermesNetworking"])],
     dependencies: [.package(path: "../HermesCore"), .package(path: "../HermesChat")],
     targets: [

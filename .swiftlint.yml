@@ -17,6 +17,9 @@ included:
   - Packages/HermesShare/Tests
   - ShareExtension
   - Widgets
+  - Watch
+  - WatchWidgets
+  - Packages/HermesWatchKit/Sources
 excluded:
   - .build
   - Hermes.xcodeproj

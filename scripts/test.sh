@@ -33,7 +33,7 @@ case "$simulator" in
 esac
 derived="$root/.build/DerivedData"
 coverage_dir=${COVERAGE_DIR:-"$root/.build/coverage"}
-packages="HermesCore HermesNetworking HermesChat HermesMarkdown HermesMedia HermesVoice HermesShare"
+packages="HermesCore HermesNetworking HermesChat HermesMarkdown HermesMedia HermesVoice HermesShare HermesWatchKit"
 
 run_packages() {
     # shellcheck disable=SC2048,SC2086 # package names, split on purpose

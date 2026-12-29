@@ -11,6 +11,7 @@ enum VoiceAudioCommand: Sendable {
     case play(Data, sampleRate: Double, generation: Int, seq: Int)
     case stopPlayback(generation: Int)
     case setInputMuted(Bool)
+    case setOutputVolume(Float)
 }
 
 /// The way back from the audio core (and the real-time taps) to the main actor. Everything the main actor needs is a
