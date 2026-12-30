@@ -31,7 +31,8 @@ private struct ArtifactsSheetPresenter: ViewModifier {
         content.sheet(item: $request, onDismiss: runPending) { request in
             ArtifactsSheet(
                 model: chat.makeArtifactsModel(turn: request.turn, files: filesStore),
-                profile: chat.target.profile, canMention: true, chatTitle: chat.title, choose: { action in
+                profile: chat.target.profile, canMention: true, chatTitle: chat.title,
+                isReplying: chat.composer.isTurnRunning, choose: { action in
                     pending = action
                     self.request = nil
                 }
@@ -57,6 +58,8 @@ struct ArtifactsSheet: View {
     let profile: String?
     let canMention: Bool
     var chatTitle = ""
+    /// The chat's turn is running. A bubble that still streams has no artifacts yet, so the list is read again when it ends.
+    var isReplying = false
     let choose: (ArtifactsSheetAction) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -72,9 +75,11 @@ struct ArtifactsSheet: View {
         profile: String?,
         canMention: Bool,
         chatTitle: String = "",
+        isReplying: Bool = false,
         choose: @escaping (ArtifactsSheetAction) -> Void
     ) {
         self.chatTitle = chatTitle
+        self.isReplying = isReplying
         _model = State(initialValue: model)
         self.profile = profile
         self.canMention = canMention
@@ -103,7 +108,7 @@ struct ArtifactsSheet: View {
                 }
             }
         }
-        .task { await model.refresh() }
+        .task(id: isReplying) { await model.refresh() }
         .presentationDetents([.large])
         .accessibilityIdentifier("artifacts.sheet")
     }

@@ -94,7 +94,9 @@ final class WorkspaceAuditTests: AuditCase {
             composer.typeText("hello team please")
             XCTAssertTrue(app.buttons["room.send"].waitForExistence(timeout: 5), "the send button is missing")
             app.buttons["room.send"].tap()
-            tap(element("room.details"), "the room details button", timeout: 5)
+            // On its side the bar with the button is gone while the keyboard is up.
+            dragKeyboardAway()
+            tap(element("room.details"), "the room details button", timeout: 30)
             XCTAssertTrue(element("room.details.sheet").waitForExistence(timeout: 10), "the room details did not open")
             snap("room-details-live", settle: 0.2)
             closeSheet()

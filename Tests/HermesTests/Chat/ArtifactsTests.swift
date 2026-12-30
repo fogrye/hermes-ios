@@ -1,7 +1,9 @@
 import Foundation
 import HermesChat
 import HermesCore
+import SwiftUI
 import Testing
+import UIKit
 @testable import Hermes
 
 /// The artifacts sheet's model, the per-turn count and "Show in Chat".
@@ -99,6 +101,54 @@ struct ArtifactsTests {
         await fresh.refresh()
         #expect(fresh.visibleArtifacts.contains { $0.id == "path:/work/z.txt" })
         #expect(!fresh.visibleArtifacts.contains { $0.id == "path:/work/a.txt" })
+    }
+
+    /// The transcript as the sheet reads it, changed by the test while the sheet is open.
+    private final class Chat {
+        var input: ArtifactsInput
+        init(_ input: ArtifactsInput) { self.input = input }
+    }
+
+    @Test("a sheet opened while the reply streams lists the reply's page once the turn ends")
+    func openSheetFollowsTheEndOfTheTurn() async throws {
+        // Only a substantial page is an artifact.
+        let lines = (1...30).map { "<p>Line \($0) of the page.</p>" }.joined(separator: "\n")
+        let page = "<!doctype html>\n<html><head><title>Page</title></head><body>\n\(lines)\n</body></html>"
+        func reply(isStreaming: Bool, revision: Int) -> ArtifactsInput {
+            var message = AssistantMessage(
+                id: "a1", text: "Here is a canvas.\n\n```html\n\(page)\n```", timestamp: Date(timeIntervalSince1970: 20)
+            )
+            message.isStreaming = isStreaming
+            return ArtifactsInput(
+                items: [user("u1"), .assistant(message)], folder: folder,
+                stamp: .init(itemCount: 2, lastItemID: "a1", eventCount: 0, folder: folder, revision: revision)
+            )
+        }
+        let finished = reply(isStreaming: false, revision: 2)
+        try #require(ArtifactDerivation.derive(items: finished.items, cwd: folder).artifacts.map(\.kind) == [.page])
+        let chat = Chat(reply(isStreaming: true, revision: 1))
+        let model = ArtifactsModel(
+            index: ArtifactsIndex(), files: nil, defaults: TestDefaults.make(prefix: "ArtifactsTests")
+        ) { chat.input }
+        func sheet(isReplying: Bool) -> ArtifactsSheet {
+            ArtifactsSheet(model: model, profile: nil, canMention: false, isReplying: isReplying) { _ in }
+        }
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let host = UIHostingController(rootView: sheet(isReplying: true))
+        window.rootViewController = host
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        #expect(await eventually { model.isLoaded })
+        #expect(model.isEmpty, "a page that is still being written is not an artifact yet")
+
+        chat.input = finished
+        host.rootView = sheet(isReplying: false)
+        #expect(await eventually { model.visibleArtifacts.count == 1 }, "the open sheet still shows the list of the unfinished reply")
+        #expect(model.visibleArtifacts.first?.kind == .page)
     }
 
     @Test("grouping by turn lists each turn's artifacts, newest turn first; a turn filter shows one flat section")

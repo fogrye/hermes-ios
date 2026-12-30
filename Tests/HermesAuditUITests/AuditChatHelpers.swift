@@ -16,8 +16,9 @@ extension AuditCase {
             if row.exists, row.isHittable {
                 row.tap()
                 // The "not available offline" page has no transcript: it counts as opened too.
-                let opened = element("chat.transcript").waitForExistence(timeout: 8)
-                    || element("chat.offline").waitForExistence(timeout: 8)
+                let opened = UITestSupport.waitUntil(timeout: 40) {
+                    self.element("chat.transcript").exists || self.element("chat.offline").exists
+                }
                 XCTAssertTrue(opened, "the chat '\(keyword)' did not open")
                 pause(2.0)
                 return
@@ -49,9 +50,16 @@ extension AuditCase {
         pause(0.8)
     }
 
-    /// Waits until the reply is complete (the turn's action row shows).
-    func waitForReply(timeout: TimeInterval = 60) {
-        XCTAssertTrue(element("chat.turn.actions").waitForExistence(timeout: timeout), "the reply did not finish")
+    /// Waits until the reply is complete: it has text and Stop is gone. Not the turn's action row: it holds its space (invisible)
+    /// from the first streamed word, and under a long reply it is off the screen. The first turn also starts the server's
+    /// gateway, which takes a minute on a loaded CI runner.
+    func waitForReply(timeout: TimeInterval = 180) {
+        // Stop shows a moment after the send; a short reply may already be over.
+        _ = element("composer.stop").waitForExistence(timeout: 3)
+        let done = UITestSupport.waitUntil(timeout: timeout) {
+            self.element("chat.message.assistant").exists && !self.element("composer.stop").exists
+        }
+        XCTAssertTrue(done, "the reply did not finish")
         pause(0.8)
     }
 

@@ -223,9 +223,12 @@ final class ArtifactsAuditTests: AuditCase {
                 snap("in-app-browser")
                 let done = app.buttons.matching(NSPredicate(format: "identifier == 'Close' AND label == 'Done'")).firstMatch
                 // The browser is a remote view: its Done button is never reported hittable, so tap its centre.
-                if done.waitForExistence(timeout: 2) {
-                    done.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-                    _ = UITestSupport.waitUntil(timeout: 6) { !done.exists }
+                if done.waitForExistence(timeout: 10) {
+                    // A tap while the browser still loads is swallowed: again until it is gone.
+                    for _ in 0..<4 where done.exists {
+                        done.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+                        _ = UITestSupport.waitUntil(timeout: 6) { !done.exists }
+                    }
                 } else {
                     closeSheet()
                 }
@@ -311,7 +314,7 @@ final class ArtifactsAuditTests: AuditCase {
         launch()
         startNewChat()
         send("canvas please")
-        pause(14)
+        waitForReply()
         inBothOrientations {
             dragKeyboardAway()
             jumpToEnd()

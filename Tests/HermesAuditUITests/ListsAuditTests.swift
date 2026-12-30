@@ -153,9 +153,21 @@ final class ListsAuditTests: AuditCase {
             tapAway()
             // A tap starts a chat; the menu with "New Chat in…" is a long press.
             XCTAssertTrue(element("chats.new").waitForExistence(timeout: 10), "the new chat button is missing")
-            element("chats.new").press(forDuration: 1.0)
-            pause(0.8)
             let runIn = app.buttons["New Chat in…"].firstMatch
+            // An agent's item, by its label: the menu does not expose the items' identifiers.
+            let agent = app.buttons["cipher"].firstMatch
+            // The press is swallowed while the row's menu is still closing. Never again once the menu is open: it covers the
+            // button, and the press would pick an agent.
+            for _ in 0..<3 where !agent.exists {
+                element("chats.new").press(forDuration: 1.0)
+                _ = agent.waitForExistence(timeout: 5)
+            }
+            // The menu grows up from the button, first item at the bottom: on its side the agents fill it and the last item is
+            // above its top edge.
+            for _ in 0..<3 where !runIn.exists {
+                agent.swipeDown()
+                pause(0.8)
+            }
             tap(runIn, "New Chat in…")
             XCTAssertTrue(element("workspace.picker").waitForExistence(timeout: 10), "the Run In sheet did not open")
             pause(1.5)

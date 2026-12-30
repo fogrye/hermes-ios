@@ -217,30 +217,41 @@ final class ChatAuditTests: AuditCase {
         }
     }
 
-    /// The streaming cursor takes no layout space: the last block is as tall in its last streaming frame as when the reply is done.
+    /// The streaming cursor takes no layout space: a block is as tall while it streams as it is with the same text when the reply
+    /// is done. Only samples of the finished text count: a sample takes a second and more on a loaded runner, so the last one
+    /// before the end is often of a shorter text.
     func testStreamingCursorHeight() throws {
-        expect("cursor-streaming", "cursor-finished")
+        // Portrait only, so nothing is promised with `expect` (it promises both orientations).
         launch()
         startNewChat()
         send("slow long answer please")
         dragKeyboardAway()
-        let last = app.descendants(matching: .any).matching(identifier: "chat.message.assistant").element(boundBy: 0)
-        XCTAssertTrue(last.waitForExistence(timeout: 30))
-        var heights: [CGFloat] = []
-        var shot = false
-        while !element("chat.turn.actions").exists, heights.count < 400 {
-            let blocks = app.descendants(matching: .any).matching(identifier: "chat.message.assistant").allElementsBoundByIndex
-            if let tail = blocks.last { heights.append(tail.frame.height) }
-            if !shot, heights.count > 6 { snap("cursor-streaming"); shot = true }
+        let blocks = app.descendants(matching: .any).matching(identifier: "chat.message.assistant")
+        XCTAssertTrue(blocks.element(boundBy: 0).waitForExistence(timeout: 180))
+        // Text and height of the blocks on screen, each read in one snapshot. Not the list bullets: a finished one's
+        // accessibility frame is 16 pt larger on each side, while the item's text beside it stays where it was.
+        func sample() -> [String: CGFloat] {
+            var found: [String: CGFloat] = [:]
+            for block in blocks.allElementsBoundByIndex {
+                if let shot = try? block.snapshot(), shot.label.count > 1, shot.frame.height > 0 { found[shot.label] = shot.frame.height }
+            }
+            return found
+        }
+        var streaming: [String: CGFloat] = [:]
+        snap("cursor-streaming")
+        let deadline = Date().addingTimeInterval(240)
+        while element("composer.stop").exists, Date() < deadline {
+            streaming.merge(sample()) { _, newest in newest }
             pause(0.1)
         }
-        let streaming = heights.last ?? 0
-        pause(1.5)
-        let all = app.descendants(matching: .any).matching(identifier: "chat.message.assistant").allElementsBoundByIndex
-        let finished = all.last?.frame.height ?? -1
+        waitForReply()
+        let finished = sample()
         snap("cursor-finished")
-        defect("cursor heights: streaming \(streaming), finished \(finished), samples \(heights.suffix(5))")
-        XCTAssertEqual(streaming, finished, accuracy: 0.5, "the last block changed height when streaming ended")
+        let compared = finished.filter { streaming[$0.key] != nil }
+        XCTAssertFalse(compared.isEmpty, "no block was seen with its final text while the reply streamed (\(streaming.count) samples)")
+        for (text, height) in compared {
+            XCTAssertEqual(streaming[text] ?? 0, height, accuracy: 0.5, "a block changed height when streaming ended: \(text.prefix(60))")
+        }
     }
 
     func testApproval() throws {
@@ -484,8 +495,9 @@ extension ChatAuditTests {
         dragKeyboardAway()
         tap(element("composer.attach"), "the attach button")
         tap(app.buttons["Photo Library"], "Photo Library")
-        // The picker is out of process: its photos are not in the accessibility tree, so the shot is by position.
+        // The picker is out of process: its photos are tapped by position, once its grid is there and laid out.
         let window = app.windows.firstMatch
+        _ = element("photos_layout").waitForExistence(timeout: 40)
         pause(3)
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.46)).tap()
         pause(1.5)

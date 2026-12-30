@@ -107,7 +107,7 @@ final class SettingsAuditTests: AuditCase {
     /// Opens the first memory entry, changes it on the server's disk while the editor is open, and saves: the conflict sheet.
     func testMemoryConflict() throws {
         expect("memory-editor", "memory-conflict")
-        let home = (Self.screens as NSString).deletingLastPathComponent + "/audit/home/memories/MEMORY.md"
+        let home = (ProcessInfo.processInfo.environment["HERMES_AUDIT_HOME"] ?? "") + "/memories/MEMORY.md"
         guard let original = try? String(contentsOfFile: home, encoding: .utf8) else {
             return XCTFail("no MEMORY.md under the audit home at \(home)")
         }

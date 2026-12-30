@@ -181,7 +181,8 @@ struct CanvasWebTests {
         window.addSubview(web)
         window.isHidden = false
         controller.load(html: HTMLSandbox.document(source: Self.clicking, kind: .html), allowsNetwork: network)
-        _ = await eventually(timeout: .seconds(10)) { opened.finished }
+        // The first page starts WebKit's processes, which took over 10 s on a freshly downloaded iOS 26.5 runtime.
+        _ = await eventually(timeout: .seconds(60)) { opened.finished }
         await settle(600)
         web.removeFromSuperview()
         window.isHidden = true
@@ -230,7 +231,7 @@ struct CanvasWebTests {
             html: HTMLSandbox.document(source: "<a id=\"a\" href=\"https://example.com/x\">link</a>", kind: .html),
             allowsNetwork: false
         )
-        _ = await eventually(timeout: .seconds(10)) { opened.finished }
+        _ = await eventually(timeout: .seconds(60)) { opened.finished }
         // A touch on the page, then the page's own activation of the link (what a tap becomes inside WebKit).
         web.onTouch()
         _ = try? await web.evaluateJavaScript("document.getElementById('a').click()")

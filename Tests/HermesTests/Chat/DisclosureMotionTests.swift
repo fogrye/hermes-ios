@@ -136,8 +136,9 @@ struct DisclosureMotionTests {
 
         /// Keeps recording until the spring has finished: the presentation frame of row `id` has reached the height the
         /// layout holds for it and neither it nor the offset has changed for five ticks (a dropped frame under load only
-        /// makes the wait longer). Returns `false` when that did not happen within the timeout.
-        func settleMotion(of id: String, timeout: Duration = .seconds(10)) async -> Bool {
+        /// makes the wait longer). Returns `false` when that did not happen within the timeout, which only ends a wait for
+        /// something that never comes: a cold iOS 26.5 runtime on CI drew nothing for more than 10 s.
+        func settleMotion(of id: String, timeout: Duration = .seconds(60)) async -> Bool {
             await wait(timeout: timeout) {
                 guard let target = controller.layout.frame(of: id)?.height, frames.count >= 5 else { return false }
                 let tail = frames.suffix(5)

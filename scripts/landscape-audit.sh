@@ -158,8 +158,24 @@ if [ ! -e "$AUDIT_ROOT/.seeded-chats" ]; then
     printf 'notes about the project\n' > "$scratch/project/notes.txt"
     cp "$scratch/data.csv" "$scratch/project/data.csv"
     cp "$scratch/pic.png" "$scratch/project/pic.png"
-    hermes project create "Audit project" "$scratch/project" --description "A small project for the screenshot audit" \
+    # A git repository (New Worktree shows only for one), by its physical path: a chat records that, and /tmp is a link.
+    project=$(cd "$scratch/project" && pwd -P)
+    git -C "$project" init -q -b main
+    git -C "$project" add -A
+    git -C "$project" -c user.name=Audit -c user.email=audit@example.invalid -c commit.gpgsign=false commit -q -m "Audit project"
+    hermes project create "Audit project" "$project" --description "A small project for the screenshot audit" \
         --use > /dev/null 2>&1 || echo "seed project failed" >&2
+    # A chat of the project, for its chip in the chat list. The project tree leaves `oneshot` chats (what -q makes) out.
+    (cd "$project" && hermes chat -Q -q "short hello" --yolo --source cli > /dev/null 2>&1) || echo "seed project chat failed" >&2
+    # The note testMemoryConflict edits, and changes on disk while the editor is open.
+    mkdir -p "$AUDIT_HOME/memories"
+    printf '%s\n§\n%s\n' "The Hermes iOS app lives in ~/Projects/hermes-ios. Run scripts/test.sh before every commit." \
+        "Prefers short answers." > "$AUDIT_HOME/memories/MEMORY.md"
+    # A one-shot that has run: it completes only when its time passes and the scheduler ticks.
+    hermes cron create --name "Renew homelab.dev domain" --deliver local "$(date -v+5S +%Y-%m-%dT%H:%M:%S)" \
+        "Renew the domain" > /dev/null 2>&1 || echo "seed one-shot failed" >&2
+    sleep 8
+    hermes cron tick > /dev/null 2>&1 || echo "cron tick failed" >&2
     # Every screen the audit looks at is a screenshot of these chats: with some missing the run would spend hours on an empty
     # home and report each screen as a defect.
     if [ "$seed_failed" != 0 ]; then
@@ -180,6 +196,29 @@ if [ ! -e "$AUDIT_ROOT/.seeded-run" ]; then
     fi
 fi
 
+# A document in the phone's "On My iPhone" folder, for the Files picker. The folder is the file provider's group container, made
+# when the Files app first runs.
+local_files() {
+    for plist in "$HOME/Library/Developer/CoreSimulator/Devices/$udid/data/Containers/Shared/AppGroup"/*/.com.apple.mobile_container_manager.metadata.plist; do
+        [ -e "$plist" ] || continue
+        [ "$(plutil -extract MCMMetadataIdentifier raw "$plist" 2> /dev/null)" = group.com.apple.FileProvider.LocalStorage ] || continue
+        dirname "$plist"
+        return 0
+    done
+    return 1
+}
+if ! files=$(local_files); then
+    xcrun simctl launch "$udid" com.apple.DocumentsApp > /dev/null 2>&1 || true
+    for _ in $(seq 1 30); do files=$(local_files) && break; sleep 2; done
+    xcrun simctl terminate "$udid" com.apple.DocumentsApp > /dev/null 2>&1 || true
+fi
+if [ -n "${files:-}" ]; then
+    mkdir -p "$files/File Provider Storage"
+    cp "$scratch/doc.pdf" "$files/File Provider Storage/spec.pdf"
+else
+    echo "no On My iPhone folder on the simulator: the Files picker test will find no spec.pdf" >&2
+fi
+
 # MARK: Build
 
 cd "$root"
@@ -193,29 +232,44 @@ xcodebuild build-for-testing -project Hermes.xcodeproj -scheme HermesAuditUITest
 # MARK: Run
 
 online="ListsAuditTests ChatAuditTests ArtifactsAuditTests SettingsAuditTests WorkspaceAuditTests"
+# Runs the tests, then the failed ones again, each round in a run of its own, up to three rounds. (xcodebuild's
+# -retry-tests-on-failure never repeated one here: a failing test ends the runner process and xcodebuild goes on with the next.)
+# What failed first and passed later is named, so a test that needs its retries every night is seen.
 run_tests() {
     name=$1
     shift
-    selection=""
-    for item in "$@"; do selection="$selection -only-testing:HermesAuditUITests/$item"; done
-    code=0
-    # shellcheck disable=SC2086
-    TEST_RUNNER_HERMES_AUDIT_SERVER="http://127.0.0.1:$AUDIT_DASH_PORT" \
-    TEST_RUNNER_HERMES_AUDIT_TOKEN=$("$stack" token) \
-    TEST_RUNNER_HERMES_AUDIT_TAG="$tag" \
-    TEST_RUNNER_HERMES_AUDIT_SCREENS="$screens" \
-        xcodebuild test-without-building -project Hermes.xcodeproj -scheme HermesAuditUITests -destination "id=$udid" \
-        -derivedDataPath "$derived" -retry-tests-on-failure -test-iterations 3 $selection \
-        -resultBundlePath "$AUDIT_ROOT/logs/$name-$tag.xcresult" > "$AUDIT_ROOT/logs/$name-$tag.log" 2>&1 || code=$?
-    echo "==> $name: exit $code ($AUDIT_ROOT/logs/$name-$tag.log)"
-    return $code
+    selection=$*
+    failed_before=""
+    for round in 1 2 3; do
+        log="$AUDIT_ROOT/logs/$name-$tag-$round.log"
+        bundle="$AUDIT_ROOT/logs/$name-$tag-$round.xcresult"
+        # The result bundle must not exist already.
+        "$root/scripts/clean.sh" path "$bundle" > /dev/null 2>&1 || true
+        arguments=""
+        for item in $selection; do arguments="$arguments -only-testing:HermesAuditUITests/$item"; done
+        code=0
+        # shellcheck disable=SC2086
+        TEST_RUNNER_HERMES_AUDIT_SERVER="http://127.0.0.1:$AUDIT_DASH_PORT" \
+        TEST_RUNNER_HERMES_AUDIT_TOKEN=$("$stack" token) \
+        TEST_RUNNER_HERMES_AUDIT_TAG="$tag" \
+        TEST_RUNNER_HERMES_AUDIT_SCREENS="$screens" \
+        TEST_RUNNER_HERMES_AUDIT_HOME="$AUDIT_HOME" \
+            xcodebuild test-without-building -project Hermes.xcodeproj -scheme HermesAuditUITests -destination "id=$udid" \
+            -derivedDataPath "$derived" $arguments -resultBundlePath "$bundle" > "$log" 2>&1 || code=$?
+        failed=$(sed -n "s/.*Test Case '-\[HermesAuditUITests\.\([A-Za-z0-9_]*\) \([A-Za-z0-9_]*\)\]' failed.*/\1\/\2/p" "$log" \
+            | sort -u | paste -sd' ' -)
+        echo "==> $name, round $round: exit $code${failed:+, failed: $failed} ($log)"
+        if [ "$code" = 0 ]; then
+            if [ -n "$failed_before" ]; then echo "==> $name: passed only on a later round:$failed_before"; fi
+            return 0
+        fi
+        failed_before="$failed_before $failed"
+        # No test failed and the run did: the runner never got to them, so the same selection goes again.
+        selection=${failed:-$selection}
+    done
+    return "$code"
 }
 
-# The result bundle must not exist already.
-"$root/scripts/clean.sh" path "$AUDIT_ROOT/logs/online-$tag.xcresult" > /dev/null 2>&1 || true
-"$root/scripts/clean.sh" path "$AUDIT_ROOT/logs/prime-$tag.xcresult" > /dev/null 2>&1 || true
-"$root/scripts/clean.sh" path "$AUDIT_ROOT/logs/offline-$tag.xcresult" > /dev/null 2>&1 || true
-"$root/scripts/clean.sh" path "$AUDIT_ROOT/logs/only-$tag.xcresult" > /dev/null 2>&1 || true
 rm -f "$screens"/audit-"$tag"-FAILED-*.txt
 if [ -z "$only" ]; then rm -f "$screens"/audit-"$tag"-*.png "$screens"/audit-"$tag"-defects.txt; fi
 

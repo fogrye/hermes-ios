@@ -6,7 +6,8 @@ import XCTest
 /// ever typed to get in.
 ///
 /// Environment (the script forwards it as `TEST_RUNNER_…`): `HERMES_AUDIT_SERVER`, `HERMES_AUDIT_TOKEN`,
-/// `HERMES_AUDIT_TAG` (`<device>-<ios>-<appearance>`), `HERMES_AUDIT_SCREENS` (output folder).
+/// `HERMES_AUDIT_TAG` (`<device>-<ios>-<appearance>`), `HERMES_AUDIT_SCREENS` (output folder), `HERMES_AUDIT_HOME` (the
+/// dashboard's isolated `HERMES_HOME`).
 ///
 /// A screen that cannot be reached fails its own method and nothing else. A finding about the app (a row under the tab
 /// bar, say) is written to `audit-<tag>-defects.txt` and does not fail the harness.
