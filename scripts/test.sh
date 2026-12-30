@@ -63,11 +63,32 @@ run_xcode_tests() {
     [ -z "${RESULT_BUNDLE:-}" ] || set -- "$@" -resultBundlePath "$RESULT_BUNDLE"
     [ "${TEST_ATTEMPTS:-1}" -le 1 ] || set -- "$@" -retry-tests-on-failure -test-iterations "$TEST_ATTEMPTS"
     (cd "$root" && xcodegen generate --quiet)
-    xcodebuild test \
-        -project "$root/Hermes.xcodeproj" -scheme "$scheme" \
-        -destination "$destination" \
-        -derivedDataPath "$derived" \
-        "$@"
+    # A run in which the simulator never connected to the test host ("Failed to establish communication with the test runner",
+    # seen on a freshly downloaded iOS 26.5 runtime, 23 s in) ran no test, so nothing was judged: it is run once more. Any run
+    # that got as far as a test is final, however it ended.
+    log=$(mktemp)
+    status_file=$(mktemp)
+    attempt=1
+    while :; do
+        { code=0
+            xcodebuild test \
+                -project "$root/Hermes.xcodeproj" -scheme "$scheme" \
+                -destination "$destination" \
+                -derivedDataPath "$derived" \
+                "$@" 2>&1 || code=$?
+            echo "$code" > "$status_file"; } | tee "$log"
+        status=$(cat "$status_file")
+        [ "$status" -ne 0 ] || break
+        [ "$attempt" -lt 2 ] || break
+        grep -q "Failed to establish communication with the test runner" "$log" || break
+        ! grep -qE "^[^ ]* Test case '.*' (passed|failed)|^. Test .* (passed|failed) after|Test Case '.*' (passed|failed)" "$log" || break
+        echo "==> the test host never connected; running the tests once more" >&2
+        attempt=$((attempt + 1))
+        # xcodebuild refuses to write over an existing result bundle.
+        [ -z "${RESULT_BUNDLE:-}" ] || rm -rf "$RESULT_BUNDLE"
+    done
+    rm -f "$log" "$status_file"
+    [ "$status" -eq 0 ] || exit "$status"
     if [ "${COVERAGE:-}" = 1 ]; then
         xcrun xccov view --report --only-targets --json "$RESULT_BUNDLE" > "$coverage_dir/app.json"
         echo "Coverage report: $coverage_dir/app.json (result bundle: $RESULT_BUNDLE)"

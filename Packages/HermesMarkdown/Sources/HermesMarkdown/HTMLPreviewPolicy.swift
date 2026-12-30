@@ -49,14 +49,17 @@ public struct HTMLTouchGate: Sendable {
     public static let window: Duration = .seconds(1)
 
     private var last: ContinuousClock.Instant?
+    private let window: Duration
 
-    public init() {}
+    /// `window`: how long a touch counts; only a test on a loaded machine, where WebKit answers a click seconds after it,
+    /// asks for another than `HTMLTouchGate.window`.
+    public init(window: Duration = Self.window) { self.window = window }
 
     public mutating func touched(at now: ContinuousClock.Instant = .now) { last = now }
 
     public func isRecent(at now: ContinuousClock.Instant = .now) -> Bool {
         guard let last else { return false }
-        return last <= now && now - last <= Self.window
+        return last <= now && now - last <= window
     }
 }
 

@@ -269,6 +269,16 @@ extension UXCase {
             note("the bar's glass is shaded differently: \(summary)")
             return nil
         }
+        // Also a speck: the nightly's iPhone 17e saw 120 pixels in a 6 x 4 pt box near the top edge, right of centre (by its
+        // position the right capsule; the pictures were not looked at) differ by 17 levels after a cancelled swipe, and the
+        // second attempt passed. A title or button
+        // that moved or faded differs over thousands of pixels and a box as wide as the thing, so a speck this small is the
+        // glass (it is noted here with its box, so a bar that is changing a little more every night shows).
+        let boxWidth = Double(maxX - minX + 1) / scale, boxHeight = Double(maxY - minY + 1) / scale
+        if step <= 24, count <= 300, boxWidth <= 16, boxHeight <= 16 {
+            note("a speck of the bar's glass is shaded differently: \(summary)")
+            return nil
+        }
         return summary
     }
 

@@ -28,7 +28,7 @@ final class CanvasWebController: NSObject, WKNavigationDelegate {
     /// The URL of the page load we asked for and no navigation has claimed yet.
     private var expected: URL?
     private var blockedURIs: Set<String> = []
-    private var touches = HTMLTouchGate()
+    var touches = HTMLTouchGate()
 
     var openLink: (URL) -> Void = { _ in }
     /// The number of distinct external requests the page's policy refused so far (0 when the page (re)loads).

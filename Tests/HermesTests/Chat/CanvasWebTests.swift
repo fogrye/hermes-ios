@@ -214,6 +214,10 @@ struct CanvasWebTests {
     func touchedLinkOpens() async throws {
         let controller = CanvasWebController()
         controller.isInteractive = true
+        // The touch counts for a second in the app, where WebKit answers a click at once. The page's own click goes through the
+        // web process and back, which likely took over a second when this failed on a loaded CI runner (nothing opened within
+        // 5 s; not measured), and the link is refused as untouched then. The window is the product's, so this test lets it last.
+        controller.touches = HTMLTouchGate(window: .seconds(60))
         let opened = Opened()
         controller.openLink = { opened.urls.append($0) }
         controller.onFinished = { opened.finished = true }

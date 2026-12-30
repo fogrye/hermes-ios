@@ -106,7 +106,10 @@ if [ ! -e "$AUDIT_ROOT/.seeded-chats" ]; then
     export HERMES_HOME="$AUDIT_HOME"
     # Each chat gets a title (an untitled one is listed by its reply, which no test can look for). Oldest first: the list
     # shows the newest on top. "never opened" is for the offline screens and no test opens it online.
+    seed_failed=0
     seed_chat() {
+        # After a failure (the three tries are made) the rest would fail the same way; the run stops after the seeding.
+        [ "$seed_failed" = 0 ] || return 0
         output=""
         for _ in 1 2 3; do
             # The session id is printed on stderr.
@@ -116,7 +119,19 @@ if [ ! -e "$AUDIT_ROOT/.seeded-chats" ]; then
             sleep 3
         done
         if [ -z "$output" ]; then
-            echo "seed '$2' failed: $(printf '%s\n' "$error" | tail -n 5)" >&2
+            # All of it: the tail of a gateway's start-up report is no use without its head.
+            echo "seed '$2' failed: $error" >&2
+            seed_failed=$((seed_failed + 1))
+            # One failure to start the model connection is every failure; do not spend minutes on each of the other chats.
+            if [ "$seed_failed" = 1 ]; then
+                for log in "$AUDIT_HOME"/logs/*.log; do
+                    [ -s "$log" ] || continue
+                    echo "--- $log (last 60 lines)" >&2
+                    tail -n 60 "$log" >&2
+                done
+                echo "--- processes holding the home" >&2
+                pgrep -fl 'hermes_cli.main|gateway' >&2 || true
+            fi
             return 0
         fi
         id=$(printf '%s\n' "$output" | sed -n 's/^session_id: //p')
@@ -145,6 +160,12 @@ if [ ! -e "$AUDIT_ROOT/.seeded-chats" ]; then
     cp "$scratch/pic.png" "$scratch/project/pic.png"
     hermes project create "Audit project" "$scratch/project" --description "A small project for the screenshot audit" \
         --use > /dev/null 2>&1 || echo "seed project failed" >&2
+    # Every screen the audit looks at is a screenshot of these chats: with some missing the run would spend hours on an empty
+    # home and report each screen as a defect.
+    if [ "$seed_failed" != 0 ]; then
+        echo "==> $seed_failed chats could not be seeded: stopping before the tests (the logs are above)" >&2
+        exit 1
+    fi
     touch "$AUDIT_ROOT/.seeded-chats"
 fi
 if [ ! -e "$AUDIT_ROOT/.seeded-run" ]; then

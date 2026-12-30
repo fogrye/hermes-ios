@@ -19,6 +19,10 @@ on:
   schedule:
     - cron: "40 1 * * *"
   workflow_dispatch:
+    inputs:
+      only:
+        description: "Run only these jobs (comma separated: packages, app, uxlab, audit, perf); empty: all"
+        default: ""
 
 concurrency:
   group: nightly
@@ -73,7 +77,7 @@ jobs:
   packages:
     name: Lint and packages
     needs: gate
-    if: needs.gate.outputs.run == 'true'
+    if: needs.gate.outputs.run == 'true' && (inputs.only == '' || contains(inputs.only, 'packages'))
     runs-on: xcode-27
     timeout-minutes: 60
     steps:
@@ -102,7 +106,7 @@ jobs:
   app:
     name: HermesTests (${{ matrix.device }}, iOS ${{ matrix.ios }})
     needs: gate
-    if: needs.gate.outputs.run == 'true'
+    if: needs.gate.outputs.run == 'true' && (inputs.only == '' || contains(inputs.only, 'app'))
     runs-on: xcode-27
     timeout-minutes: 90
     strategy:
@@ -173,7 +177,7 @@ jobs:
   uxlab:
     name: UX lab
     needs: gate
-    if: needs.gate.outputs.run == 'true'
+    if: needs.gate.outputs.run == 'true' && (inputs.only == '' || contains(inputs.only, 'uxlab'))
     uses: ./.github/workflows/uxlab.yml
     with:
       shards: ${{ needs.gate.outputs.ux_shards }}
@@ -183,7 +187,7 @@ jobs:
   uxlab-report:
     name: UX lab report
     needs: [gate, uxlab]
-    if: always() && needs.gate.outputs.run == 'true'
+    if: always() && needs.gate.outputs.run == 'true' && (inputs.only == '' || contains(inputs.only, 'uxlab'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -216,7 +220,7 @@ jobs:
   audit:
     name: Landscape audit (${{ matrix.appearance }}, ${{ matrix.group }})
     needs: gate
-    if: needs.gate.outputs.run == 'true'
+    if: needs.gate.outputs.run == 'true' && (inputs.only == '' || contains(inputs.only, 'audit'))
     runs-on: xcode-27
     # The whole audit in one job ran past 5.5 hours on the runner (every test launches the app anew; failures are tried
     # three times), so each appearance is split into three class groups, each seeding its own stack.
@@ -259,12 +263,14 @@ jobs:
           path: |
             /tmp/hermes-ios/screens/audit-*
             /tmp/hermes-ios/audit/logs
+            /tmp/hermes-ios/audit/*.log
+            /tmp/hermes-ios/audit/home/logs
           retention-days: 14
 
   perf:
     name: Performance baselines
     needs: gate
-    if: needs.gate.outputs.run == 'true'
+    if: needs.gate.outputs.run == 'true' && (inputs.only == '' || contains(inputs.only, 'perf'))
     runs-on: xcode-27
     timeout-minutes: 90
     permissions:
