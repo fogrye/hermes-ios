@@ -43,4 +43,6 @@ struct ChatSessionContext {
     var messageSent: @MainActor (String) -> Void = { _ in }
     /// A message with pictures or files did not go out: kept with the diagnostics reports.
     var uploadFailed: @MainActor (UploadFailure) -> Void = { _ in }
+    /// A photo or file could not be attached: kept with the diagnostics reports.
+    var attachFailed: @MainActor (any Error) -> Void = { _ in }
 }

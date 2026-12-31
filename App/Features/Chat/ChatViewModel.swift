@@ -205,6 +205,7 @@ final class ChatViewModel {
         self.coalescingInterval = coalescingInterval
         self.now = now
         composer = ComposerViewModel(makeRecorder: makeRecorder, makeTranscriber: makeTranscriber, haptics: haptics)
+        composer.attachFailed = context.attachFailed
         let voice = VoiceChatController(coordinator: context.voice)
         self.voice = voice
         images = MediaImageLoader(dashboard: dashboard, profile: target.profile)

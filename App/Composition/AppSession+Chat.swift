@@ -30,7 +30,8 @@ extension AppSession {
                 ownSessions?.sent($0)
                 liveActivity?.messageSent(storedID: $0)
             },
-            uploadFailed: keepUploadFailure
+            uploadFailed: keepUploadFailure,
+            attachFailed: keepAttachFailure
         )
         let model = ChatViewModel(
             target: target,

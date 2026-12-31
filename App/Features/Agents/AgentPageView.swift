@@ -1,4 +1,5 @@
 import HermesCore
+import HermesMedia
 import PhotosUI
 import SwiftUI
 
@@ -591,13 +592,15 @@ extension AgentPageView {
 
     private func choosePhoto(_ item: PhotosPickerItem) async {
         defer { photoItem = nil }
-        guard let data = try? await item.loadTransferable(type: Data.self),
-              let photo = await AvatarImageEncoder.encode(from: data)
-        else {
-            model.toast = .error("Couldn't read that photo.")
-            return
+        do {
+            guard let photo = await AvatarImageEncoder.encode(from: try await AttachmentLoader.load(item).data) else {
+                model.toast = .error("Couldn't read that photo.")
+                return
+            }
+            await model.setPhoto(photo.data, mimeType: photo.mimeType)
+        } catch {
+            model.toast = .error(error.localizedDescription)
         }
-        await model.setPhoto(photo.data, mimeType: photo.mimeType)
     }
 
     /// A value row: the value, a placeholder while the first load is out, "—" when the server had none.

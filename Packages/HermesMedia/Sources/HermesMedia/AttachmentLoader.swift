@@ -31,34 +31,60 @@ public enum AttachmentLoader {
     public static let maxFileSize = 25 * 1_048_576
 
     /// Photo-picker items are loaded as a file copy first (so non-image items can be size-checked before being read, and
-    /// images are memory-mapped rather than loaded whole). Items that don't offer a file representation fall back to `Data`.
+    /// images are memory-mapped rather than loaded whole), else as `Data`; both are tried twice before giving up with
+    /// what each answered (`AttachmentLoadFailure`).
     /// Images are not rejected by *input* size — a 48 MP photo or ProRAW is downscaled — only by encoded output size.
     public static func load(_ item: PhotosPickerItem) async throws -> PendingAttachment {
-        let type = item.supportedContentTypes.first { $0.conforms(to: .image) } ?? item.supportedContentTypes.first
+        try await load(picked: item)
+    }
+
+    static func load(picked source: some PickedSource) async throws -> PendingAttachment {
+        let type = source.preferredType
+        let isImage = type?.conforms(to: .image) == true
         let fallbackName = "photo.\(type?.preferredFilenameExtension ?? "bin")"
+        var failure = AttachmentLoadFailure(
+            types: source.supportedContentTypes.map(\.identifier), attempts: [], reason: "The system offered nothing."
+        )
+        failure.subject = isImage ? "photo" : "file"
 
-        if let picked = try await loadPickedFile(item) {
-            defer { try? FileManager.default.removeItem(at: picked.url.deletingLastPathComponent()) }
-            let name = picked.url.pathExtension.isEmpty ? fallbackName : picked.url.lastPathComponent
-            let fileType = UTType(filenameExtension: picked.url.pathExtension) ?? type
-            return try attachment(fileAt: picked.url, filename: name, type: fileType, imageSizeLimited: false)
+        // `nil`: this way failed and the next one is tried.
+        func attempt(_ path: String, _ load: () async throws -> PendingAttachment?) async throws -> PendingAttachment? {
+            do {
+                if let attachment = try await load() { return attachment }
+                failure.attempts.append(.init(path: path, domain: "Hermes", code: 0))
+            } catch let error as CancellationError {
+                throw error
+            } catch AttachmentError.tooLarge(let limit) {
+                throw AttachmentError.tooLarge(limit: limit)
+            } catch AttachmentError.unreadable {
+                failure.attempts.append(.init(path: path + "+decode", domain: "Hermes", code: 1))
+                failure.reason = "It is no picture that can be opened."
+            } catch {
+                failure.attempts.append(AttachmentLoadFailure.attempt(path, error))
+                failure.reason = error.localizedDescription
+            }
+            return nil
         }
 
-        let data: Data?
-        do {
-            data = try await item.loadTransferable(type: Data.self)
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch {
-            throw AttachmentError.unreadable
+        for _ in 0..<2 {
+            let fromFile = try await attempt("file") {
+                guard let url = try await source.pickedFile() else { return nil }
+                defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+                let name = url.pathExtension.isEmpty ? fallbackName : url.lastPathComponent
+                if isImage { return try image(from: Data(contentsOf: url, options: .mappedIfSafe), filename: name) }
+                return try attachment(
+                    fileAt: url, filename: name, type: UTType(filenameExtension: url.pathExtension) ?? type, imageSizeLimited: false
+                )
+            }
+            if let fromFile { return fromFile }
+            let fromData = try await attempt("data") {
+                guard let data = try await source.pickedData() else { return nil }
+                if isImage { return try image(from: data, filename: fallbackName) }
+                return try file(data: data, filename: fallbackName, mimeType: type?.preferredMIMEType ?? "application/octet-stream")
+            }
+            if let fromData { return fromData }
         }
-        guard let data else { throw AttachmentError.unreadable }
-        let isImage = type?.conforms(to: .image) ?? false
-        if isImage, let attachment = try? image(from: data, filename: fallbackName) {
-            return attachment
-        }
-        guard !isImage else { throw AttachmentError.unreadable }
-        return try file(data: data, filename: fallbackName, mimeType: type?.preferredMIMEType ?? "application/octet-stream")
+        throw failure
     }
 
     /// The most a picture may weigh to go as one WebSocket frame: the server closes a socket that says nothing for a minute
@@ -129,7 +155,10 @@ public enum AttachmentLoader {
         do {
             data = try Data(contentsOf: url, options: isImage ? .mappedIfSafe : [])
         } catch {
-            throw AttachmentError.unreadable
+            throw AttachmentLoadFailure(
+                types: [type?.identifier ?? "unknown"], attempts: [AttachmentLoadFailure.attempt("read", error)],
+                reason: error.localizedDescription
+            )
         }
         if limited, data.count > maxFileSize { throw AttachmentError.tooLarge(limit: maxFileSize) }
         if isImage, let attachment = try? image(from: data, filename: filename) {
@@ -156,30 +185,5 @@ public enum AttachmentLoader {
     static func file(data: Data, filename: String, mimeType: String) throws -> PendingAttachment {
         guard data.count <= maxFileSize else { throw AttachmentError.tooLarge(limit: maxFileSize) }
         return PendingAttachment(kind: .file, data: data, filename: filename, mimeType: mimeType)
-    }
-
-    private static func loadPickedFile(_ item: PhotosPickerItem) async throws -> PickedFile? {
-        do {
-            return try await item.loadTransferable(type: PickedFile.self)
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch {
-            return nil // no file representation: caller falls back to `Data`
-        }
-    }
-}
-
-/// A picker item copied to a private temporary directory (the system deletes the original when the import closure returns).
-private struct PickedFile: Transferable {
-    let url: URL
-
-    static var transferRepresentation: some TransferRepresentation {
-        FileRepresentation(importedContentType: .item) { received in
-            let directory = FileManager.default.temporaryDirectory.appendingPathComponent("hermes-picked-\(UUID().uuidString)", isDirectory: true)
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            let copy = directory.appendingPathComponent(received.file.lastPathComponent)
-            try FileManager.default.copyItem(at: received.file, to: copy)
-            return Self(url: copy)
-        }
     }
 }
