@@ -506,3 +506,76 @@ struct GatewayClientTests {
         await h.client.stop()
     }
 }
+
+extension GatewayClientTests {
+    // MARK: uploads
+
+    /// A phone on a weak uplink needs minutes for a picture. The request's time grows with its size, and the ping that waits
+    /// behind the frame is not taken for a dead socket.
+    @Test("an upload gets time for its size and keeps the socket while it goes out")
+    func largeUploadOnASlowLink() async throws {
+        var timing = Harness.defaultTiming()
+        timing.requestTimeout = .seconds(30)
+        timing.heartbeatInterval = .seconds(15)
+        timing.heartbeatDeadline = 45
+        let h = Harness(timing: timing)
+        let socket = try await h.connect()
+        let picture = Data(repeating: 0xAB, count: 900_000) // 1.2 MB on the wire
+
+        let upload = Task { [client = h.client] in try await client.attachImage(runtimeID: "rt", data: picture, filename: "a.jpg") }
+        let sent = try await request(socket, method: "image.attach_bytes")
+        let size = try #require(socket.sent.first { $0.contains("image.attach_bytes") }).utf8.count
+        try await h.sleeper.waitForSleeper(.seconds(30 + size / 8_000))
+
+        // Two ticks past the heartbeat deadline with the upload still unanswered: the socket stays.
+        for count in 1...2 {
+            try await h.sleeper.waitForSleeper(.seconds(15))
+            h.sleeper.release(.seconds(15))
+            try await eventually("ping \(count)") {
+                socket.sentObjects.filter { $0["method"]?.stringValue == "gateway.ping" }.count == count
+            }
+            h.clock.advance(by: 60)
+        }
+        #expect(!socket.isClosed)
+
+        reply(socket, id: sent.id, result: #"{"attached":true,"path":"/h/cache/images/a.jpg","name":"a.jpg"}"#)
+        #expect(try await upload.value == AttachedImage(path: "/h/cache/images/a.jpg", name: "a.jpg"))
+        await h.client.stop()
+    }
+
+    /// Coming back to the app pings at once; during an upload that ping waits behind the frame and must not count as silence.
+    @Test("returning to the app while an upload goes out keeps the socket")
+    func returningMidUploadKeepsTheSocket() async throws {
+        let h = Harness()
+        let socket = try await h.connect()
+        let upload = Task { [client = h.client] in
+            try await client.attachImage(runtimeID: "rt", data: Data(repeating: 1, count: 100_000), filename: "a.jpg")
+        }
+        let sent = try await request(socket, method: "image.attach_bytes")
+
+        await h.client.reconnectNow()
+        let deadline = Harness.defaultTiming().probeDeadline
+        try await h.sleeper.waitForSleeper(deadline)
+        h.sleeper.release(deadline)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(!socket.isClosed)
+
+        reply(socket, id: sent.id, result: #"{"attached":true,"path":"/h/a.jpg","name":"a.jpg"}"#)
+        #expect(try await upload.value == AttachedImage(path: "/h/a.jpg", name: "a.jpg"))
+        await h.client.stop()
+    }
+
+    /// The server says why it refused a picture in `error.data`; "permission_denied" alone tells the user nothing.
+    @Test("a refused picture names the field and detail the server gave")
+    func refusedUploadNamesTheReason() async throws {
+        let h = Harness()
+        let socket = try await h.connect()
+        let upload = Task { [client = h.client] in try await client.attachImage(runtimeID: "rt", data: Data([1]), filename: "a.jpg") }
+        let sent = try await request(socket, method: "image.attach_bytes")
+        socket.push(#"{"jsonrpc":"2.0","id":\#(sent.id),"error":{"code":4001,"message":"permission_denied","data":{"reason":"permission_denied","field":"subscription","detail":"resume required"}}}"#)
+        await #expect(throws: GatewayError.rpc(code: 4001, message: "permission_denied (subscription: resume required)")) {
+            try await upload.value
+        }
+        await h.client.stop()
+    }
+}

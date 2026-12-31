@@ -35,38 +35,43 @@ final class LiveActivityCoordinator {
 
     /// Activities at once; ActivityKit allows five per app and the Dynamic Island shows two.
     static let maxActivities = 3
+    /// A finished activity stays until its chat is opened, at most this long (ActivityKit keeps no ended one longer).
+    static let finishedLinger: TimeInterval = 4 * 3600
 
     @ObservationIgnored private let gateway: any GatewayServicing
-    @ObservationIgnored private let host: any ActivityHosting
+    @ObservationIgnored let host: any ActivityHosting
     /// Registers this app's activities with the server's Live Activity plugin, so they keep updating while it is suspended.
     let serverPush: LiveActivityPushRegistry
     @ObservationIgnored private let preferences: Preferences
     @ObservationIgnored private let identity: @MainActor (_ storedID: String?, _ title: String?) -> Identity
     @ObservationIgnored private let storedIDLookup: @MainActor (_ runtimeID: String) -> String?
     @ObservationIgnored private let backgroundTasks: any BackgroundTasking
-    @ObservationIgnored private let sleep: Sleep
+    @ObservationIgnored let sleep: Sleep
     /// ActivityKit starts activities only for an app that is not in the background (inactive, while it is leaving, counts).
     @ObservationIgnored private let canStart: @MainActor () -> Bool
-    @ObservationIgnored private let now: @Sendable () -> Date
+    @ObservationIgnored let now: @Sendable () -> Date
     /// A turn must have run this long before the activity starts (short turns would only flash).
     @ObservationIgnored private let startDelay: Duration
     @ObservationIgnored private let minUpdateInterval: TimeInterval
     /// How long an activity may go without an update before the system marks it stale.
     @ObservationIgnored private let staleAfter: TimeInterval
+    /// Activities whose turn ended while the app was away and which the server's push is to finish (by id, with what the app
+    /// would show): looked at again when the app is back.
+    @ObservationIgnored var leftToServer: [String: TurnActivityAttributes.ContentState] = [:]
 
     @ObservationIgnored private var tracker = TurnTracker()
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
-    @ObservationIgnored private var activityByRuntime: [String: String] = [:]
-    @ObservationIgnored private var lastShown: [String: TurnActivityAttributes.ContentState] = [:]
-    @ObservationIgnored private var lastUpdate: [String: Date] = [:]
-    @ObservationIgnored private var updateChains: [String: Task<Void, Never>] = [:]
-    @ObservationIgnored private var flushTasks: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored var activityByRuntime: [String: String] = [:]
+    @ObservationIgnored var lastShown: [String: TurnActivityAttributes.ContentState] = [:]
+    @ObservationIgnored var lastUpdate: [String: Date] = [:]
+    @ObservationIgnored var updateChains: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored var flushTasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var startTasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var storedByRuntime: [String: String] = [:]
     @ObservationIgnored private var titleByRuntime: [String: String] = [:]
-    @ObservationIgnored private var notices: [String: String] = [:]
+    @ObservationIgnored var notices: [String: String] = [:]
     @ObservationIgnored private var answering: Set<String> = []
-    @ObservationIgnored private var isActive: Bool
+    @ObservationIgnored var isActive: Bool
     @ObservationIgnored private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
     @ObservationIgnored private var heartbeat: Task<Void, Never>?
     /// The gateway socket is up. While it is down the heartbeat stays quiet, so an activity that cannot be updated
@@ -77,11 +82,18 @@ final class LiveActivityCoordinator {
     /// The reconcile and adoption that follow the app becoming active again (one per return to the foreground).
     @ObservationIgnored private var sceneTasks: [UUID: Task<Void, Never>] = [:]
     /// Follows each activity's push token while it lives.
-    @ObservationIgnored private var tokenTasks: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored var tokenTasks: [String: Task<Void, Never>] = [:]
     /// Loads what naming and attributing a chat needs when nothing knows it yet (cold start); set by the composition root.
     @ObservationIgnored var prepareIdentity: @MainActor (_ storedID: String) async -> Void = { _ in }
     /// A voice conversation in a chat shows its own activity: that chat's turns get none (runtime id). Set by the composition root.
     @ObservationIgnored var suppresses: @MainActor (_ runtimeID: String) -> Bool = { _ in false }
+    /// The server's notification alerts for this phone (it is registered with the plugin): activities then change silently.
+    /// Set by the composition root.
+    @ObservationIgnored var serverAlerts: @MainActor () -> Bool = { false }
+    /// Chats this phone sent into whose turn has not ended yet: only those turns are this phone's to alert about.
+    @ObservationIgnored private var phoneSent: Set<String> = []
+    /// The chats in front of the user (stored session ids). Set by the composition root.
+    @ObservationIgnored var chatsInFront: @MainActor () -> [String] = { [] }
     /// An approval was answered from outside the app (or found already answered): `(request id, stored session id)`.
     @ObservationIgnored var onAnswered: ((_ requestID: String, _ storedID: String) -> Void)?
 
@@ -119,6 +131,19 @@ final class LiveActivityCoordinator {
 
     /// Whether activities are wanted and allowed right now (Settings toggle and the system's switch).
     var isEnabled: Bool { preferences.liveActivitiesEnabled && host.areActivitiesEnabled }
+
+    /// A message left this phone for the chat.
+    func messageSent(storedID: String) {
+        phoneSent.insert(storedID)
+    }
+
+    /// One alert per approval or question: the server's notification where this phone is registered for it, else the
+    /// activity's own, if the switch is on, for a turn this phone started whose chat is not in front.
+    private func mayAlert(_ runtime: String) -> Bool {
+        guard !serverAlerts(), preferences.notificationEvents.needsInput, let stored = storedID(of: runtime),
+              phoneSent.contains(stored) else { return false }
+        return !(isActive && chatsInFront().contains(stored))
+    }
 
     /// Turns that currently have an activity (for tests).
     var activityCount: Int { activityByRuntime.count }
@@ -190,6 +215,8 @@ final class LiveActivityCoordinator {
         if newValue {
             endBackgroundTask()
             serverPush.setForeground(true)
+            settleLeftToServer()
+            for stored in chatsInFront() { chatOpened(stored) }
             let id = UUID()
             sceneTasks[id] = Task {
                 await serverPush.probe()
@@ -289,6 +316,7 @@ final class LiveActivityCoordinator {
                 startTasks[runtime] = Task { [weak self] in await self?.startActivity(runtime) }
             }
         case let .finished(runtime, outcome):
+            if let stored = storedID(of: runtime) { phoneSent.remove(stored) }
             startTasks[runtime]?.cancel()
             startTasks[runtime] = nil
             Task { await finishActivity(runtime, outcome) }
@@ -321,6 +349,12 @@ final class LiveActivityCoordinator {
             )
             activityByRuntime[runtime] = id
             AppLog.liveActivity.notice("started \(id, privacy: .public): \(state.phase.rawValue, privacy: .public)")
+            // The chat's earlier "Finished" is old news next to the turn that runs.
+            for old in host.activities where old.id != id && state.chatID != nil && old.state.chatID == state.chatID
+                && (!old.isActive || leftToServer[old.id] != nil) {
+                leftToServer[old.id] = nil
+                remove(old)
+            }
             lastShown[runtime] = state
             lastUpdate[runtime] = now()
             trackPush(id, state: state)
@@ -344,7 +378,7 @@ final class LiveActivityCoordinator {
         let state = makeState(for: turn).fitted()
         let shown = lastShown[runtime]
         guard force || state != shown else { return }
-        let alertNow = alerting && !(shown?.phase.needsInput ?? false) && state.phase.needsInput
+        let alertNow = alerting && !(shown?.phase.needsInput ?? false) && state.phase.needsInput && mayAlert(runtime)
         if !alertNow, !force, let last = lastUpdate[runtime], now().timeIntervalSince(last) < minUpdateInterval {
             scheduleFlush(runtime, after: minUpdateInterval - now().timeIntervalSince(last))
             return
@@ -393,61 +427,6 @@ final class LiveActivityCoordinator {
         }
     }
 
-    // MARK: Finishing
-
-    private func finishActivity(_ runtime: String, _ outcome: TurnTracker.Outcome) async {
-        defer { endBackgroundTaskIfIdle() }
-        let base = lastShown[runtime]
-        flushTasks[runtime]?.cancel()
-        flushTasks[runtime] = nil
-        notices[runtime] = nil
-        guard let id = activityByRuntime.removeValue(forKey: runtime), var state = base else {
-            lastShown[runtime] = nil
-            return
-        }
-        AppLog.liveActivity.notice("end \(id, privacy: .public): \(String(describing: outcome), privacy: .private)")
-        finishPush(id)
-        let started = host.activities.first { $0.id == id }?.attributes.startedAt ?? now()
-        let elapsed = max(now().timeIntervalSince(started), 0)
-        state.request = nil
-        state.notice = nil
-        state.duration = elapsed
-        switch outcome {
-        case let .done(excerpt):
-            state.phase = .done
-            state.step = "Finished"
-            state.symbol = "checkmark.circle.fill"
-            state.excerpt = excerpt.flatMap { $0.isEmpty ? nil : $0 }
-        case let .failed(message):
-            state.phase = .failed
-            state.step = "Something went wrong"
-            state.symbol = "exclamationmark.triangle.fill"
-            state.excerpt = message.flatMap { $0.isEmpty ? nil : $0 }
-        case .stopped:
-            state.phase = .stopped
-            state.step = "Stopped"
-            state.symbol = "stop.circle.fill"
-            state.excerpt = nil
-        case .ended:
-            state.phase = .done
-            state.step = "Ended"
-            state.symbol = "flag.checkered"
-            state.excerpt = nil
-        }
-        let linger: TimeInterval = switch (outcome, isActive) {
-        case (.failed, _): 300
-        case (_, true): 8
-        case (_, false): 120
-        }
-        let final = state.fitted()
-        lastShown[runtime] = nil
-        lastUpdate[runtime] = nil
-        let dismissAt = now().addingTimeInterval(linger)
-        chain(runtime) { [host] in await host.end(id: id, state: final, dismissAt: dismissAt) }
-        await updateChains[runtime]?.value
-        updateChains[runtime] = nil
-    }
-
     private func endEverything(dismissAt: Date?) async {
         tokenTasks.values.forEach { $0.cancel() }
         tokenTasks = [:]
@@ -462,6 +441,7 @@ final class LiveActivityCoordinator {
             await host.end(id: activity.id, state: known, dismissAt: dismissAt)
         }
         activityByRuntime = [:]
+        leftToServer = [:]
         lastShown = [:]
         lastUpdate = [:]
         updateChains = [:]
@@ -482,12 +462,6 @@ final class LiveActivityCoordinator {
             for await token in tokens { self?.serverPush.token(token, for: id) }
             self?.tokenTasks[id] = nil
         }
-    }
-
-    private func finishPush(_ id: String) {
-        tokenTasks[id]?.cancel()
-        tokenTasks[id] = nil
-        serverPush.ended(id: id)
     }
 
     /// An activity appeared that this process did not start (a push opened it): follow its turn like a leftover.
@@ -520,7 +494,7 @@ final class LiveActivityCoordinator {
         }
     }
 
-    private func endBackgroundTaskIfIdle() {
+    func endBackgroundTaskIfIdle() {
         if activityByRuntime.isEmpty { endBackgroundTask() }
     }
 
@@ -594,12 +568,16 @@ extension LiveActivityCoordinator {
     /// Activities a previous process left on the Lock Screen: the turn they show is looked up and followed, or the
     /// activity ends when the turn is over (or when Live Activities were switched off meanwhile).
     private func adoptLeftovers() async {
-        let leftovers = host.activities.filter { activity in !activityByRuntime.values.contains(activity.id) }
+        var leftovers = host.activities.filter { activity in
+            !activityByRuntime.values.contains(activity.id) && leftToServer[activity.id] == nil
+        }
         guard !leftovers.isEmpty else { return }
         guard isEnabled else {
             for activity in leftovers { await host.end(id: activity.id, state: activity.state, dismissAt: nil) }
             return
         }
+        // A finished one stays where it is until its chat is opened.
+        leftovers.removeAll { !$0.isActive || $0.state.phase.isFinished }
         // The server may be pushing to these (a push opened one, or the app was relaunched): its token goes first, before
         // the gateway is even reachable.
         for activity in leftovers { trackPush(activity.id, state: activity.state) }
@@ -615,7 +593,7 @@ extension LiveActivityCoordinator {
                 final.request = nil
                 final.notice = nil
                 final.duration = max(now().timeIntervalSince(activity.attributes.startedAt), 0)
-                await host.end(id: activity.id, state: final, dismissAt: now().addingTimeInterval(60))
+                await host.end(id: activity.id, state: final, dismissAt: finishedDismissal(of: final.chatID))
                 finishPush(activity.id)
                 continue
             }

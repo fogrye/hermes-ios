@@ -132,7 +132,7 @@ struct ChatAttachTests {
         #expect(await eventually { harness.model.lastUserDelivery == .failed("Not connected to Hermes.") })
         #expect(await eventually { harness.model.phase == .ready })
         #expect(harness.model.lastUserDelivery == .failed("Not connected to Hermes."))
-        #expect(harness.model.composer.draft == "will fail")
+        #expect(harness.model.composer.draft.isEmpty, "the row holds it")
     }
 
     @Test("a send shows the status line in the same update as the message; the server's turn takes it over in place")

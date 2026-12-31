@@ -443,6 +443,44 @@ struct ChatPowerFlowTests {
         #expect(h.model.transcript.assistantTexts == ["Apple and pear.", "Second reply."])
     }
 
+    /// A stored picture lies where the server keeps what it was given (v1.1.2: `cache/documents`), and a submit that names it
+    /// there is refused `invalid_params` — after the rewind has already cut the message away. So it is uploaded again.
+    @Test("Regenerate uploads the message's picture again instead of naming the old file on the host")
+    func regenerateWithPicture() async {
+        let h = await pictureHarness()
+        defer { h.stop() }
+        h.model.requestRegenerate(fromItem: "row-4")
+        #expect(await h.waitForCall("rewind("))
+        let calls = h.gateway.calls
+        let upload = calls.firstIndex { $0 == "attachImage(rt-s1,upload_a.png)" }
+        let rewind = calls.firstIndex { $0.hasPrefix("rewind(") }
+        #expect(upload != nil && rewind != nil && (upload ?? 0) < (rewind ?? 0), "uploaded before the chat is cut: \(calls)")
+    }
+
+    @Test("a picture that cannot be read back stops the rewind before anything is cut")
+    func regenerateWithLostPicture() async {
+        let h = await pictureHarness()
+        defer { h.stop() }
+        h.dashboard.update { $0.mediaResult = .failure(DashboardError.notFound) }
+        h.model.requestRegenerate(fromItem: "row-4")
+        #expect(await eventually { h.model.errorMessage != nil })
+        #expect(!h.gateway.calls.contains { $0.hasPrefix("rewind(") })
+        #expect(h.model.transcript.userTexts == ["List two fruits", "look at this"])
+    }
+
+    private func pictureHarness() async -> ChatHarness {
+        let h = ChatHarness(target: .session(Fixture.summary()), history: Fixture.history() + [
+            RawMessage(
+                rowID: 3, role: .user, content: "look at this\n@image:/home/cache/documents/upload_a.png",
+                timestamp: Date(timeIntervalSince1970: 3)
+            ),
+            RawMessage(rowID: 4, role: .assistant, content: "A cat.", timestamp: Date(timeIntervalSince1970: 4)),
+        ])
+        h.dashboard.update { $0.mediaResult = .success(Data([0x89, 0x50, 0x4E, 0x47])) }
+        await h.start()
+        return h
+    }
+
     @Test("the error row's Retry regenerates the last turn instead of adding a duplicate message")
     func retryLastTurn() async {
         let h = await harness(history: twoTurns())

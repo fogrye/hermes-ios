@@ -6,6 +6,7 @@ nonisolated struct HostedActivity: Equatable, Identifiable {
     var id: String
     var attributes: TurnActivityAttributes
     var state: TurnActivityAttributes.ContentState
+    /// Not ended yet (also when stale).
     var isActive: Bool
 }
 
@@ -50,7 +51,9 @@ final class ActivityKitHost: ActivityHosting {
     var activities: [HostedActivity] {
         Activity<TurnActivityAttributes>.activities.map {
             HostedActivity(
-                id: $0.id, attributes: $0.attributes, state: $0.content.state, isActive: $0.activityState == .active
+                id: $0.id, attributes: $0.attributes, state: $0.content.state,
+                // A stale one was not ended: it only went too long without an update.
+                isActive: $0.activityState == .active || $0.activityState == .stale
             )
         }
     }

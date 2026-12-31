@@ -24,6 +24,8 @@ final class WatchVoiceRun {
         var gateway: any GatewayServicing
         var dashboard: any WatchDashboard
         var settings: WatchSettings
+        /// A message went to this stored session.
+        var sent: @MainActor (String) -> Void = { _ in }
     }
 
     /// What the screen shows at this moment, and the two levels the waveform follows.
@@ -114,9 +116,13 @@ final class WatchVoiceRun {
         let host: WatchVoiceHost
         switch target {
         case let .new(profile, overrides):
-            host = WatchVoiceHost(gateway: environment.gateway, profile: profile, overrides: overrides, resuming: nil)
+            host = WatchVoiceHost(
+                gateway: environment.gateway, profile: profile, overrides: overrides, resuming: nil, sent: environment.sent
+            )
         case let .resume(key):
-            host = WatchVoiceHost(gateway: environment.gateway, profile: key.profile, overrides: .none, resuming: key.id)
+            host = WatchVoiceHost(
+                gateway: environment.gateway, profile: key.profile, overrides: .none, resuming: key.id, sent: environment.sent
+            )
         }
         host.start()
         self.host = host

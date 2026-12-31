@@ -1,20 +1,19 @@
 import Foundation
 import HermesCore
 
-/// Tells the server's plugin which chats this phone started or wrote into, so that notifications and Live Activities that the
-/// plugin starts remotely are for these chats only (`fogrye/hermes-live-activity` README "Own chats only"). Desktop, the TUI
-/// and this app reach Hermes through the same gateway, so the server cannot tell their sessions apart: only the phone knows
-/// which chats it sent from.
+/// Tells the server's plugin what this phone writes, so that notifications and Live Activity alerts are for the turns it
+/// started (`fogrye/hermes-live-activity` README "Only turns this phone started"). Desktop, the TUI and this app reach Hermes
+/// through the same gateway, so the server cannot tell their turns apart: only the phone knows what it sent.
 ///
-/// **What counts.** Every message that leaves this phone into a chat (typed, spoken, queued, retried, regenerated, steered)
-/// and every chat it creates or branches: `ChatViewModel` reports the stored session id before the message goes out.
+/// **Two lists.** `sent` (`sent(_:)`) has one entry for every message that leaves this phone into a chat (typed, spoken,
+/// queued, retried, regenerated, edited, steered): never throttled, never folded together, in the order they went. The
+/// chats (`report(_:)`: created, branched or written into) are what a plugin that does not read `sent` goes by.
 ///
-/// **How it is sent.** One report is idempotent and cheap. Reports made while one is in flight go out together in the next
-/// request (at most `OwnSessions.batchLimit` ids each); a chat reported again within `renewAfter` is not sent again. A failed
-/// request is tried again with growing pauses. A plugin that answers "no such route" (older, or not enabled for the profile) is
-/// left alone for the rest of the session. The newest `remembered` ids are kept on this device per server and sent again
-/// whenever the notification registration is made anew, so a server that lost its list (or a re-registration) misses
-/// only the chats written before this version.
+/// **How it is sent.** One request at a time; what is reported meanwhile goes in the next one (at most
+/// `OwnSessions.batchLimit` of each list). A chat reported again within `renewAfter` is not listed again. A failed request is
+/// tried again with growing pauses, its sends first. A plugin that answers "no such route" (older, or not enabled for the
+/// profile) is left alone for the rest of the session. The newest `remembered` chats are kept on this device per server and
+/// sent again whenever the notification registration is made anew; sends that did not get out are not kept past the launch.
 @MainActor
 final class OwnSessionReporter: SessionScoped {
     nonisolated static let remembered = 300
@@ -30,6 +29,8 @@ final class OwnSessionReporter: SessionScoped {
     /// The newest chats, oldest first (what is sent again after a registration).
     private var known: [String]
     private var queued: [String] = []
+    /// One entry per message not yet told to the server, oldest first.
+    private var sends: [String] = []
     private var sentAt: [String: Date] = [:]
     private var task: Task<Void, Never>?
     private var isUnsupported = false
@@ -59,6 +60,16 @@ final class OwnSessionReporter: SessionScoped {
         send()
     }
 
+    /// A message leaves this phone for this chat now.
+    func sent(_ sessionID: String) {
+        guard service != nil, !isUnsupported, !isStopped, !sessionID.isEmpty else { return }
+        remember(sessionID)
+        sends.append(sessionID)
+        // Bounded like the chats, should the server be away for a long time.
+        if sends.count > Self.remembered { sends.removeFirst(sends.count - Self.remembered) }
+        send()
+    }
+
     /// The registration was made anew: the server is told every chat this device remembers.
     func resendKnown() {
         guard service != nil, !isUnsupported, !isStopped else { return }
@@ -72,6 +83,7 @@ final class OwnSessionReporter: SessionScoped {
         task?.cancel()
         task = nil
         queued = []
+        sends = []
     }
 
     // MARK: Internals
@@ -91,18 +103,26 @@ final class OwnSessionReporter: SessionScoped {
         guard task == nil, let service else { return }
         task = Task { [weak self, sleep] in
             var failures = 0
-            while let self, !queued.isEmpty, !isStopped {
-                // The batch leaves the queue and counts as sent when the request starts, so a chat reported again while it
+            while let self, !queued.isEmpty || !sends.isEmpty, !isStopped {
+                // The batch leaves the queues and counts as sent when the request starts, so a chat reported again while it
                 // is in flight is either recent (skipped) or queued anew, never folded into the batch already on its way.
-                let batch = Array(queued.prefix(OwnSessions.batchLimit))
-                queued.removeFirst(batch.count)
+                let messages = Array(sends.prefix(OwnSessions.batchLimit))
+                sends.removeFirst(messages.count)
+                // The chats of the messages are listed too: a plugin that does not read `sent` knows them from here.
+                var listed = Set<String>()
+                var batch = messages.filter { listed.insert($0).inserted }
+                queued.removeAll { listed.contains($0) }
+                let known = queued.prefix(OwnSessions.batchLimit - batch.count)
+                queued.removeFirst(known.count)
+                batch += known
                 let at = now()
                 for id in batch { sentAt[id] = at }
                 do {
-                    let accepted = try await service.reportOwnSessions(deviceID: deviceID, sessionIDs: batch)
+                    let accepted = try await service.reportOwnSessions(deviceID: deviceID, sessionIDs: batch, sent: messages)
                     guard accepted else {
                         isUnsupported = true
                         queued = []
+                        sends = []
                         AppLog.notifications.notice("this server's plugin does not take chat reports: notices follow its own rules")
                         break
                     }
@@ -110,6 +130,7 @@ final class OwnSessionReporter: SessionScoped {
                 } catch {
                     for id in batch where sentAt[id] == at { sentAt[id] = nil }
                     queued.insert(contentsOf: batch.filter { !queued.contains($0) }, at: 0)
+                    sends.insert(contentsOf: messages, at: 0)
                     if Task.isCancelled { break }
                     failures += 1
                     AppLog.notifications.notice("chats not reported: \(String(describing: error), privacy: .private)")

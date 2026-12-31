@@ -9,15 +9,16 @@ Prints `key=value` lines for $GITHUB_OUTPUT and writes a Markdown summary to --s
     lint       true when SwiftLint has anything to look at
     packages   the SwiftPM packages to test: the changed ones and every package that depends on them (space-separated)
     app        HermesTests suites to run: "all", "none" or suite names (space-separated)
-    ux         UX lab suites and scenarios for recorded evidence (comma-separated, for `scripts/ux-lab.sh --only`), or empty
+    app_shards the same selection split over parallel jobs (JSON list, scripts/ci/app_shards.py)
+    ux         UX lab scenarios for recorded evidence (comma-separated, for `scripts/ux-lab.sh --only`), or empty: when the change
+               reaches the app, the small set (scripts/ux/pull_request.json) and the scenarios it edits itself
     ux_shards  the same selection split over parallel jobs (JSON list, scripts/ux/ux_plan.py), without the quarantined ones
     ship       true when the app binary's inputs changed (the TestFlight workflow builds only then)
     watch      true when the Apple Watch app's inputs changed (Watch, WatchWidgets, HermesWatchKit or a package it uses):
                CI builds the HermesWatch scheme (the watch app has no simulator tests or UX lab suites)
 
 A path nothing below knows widens the plan (every package, every HermesTests suite and the UX lab subset) rather than
-skipping it. The tables map a feature folder to the HermesTests folders and UX lab suites that cover it; extend them when
-a feature or a suite is added.
+skipping it. FEATURES maps a feature folder to the HermesTests folders that cover it; extend it when a feature is added.
 """
 
 import argparse
@@ -30,51 +31,39 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "scripts", "ux"))
+import app_shards  # noqa: E402
 import ux_plan  # noqa: E402
 
-# App/Features/<name>: (Tests/HermesTests folders, UX lab suites).
+# App/Features/<name>: its Tests/HermesTests folders.
 FEATURES = {
-    "Agents": (["Agents"], ["UXListTests"]),
-    "Artifacts": (["Artifacts"], ["UXContentTests"]),
-    "Bots": (["Bots", "Rooms"], ["UXGroupTests", "UXBotChatCacheTests"]),
-    "Chat": (["Chat"], ["UXSendTests", "UXNavTests", "UXContentTests", "UXHeaderTests"]),
-    "Chats": (["Chats"], ["UXListTests", "UXSearchTests"]),
-    "Composer": (["Composer"], ["UXSendTests", "UXAttachmentTests", "UXDictationTests"]),
-    "Files": (["Files"], ["UXAttachmentTests"]),
-    "Keyboard": (["Composer"], ["UXSendTests"]),
-    "LiveActivity": (["LiveActivity"], []),
-    "Login": (["Login"], ["UXServerTests"]),
-    "Memory": (["Memory"], []),
-    "Model": (["Model"], ["UXHeaderTests", "UXNavTests"]),
-    "Notifications": (["Notifications"], []),
-    "Projects": (["Projects"], ["UXListTests", "UXSearchTests"]),
-    "Scheduled": (["Cron"], []),
-    "Settings": (["Settings"], ["UXLifecycleTests"]),
-    "Share": (["Share"], []),
-    "Shell": (["Shell"], ["UXLifecycleTests", "UXNavTests"]),
-    "Voice": (["Voice"], ["UXVoiceTests", "UXDictationTests"]),
+    "Agents": ["Agents"],
+    "Artifacts": ["Artifacts"],
+    "Bots": ["Bots", "Rooms"],
+    "Chat": ["Chat"],
+    "Chats": ["Chats"],
+    "Composer": ["Composer"],
+    "Files": ["Files"],
+    "Keyboard": ["Composer"],
+    "LiveActivity": ["LiveActivity"],
+    "Login": ["Login"],
+    "Memory": ["Memory"],
+    "Model": ["Model"],
+    "Notifications": ["Notifications"],
+    "Projects": ["Projects"],
+    "Scheduled": ["Cron"],
+    "Settings": ["Settings"],
+    "Share": ["Share"],
+    "Shell": ["Shell"],
+    "Voice": ["Voice"],
     # The iPhone's side of the Apple Watch hand-off (WatchConnectivity): no screen and no simulator test.
-    "Watch": ([], []),
+    "Watch": [],
 }
 
-# Packages/<name>: the UX lab suites that exercise it through the app.
-PACKAGE_UX = {
-    "HermesCore": ["UXSubsetTests"],
-    "HermesNetworking": ["UXServerTests", "UXSecondClientTests"],
-    "HermesChat": ["UXSendTests", "UXServerTests"],
-    "HermesMarkdown": ["UXContentTests"],
-    "HermesMedia": ["UXAttachmentTests", "UXVoiceTests", "UXDictationTests"],
-    "HermesVoice": ["UXVoiceTests", "UXDictationTests"],
-    "HermesShare": [],
-    # The iPhone only uses it to hand the account to the Watch; the watch app itself is built (see `watch`).
-    "HermesWatchKit": [],
-}
+# Packages whose changes no UX lab scenario reaches: the share extension's logic and the Watch's (built, see `watch`).
+NO_UX_PACKAGES = {"HermesShare", "HermesWatchKit"}
 
 # The Apple Watch app and its complications, and the package that holds their logic.
 WATCH_PACKAGE = "HermesWatchKit"
-
-# The layout-sensitive scenarios in both orientations: the evidence for a change that reaches every screen.
-BROAD_UX = ["UXSubsetTests"]
 
 # Never part of the app or its tests.
 INERT = re.compile(r"(^|/)[^/]*\.md$|^LICENSE$|^Design/|^\.githooks/|^\.gitignore$|^Config/ExportOptions\.plist$"
@@ -91,7 +80,9 @@ class Plan:
         self.app_all = False
         self.app_dirs = set()
         self.app_files = set()
-        self.ux = set()
+        # Whether the change reaches what the UX lab drives, and the scenarios it edits itself (`Suite/testName`).
+        self.ux = False
+        self.edited = set()
         self.ship = False
         self.watch = False
         self.reasons = []
@@ -99,7 +90,7 @@ class Plan:
     def full(self, why):
         self.lint = self.app_all = self.watch = True
         self.packages.update(packages())
-        self.ux.update(BROAD_UX)
+        self.ux = True
         self.reasons.append("everything: %s" % why)
 
 
@@ -193,22 +184,21 @@ def classify(plan, path, closure, base, head):
         if name == WATCH_PACKAGE or WATCH_PACKAGE in closure.get(name, ()):
             plan.watch = True
         plan.app_all = True
-        plan.ux.update(PACKAGE_UX.get(name, BROAD_UX))
+        plan.ux = plan.ux or name not in NO_UX_PACKAGES
         return
     if parts[:2] == ["App", "Features"] and len(parts) > 3:
         if parts[2] in FEATURES:
-            folders, ux = FEATURES[parts[2]]
-            plan.app_dirs.update(folders)
-            plan.ux.update(ux)
+            plan.app_dirs.update(FEATURES[parts[2]])
+            plan.ux = plan.ux or parts[2] != "Watch"
             return
         plan.app_all = True
-        plan.ux.update(BROAD_UX)
+        plan.ux = True
         plan.reasons.append("unmapped feature %s: every HermesTests suite" % parts[2])
         return
     if parts[0] == "App" or path == "project.yml" or parts[0] == "Config":
         plan.app_all = True
         plan.watch = plan.watch or parts[0] != "App"
-        plan.ux.update(BROAD_UX)
+        plan.ux = True
         return
     if parts[0] in ("Watch", "WatchWidgets"):
         plan.watch = True
@@ -228,12 +218,15 @@ def classify(plan, path, closure, base, head):
             plan.app_dirs.add(parts[2])
         return
     if parts[:2] == ["Tests", "HermesUXLabTests"]:
-        plan.ux.update(changed_scenarios(path, base, head) if path.endswith("Tests.swift") else BROAD_UX)
+        found = changed_scenarios(path, base, head) if path.endswith("Tests.swift") else None
+        # A helper reaches every scenario: the small set stands for them. A deleted suite reaches none.
+        plan.ux = plan.ux or found != []
+        plan.edited.update(name for name in found or () if "/" in name)
         return
     if path in ("Tests/HermesAuditUITests/AuditCase.swift", "Tests/HermesAuditUITests/AuditChatHelpers.swift",
                 "Tests/HermesUITests/Support/UITestSupport.swift") or parts[0] == "scripts" and (
                     path == "scripts/ux-lab.sh" or parts[1] in ("ux", "mock")):
-        plan.ux.update(BROAD_UX)
+        plan.ux = True
         return
     if parts[:2] in (["Tests", "HermesAuditUITests"], ["Tests", "HermesUITests"], ["Tests", "HermesPerfTests"]) or path in (
             "scripts/landscape-audit.sh", "scripts/landscape-contact-sheet.py", "scripts/perf.sh"):
@@ -286,13 +279,18 @@ def main():
     else:
         app = "none"
 
-    scenarios = ux_plan.expand(sorted(plan.ux), ux_plan.load("quarantine.json")) if plan.ux else []
+    if app == "all":
+        selected = sorted(suites_in(glob.glob(os.path.join(ROOT, "Tests/HermesTests", "**/*.swift"), recursive=True)))
+    else:
+        selected = [] if app == "none" else app.split()
+    scenarios, skipped = ux_plan.pull_request(plan.edited) if plan.ux else ([], [])
     shards = ux_plan.shards(scenarios) if scenarios else []
     outputs = {
         "lint": str(plan.lint).lower(),
         "packages": " ".join(sorted(plan.packages)),
         "app": app,
-        "ux": ",".join(sorted(plan.ux)) if scenarios else "",
+        "app_shards": json.dumps(app_shards.shards(selected, everything=app == "all")),
+        "ux": ",".join(scenarios),
         "ux_shards": json.dumps(shards),
         "ship": str(plan.ship).lower(),
         "watch": str(plan.watch).lower(),
@@ -303,10 +301,12 @@ def main():
     lines = ["### Test plan", "", "%d changed file(s)." % len(files), "", "| What | Runs |", "|---|---|"]
     lines.append("| SwiftLint | %s |" % ("yes" if plan.lint else "no"))
     lines.append("| Packages | %s |" % (outputs["packages"] or "none"))
-    lines.append("| HermesTests | %s |" % app)
+    lines.append("| HermesTests | %s, in %d job(s) |" % (app, len(json.loads(outputs["app_shards"]))))
     lines.append("| UX lab evidence | %s |" % (outputs["ux"].replace(",", " ") or "none"))
     if shards:
         lines.append("| UX lab scenarios | %d in %d job(s), about %d min each |" % (len(scenarios), len(shards), max(s["minutes"] for s in shards)))
+    if skipped:
+        lines.append("| Edited scenarios left to the nightly run | %s |" % " ".join(skipped))
     lines.append("| Watch app build | %s |" % ("yes" if plan.watch else "no"))
     lines.append("| TestFlight inputs changed | %s |" % ("yes" if plan.ship else "no"))
     if plan.reasons:

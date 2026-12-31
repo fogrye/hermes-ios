@@ -38,7 +38,17 @@ final class WatchVoiceHost: VoiceTurnHosting {
     private static let startWait: TimeInterval = 30
     private static let resyncGap: Duration = .seconds(2)
 
-    init(gateway: any GatewayServicing, profile: String?, overrides: SessionOverrides, resuming resumeID: String?) {
+    /// A message left for this stored session.
+    private let sent: @MainActor (String) -> Void
+
+    init(
+        gateway: any GatewayServicing,
+        profile: String?,
+        overrides: SessionOverrides,
+        resuming resumeID: String?,
+        sent: @escaping @MainActor (String) -> Void = { _ in }
+    ) {
+        self.sent = sent
         self.gateway = gateway
         self.profile = ProfileScope.normalized(profile)
         self.overrides = overrides
@@ -277,7 +287,13 @@ final class WatchVoiceHost: VoiceTurnHosting {
         do {
             let receipt = try await send(text, origin: origin, submissionID: submissionID, runtimeID: live.runtimeID)
             transcript.updateDelivery(of: id, to: receipt.status == .queued ? .queued : .sent)
+            sent(live.storedID)
         } catch {
+            // No answer came: the server may have it all the same, and then its turn is this phone's.
+            switch error as? GatewayError {
+            case .timeout, .closed: sent(live.storedID)
+            default: break
+            }
             let reason = WatchVoiceText.describe(error)
             submitWindow = nil
             transcript.updateDelivery(of: id, to: .failed(reason))

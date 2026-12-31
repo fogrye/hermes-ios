@@ -293,13 +293,6 @@ final class ComposerViewModel {
         attachments.insert(contentsOf: restored.filter { !known.contains($0.id) }, at: 0)
     }
 
-    /// Removes the restored copy of a message that is being retried from the transcript instead.
-    func discardRestored(text: String, attachments discarded: [PendingAttachment]) {
-        if draft.trimmingCharacters(in: .whitespacesAndNewlines) == text { draft = "" }
-        let ids = Set(discarded.map(\.id))
-        attachments.removeAll { ids.contains($0.id) }
-    }
-
     // MARK: Dictation
 
     /// Idle → recording. Permission is requested by the recorder on first use.

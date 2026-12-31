@@ -32,6 +32,9 @@ final class WatchLiveState {
     /// The agent the user picked for new chats (the hand-off's stands in while this is `nil`).
     var userNewChatProfile: String?
     var handoffProfile: String?
+    /// The iPhone's id with the server's plugin (`WatchHandoff.deviceID`).
+    var phoneDeviceID: String?
+    var sentReporter: WatchSentReporter?
     var photos: [String: PhotoEntry] = [:]
     var modelProviders: [String: String] = [:]
     var modelsLoadedAt: Date?
@@ -76,6 +79,7 @@ extension WatchAppModel {
         let stored = WatchStorage.loadSettings()
         live.userNewChatProfile = stored.newChatProfile
         live.handoffProfile = WatchStorage.loadHandoffProfile()
+        live.phoneDeviceID = WatchStorage.loadPhoneDeviceID()
         settings = stored
         applyHandoffProfile()
         if var account = try? live.accountStore.load() {
@@ -153,6 +157,10 @@ extension WatchAppModel {
         guard demoScreen == nil else { return }
         live.handoffProfile = handoff.newChatProfile
         WatchStorage.save(handoffProfile: handoff.newChatProfile)
+        if let deviceID = handoff.deviceID {
+            live.phoneDeviceID = deviceID
+            WatchStorage.save(phoneDeviceID: deviceID)
+        }
         applyHandoffProfile()
 
         // The hand-off holds no refresh token: the Watch asks the iPhone for a new access token when its own runs out.

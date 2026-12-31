@@ -82,6 +82,38 @@ struct OwnSessionReporterTests {
         rig.reporter.stop()
     }
 
+    /// The plugin counts one entry per message: unlike a chat's renewal, a send is never held back or folded together.
+    @Test func everyMessageIsSentAsItsOwnEntryAndNeverThrottled() async {
+        let rig = make()
+        rig.reporter.sent("s1")
+        #expect(await eventually { rig.service.sends == [["s1"]] })
+        rig.reporter.sent("s1")
+        rig.reporter.sent("s2")
+        rig.reporter.sent("s1")
+        #expect(await eventually { rig.service.sends.flatMap { $0 } == ["s1", "s1", "s2", "s1"] })
+    }
+
+    @Test func sendsThatFailAreTriedAgainInTheOrderTheyWereMade() async {
+        let service = FakeNotificationService()
+        service.update { $0.failReports = 1; $0.holdNextReport = true }
+        let rig = make(service: service)
+        rig.reporter.sent("s1")
+        #expect(await eventually { service.isHoldingReport })
+        rig.reporter.sent("s2")
+        rig.reporter.sent("s1")
+        service.releaseReport()
+        #expect(await eventually { service.sends.flatMap { $0 } == ["s1", "s2", "s1"] })
+    }
+
+    @Test func knownChatsAreNotSends() async {
+        let defaults = TestDefaults.make()
+        make(defaults: defaults).reporter.report("old")
+        let rig = make(defaults: defaults)
+        rig.reporter.resendKnown()
+        #expect(await eventually { rig.service.reports == [["old"]] })
+        #expect(rig.service.sends == [[]])
+    }
+
     @Test func aFailedReportIsTriedAgain() async {
         let service = FakeNotificationService()
         service.update { $0.failReports = 2 }

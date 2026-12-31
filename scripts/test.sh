@@ -3,8 +3,10 @@
 #
 #   scripts/test.sh packages   # every SwiftPM package (macOS, fast, no simulator, never touches a dashboard)
 #   scripts/test.sh packages HermesCore HermesChat   # only these packages
+#   PACKAGE_JOBS=3 scripts/test.sh packages          # three packages at a time, each one's output printed when all are done
 #   scripts/test.sh app        # HermesTests (view models) on the simulator
 #   scripts/test.sh app ChatLeakTests ComposerViewModelTests   # only these HermesTests suites
+#   SKIP_SUITES="ChatLeakTests" scripts/test.sh app            # every suite but these
 #   scripts/test.sh ui         # HermesUITests against a live dashboard (needs HERMES_LIVE_* below)
 #   scripts/test.sh live       # package integration tests against a live dashboard (read-only, needs HERMES_LIVE_*)
 #   scripts/test.sh            # lint + packages + app
@@ -12,6 +14,7 @@
 # Simulator: SIMULATOR, a name or a UDID (default "iPhone 18 Pro"; a name means the newest runtime that has it, so an older
 # runtime's device needs its UDID). RESULT_BUNDLE: where xcodebuild writes its .xcresult (default: none).
 # TEST_ATTEMPTS: runs a failed simulator test up to this many times (default 1: a failure is final; per-change CI uses 2).
+# XCTESTRUN: the .xctestrun of an earlier `build-for-testing` (scripts/ci/build-tests.sh): the tests run without building.
 # COVERAGE=1 (packages, app): collects code coverage, never as a gate. Raw reports land in COVERAGE_DIR (default
 # .build/coverage: <package>.json per package, app.json plus HermesTests.xcresult for the app); scripts/ci/coverage-summary.py
 # turns them into a table. Without it nothing changes.
@@ -36,6 +39,10 @@ coverage_dir=${COVERAGE_DIR:-"$root/.build/coverage"}
 packages="HermesCore HermesNetworking HermesChat HermesMarkdown HermesMedia HermesVoice HermesShare HermesWatchKit"
 
 run_packages() {
+    if [ "${PACKAGE_JOBS:-1}" -gt 1 ]; then
+        run_packages_in_parallel "$@"
+        return
+    fi
     # shellcheck disable=SC2048,SC2086 # package names, split on purpose
     for package in ${*:-$packages}; do
         echo "==> $package"
@@ -48,6 +55,20 @@ run_packages() {
             (cd "$root/Packages/$package" && env -u HERMES_LIVE swift test --scratch-path "$root/.build/spm/$package")
         fi
     done
+}
+
+# Each package has its own build folder (--scratch-path), so they can build and test side by side.
+run_packages_in_parallel() {
+    logs=$(mktemp -d)
+    # shellcheck disable=SC2048,SC2086 # package names, split on purpose
+    printf '%s\n' ${*:-$packages} | xargs -P "$PACKAGE_JOBS" -I NAME \
+        sh -c 'PACKAGE_JOBS=1 "$1" packages "$2" > "$3/$2.log" 2>&1 || echo "$2" >> "$3/failed"' sh "$root/scripts/test.sh" NAME "$logs"
+    # shellcheck disable=SC2048,SC2086
+    for package in ${*:-$packages}; do cat "$logs/$package.log"; done
+    if [ -s "$logs/failed" ]; then
+        echo "==> failed packages: $(tr '\n' ' ' < "$logs/failed")" >&2
+        exit 1
+    fi
 }
 
 # macOS can unmount a simulator runtime that was downloaded in the same CI job while tests run on it (it mounts it again as a
@@ -65,6 +86,19 @@ if failures and all(f["failureText"].startswith("Test crashed with signal term")
 }
 simulator_log=${SIMULATOR_LOG:-"$HOME/Library/Logs/CoreSimulator/CoreSimulator.log"}
 
+# xcodebuild on the destination: builds and tests `$scheme`, or only runs what XCTESTRUN describes.
+run_xcodebuild() {
+    if [ -n "${XCTESTRUN:-}" ]; then
+        xcodebuild test-without-building -xctestrun "$XCTESTRUN" -destination "$destination" "$@"
+    else
+        xcodebuild test \
+            -project "$root/Hermes.xcodeproj" -scheme "$scheme" \
+            -destination "$destination" \
+            -derivedDataPath "$derived" \
+            "$@"
+    fi
+}
+
 run_xcode_tests() {
     scheme=$1
     shift
@@ -77,7 +111,7 @@ run_xcode_tests() {
     fi
     [ -z "${RESULT_BUNDLE:-}" ] || set -- "$@" -resultBundlePath "$RESULT_BUNDLE"
     [ "${TEST_ATTEMPTS:-1}" -le 1 ] || set -- "$@" -retry-tests-on-failure -test-iterations "$TEST_ATTEMPTS"
-    (cd "$root" && xcodegen generate --quiet)
+    [ -n "${XCTESTRUN:-}" ] || (cd "$root" && xcodegen generate --quiet)
     # A run in which the simulator never connected to the test host ("Failed to establish communication with the test runner",
     # seen on a freshly downloaded iOS 26.5 runtime, 23 s in) ran no test, so nothing was judged: it is run once more. Any run
     # that got as far as a test is final, however it ended.
@@ -87,11 +121,7 @@ run_xcode_tests() {
     attempt=1
     while :; do
         { code=0
-            xcodebuild test \
-                -project "$root/Hermes.xcodeproj" -scheme "$scheme" \
-                -destination "$destination" \
-                -derivedDataPath "$derived" \
-                "$@" 2>&1 || code=$?
+            run_xcodebuild "$@" 2>&1 || code=$?
             echo "$code" > "$status_file"; } | tee "$log"
         status=$(cat "$status_file")
         [ "$status" -ne 0 ] || break
@@ -115,12 +145,7 @@ run_xcode_tests() {
 $killed
 EOF
             status=0
-            xcodebuild test \
-                -project "$root/Hermes.xcodeproj" -scheme "$scheme" \
-                -destination "$destination" \
-                -derivedDataPath "$derived" \
-                -resultBundlePath "${RESULT_BUNDLE%.xcresult}-after-unmount.xcresult" \
-                "$@" || status=$?
+            run_xcodebuild -resultBundlePath "${RESULT_BUNDLE%.xcresult}-after-unmount.xcresult" "$@" || status=$?
         fi
     fi
     [ "$status" -eq 0 ] || exit "$status"
@@ -148,6 +173,7 @@ app)
         selection=""
         for suite in "$@"; do selection="$selection -only-testing:HermesTests/$suite"; done
     fi
+    for suite in ${SKIP_SUITES:-}; do selection="$selection -skip-testing:HermesTests/$suite"; done
     # shellcheck disable=SC2086
     run_xcode_tests Hermes $selection
     ;;

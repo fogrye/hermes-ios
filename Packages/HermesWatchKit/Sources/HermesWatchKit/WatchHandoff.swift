@@ -14,11 +14,14 @@ public struct WatchHandoff: Codable, Sendable, Equatable {
     public var account: Account?
     /// The iPhone's agent for new chats (`nil`: the default agent). The Watch uses it until the user picks one there.
     public var newChatProfile: String?
+    /// The iPhone's device id with the server's plugin: the Watch reports what it sends under it.
+    public var deviceID: String?
     public var sentAt: Date
 
-    public init(account: Account?, newChatProfile: String?, sentAt: Date = Date()) {
+    public init(account: Account?, newChatProfile: String?, deviceID: String? = nil, sentAt: Date = Date()) {
         self.account = account?.withoutRefreshToken
         self.newChatProfile = newChatProfile
+        self.deviceID = deviceID
         self.sentAt = sentAt
     }
 
@@ -27,10 +30,11 @@ public struct WatchHandoff: Codable, Sendable, Equatable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         account = try container.decodeIfPresent(Account.self, forKey: .account)?.withoutRefreshToken
         newChatProfile = try container.decodeIfPresent(String.self, forKey: .newChatProfile)
+        deviceID = try container.decodeIfPresent(String.self, forKey: .deviceID)
         sentAt = try container.decode(Date.self, forKey: .sentAt)
     }
 
-    enum CodingKeys: String, CodingKey { case account, newChatProfile, sentAt }
+    enum CodingKeys: String, CodingKey { case account, newChatProfile, deviceID, sentAt }
 
     /// The application-context dictionary for `WCSession.updateApplicationContext`.
     public func context() throws -> [String: Any] {
