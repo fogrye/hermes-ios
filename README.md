@@ -396,7 +396,7 @@ Unit tests use Swift Testing with fakes, injected clocks and sleepers instead of
 
 ### CI (GitHub Actions)
 
-The workflows run on GitHub's `xcode-27` runner image (Xcode 27.2, iOS 27 simulators; free for a public repository, at most five macOS jobs at once). `.github/actions/setup` pins Xcode, XcodeGen and SwiftLint and installs Hermes Agent (`scripts/ci/install-hermes.sh`, a `uv sync --locked` checkout of a tag) for the isolated dashboard.
+The workflows run on GitHub's `xcode-27` runner image (Xcode 27.2, iOS 27 simulators; free for a public repository, at most five macOS jobs at once). `.github/actions/setup` pins Xcode, XcodeGen and SwiftLint and installs Hermes Agent (`scripts/ci/install-hermes.sh`, a `uv sync --locked` checkout of a tag) for the isolated dashboard. A CI simulator does not start the system services listed in `scripts/ci/simulator-services-off.txt` (`scripts/ci/simulator.sh`; not the performance baselines'): a stock one keeps the runner overloaded for about ten minutes after its first boot. A test that fails only on CI may need one of them.
 
 | Workflow | When | What |
 | --- | --- | --- |
