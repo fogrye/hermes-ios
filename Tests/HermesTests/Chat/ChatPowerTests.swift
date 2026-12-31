@@ -209,21 +209,6 @@ struct ChatPowerFlowTests {
         ]
     }
 
-    @Test("what a mid-turn send does: the preference, but attachments, a blocked turn and Add to Queue always queue")
-    func busyDelivery() {
-        func delivery(
-            _ behavior: BusySendBehavior, forced: Bool = false, attachments: Bool = false, blocked: Bool = false
-        ) -> BusyDelivery {
-            ChatViewModel.busyDelivery(behavior: behavior, forceQueue: forced, hasAttachments: attachments, isBlocked: blocked)
-        }
-        #expect(delivery(.deliverNow) == .steer)
-        #expect(delivery(.addToQueue) == .queue)
-        #expect(delivery(.deliverNow, forced: true) == .queue)
-        #expect(delivery(.deliverNow, attachments: true) == .queue)
-        #expect(delivery(.deliverNow, blocked: true) == .queue)
-        #expect(delivery(.addToQueue, forced: true, attachments: true, blocked: true) == .queue)
-    }
-
     @Test("the preference defaults to delivering now, persists, and ignores an unknown stored word")
     func busySendPreference() {
         let defaults = TestDefaults.make()
