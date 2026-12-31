@@ -87,6 +87,11 @@ final class LiveActivityCoordinator {
     @ObservationIgnored var prepareIdentity: @MainActor (_ storedID: String) async -> Void = { _ in }
     /// A voice conversation in a chat shows its own activity: that chat's turns get none (runtime id). Set by the composition root.
     @ObservationIgnored var suppresses: @MainActor (_ runtimeID: String) -> Bool = { _ in false }
+    /// The server's notification alerts for this phone (it is registered with the plugin): activities then change silently.
+    /// Set by the composition root.
+    @ObservationIgnored var serverAlerts: @MainActor () -> Bool = { false }
+    /// Chats this phone sent into whose turn has not ended yet: only those turns are this phone's to alert about.
+    @ObservationIgnored private var phoneSent: Set<String> = []
     /// The chats in front of the user (stored session ids). Set by the composition root.
     @ObservationIgnored var chatsInFront: @MainActor () -> [String] = { [] }
     /// An approval was answered from outside the app (or found already answered): `(request id, stored session id)`.
@@ -126,6 +131,19 @@ final class LiveActivityCoordinator {
 
     /// Whether activities are wanted and allowed right now (Settings toggle and the system's switch).
     var isEnabled: Bool { preferences.liveActivitiesEnabled && host.areActivitiesEnabled }
+
+    /// A message left this phone for the chat.
+    func messageSent(storedID: String) {
+        phoneSent.insert(storedID)
+    }
+
+    /// One alert per approval or question: the server's notification where this phone is registered for it, else the
+    /// activity's own, if the switch is on, for a turn this phone started whose chat is not in front.
+    private func mayAlert(_ runtime: String) -> Bool {
+        guard !serverAlerts(), preferences.notificationEvents.needsInput, let stored = storedID(of: runtime),
+              phoneSent.contains(stored) else { return false }
+        return !(isActive && chatsInFront().contains(stored))
+    }
 
     /// Turns that currently have an activity (for tests).
     var activityCount: Int { activityByRuntime.count }
@@ -298,6 +316,7 @@ final class LiveActivityCoordinator {
                 startTasks[runtime] = Task { [weak self] in await self?.startActivity(runtime) }
             }
         case let .finished(runtime, outcome):
+            if let stored = storedID(of: runtime) { phoneSent.remove(stored) }
             startTasks[runtime]?.cancel()
             startTasks[runtime] = nil
             Task { await finishActivity(runtime, outcome) }
@@ -359,7 +378,7 @@ final class LiveActivityCoordinator {
         let state = makeState(for: turn).fitted()
         let shown = lastShown[runtime]
         guard force || state != shown else { return }
-        let alertNow = alerting && !(shown?.phase.needsInput ?? false) && state.phase.needsInput
+        let alertNow = alerting && !(shown?.phase.needsInput ?? false) && state.phase.needsInput && mayAlert(runtime)
         if !alertNow, !force, let last = lastUpdate[runtime], now().timeIntervalSince(last) < minUpdateInterval {
             scheduleFlush(runtime, after: minUpdateInterval - now().timeIntervalSince(last))
             return

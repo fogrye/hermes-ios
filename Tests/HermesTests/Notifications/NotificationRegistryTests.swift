@@ -214,6 +214,20 @@ struct NotificationRegistryTests {
         await rig.registry.stop()
     }
 
+    /// Who alerts for an approval: the server's notification once this phone is registered, else the app may.
+    @Test func theServerAlertsOnlyARegisteredPhone() async {
+        let registered = make()
+        #expect(await eventually { registered.registry.isRegistered })
+        #expect(registered.registry.serverAlerts)
+        await registered.registry.stop()
+
+        for rig in [make(availability: .unavailable), make(permission: .denied)] {
+            try? await Task.sleep(for: .milliseconds(100))
+            #expect(!rig.registry.serverAlerts)
+            await rig.registry.stop()
+        }
+    }
+
     @Test func theOwnChatsAreToldAgainWhenTheRegistrationIsMadeAnewButNotWhenOnlyTheTokenRotates() async {
         let rig = make()
         var announced = 0

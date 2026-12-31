@@ -100,6 +100,13 @@ final class NotificationRegistry {
         permission = cachedPermission
     }
 
+    /// The server's notifications alert this phone: it is registered, or (a launch that has not heard back yet) it is about to
+    /// be and no attempt has failed.
+    var serverAlerts: Bool {
+        if confirmed != nil { return true }
+        return retryTask == nil && availability.isReady && permission == .allowed && !preferences().isAllOff
+    }
+
     // MARK: Lifecycle
 
     /// Reads the permission, asks the server what it offers and registers. `turns` is the gateway's event stream: the first

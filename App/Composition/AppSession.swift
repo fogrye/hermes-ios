@@ -212,6 +212,7 @@ final class AppSession {
             sleep: sleep, remember: { notificationCache.save("\($0.cacheValue)|\($1.rawValue)") }
         )
         self.notifications = notifications
+        liveActivity.serverAlerts = { [weak notifications] in notifications?.serverAlerts ?? false }
         let ownSessions = OwnSessionReporter(
             service: dashboard as? any NotificationPushServicing, deviceID: LiveActivityPushEnvironment.deviceID(defaults: defaults),
             store: PerServerDefaults(prefix: "notifications.ownSessions.", server: server, defaults: defaults), sleep: sleep
