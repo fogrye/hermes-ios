@@ -99,22 +99,6 @@ public struct ChatTranscript: Sendable, Equatable {
         awaitsReplyStart = false
     }
 
-    /// The local user messages among `candidates` that the stored `projected` items do not hold, and that therefore stay.
-    private func localMessagesKept(among candidates: ArraySlice<TranscriptItem>, against projected: [TranscriptItem]) -> [TranscriptItem] {
-        var historyUsers = Self.storedUsers(in: projected)
-        let skew: TimeInterval = 300
-        return candidates.filter { item in
-            // A row of the stored history (`row-N`, a steer row too) is not a local message: the new history has the final word.
-            guard case let .user(message) = item, !message.id.hasPrefix("row-"), message.delivery != .sent else { return false }
-            // Never submitted (the outbox): nothing the server stored can be it, not even a row with the same text.
-            if message.delivery == .waiting { return true }
-            guard !message.text.isEmpty, let sentAt = message.timestamp else { return true }
-            guard let match = Self.storedMatch(of: message, sentAt: sentAt, among: historyUsers, skew: skew) else { return true }
-            if match.consumes { historyUsers.remove(at: match.index) }
-            return false
-        }
-    }
-
     /// Another client rewrote the history (an edit, a rewind) and the turn it started runs here. `history` is the whole stored
     /// transcript (the caller read all of it): its rows replace what stands before the turn, up to and including the turn's own
     /// message, which is the newest stored user message this transcript does not hold (the gateway writes it at submit, before the
@@ -187,10 +171,11 @@ public struct ChatTranscript: Sendable, Equatable {
         let present = Set(items.map(\.id))
         var local: [LocalUser] = items.compactMap { item in
             guard case let .user(message) = item, !message.id.hasPrefix("row-") else { return nil }
-            return LocalUser(text: message.text, timestamp: message.timestamp, isSteer: message.delivery.isSteer)
+            return LocalUser(id: message.id, text: message.text, timestamp: message.timestamp, isSteer: message.delivery.isSteer)
         }
         let skew: TimeInterval = 300
         var missing: [UserMessage] = []
+        var absorbed: Set<String> = []
         for item in history.items {
             guard case let .user(message) = item, !present.contains(message.id) else { continue }
             if let row = Self.rowNumber(of: message.id), knownRowIDs.contains(row) { continue }
@@ -205,11 +190,23 @@ public struct ChatTranscript: Sendable, Equatable {
                 if !isSteerRow || local[match].text == message.text { local.remove(at: match) }
                 continue
             }
+            if !isSteerRow {
+                // A row the server merged: the bubbles in it go when it is placed. Only those no earlier row has taken: a row
+                // of their own comes before a mention in a later one.
+                let inside = Self.bubbles(mergedInto: message, among: items, unmatched: local, skew: skew)
+                absorbed.formUnion(inside)
+                local.removeAll { inside.contains($0.id) }
+            }
             missing.append(message)
         }
         guard let message = missing.first else { return .upToDate }
         let newest = history.items.last { if case .user = $0 { true } else { false } }
         guard isRunning, missing.count == 1, newest?.id == message.id else { return .needsReload }
+        // Where a merged row goes is the running turn's start, not where the bubble stood: replies may have come in under it.
+        for index in items.indices.reversed() where absorbed.contains(items[index].id) {
+            items.remove(at: index)
+            if let start = turn?.startIndex, index < start { turn?.startIndex = start - 1 }
+        }
         let index = min(turn?.startIndex ?? items.count, items.count)
         items.insert(.user(message), at: index)
         if var current = turn {
@@ -218,13 +215,6 @@ public struct ChatTranscript: Sendable, Equatable {
         }
         if message.delivery == .sent, let sentAt = message.timestamp { anchorTurnStart(sentAt, source: .userMessage, now: now) }
         return .adopted
-    }
-
-    /// A local user message as the matching against stored rows sees it.
-    private struct LocalUser {
-        var text: String
-        var timestamp: Date?
-        var isSteer: Bool
     }
 
     // MARK: - Steers
