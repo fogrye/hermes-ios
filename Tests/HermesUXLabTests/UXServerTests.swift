@@ -89,7 +89,7 @@ final class UXServerTests: UXCase {
         UXHost.stack("dash-stop")
         pause(1)
         start(reset: false)
-        XCTAssertTrue(element("chats.list").waitForExistence(timeout: 30), "the cached list did not show offline")
+        XCTAssertTrue(element("chats.list").appears(30), "the cached list did not show offline")
         pause(2)
         shot("offline-list")
         checkAlive("cold launch offline")

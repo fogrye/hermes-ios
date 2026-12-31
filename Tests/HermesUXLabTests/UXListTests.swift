@@ -5,6 +5,12 @@ import XCTest
 /// deleting a chat that is streaming.
 @MainActor
 final class UXListTests: UXCase {
+    func testRowActionSpam() throws {
+        try step("pinSpam") { try pinSpam() }
+        try step("archiveAndDeleteUndoSpam") { try archiveAndDeleteUndoSpam() }
+        try step("renameFromContextMenuThenOpen") { try renameFromContextMenuThenOpen() }
+    }
+
     private func serverRow(_ chat: UXChat) -> [String: Any]? {
         let reply = UXHost.client("sessions", timeout: 40)
         guard let start = reply.out.firstIndex(of: "["), let data = String(reply.out[start...]).data(using: .utf8),
@@ -15,20 +21,20 @@ final class UXListTests: UXCase {
     private func row(_ chat: UXChat) -> XCUIElement { app.buttons["chat.row.\(chat.storedID)"] }
 
     private func listReady(_ chat: UXChat) {
-        start()
-        XCTAssertTrue(element("chats.list").waitForExistence(timeout: 30))
-        XCTAssertTrue(row(chat).waitForExistence(timeout: 20), "no row for \(chat.title)")
+        startIfNeeded()
+        XCTAssertTrue(element("chats.list").appears(30))
+        XCTAssertTrue(row(chat).appears(20), "no row for \(chat.title)")
         before()
     }
 
-    func testPinSpam() throws {
+    private func pinSpam() throws {
         let chat = fixtureChat("pin-spam", send: "short hello")
         listReady(chat)
         let toggles = 5
         for _ in 0..<toggles {
             row(chat).swipeRight()
             let action = app.buttons["Pin"].firstMatch.exists ? app.buttons["Pin"].firstMatch : app.buttons["Unpin"].firstMatch
-            if action.waitForExistence(timeout: 3) { action.tap() }
+            if action.appears(3) { action.tap() }
             pause(0.35)
         }
         pause(3)
@@ -43,17 +49,17 @@ final class UXListTests: UXCase {
         if rowsInList != 1 { finding("duplicate", "the chat is listed \(rowsInList) times after pin spam") }
     }
 
-    func testArchiveAndDeleteUndoSpam() throws {
+    private func archiveAndDeleteUndoSpam() throws {
         let chat = fixtureChat("undo-spam", send: "short hello")
         listReady(chat)
         // Archive then undo, three times in a row.
         for round in 0..<3 {
             row(chat).swipeLeft()
             let archive = app.buttons["Archive"].firstMatch
-            guard archive.waitForExistence(timeout: 3) else { finding("swipe", "no Archive action after swiping the row (round \(round))"); break }
+            guard archive.appears(3) else { finding("swipe", "no Archive action after swiping the row (round \(round))"); break }
             archive.tap()
             let undo = app.buttons["undo.toast.undo"].firstMatch
-            if undo.waitForExistence(timeout: 3) { undo.tap() } else { finding("undo", "no Undo toast after Archive (round \(round))") }
+            if undo.appears(3) { undo.tap() } else { finding("undo", "no Undo toast after Archive (round \(round))") }
             pause(0.6)
         }
         pause(2)
@@ -65,10 +71,10 @@ final class UXListTests: UXCase {
         // Delete then undo, then delete for good.
         if row(chat).exists {
             row(chat).swipeLeft()
-            if app.buttons["Delete"].firstMatch.waitForExistence(timeout: 3) {
+            if app.buttons["Delete"].firstMatch.appears(3) {
                 app.buttons["Delete"].firstMatch.tap()
                 pause(0.4)
-                if app.buttons["undo.toast.undo"].firstMatch.waitForExistence(timeout: 3) { app.buttons["undo.toast.undo"].firstMatch.tap() }
+                if app.buttons["undo.toast.undo"].firstMatch.appears(3) { app.buttons["undo.toast.undo"].firstMatch.tap() }
                 pause(2)
                 if !row(chat).exists { finding("undo", "the chat is gone after Delete + Undo") }
                 server = serverRow(chat)
@@ -78,15 +84,15 @@ final class UXListTests: UXCase {
         checkAlive("delete undo")
     }
 
-    func testRenameFromContextMenuThenOpen() throws {
+    private func renameFromContextMenuThenOpen() throws {
         let chat = fixtureChat("rename-menu", send: "short hello")
         listReady(chat)
         row(chat).press(forDuration: 1.2)
         let rename = app.buttons["Rename…"].firstMatch
-        XCTAssertTrue(rename.waitForExistence(timeout: 5), "no Rename in the row's menu")
+        XCTAssertTrue(rename.appears(5), "no Rename in the row's menu")
         rename.tap()
         let field = element("rename.field")
-        XCTAssertTrue(field.waitForExistence(timeout: 5), "the rename sheet did not open")
+        XCTAssertTrue(field.appears(5), "the rename sheet did not open")
         field.tap()
         let new = "UX ren \(runTag)"
         // Replace the text: select all by a long press is flaky; delete the old title by typing backspaces.
@@ -97,11 +103,11 @@ final class UXListTests: UXCase {
         shot("rename-sheet")
         app.buttons["rename.save"].tap()
         pause(2.5)
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "chat.row.\(chat.storedID)", new)).firstMatch.waitForExistence(timeout: 8),
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "chat.row.\(chat.storedID)", new)).firstMatch.appears(8),
                       "the list row does not show the new title")
         if let title = serverRow(chat)?["title"] as? String, title != new { finding("state", "the server title is '\(title)', the app shows '\(new)'") }
         row(chat).tap()
-        XCTAssertTrue(element("chat.transcript").waitForExistence(timeout: 15))
+        XCTAssertTrue(element("chat.transcript").appears(15))
         pause(1)
         if let header = tree()?.first("chat.title")?.label, !header.contains(new) { finding("state", "the chat header reads '\(header)' after the rename to '\(new)'") }
         checkChatScreen("renamed chat opened")
@@ -139,10 +145,10 @@ final class UXListTests: UXCase {
         pause(2)
         tap(element("chat.menu"), "the chat menu")
         let sub = app.buttons["chat.menu.chat"].firstMatch
-        if sub.waitForExistence(timeout: 4) { sub.tap(); pause(0.6) }
+        if sub.appears(4) { sub.tap(); pause(0.6) }
         var delete = app.buttons["chat.menu.delete"].firstMatch
         shot("chat-menu-while-streaming")
-        if delete.waitForExistence(timeout: 3) {
+        if delete.appears(3) {
             delete.tap()
             pause(1)
             shot("delete-confirm")
@@ -151,20 +157,20 @@ final class UXListTests: UXCase {
             note("no Delete in the chat menu while a turn streams: deleted from the list")
             tapAway()
             goBack()
-            XCTAssertTrue(element("chats.list").waitForExistence(timeout: 10))
+            XCTAssertTrue(element("chats.list").appears(10))
             row(chat).swipeLeft()
             delete = app.buttons["Delete"].firstMatch
-            XCTAssertTrue(delete.waitForExistence(timeout: 4), "no Delete swipe action on the streaming chat's row")
+            XCTAssertTrue(delete.appears(4), "no Delete swipe action on the streaming chat's row")
             delete.tap()
             pause(1)
         }
         let confirm = app.buttons.matching(NSPredicate(format: "label == 'Delete' OR identifier == 'chat.confirm'")).firstMatch
-        if confirm.waitForExistence(timeout: 4) { confirm.tap() }
+        if confirm.appears(4) { confirm.tap() }
         pause(3)
         shot("after-delete")
         checkAlive("deleted a streaming chat")
         checkResponsive("deleted a streaming chat")
-        let onList = element("chats.list").waitForExistence(timeout: 10) || app.staticTexts["No chats yet"].exists
+        let onList = element("chats.list").appears(10) || app.staticTexts["No chats yet"].exists
         if !onList { finding("navigation", "after deleting the open chat the app is not back on the list") }
         // The toast's window is 5 s, then the stop and the delete: wait it out.
         pause(9)

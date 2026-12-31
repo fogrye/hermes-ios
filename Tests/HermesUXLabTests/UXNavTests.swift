@@ -5,13 +5,29 @@ import XCTest
 /// sheets on top of sheets, a model change under a running turn.
 @MainActor
 final class UXNavTests: UXCase {
-    func testSendThenBackSwipeAtOnce() throws {
+    func testBackSwipesAtBadMoments() throws {
+        try step("sendThenBackSwipeAtOnce") { try sendThenBackSwipeAtOnce() }
+        try step("backSwipeCancelledMidStream") { try backSwipeCancelledMidStream() }
+        try step("backSwipeCancelledIdleKeyboardUp") { try backSwipeCancelledIdleKeyboardUp() }
+    }
+
+    func testSheetsAndModelChangeMidTurn() throws {
+        try step("sheetOverSheet") { try sheetOverSheet() }
+        try step("switchModelMidTurn") { try switchModelMidTurn() }
+    }
+
+    func testDeepLinks() throws {
+        try step("deepLinkToDeletedChat") { try deepLinkToDeletedChat() }
+        try step("deepLinkToOpenChatAndOtherChat") { try deepLinkToOpenChatAndOtherChat() }
+    }
+
+    private func sendThenBackSwipeAtOnce() throws {
         let chat = startOnFixture("send-then-back")
         let text = marker("sbk drip")
         typeDraft(text)
         tapSendNow()
         edgeSwipe(to: 0.85, hold: 0)
-        XCTAssertTrue(element("chats.list").waitForExistence(timeout: 10), "the list did not come back")
+        XCTAssertTrue(element("chats.list").appears(10), "the list did not come back")
         pause(1.5)
         checkAlive("after send + back swipe")
         let rows = app.buttons.matching(identifier: "chat.row.\(chat.storedID)").count
@@ -30,7 +46,7 @@ final class UXNavTests: UXCase {
         if sent.count != 1 { finding("data-loss", "the message sent just before the back swipe is stored \(sent.count) times") }
     }
 
-    func testBackSwipeCancelledMidStream() throws {
+    private func backSwipeCancelledMidStream() throws {
         let chat = startOnFixture("back-cancel-stream")
         sendAndWait(marker("bcs endless"))
         pause(2)
@@ -44,7 +60,7 @@ final class UXNavTests: UXCase {
         checkMatchesServer(chat, "back swipe cancelled mid-stream")
     }
 
-    func testBackSwipeCancelledIdleKeyboardUp() throws {
+    private func backSwipeCancelledIdleKeyboardUp() throws {
         let chat = startOnFixture("back-cancel-idle")
         var barBefore = Data()
         var frames = HeaderFrames(children: [])
@@ -62,7 +78,7 @@ final class UXNavTests: UXCase {
 
     func testOpenChatDuringRunningTurn() throws {
         let chat = fixtureChat("open-during-turn", send: "short hello")
-        start()
+        startIfNeeded()
         pause(1)
         let beforeSend = Date()
         // `hold`: a turn that runs until it is stopped (the end of this scenario), so it outlives the head start and the opening
@@ -103,12 +119,12 @@ final class UXNavTests: UXCase {
     private static let turnHeadStart: TimeInterval = 10
     private static let clockSlack: Double = 4
 
-    func testDeepLinkToDeletedChat() throws {
+    private func deepLinkToDeletedChat() throws {
         let chat = fixtureChat("deeplink-deleted", send: "short hello")
-        start()
+        startIfNeeded()
         open(chat)
         goBack()
-        XCTAssertTrue(element("chats.list").waitForExistence(timeout: 10))
+        XCTAssertTrue(element("chats.list").appears(10))
         UXHost.client("delete", chat.storedID)
         pause(1)
         openLink("hermes://chat?session=\(chat.storedID)&profile=default")
@@ -123,15 +139,15 @@ final class UXNavTests: UXCase {
             note("a deleted chat opened its transcript with \(msgs) user bubbles")
         }
         popToRoot("chats.list")
-        XCTAssertTrue(element("chats.list").waitForExistence(timeout: 10), "no way back to the list after a link to a deleted chat")
+        XCTAssertTrue(element("chats.list").appears(10), "no way back to the list after a link to a deleted chat")
         checkAlive("back from the deleted chat's link")
         if app.buttons["chat.row.\(chat.storedID)"].exists { finding("stale", "the deleted chat is still listed") }
     }
 
-    func testDeepLinkToOpenChatAndOtherChat() throws {
+    private func deepLinkToOpenChatAndOtherChat() throws {
         let a = fixtureChat("link-a", send: "short hello")
         let b = fixtureChat("link-b", send: "short hello")
-        start()
+        startIfNeeded()
         open(a)
         openLink("hermes://chat?session=\(b.storedID)&profile=default")
         pause(3)
@@ -147,7 +163,7 @@ final class UXNavTests: UXCase {
         if backAgain { finding("navigation", "after the link, Back does not reach the list in one step (the stack kept A under B)") }
     }
 
-    func testSheetOverSheet() throws {
+    private func sheetOverSheet() throws {
         let chat = startOnFixture("sheet-over-sheet")
         // Tap two sheet openers back to back: the second lands while the first is presenting.
         app.buttons["composer.model"].tap()
@@ -163,18 +179,18 @@ final class UXNavTests: UXCase {
         // One at a time through the menu: artifacts, then context, then the model picker.
         tap(element("chat.menu"), "the chat menu")
         let artifacts = app.buttons["chat.menu.artifacts"].firstMatch
-        if artifacts.waitForExistence(timeout: 4) { artifacts.tap(); pause(1.5); shot("artifacts"); closeSheet() } else { tapAway() }
-        if app.buttons["chat.context"].waitForExistence(timeout: 4) { app.buttons["chat.context"].tap(); pause(1.5); shot("context"); closeSheet() }
+        if artifacts.appears(4) { artifacts.tap(); pause(1.5); shot("artifacts"); closeSheet() } else { tapAway() }
+        if app.buttons["chat.context"].appears(4) { app.buttons["chat.context"].tap(); pause(1.5); shot("context"); closeSheet() }
         checkChatScreen("after the sheets")
         XCTAssertTrue(element("chat.transcript").isHittable, "the transcript is not usable after the sheets closed")
         _ = chat
     }
 
-    func testSwitchModelMidTurn() throws {
+    private func switchModelMidTurn() throws {
         let chat = startOnFixture("model-mid-turn")
         sendAndWait(marker("modelswitch endless"))
         app.buttons["composer.model"].tap()
-        XCTAssertTrue(element("model.picker").waitForExistence(timeout: 8), "the model picker did not open")
+        XCTAssertTrue(element("model.picker").appears(8), "the model picker did not open")
         shot("picker-mid-turn")
         let fast = element("model.fast")
         if fast.exists { fast.tap(); pause(0.5) }

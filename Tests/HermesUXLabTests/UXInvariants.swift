@@ -26,22 +26,69 @@ extension UXCase {
     /// first, so a main thread that is blocked (a hang) or a screen that never settles shows as a slow answer. The answer takes
     /// about 10 ms on an idle Mac, also while a huge reply streams; a CI runner stalls the whole simulator for a second or two
     /// now and then (a 2 s answer in a run whose lab step took 3 h). So up to five tries, half a second apart, end at the first
-    /// one within `limit`; every try is noted. A single answer slower than `freeze` is a finding whatever came after it: a hang
-    /// that ends is still a hang.
+    /// one within `limit`; every try is noted. An app that never gets there is a finding.
+    ///
+    /// A single answer slower than `freeze` may be the app hanging or the runner stalling (8 s after foregrounding on a runner
+    /// where pressing Home took 7 s, and no hang in the app's log), so a control that does not involve the app is timed right
+    /// away (`FreezeVerdict`), and the app once more after it.
     func checkResponsive(_ when: String, limit: TimeInterval = 1.0, freeze: TimeInterval = 3.0) {
         guard app.state == .runningForeground else { return }
-        var answers: [TimeInterval] = []
-        repeat {
-            if !answers.isEmpty { pause(0.5) }
-            let start = Date()
-            _ = app.windows.firstMatch.frame
-            answers.append(Date().timeIntervalSince(start))
-        } while answers.count < 5 && (answers.last ?? 0) > limit
-        let shown = answers.map { String(format: "%.2f", $0) }.joined(separator: ", ")
-        note("responsive \(when): \(shown) s (limit \(limit) s, freeze \(freeze) s)")
-        if (answers.last ?? 0) > limit || (answers.max() ?? 0) > freeze {
-            finding("responsive", "\(when): the app took \(shown) s to answer a trivial query (hang or never idle)")
+        func list(_ times: [TimeInterval]) -> String { times.map { String(format: "%.2f", $0) }.joined(separator: ", ") }
+        var answers = [appAnswer()]
+        var index = 0
+        var frozen = false
+        var runnerStalled = false
+        while index < min(answers.count, 5) {
+            if answers[index] > freeze {
+                let control = controlAnswers()
+                if answers.count == index + 1 { answers.append(appAnswer()) }
+                let verdict = FreezeVerdict(control: control, next: answers[index + 1], limit: limit)
+                let seen = "\(when): an answer took \(list([answers[index]])) s, then springboard and the host bridge \(list(control)) s, "
+                    + "then the app \(list([answers[index + 1]])) s"
+                note("freeze \(seen): \(verdict)")
+                switch verdict {
+                case .appFrozen:
+                    frozen = true
+                case .runnerStalled:
+                    runnerStalled = true
+                    harnessError("\(seen): the runner itself is slow")
+                case .inconclusive:
+                    // Over before the control could tell. Once is left to the retry; in both attempts it is the app's.
+                    let marker = "stall-inconclusive"
+                    if FileManager.default.fileExists(atPath: "\(dir).attempt-1/\(marker)") {
+                        finding("responsive", "\(seen): a freeze that was over before the control, in this attempt and the one before it")
+                    } else {
+                        FileManager.default.createFile(atPath: "\(dir)/\(marker)", contents: Data(seen.utf8))
+                        harnessError("\(seen): the stall was over before the control could tell whose it was")
+                    }
+                }
+            } else if answers[index] > limit, answers.count == index + 1, answers.count < 5 {
+                pause(0.5)
+                answers.append(appAnswer())
+            }
+            index += 1
         }
+        note("responsive \(when): \(list(answers)) s (limit \(limit) s, freeze \(freeze) s)")
+        if frozen || (!runnerStalled && (answers.last ?? 0) > limit) {
+            finding("responsive", "\(when): the app took \(list(answers)) s to answer a trivial query (hang or never idle)")
+        }
+    }
+
+    private func appAnswer() -> TimeInterval {
+        if let answerProbe { return answerProbe() }
+        return seconds { _ = app.windows.firstMatch.frame }
+    }
+
+    /// The same query of an app that is not ours, and a round trip to the host.
+    private func controlAnswers() -> [TimeInterval] {
+        if let controlProbe { return controlProbe() }
+        return [seconds { _ = springboard.windows.firstMatch.frame }, seconds { UXHost.call("ping") }]
+    }
+
+    private func seconds(_ work: () -> Void) -> TimeInterval {
+        let start = Date()
+        work()
+        return Date().timeIntervalSince(start)
     }
 
     // MARK: Layout
@@ -90,9 +137,9 @@ extension UXCase {
         let top: CGFloat = landscape ? 0 : 44
         let bottomReserve: CGFloat = landscape ? 14 : 24
         // Only the Dynamic Island side has a side inset: the left in landscapeLeft, the right in landscapeRight.
-        let orientation = XCUIDevice.shared.orientation
-        let left: CGFloat = landscape && orientation == .landscapeLeft ? 48 : 0
-        let right: CGFloat = landscape && orientation == .landscapeRight ? 48 : 0
+        let orientation: UIDeviceOrientation = landscape ? XCUIDevice.shared.orientation : .portrait
+        let left: CGFloat = orientation == .landscapeLeft ? 48 : 0
+        let right: CGFloat = orientation == .landscapeRight ? 48 : 0
         // The navigation bar's own Back button is placed by UIKit (x 38 on the island side in landscape, off the island's band
         // in the middle of the short edge): a uniform side inset is not a rule for it.
         for (id, _, f) in present where id != "BackButton" {
@@ -134,8 +181,8 @@ extension UXCase {
 
     /// The chat is idle: no stop button, no status line or indicator, no "working" in the header, no steering / queued badge, no
     /// queue strip. `allowStopped` lets the "Stopped" notice stay (right after a stop).
-    func checkIdle(_ when: String, allowStopped: Bool = true, allowQueue: Bool = false) {
-        guard let tree = tree() else { return finding("idle", "\(when): the accessibility tree could not be read") }
+    func checkIdle(_ when: String, allowStopped: Bool = true, allowQueue: Bool = false, tree given: UXTree? = nil) {
+        guard let tree = given ?? tree() else { return finding("idle", "\(when): the accessibility tree could not be read") }
         var stale: [String] = []
         if tree.exists("composer.stop") { stale.append("the Stop button is still the primary action") }
         if tree.exists("chat.status") { stale.append("the status line (chat.status) is still there") }
@@ -181,8 +228,8 @@ extension UXCase {
 
     /// The transcript the user sees ends with what the server stored: every user bubble on screen equals the stored user
     /// messages' suffix, and the newest reply block is part of the newest stored reply. Reads the REST history through the host.
-    func checkMatchesServer(_ chat: UXChat, _ when: String) {
-        guard let tree = tree() else { return }
+    func checkMatchesServer(_ chat: UXChat, _ when: String, tree given: UXTree? = nil) {
+        guard let tree = given ?? tree() else { return }
         let rows = serverHistory(chat)
         guard !rows.isEmpty else { return finding("server-match", "\(when): the server has no stored rows for \(chat.title)") }
         // Backend-authored rows ("[System: The previous response was cut off by a network error …]", a steer's wrapper, the
@@ -257,6 +304,37 @@ extension UXCase {
         guard let tree = tree() else { return }
         checkLayout(when, tree: tree)
         checkNoDuplicates(when, tree: tree)
+    }
+
+    /// Everything a settled chat owes, judged on one snapshot: idle, the basic invariants, no duplicates (each text of
+    /// `unique` once) and the server's history.
+    func checkSettledScreen(_ chat: UXChat, _ when: String, unique: [String] = [], allowQueue: Bool = false) {
+        checkAlive(when)
+        checkResponsive(when)
+        let tree = tree()
+        checkIdle(when, allowQueue: allowQueue, tree: tree)
+        guard let tree else { return }
+        checkLayout(when, tree: tree)
+        checkNoDuplicates(when, unique: unique, tree: tree)
+        checkMatchesServer(chat, when, tree: tree)
+    }
+}
+
+/// Whose stall a too-slow answer was, from the control timed right after it and the app's next answer.
+enum FreezeVerdict {
+    /// The control is fast and the app is still slow.
+    case appFrozen
+    /// The control is slow too.
+    case runnerStalled
+    /// Both are fast again: the stall was over before the control.
+    case inconclusive
+
+    init(control: [TimeInterval], next: TimeInterval, limit: TimeInterval) {
+        if control.contains(where: { $0 > limit }) {
+            self = .runnerStalled
+        } else {
+            self = next > limit ? .appFrozen : .inconclusive
+        }
     }
 }
 

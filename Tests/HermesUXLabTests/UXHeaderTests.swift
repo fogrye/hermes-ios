@@ -47,7 +47,7 @@ final class UXHeaderTests: UXCase {
         expectSame(idle, titleFrame(), "idle after stop")
         // Waiting for the user.
         send(marker("approve please"))
-        _ = app.buttons["approval.once"].firstMatch.waitForExistence(timeout: Self.cardBudget)
+        _ = app.buttons["approval.once"].firstMatch.appears(Self.cardBudget)
         pause(1)
         shot("state-waiting")
         expectSame(idle, titleFrame(), "waiting for you")
@@ -102,7 +102,7 @@ final class UXHeaderTests: UXCase {
             stopButton.tap()
             _ = waitIdle(30)
             goBack()
-            XCTAssertTrue(element("chats.list").waitForExistence(timeout: 10))
+            XCTAssertTrue(element("chats.list").appears(10))
         }
     }
 }

@@ -6,19 +6,19 @@ import XCTest
 final class UXAttachmentTests: UXCase {
     private func pickFirstPhoto() -> Bool {
         let attach = app.buttons["composer.attach"]
-        guard attach.waitForExistence(timeout: 8) else { return false }
+        guard attach.appears(8) else { return false }
         attach.tap()
         let library = app.buttons["Photo Library"].firstMatch
-        guard library.waitForExistence(timeout: 5) else { return false }
+        guard library.appears(5) else { return false }
         library.tap()
         // The picker (PHPicker) shows the library in a grid of images.
         let image = app.scrollViews.images.firstMatch
-        guard image.waitForExistence(timeout: 12) else { return false }
+        guard image.appears(12) else { return false }
         image.tap()
         let add = app.buttons["Add"].firstMatch
-        if add.waitForExistence(timeout: 4) { add.tap() }
+        if add.appears(4) { add.tap() }
         pause(1.5)
-        return app.otherElements["composer.attachments"].waitForExistence(timeout: 10) || tree()?.exists("composer.attachments") == true
+        return app.otherElements["composer.attachments"].appears(10) || tree()?.exists("composer.attachments") == true
     }
 
     func testAttachRemoveSpam() throws {
@@ -33,7 +33,7 @@ final class UXAttachmentTests: UXCase {
                 checkChatScreen("attached \(round)")
                 // Remove at once, then attach again.
                 let remove = app.buttons["composer.attachment.remove"].firstMatch
-                if remove.waitForExistence(timeout: 4) { remove.tap() } else { finding("attachments", "no remove control on the attachment chip (round \(round))") }
+                if remove.appears(4) { remove.tap() } else { finding("attachments", "no remove control on the attachment chip (round \(round))") }
                 pause(0.8)
                 if tree()?.exists("composer.attachments") == true, tree()?.exists("composer.attachment.remove") == true {
                     finding("attachments", "the attachment is still in the strip after Remove (round \(round))")

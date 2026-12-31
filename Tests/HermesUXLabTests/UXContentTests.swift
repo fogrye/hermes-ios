@@ -4,6 +4,16 @@ import XCTest
 /// Odd content: very long messages, a huge reply, emoji, right-to-left text, a reply that is only code, an unbroken token.
 @MainActor
 final class UXContentTests: UXCase {
+    func testVeryLongMessages() throws {
+        try step("longMessageTyped") { try longMessageTyped() }
+        try step("veryLongMessageFromOtherDevice") { try veryLongMessageFromOtherDevice() }
+    }
+
+    func testUnicodeAndRichContent() throws {
+        try step("richRepliesEmojiRtlCodeBlankWide") { try richRepliesEmojiRtlCodeBlankWide() }
+        try step("typedEmojiAndRtlMessages") { try typedEmojiAndRtlMessages() }
+    }
+
     /// A block, bubble or cell never reaches past the window's edges.
     private func checkNoHorizontalOverflow(_ when: String) {
         guard let tree = tree() else { return }
@@ -15,7 +25,7 @@ final class UXContentTests: UXCase {
         }
     }
 
-    func testLongMessageTyped() throws {
+    private func longMessageTyped() throws {
         let chat = startOnFixture("long-typed")
         let word = "alpha bravo charlie delta echo foxtrot "
         let long = String(repeating: word, count: 40) + marker("endmark")  // ~1.6k characters
@@ -36,7 +46,7 @@ final class UXContentTests: UXCase {
         verifySettled(chat, "long message", unique: [marker("endmark")])
     }
 
-    func testVeryLongMessageFromOtherDevice() throws {
+    private func veryLongMessageFromOtherDevice() throws {
         let chat = startOnFixture("ten-k")
         let word = "alpha bravo charlie delta echo foxtrot golf hotel india juliet "
         let text = String(repeating: word, count: 160) + marker("tenk")  // about 10k characters
@@ -77,7 +87,7 @@ final class UXContentTests: UXCase {
     }
 
     /// Several kinds of reply in a row: after each the screen holds its basic invariants and nothing overflows.
-    func testRichRepliesEmojiRtlCodeBlankWide() throws {
+    private func richRepliesEmojiRtlCodeBlankWide() throws {
         let chat = startOnFixture("rich-replies")
         for (prompt, what) in [("emojireply", "emoji"), ("rtlreply", "right-to-left"), ("codeonly", "code only"), ("wideline", "an unbroken token"), ("blankreply", "a blank reply")] {
             send(marker(prompt))
@@ -94,12 +104,12 @@ final class UXContentTests: UXCase {
         checkMatchesServer(chat, "after the rich replies")
     }
 
-    func testTypedEmojiAndRtlMessages() throws {
+    private func typedEmojiAndRtlMessages() throws {
         let chat = startOnFixture("typed-unicode")
         let messages = ["🎉 party 🥳 \(marker("emj"))", "مرحبا \(marker("rtl"))"]
         for text in messages {
             typeDraft(text)
-            if sendButton.waitForExistence(timeout: 4) { sendButton.tap() } else { finding("empty-send", "Send did not appear for '\(text)'") }
+            if sendButton.appears(4) { sendButton.tap() } else { finding("empty-send", "Send did not appear for '\(text)'") }
             _ = waitIdle(30, settle: 1.5)
         }
         shot("unicode")

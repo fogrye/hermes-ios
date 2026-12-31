@@ -30,12 +30,13 @@ final class UXBotChatCacheTests: UXCase {
         }
     }
 
+    /// Called on the Chats root, right after a launch: there is nothing to pop (`popToRoot` took the Chats bar's first button
+    /// for Back and tapped the project picker six times, 25 s on CI).
     private func openBotChat(_ agent: String) {
-        popToRoot("bots.list")
         if !element("bots.list").exists { openTab("bots") }
-        XCTAssertTrue(element("bots.list").waitForExistence(timeout: 20), "the Bots list did not appear")
+        XCTAssertTrue(element("bots.list").appears(20), "the Bots list did not appear")
         tap(element("bot.row.\(agent)"), "the \(agent) row")
-        XCTAssertTrue(element("chat.transcript").waitForExistence(timeout: 12), "the \(agent) Bot Chat did not open")
+        XCTAssertTrue(element("chat.transcript").appears(12), "the \(agent) Bot Chat did not open")
         pause(1.2)
     }
 
@@ -57,9 +58,9 @@ final class UXBotChatCacheTests: UXCase {
         if offline { UXHost.stack("dash-stop") }
         pause(1)
         start(reset: false)
-        XCTAssertTrue(element("chats.list").waitForExistence(timeout: 30), "the list did not come back after the relaunch")
+        XCTAssertTrue(element("chats.list").appears(30), "the list did not come back after the relaunch")
         openTab("bots")
-        XCTAssertTrue(element("bots.list").waitForExistence(timeout: 20), "the Bots list did not come back")
+        XCTAssertTrue(element("bots.list").appears(20), "the Bots list did not come back")
     }
 
     /// The reader is on the place they left when most of the bubbles they saw are still on screen.
@@ -104,7 +105,7 @@ final class UXBotChatCacheTests: UXCase {
         killAndRelaunch(offline: true)
 
         element("bot.row.\(offlineAgent)").tap()
-        XCTAssertTrue(element("chat.transcript").waitForExistence(timeout: 12), "the Bot Chat did not open offline")
+        XCTAssertTrue(element("chat.transcript").appears(12), "the Bot Chat did not open offline")
         pause(1.5)
         shot("offline-reopened")
         if element("chat.offline").exists { finding("cache", "a Bot Chat that was opened and read here says \"Not available offline\": its saved copy was not found (wrong key, or never saved)") }
@@ -119,12 +120,12 @@ final class UXBotChatCacheTests: UXCase {
     func testBotChatNeverOpenedHereOpensOffline() throws {
         seedBotChat(primedAgent)
         start()
-        XCTAssertTrue(element("chats.list").waitForExistence(timeout: 30), "the list did not show")
+        XCTAssertTrue(element("chats.list").appears(30), "the list did not show")
         pause(10)  // the roster loads, the Bot Chats are fetched in the background and reach the disk
         killAndRelaunch(offline: true)
 
         element("bot.row.\(primedAgent)").tap()
-        XCTAssertTrue(element("chat.transcript").waitForExistence(timeout: 12) || element("chat.offline").waitForExistence(timeout: 2), "the Bot Chat did not open")
+        XCTAssertTrue(element("chat.transcript").appears(12) || element("chat.offline").appears(2), "the Bot Chat did not open")
         pause(1.5)
         shot("offline-never-opened")
         if element("chat.offline").exists { finding("cache", "a Bot Chat that was never opened here is not kept warm: offline it says \"Not available offline\"") }
@@ -147,7 +148,7 @@ final class UXBotChatCacheTests: UXCase {
         killAndRelaunch(offline: true)
 
         element("bot.row.\(usedAgent)").tap()
-        XCTAssertTrue(element("chat.transcript").waitForExistence(timeout: 12) || element("chat.offline").waitForExistence(timeout: 2), "the Bot Chat did not open")
+        XCTAssertTrue(element("chat.transcript").appears(12) || element("chat.offline").appears(2), "the Bot Chat did not open")
         pause(1.5)
         shot("offline-after-send")
         if element("chat.offline").exists {

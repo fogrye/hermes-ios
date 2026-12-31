@@ -5,7 +5,29 @@ import XCTest
 /// answers an approval or a question that the phone is showing.
 @MainActor
 final class UXSecondClientTests: UXCase {
-    func testOtherDeviceSendsIntoOpenChat() throws {
+    func testOtherDeviceActsOnTheOpenChatsTurn() throws {
+        try step("otherDeviceSendsIntoOpenChat") { try otherDeviceSendsIntoOpenChat() }
+        try step("otherDeviceStopsPhoneTurn") { try otherDeviceStopsPhoneTurn() }
+        try step("bothDevicesSendAtOnce") { try bothDevicesSendAtOnce() }
+    }
+
+    func testOtherDeviceEdits() throws {
+        try step("otherDeviceEditsOpenChat") { try otherDeviceEditsOpenChat() }
+        try step("otherDeviceEditsWhileItsTurnRuns") { try otherDeviceEditsWhileItsTurnRuns() }
+    }
+
+    func testCardsAnsweredOrLeftAlone() throws {
+        try step("approvalAnsweredOnAnotherDevice") { try approvalAnsweredOnAnotherDevice() }
+        try step("clarifyAnsweredOnAnotherDevice") { try clarifyAnsweredOnAnotherDevice() }
+        try step("clarifyLeftUnanswered") { try clarifyLeftUnanswered() }
+    }
+
+    func testOtherDeviceRenamesDeletesAndChurns() throws {
+        try step("otherDeviceRenamesThenDeletes") { try otherDeviceRenamesThenDeletes() }
+        try step("chatListChurnWhileChatOpen") { try chatListChurnWhileChatOpen() }
+    }
+
+    private func otherDeviceSendsIntoOpenChat() throws {
         let chat = startOnFixture("other-sends")
         let text = marker("fromother endless")
         UXHost.client("send", chat.storedID, text)
@@ -22,7 +44,7 @@ final class UXSecondClientTests: UXCase {
         verifySettled(chat, "another device's turn, stopped here", unique: [text])
     }
 
-    func testOtherDeviceStopsPhoneTurn() throws {
+    private func otherDeviceStopsPhoneTurn() throws {
         let chat = startOnFixture("other-stops")
         sendAndWait(marker("phoneturn hold"))
         pause(2)
@@ -38,11 +60,11 @@ final class UXSecondClientTests: UXCase {
         checkMatchesServer(chat, "another device stopped the turn")
     }
 
-    func testOtherDeviceEditsOpenChat() throws {
+    private func otherDeviceEditsOpenChat() throws {
         let chat = fixtureChat("other-edits", send: "short hello")
         UXHost.client("send", chat.storedID, "second short", "--wait")
         waitServerIdle(chat)
-        start()
+        startIfNeeded()
         open(chat)
         before()
         let rows = serverHistory(chat)
@@ -62,11 +84,11 @@ final class UXSecondClientTests: UXCase {
 
     /// The same edit, but its turn does not end on its own: the old turns must not stay above the new reply for as long as the
     /// turn runs (the phone used to wait for the turn's end before it replaced them).
-    func testOtherDeviceEditsWhileItsTurnRuns() throws {
+    private func otherDeviceEditsWhileItsTurnRuns() throws {
         let chat = fixtureChat("other-edits-running", send: "short hello")
         UXHost.client("send", chat.storedID, "second short", "--wait")
         waitServerIdle(chat)
-        start()
+        startIfNeeded()
         open(chat)
         before()
         guard let first = serverHistory(chat).first(where: { $0.role == "user" }) else { return XCTFail("no stored user row") }
@@ -83,7 +105,7 @@ final class UXSecondClientTests: UXCase {
         verifySettled(chat, "another device's edit, stopped here", unique: [edited])
     }
 
-    func testOtherDeviceRenamesThenDeletes() throws {
+    private func otherDeviceRenamesThenDeletes() throws {
         let chat = startOnFixture("other-rename-delete")
         let renamed = "UX renamed \(runTag)"
         UXHost.client("rename", chat.storedID, renamed)
@@ -108,15 +130,15 @@ final class UXSecondClientTests: UXCase {
             checkResponsive("sent into a deleted chat")
         }
         popToRoot("chats.list")
-        XCTAssertTrue(element("chats.list").waitForExistence(timeout: 15), "no way back to the list from a deleted chat")
+        XCTAssertTrue(element("chats.list").appears(15), "no way back to the list from a deleted chat")
         pause(2)
         if app.buttons["chat.row.\(chat.storedID)"].exists { finding("stale", "the chat deleted on another device is still in the list") }
     }
 
-    func testApprovalAnsweredOnAnotherDevice() throws {
+    private func approvalAnsweredOnAnotherDevice() throws {
         let chat = startOnFixture("approval-elsewhere")
         sendAndWait(marker("approve please"))
-        XCTAssertTrue(app.buttons["approval.once"].firstMatch.waitForExistence(timeout: Self.cardBudget), "the approval card never showed on the phone")
+        XCTAssertTrue(app.buttons["approval.once"].firstMatch.appears(Self.cardBudget), "the approval card never showed on the phone")
         before()
         UXHost.client("answer", chat.storedID, "once", "--kind", "approval", timeout: 60)
         if !wait(25, { self.tree()?.exists("approval.once") == false }) {
@@ -128,7 +150,7 @@ final class UXSecondClientTests: UXCase {
         verifySettled(chat, "approval answered elsewhere")
     }
 
-    func testClarifyAnsweredOnAnotherDevice() throws {
+    private func clarifyAnsweredOnAnotherDevice() throws {
         let chat = startOnFixture("clarify-elsewhere")
         sendAndWait(marker("clarify please"))
         XCTAssertTrue(waitPaced(Self.cardBudget, every: 0.5) { self.tree()?.exists("clarify.skip") == true }, "the clarify card never showed")
@@ -142,7 +164,7 @@ final class UXSecondClientTests: UXCase {
         verifySettled(chat, "clarify answered elsewhere")
     }
 
-    func testClarifyLeftUnanswered() throws {
+    private func clarifyLeftUnanswered() throws {
         let chat = startOnFixture("clarify-unanswered")
         sendAndWait(marker("clarify typed please"))
         XCTAssertTrue(waitPaced(Self.cardBudget, every: 0.5) { self.tree()?.exists("clarify.skip") == true }, "the clarify card never showed")
@@ -164,7 +186,7 @@ final class UXSecondClientTests: UXCase {
         verifySettled(chat, "clarify skipped", timeout: 60)
     }
 
-    func testBothDevicesSendAtOnce() throws {
+    private func bothDevicesSendAtOnce() throws {
         let chat = startOnFixture("both-send")
         let mine = marker("mine short"), theirs = marker("theirs short")
         typeDraft(mine)
@@ -172,14 +194,51 @@ final class UXSecondClientTests: UXCase {
         tapSendNow()
         pause(2)
         checkChatScreen("both devices sent")
-        verifySettled(chat, "both devices sent", unique: [mine, theirs])
+        // The stored rows are read before the screen is judged: what it should show depends on them.
+        waitServerIdle(chat)
+        settle(chat, "both devices sent")
         let stored = serverHistory(chat).filter { $0.role == "user" }.map(\.text)
-        for text in [mine, theirs] where stored.filter({ $0.contains(text) }).count != 1 {
-            finding("data-loss", "'\(text)' is stored \(stored.filter { $0.contains(text) }.count) times after both devices sent at once")
+        // The first row is the fixture's own message.
+        if isStoredThrice(Array(stored.dropFirst()), mine, theirs), serverVersion() == "0.23.6" {
+            note("Hermes 0.23.6 defect: a prompt that interrupts a turn not yet started is stored three times over (\(stored.dropFirst()))")
+            let expected = stored.map(squash)
+            var shown: [String] = []
+            let matches = waitPaced(30) {
+                shown = self.shownUserTexts.map(self.squash)
+                return shown.count >= 3 && shown == Array(expected.suffix(shown.count))
+            }
+            if !matches { finding("duplicate", "both devices sent: the phone shows \(shown), not exactly the stored rows \(expected)") }
+            checkSettledScreen(chat, "both devices sent")
+            return
+        }
+        checkSettledScreen(chat, "both devices sent", unique: [mine, theirs])
+        for text in [mine, theirs] where times(text, in: stored) != 1 {
+            finding("data-loss", "'\(text)' is stored \(times(text, in: stored)) times after both devices sent at once")
+        }
+        // One row may hold both (Hermes 1.1.2), in either order: each message is still on screen once.
+        if stored.contains(where: { $0.contains(mine) && $0.contains(theirs) }) {
+            let shown = shownUserTexts
+            for text in [mine, theirs] where times(text, in: shown) != 1 {
+                finding("duplicate", "the server holds both messages in one row and the phone shows '\(text)' \(times(text, in: shown)) times")
+            }
         }
     }
 
-    func testChatListChurnWhileChatOpen() throws {
+    /// The rows Hermes 0.23.6 leaves when the second prompt interrupts a turn that has not started: both messages, and the
+    /// interrupted one twice followed by the other in one more row.
+    private func isStoredThrice(_ rows: [String], _ mine: String, _ theirs: String) -> Bool {
+        [(mine, theirs), (theirs, mine)].contains { first, second in rows == [first, second, "\(first)\n\n\(first)\n\n\(second)"] }
+    }
+
+    private func times(_ text: String, in rows: [String]) -> Int {
+        rows.reduce(0) { $0 + $1.components(separatedBy: text).count - 1 }
+    }
+
+    private func serverVersion() -> String? {
+        jsonString(UXHost.client("version", timeout: 40).out, "version")
+    }
+
+    private func chatListChurnWhileChatOpen() throws {
         let chat = startOnFixture("list-churn")
         // Other devices create and rename chats while this one is open: the open chat must not flicker or lose its place.
         guard let before = tree() else { return XCTFail("no tree") }

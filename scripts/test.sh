@@ -113,8 +113,9 @@ run_xcode_tests() {
     [ "${TEST_ATTEMPTS:-1}" -le 1 ] || set -- "$@" -retry-tests-on-failure -test-iterations "$TEST_ATTEMPTS"
     [ -n "${XCTESTRUN:-}" ] || (cd "$root" && xcodegen generate --quiet)
     # A run in which the simulator never connected to the test host ("Failed to establish communication with the test runner",
-    # seen on a freshly downloaded iOS 26.5 runtime, 23 s in) ran no test, so nothing was judged: it is run once more. Any run
-    # that got as far as a test is final, however it ended.
+    # seen on a freshly downloaded iOS 26.5 runtime, 23 s in), or whose simulator service died while it launched the host ("Mach
+    # error -308", same runtime, 11 s in), ran no test, so nothing was judged: it is run once more. A host that fails to launch
+    # for another reason, and any run that got as far as a test, is final.
     log=$(mktemp)
     status_file=$(mktemp)
     log_start=$(wc -l < "$simulator_log" 2> /dev/null || echo 0)
@@ -126,10 +127,11 @@ run_xcode_tests() {
         status=$(cat "$status_file")
         [ "$status" -ne 0 ] || break
         [ "$attempt" -lt 2 ] || break
-        grep -q "Failed to establish communication with the test runner" "$log" || break
+        grep -qE "Failed to establish communication with the test runner|Failed to install or launch the test runner.*Mach error -308" \
+            "$log" || break
         # "started" too: a host that died inside its first test is a crash to look at, not a connection that never was.
         ! grep -qE "Test [Cc]ase '.*' (started|passed|failed)|Test .* (started|passed after|failed after)" "$log" || break
-        echo "==> the test host never connected; running the tests once more" >&2
+        echo "==> the test host never started; running the tests once more" >&2
         attempt=$((attempt + 1))
         # xcodebuild refuses to write over an existing result bundle; the first one is kept as evidence.
         [ -z "${RESULT_BUNDLE:-}" ] || mv "$RESULT_BUNDLE" "${RESULT_BUNDLE%.xcresult}-attempt-1.xcresult"

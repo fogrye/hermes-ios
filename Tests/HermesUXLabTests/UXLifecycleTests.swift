@@ -4,7 +4,28 @@ import XCTest
 /// The phone does things to the app: rotation, background, kill, appearance, text size, accessibility.
 @MainActor
 final class UXLifecycleTests: UXCase {
-    func testRotateDuringStream() throws {
+    func testRotations() throws {
+        try step("rotateDuringStream") { try rotateDuringStream() }
+        try step("rotateWithKeyboardUp") { try rotateWithKeyboardUp() }
+        try step("rotateWithSheetOpen") { try rotateWithSheetOpen() }
+    }
+
+    func testBackgroundAroundATurn() throws {
+        try step("backgroundAndForegroundMidStream") { try backgroundAndForegroundMidStream() }
+        try step("backgroundRightAfterSend") { try backgroundRightAfterSend() }
+    }
+
+    func testKillAndRelaunch() throws {
+        try step("killAndRelaunchMidTurn") { try killAndRelaunchMidTurn() }
+        try step("killRightAfterSend") { try killRightAfterSend() }
+    }
+
+    func testChatScreenAccessibilityAndAppearance() throws {
+        try step("accessibilityLabelsOfChatScreen") { try accessibilityLabelsOfChatScreen() }
+        try step("darkLightSwitchMidChat") { try darkLightSwitchMidChat() }
+    }
+
+    private func rotateDuringStream() throws {
         let chat = startOnFixture("rotate-stream")
         sendAndWait(marker("rot endless"))
         for turn in 0..<3 {
@@ -18,7 +39,7 @@ final class UXLifecycleTests: UXCase {
         verifySettled(chat, "rotated during a stream")
     }
 
-    func testRotateWithKeyboardUp() throws {
+    private func rotateWithKeyboardUp() throws {
         _ = startOnFixture("rotate-keyboard")
         typeDraft(marker("kbrot"))
         pause(1)
@@ -34,10 +55,10 @@ final class UXLifecycleTests: UXCase {
         checkChatScreen("keyboard up, back to portrait")
     }
 
-    func testRotateWithSheetOpen() throws {
+    private func rotateWithSheetOpen() throws {
         _ = startOnFixture("rotate-sheet")
         tap(app.buttons["chat.context"], "the context gauge")
-        XCTAssertTrue(element("context.sheet").waitForExistence(timeout: 8), "the context sheet did not open")
+        XCTAssertTrue(element("context.sheet").appears(8), "the context sheet did not open")
         rotate(landscape: true)
         shot("landscape-sheet")
         checkAlive("sheet in landscape")
@@ -48,7 +69,7 @@ final class UXLifecycleTests: UXCase {
         checkChatScreen("after the sheet closed in portrait")
     }
 
-    func testBackgroundAndForegroundMidStream() throws {
+    private func backgroundAndForegroundMidStream() throws {
         let chat = startOnFixture("background-stream")
         sendAndWait(marker("bg drip"))
         pause(2)
@@ -59,7 +80,7 @@ final class UXLifecycleTests: UXCase {
         verifySettled(chat, "back from the background mid-stream", timeout: 90)
     }
 
-    func testBackgroundRightAfterSend() throws {
+    private func backgroundRightAfterSend() throws {
         let chat = startOnFixture("background-send")
         let text = marker("bgsend drip")
         typeDraft(text)
@@ -73,14 +94,14 @@ final class UXLifecycleTests: UXCase {
         if sent.count != 1 { finding("data-loss", "the message sent just before backgrounding is stored \(sent.count) times") }
     }
 
-    func testKillAndRelaunchMidTurn() throws {
+    private func killAndRelaunchMidTurn() throws {
         let chat = startOnFixture("kill-relaunch")
         sendAndWait(marker("kill drip"))
         pause(3)
         app.terminate()
         pause(2)
         start(reset: false)
-        XCTAssertTrue(element("chats.list").waitForExistence(timeout: 30), "the list did not come back after the relaunch")
+        XCTAssertTrue(element("chats.list").appears(30), "the list did not come back after the relaunch")
         checkFirstPaint(["chat.transcript", "composer.text", "chat.title"], when: "opening the chat after a relaunch", over: 2.0) { open(chat) }
         shot("reopened")
         checkChatScreen("reopened after kill")
@@ -89,7 +110,7 @@ final class UXLifecycleTests: UXCase {
         verifySettled(chat, "kill mid-turn then relaunch")
     }
 
-    func testKillRightAfterSend() throws {
+    private func killRightAfterSend() throws {
         let chat = startOnFixture("kill-send")
         let text = marker("killsend short")
         typeDraft(text)
@@ -97,7 +118,7 @@ final class UXLifecycleTests: UXCase {
         app.terminate()
         pause(2)
         start(reset: false)
-        XCTAssertTrue(element("chats.list").waitForExistence(timeout: 30))
+        XCTAssertTrue(element("chats.list").appears(30))
         open(chat)
         checkChatScreen("reopened after kill right after send")
         let rows = serverHistory(chat).filter { $0.role == "user" && $0.text.contains(text) }
@@ -108,7 +129,7 @@ final class UXLifecycleTests: UXCase {
         verifySettled(chat, "kill right after send")
     }
 
-    func testDarkLightSwitchMidChat() throws {
+    private func darkLightSwitchMidChat() throws {
         let chat = startOnFixture("dark-light", send: "tool please")
         sendAndWait(marker("theme endless"))
         simDirty = true
@@ -142,7 +163,7 @@ final class UXLifecycleTests: UXCase {
             checkA11yTargets("text size \(size)")
             // The list and the header must hold too.
             goBack()
-            XCTAssertTrue(element("chats.list").waitForExistence(timeout: 10))
+            XCTAssertTrue(element("chats.list").appears(10))
             shot("list-\(size)")
             checkAlive("list at \(size)")
         }
@@ -163,7 +184,7 @@ final class UXLifecycleTests: UXCase {
         UXHost.sim("spawn", "$UDID", "defaults", "write", "com.apple.Accessibility", "ReduceMotionEnabled", "-bool", "false")
     }
 
-    func testAccessibilityLabelsOfChatScreen() throws {
+    private func accessibilityLabelsOfChatScreen() throws {
         _ = startOnFixture("voiceover", send: "tool please")
         checkA11yTargets("chat screen")
         // Traversal order: header, then the transcript top to bottom, then the composer.

@@ -46,6 +46,13 @@ class UXCase: AuditCase {
     private var started = Date()
     private var shotCount = 0
     private var skippedHere = false
+    /// The named step of a merged scenario that is running: its findings and pictures carry the name.
+    private var currentStep: String?
+    /// Why the runner, not the app, spoiled this attempt: an ERROR (and so a retry) unless the app broke an invariant.
+    private var harnessErrors: [String] = []
+    /// Stand-ins for what `checkResponsive` times (the app, then springboard and the host), for proving its verdicts.
+    var answerProbe: (() -> TimeInterval)?
+    var controlProbe: (() -> [TimeInterval])?
 
     // MARK: Lifecycle
 
@@ -71,8 +78,11 @@ class UXCase: AuditCase {
         if app.state == .runningForeground || app.state == .runningBackground {
             if app.state == .runningForeground {
                 shot("after")
-                try? app.debugDescription.write(toFile: "\(dir)/tree.txt", atomically: true, encoding: .utf8)
                 if !failed { checkAlive("end of scenario") }
+                // The dump is for whoever has to find out why a scenario did not pass; a passing one does not pay for it.
+                if failed || !findings.isEmpty || !harnessErrors.isEmpty {
+                    try? app.debugDescription.write(toFile: "\(dir)/tree.txt", atomically: true, encoding: .utf8)
+                }
             }
         } else if !failed, app.state != .notRunning || launchedOnce {
             finding("alive", "the app is not running at the end of the scenario (state \(app.state.rawValue))")
@@ -85,9 +95,15 @@ class UXCase: AuditCase {
             crashes = object["crashes"] as? [String] ?? []
             for crash in crashes { finding("crash", "a crash report appeared during the scenario: \(crash)") }
         }
+        // A finding stands: failing the test over the runner as well would turn a FAIL into an ERROR, which a retry can clear.
+        if !harnessErrors.isEmpty, findings.isEmpty {
+            continueAfterFailure = true
+            XCTFail(harnessErrors.joined(separator: "; "))
+        }
         let skipped = testRun?.hasBeenSkipped ?? false
-        let errors = failed ? (testRun?.failureCount).map { "\($0) XCTest failure(s): see the xcresult and tree.txt" }.map { [$0] } ?? [] : []
-        let status = skipped ? "SKIP" : failed ? "ERROR" : findings.isEmpty ? "PASS" : "FAIL"
+        let failures = testRun?.failureCount ?? 0
+        let errors = (failures > 0 ? ["\(failures) XCTest failure(s): see the xcresult and tree.txt"] : []) + harnessErrors
+        let status = skipped ? "SKIP" : failures > 0 ? "ERROR" : findings.isEmpty ? "PASS" : "FAIL"
         let result = UXResult(
             scenario: scenario, suite: suite, tag: UXHost.tag, status: status, findings: findings, errors: errors, notes: notes,
             crashes: crashes, startedAt: ISO8601DateFormatter().string(from: started), seconds: Date().timeIntervalSince(started),
@@ -110,7 +126,7 @@ class UXCase: AuditCase {
     }
 
     private func restoreEnvironment() {
-        XCUIDevice.shared.orientation = .portrait
+        Self.standUpright()
         if simDirty {
             UXHost.sim("ui", "$UDID", "content_size", "large")
             UXHost.sim("ui", "$UDID", "appearance", "light")
@@ -120,6 +136,49 @@ class UXCase: AuditCase {
     }
 
     private var launchedOnce = false
+
+    // MARK: Steps
+
+    /// One case of a merged scenario: the launch and sign-in are shared, the chat and everything checked are its own. A broken
+    /// invariant is a finding named after the step, and a control that never shows ends only this step's usefulness: the
+    /// scenario goes on (as an ERROR) with the next one, which starts from the chat list.
+    func step(_ name: String, _ body: () throws -> Void) rethrows {
+        continueAfterFailure = true
+        currentStep = name
+        shotCount = 0
+        note("step \(name)")
+        defer { currentStep = nil }
+        try body()
+        // What the end of a scenario of its own would have done.
+        if app.state == .runningForeground {
+            shot("after")
+            checkAlive("end of the step")
+        } else {
+            finding("alive", "the app is not running at the end of the step (state \(app.state.rawValue))")
+        }
+        restoreEnvironment()
+    }
+
+    /// Launches and signs in once per scenario (again when an earlier step left the app gone); afterwards a step leaves
+    /// whatever screen the one before it was on for the chat list.
+    func startIfNeeded() {
+        guard launchedOnce, app.state == .runningForeground else {
+            start()
+            return
+        }
+        // What a step that failed half way may have left open: a sheet, the search board.
+        if app.buttons["Done"].firstMatch.exists { closeSheet() }
+        if app.buttons["chats.searchClose"].exists { closeSearch() }
+        // Back buttons only: `popToRoot` takes the first bar button of another tab's root for one.
+        for _ in 0..<4 {
+            let back = app.buttons["BackButton"].firstMatch
+            guard back.exists, back.isHittable else { break }
+            dragKeyboardAway()
+            back.tap()
+            pause(0.9)
+        }
+        if !element("chats.list").exists { openTab("chats") }
+    }
 
     // MARK: Launch
 
@@ -139,19 +198,28 @@ class UXCase: AuditCase {
 
     func shot(_ name: String) {
         let png = XCUIScreen.main.screenshot().pngRepresentation
-        try? png.write(to: URL(fileURLWithPath: "\(dir)/\(name).png"))
+        let file = currentStep.map { "\($0)-\(name)" } ?? name
+        try? png.write(to: URL(fileURLWithPath: "\(dir)/\(file).png"))
     }
 
     func before() { shot("before") }
 
+    /// Records that the runner spoiled this attempt; the scenario goes on.
+    func harnessError(_ detail: String) {
+        harnessErrors.append(currentStep.map { "[\($0)] \(detail)" } ?? detail)
+    }
+
     /// Records a broken invariant (the app's fault) with a screenshot; the scenario goes on.
     func finding(_ invariant: String, _ detail: String) {
+        let detail = currentStep.map { "[\($0)] \(detail)" } ?? detail
         if findings.contains(where: { $0.invariant == invariant && $0.detail == detail }) { return }
         shotCount += 1
         var name: String?
         if shotCount <= 4 {
-            name = "finding-\(shotCount)"
-            shot(name!)
+            // `shot` puts the step's name in front; the report looks for `finding-*` and the result names the file.
+            name = currentStep.map { "\($0)-finding-\(shotCount)" } ?? "finding-\(shotCount)"
+            let png = XCUIScreen.main.screenshot().pngRepresentation
+            try? png.write(to: URL(fileURLWithPath: "\(dir)/\(name!).png"))
         }
         findings.append(UXFinding(invariant: invariant, detail: detail, shot: name))
         XCTContext.runActivity(named: "FINDING \(invariant): \(detail)") { _ in }
@@ -213,7 +281,7 @@ class UXCase: AuditCase {
 // MARK: System alerts
 
 extension UXCase {
-    private var springboard: XCUIApplication { XCUIApplication(bundleIdentifier: "com.apple.springboard") }
+    var springboard: XCUIApplication { XCUIApplication(bundleIdentifier: "com.apple.springboard") }
 
     /// The title of a system alert that is up (a permission prompt, say), or nil.
     func systemAlert() -> String? {
@@ -236,7 +304,7 @@ extension UXCase {
     func openLink(_ url: String) {
         UXHost.sim("openurl", "$UDID", url)
         let alert = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
-        if alert.waitForExistence(timeout: 6) {
+        if alert.appears(6) {
             let open = alert.buttons["Open"].firstMatch
             if open.exists { open.tap() }
             pause(1.5)

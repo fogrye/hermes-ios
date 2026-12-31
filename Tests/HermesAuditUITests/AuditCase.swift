@@ -36,16 +36,18 @@ class AuditCase: XCTestCase {
         continueAfterFailure = false
         try XCTSkipIf(Self.server.isEmpty, "Run through scripts/landscape-audit.sh (HERMES_AUDIT_SERVER is not set).")
         try? FileManager.default.createDirectory(atPath: Self.screens, withIntermediateDirectories: true)
-        // Only when a test that crashed left it on its side: setting it waits for the home screen to go idle, which took the first
-        // test after a boot nearly three minutes on a CI runner.
-        if XCUIDevice.shared.orientation.isLandscape { XCUIDevice.shared.orientation = .portrait }
+        // Only a test that crashed can have left it on its side.
+        MainActor.assumeIsolated { Self.standUpright() }
         // A system alert (notifications, Save Password, local network) must never cover a screen being shot.
         addUIInterruptionMonitor(withDescription: "system alerts") { alert in
-            for label in ["Not Now", "Don’t Allow", "Don't Allow", "Cancel", "Allow", "OK"] where alert.buttons[label].firstMatch.exists {
-                alert.buttons[label].firstMatch.tap()
-                return true
+            MainActor.assumeIsolated {
+                let labels = ["Not Now", "Don’t Allow", "Don't Allow", "Cancel", "Allow", "OK"]
+                for label in labels where alert.buttons[label].firstMatch.exists {
+                    alert.buttons[label].firstMatch.tap()
+                    return true
+                }
+                return false
             }
-            return false
         }
     }
 
@@ -53,8 +55,15 @@ class AuditCase: XCTestCase {
         if (testRun?.failureCount ?? 0) > 0 { recordFailureContext() }
         let missing = promised.filter { !taken.contains($0) }
         if testRun?.failureCount == 0, !missing.isEmpty { XCTFail("shots promised but not taken: \(missing)") }
-        XCUIDevice.shared.orientation = .portrait
+        Self.standUpright()
         if Self.bothAppearances { XCUIDevice.shared.appearance = .light }
+    }
+
+    /// Turns the phone back to portrait when a test left it on its side. Setting it when it is already upright costs seconds
+    /// all the same (XCTest waits for the app and the home screen to go idle; after a boot that took the first test nearly
+    /// three minutes on a CI runner).
+    static func standUpright() {
+        if XCUIDevice.shared.orientation.isLandscape { XCUIDevice.shared.orientation = .portrait }
     }
 
     // MARK: Launch
@@ -72,7 +81,7 @@ class AuditCase: XCTestCase {
             if signedIn, reset { app.launchEnvironment["HERMES_UITEST_TOKEN"] = Self.token }
             app.launch()
             let landmark = signedIn ? app.element("chats.list") : app.textFields["login.url"]
-            if landmark.waitForExistence(timeout: 40) { break }
+            if landmark.appears(40) { break }
             if attempt == 1 { XCTFail("the app did not reach \(signedIn ? "the main UI" : "the login screen")") }
             app.terminate()
         }
@@ -188,8 +197,9 @@ class AuditCase: XCTestCase {
     }
 
     func rotate(landscape: Bool) {
-        XCUIDevice.shared.orientation = landscape ? .landscapeLeft : .portrait
         isLandscape = landscape
+        if XCUIDevice.shared.orientation.isLandscape == landscape { return }
+        XCUIDevice.shared.orientation = landscape ? .landscapeLeft : .portrait
         let window = app.windows.firstMatch
         _ = UITestSupport.waitUntil(timeout: 8) { window.exists && (window.frame.width > window.frame.height) == landscape }
         pause(1.4)
@@ -205,7 +215,7 @@ class AuditCase: XCTestCase {
 
     /// Taps `target` (waiting for it first); fails the method when it never shows.
     func tap(_ target: XCUIElement, _ what: String, timeout: TimeInterval = 10) {
-        XCTAssertTrue(target.waitForExistence(timeout: timeout), "\(what) is missing")
+        XCTAssertTrue(target.appears(timeout), "\(what) is missing")
         if !target.isHittable { _ = UITestSupport.waitUntil(timeout: 4) { target.isHittable } }
         target.tap()
         pause(0.6)
@@ -213,7 +223,7 @@ class AuditCase: XCTestCase {
 
     @discardableResult
     func tapIfPresent(_ target: XCUIElement, timeout: TimeInterval = 3) -> Bool {
-        guard target.waitForExistence(timeout: timeout), target.isHittable else { return false }
+        guard target.appears(timeout), target.isHittable else { return false }
         target.tap()
         pause(0.6)
         return true
@@ -223,7 +233,7 @@ class AuditCase: XCTestCase {
     @discardableResult
     func addToQueueFromSend(timeout: TimeInterval = 5) -> Bool {
         let send = app.buttons["composer.send"]
-        guard send.waitForExistence(timeout: timeout) else { return false }
+        guard send.appears(timeout) else { return false }
         send.press(forDuration: 1.0)
         return tapIfPresent(app.buttons["composer.addToQueue"], timeout: timeout)
     }
@@ -231,7 +241,7 @@ class AuditCase: XCTestCase {
     /// Opens a main tab and waits for its first screen to show.
     func openTab(_ name: String) {
         let tab = tabButton(name)
-        XCTAssertTrue(tab.waitForExistence(timeout: 10), "tab \(name) is missing")
+        XCTAssertTrue(tab.appears(10), "tab \(name) is missing")
         for _ in 0..<5 {
             tab.tap()
             if UITestSupport.waitUntil(timeout: 2, { tab.isSelected }) { break }
@@ -245,7 +255,7 @@ class AuditCase: XCTestCase {
     /// Inside a pushed chat there is no bar.
     func tabButton(_ name: String) -> XCUIElement {
         let byIdentifier = app.tab(name)
-        if byIdentifier.waitForExistence(timeout: 2) { return byIdentifier }
+        if byIdentifier.appears(2) { return byIdentifier }
         let labels = ["chats": "Chats", "bots": "Bots", "scheduled": "Schedules", "settings": "Settings"]
         return app.tabBars.buttons[labels[name] ?? name]
     }
@@ -312,15 +322,14 @@ class AuditCase: XCTestCase {
 
     /// Focuses a text input (a tap is sometimes swallowed while the screen settles) and types `text`.
     func type(_ text: String, into field: XCUIElement, _ what: String) {
-        XCTAssertTrue(field.waitForExistence(timeout: 10), "\(what) is missing")
+        XCTAssertTrue(field.appears(10), "\(what) is missing")
         var focused = false
         for _ in 0..<5 {
             field.tap()
-            pause(0.7)
-            if (field.value(forKey: "hasKeyboardFocus") as? Bool) == true || app.keyboards.firstMatch.exists {
-                focused = true
-                break
+            focused = UITestSupport.waitUntil(timeout: 1.5) {
+                (field.value(forKey: "hasKeyboardFocus") as? Bool) == true || self.app.keyboards.firstMatch.exists
             }
+            if focused { break }
         }
         XCTAssertTrue(focused, "no keyboard focus in \(what)")
         field.typeText(text)

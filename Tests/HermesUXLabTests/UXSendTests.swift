@@ -4,28 +4,49 @@ import XCTest
 /// Hurried and clumsy use of Send, Stop, Regenerate, Approve, the queue, steering, edit and branch.
 @MainActor
 final class UXSendTests: UXCase {
-    /// Opens a fresh fixture chat (one finished turn) on the phone.
-    private func openFixture(_ label: String, send: String? = "short hello") -> UXChat {
-        let chat = fixtureChat(label, send: send)
-        start()
-        open(chat)
-        before()
-        return chat
+    func testTapSpamOnSend() throws {
+        try step("doubleTapSend") { try doubleTapSend() }
+        try step("tripleTapSend") { try tripleTapSend() }
+    }
+
+    func testStopBurstsAndWhatFollows() throws {
+        try step("tripleTapStop") { try tripleTapStop() }
+        try step("stopThenSendAtOnce") { try stopThenSendAtOnce() }
+        try step("stopThenRegenerate") { try stopThenRegenerate() }
+    }
+
+    func testRegenerateAndApprovalBursts() throws {
+        try step("regenerateTripleTap") { try regenerateTripleTap() }
+        try step("approvalTripleTap") { try approvalTripleTap() }
+        try step("approvalDenyThenAllow") { try approvalDenyThenAllow() }
+    }
+
+    func testQueueSteerAndDraftDuringATurn() throws {
+        try step("queueThreeThenStop") { try queueThreeThenStop() }
+        try step("steerThenStop") { try steerThenStop() }
+        try step("draftDuringTurnThenStop") { try draftDuringTurnThenStop() }
+    }
+
+    func testQuickSendsAndOddInput() throws {
+        try step("sendThenImmediateSecondSend") { try sendThenImmediateSecondSend() }
+        try step("emptyishMessages") { try emptyishMessages() }
+    }
+
+    func testEditAndBranchWhileStreaming() throws {
+        try step("editAndResendWhileStreaming") { try editAndResendWhileStreaming() }
+        try step("branchWhileStreaming") { try branchWhileStreaming() }
     }
 
     /// Settled: idle, basic layout, no duplicates, and the screen is what the server stored.
     private func verify(_ chat: UXChat, _ when: String, unique: [String] = [], allowQueue: Bool = false) {
         _ = waitIdle()
-        checkIdle(when, allowQueue: allowQueue)
-        checkChatScreen(when)
-        checkNoDuplicates(when, unique: unique)
-        checkMatchesServer(chat, when)
+        checkSettledScreen(chat, when, unique: unique, allowQueue: allowQueue)
     }
 
     // MARK: Send
 
-    func testDoubleTapSend() throws {
-        let chat = openFixture("double-tap-send")
+    private func doubleTapSend() throws {
+        let chat = startOnFixture("double-tap-send")
         let text = marker("dbl drip")
         typeDraft(text)
         burstTap(sendButton, 2)
@@ -43,8 +64,8 @@ final class UXSendTests: UXCase {
         if sent.count != 1 { finding("server-match", "the server stored the message \(sent.count) times after a double tap") }
     }
 
-    func testTripleTapSend() throws {
-        let chat = openFixture("triple-tap-send")
+    private func tripleTapSend() throws {
+        let chat = startOnFixture("triple-tap-send")
         let text = marker("tpl drip")
         typeDraft(text)
         burstTap(sendButton, 3)
@@ -61,8 +82,8 @@ final class UXSendTests: UXCase {
         if sent.count != 1 { finding("server-match", "the server stored the message \(sent.count) times after a triple tap") }
     }
 
-    func testSendThenImmediateSecondSend() throws {
-        let chat = openFixture("two-quick-sends")
+    private func sendThenImmediateSecondSend() throws {
+        let chat = startOnFixture("two-quick-sends")
         let a = marker("first drip"), b = marker("second short")
         typeDraft(a)
         tapSendNow()
@@ -84,8 +105,8 @@ final class UXSendTests: UXCase {
 
     // MARK: Stop
 
-    func testTripleTapStop() throws {
-        let chat = openFixture("triple-tap-stop")
+    private func tripleTapStop() throws {
+        let chat = startOnFixture("triple-tap-stop")
         let repliesBefore = tree()?.assistantBlocks.count ?? 0
         sendAndWait(marker("stoptest hold"))
         XCTAssertTrue(isRunning, "the held turn is not running")
@@ -114,8 +135,8 @@ final class UXSendTests: UXCase {
         checkIdle("a send after the stop burst")
     }
 
-    func testStopThenSendAtOnce() throws {
-        let chat = openFixture("stop-then-send")
+    private func stopThenSendAtOnce() throws {
+        let chat = startOnFixture("stop-then-send")
         sendAndWait(marker("held hold"))
         stopButton.tap()
         _ = wait(10) { !self.stopButton.exists }
@@ -129,13 +150,13 @@ final class UXSendTests: UXCase {
         if !rows.contains(where: { $0.contains(follow) }) { finding("data-loss", "the message sent right after the stop never reached the server: \(rows.suffix(3))") }
     }
 
-    func testStopThenRegenerate() throws {
-        let chat = openFixture("stop-then-regenerate")
+    private func stopThenRegenerate() throws {
+        let chat = startOnFixture("stop-then-regenerate")
         sendAndWait(marker("held hold"))
         stopButton.tap()
         _ = waitIdle(20)
         let regenerate = app.buttons["chat.turn.regenerate"].firstMatch
-        if regenerate.waitForExistence(timeout: 6), regenerate.isEnabled {
+        if regenerate.appears(6), regenerate.isEnabled {
             regenerate.tap()
             pause(1.5)
         } else {
@@ -147,11 +168,11 @@ final class UXSendTests: UXCase {
         verify(chat, "stop then regenerate settled")
     }
 
-    func testRegenerateTripleTap() throws {
-        let chat = openFixture("regenerate-burst")
+    private func regenerateTripleTap() throws {
+        let chat = startOnFixture("regenerate-burst")
         let before = serverHistory(chat).filter { $0.role == "user" }.count
         let regenerate = app.buttons["chat.turn.regenerate"].firstMatch
-        XCTAssertTrue(regenerate.waitForExistence(timeout: 10), "no Regenerate on the finished turn")
+        XCTAssertTrue(regenerate.appears(10), "no Regenerate on the finished turn")
         burstTap(regenerate, 3)
         pause(1.5)
         checkChatScreen("regenerate burst")
@@ -165,11 +186,11 @@ final class UXSendTests: UXCase {
 
     // MARK: Approvals
 
-    func testApprovalTripleTap() throws {
-        let chat = openFixture("approval-burst")
+    private func approvalTripleTap() throws {
+        let chat = startOnFixture("approval-burst")
         sendAndWait(marker("approve please"))
         let allow = app.buttons["approval.once"].firstMatch
-        XCTAssertTrue(allow.waitForExistence(timeout: Self.cardBudget), "the approval card never showed")
+        XCTAssertTrue(allow.appears(Self.cardBudget), "the approval card never showed")
         checkChatScreen("approval card shown")
         checkKeyboard("approval card shown")
         burstTap(allow, 3)
@@ -181,11 +202,11 @@ final class UXSendTests: UXCase {
         verify(chat, "approval burst settled")
     }
 
-    func testApprovalDenyThenAllow() throws {
-        let chat = openFixture("approval-deny-allow")
+    private func approvalDenyThenAllow() throws {
+        let chat = startOnFixture("approval-deny-allow")
         sendAndWait(marker("approve please"))
         let deny = app.buttons["approval.deny"].firstMatch
-        XCTAssertTrue(deny.waitForExistence(timeout: Self.cardBudget), "the approval card never showed")
+        XCTAssertTrue(deny.appears(Self.cardBudget), "the approval card never showed")
         let allow = app.buttons["approval.once"].firstMatch
         deny.tap()
         if allow.exists, allow.isHittable { allow.tap() }  // a card that is still there after Deny
@@ -196,8 +217,8 @@ final class UXSendTests: UXCase {
 
     // MARK: Queue and steer
 
-    func testQueueThreeThenStop() throws {
-        let chat = openFixture("queue-three-stop")
+    private func queueThreeThenStop() throws {
+        let chat = startOnFixture("queue-three-stop")
         sendAndWait(marker("queuehost hold"))
         let queued = (1...3).map { marker("queued\($0) short") }
         for text in queued {
@@ -229,8 +250,8 @@ final class UXSendTests: UXCase {
         checkMatchesServer(chat, "queue after stop")
     }
 
-    func testSteerThenStop() throws {
-        let chat = openFixture("steer-then-stop")
+    private func steerThenStop() throws {
+        let chat = startOnFixture("steer-then-stop")
         sendAndWait(marker("steerhost hold"))
         let steer = marker("steer short")
         typeDraft(steer)
@@ -247,10 +268,10 @@ final class UXSendTests: UXCase {
 
     /// A draft typed during a turn must not take Stop away (README: busy sending is Send plus its Add to Queue menu), and typing it
     /// must not move or resize the field.
-    func testDraftDuringTurnThenStop() throws {
-        let chat = openFixture("draft-then-stop")
+    private func draftDuringTurnThenStop() throws {
+        let chat = startOnFixture("draft-then-stop")
         sendAndWait(marker("drafthost hold"))
-        XCTAssertTrue(stopButton.waitForExistence(timeout: 10), "no Stop while the turn runs")
+        XCTAssertTrue(stopButton.appears(10), "no Stop while the turn runs")
         let emptyField = composerField.frame
         let emptyStop = stopButton.frame
         shot("busy-empty")
@@ -277,14 +298,14 @@ final class UXSendTests: UXCase {
 
     // MARK: Edit and branch while streaming
 
-    func testEditAndResendWhileStreaming() throws {
-        let chat = openFixture("edit-while-streaming")
+    private func editAndResendWhileStreaming() throws {
+        let chat = startOnFixture("edit-while-streaming")
         sendAndWait(marker("editsrc drip"))
         let first = app.otherElements["chat.message.user"].firstMatch
-        XCTAssertTrue(first.waitForExistence(timeout: 10), "no user bubble")
+        XCTAssertTrue(first.appears(10), "no user bubble")
         first.press(forDuration: 1.0)
         let edit = app.buttons["chat.message.edit"].firstMatch
-        if edit.waitForExistence(timeout: 4) {
+        if edit.appears(4) {
             edit.tap()
             pause(1)
             checkChatScreen("edit started while streaming")
@@ -302,11 +323,11 @@ final class UXSendTests: UXCase {
         verify(chat, "edit while streaming settled")
     }
 
-    func testBranchWhileStreaming() throws {
-        _ = openFixture("branch-while-streaming")
+    private func branchWhileStreaming() throws {
+        _ = startOnFixture("branch-while-streaming")
         sendAndWait(marker("branchsrc drip"))
         let branch = app.buttons["chat.turn.branch"].firstMatch
-        if branch.waitForExistence(timeout: 5), branch.isHittable {
+        if branch.appears(5), branch.isHittable {
             branch.tap()
             pause(2.5)
             shot("after-branch")
@@ -325,8 +346,8 @@ final class UXSendTests: UXCase {
 
     // MARK: Odd input
 
-    func testEmptyishMessages() throws {
-        let chat = openFixture("emptyish")
+    private func emptyishMessages() throws {
+        let chat = startOnFixture("emptyish")
         let users = serverHistory(chat).filter { $0.role == "user" }.count
         // Spaces and newlines only: Send must not offer itself, and nothing blank may be sent.
         typeDraft("   \n  \n ")
@@ -345,7 +366,7 @@ final class UXSendTests: UXCase {
         // A single full stop and a single emoji are real messages.
         for tiny in [".", "🙂"] {
             typeDraft(tiny)
-            if sendButton.waitForExistence(timeout: 3) { sendButton.tap() } else { finding("empty-send", "Send is missing for the one-character message \(tiny)") }
+            if sendButton.appears(3) { sendButton.tap() } else { finding("empty-send", "Send is missing for the one-character message \(tiny)") }
             _ = waitIdle(30)
         }
         verify(chat, "empty-ish messages settled")
