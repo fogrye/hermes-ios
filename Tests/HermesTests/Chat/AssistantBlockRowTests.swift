@@ -17,9 +17,9 @@ struct AssistantBlockRowTests {
     )
     func streamingCursorTakesNoRoom(markdown: String) throws {
         let block = try #require(MarkdownParser.parse(markdown).first)
-        func host(isStreaming: Bool) -> UIHostingController<AssistantBlockRow> {
+        func host(isStreaming: Bool, isLast: Bool = true) -> UIHostingController<AssistantBlockRow> {
             UIHostingController(
-                rootView: AssistantBlockRow(block: block, messageID: "m", isStreaming: isStreaming, isLast: true)
+                rootView: AssistantBlockRow(block: block, messageID: "m", isStreaming: isStreaming, isLast: isLast)
             )
         }
         let streaming = host(isStreaming: true)
@@ -29,8 +29,8 @@ struct AssistantBlockRowTests {
             let room = CGSize(width: width, height: .greatestFiniteMagnitude)
             #expect(streaming.sizeThatFits(in: room).height == finished.sizeThatFits(in: room).height, "at width \(width)")
         }
-        // The heights compared are those of a row that does draw the cursor.
-        #expect(try picture(streaming) != picture(finished), "the streaming row drew no cursor")
+        // The heights compared are those of a row that does draw the cursor: of two streaming rows, only the last one does.
+        #expect(try picture(streaming) != picture(host(isStreaming: true, isLast: false)), "the streaming row drew no cursor")
     }
 
     private func picture(_ host: UIHostingController<AssistantBlockRow>) throws -> Data {

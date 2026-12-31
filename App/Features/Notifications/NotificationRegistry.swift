@@ -46,8 +46,7 @@ final class NotificationRegistry {
     @ObservationIgnored private var syncAgain = false
     @ObservationIgnored private var retryTask: Task<Void, Never>?
     @ObservationIgnored private var presenceTask: Task<Void, Never>?
-    /// Ends when every presence call made so far has been answered.
-    @ObservationIgnored private var presenceSent: Task<Void, Never>?
+    @ObservationIgnored private let presence: PresenceCalls
     /// The registration is being removed: no presence call may start.
     @ObservationIgnored private var isRemoving = false
     @ObservationIgnored private var turnTask: Task<Void, Never>?
@@ -62,6 +61,9 @@ final class NotificationRegistry {
     nonisolated static let retryDelay: Duration = .seconds(15)
     /// The status route is asked again no sooner than this.
     nonisolated static let probeInterval: TimeInterval = 60
+    /// How long sign-out waits for each of its steps that need the server: the Keychain is cleared, and the next sign-in
+    /// starts, only after it.
+    nonisolated static let stopWait: Duration = .seconds(3)
 
     /// `service == nil`: this server is not a dashboard that can carry the plugin's routes; nothing is ever sent.
     init(
@@ -91,6 +93,7 @@ final class NotificationRegistry {
         self.serverID = serverID
         self.preferences = preferences
         self.sleep = sleep
+        presence = PresenceCalls(sleep: sleep)
         self.now = now
         self.remember = remember
         self.hasAsked = hasAsked
@@ -151,13 +154,22 @@ final class NotificationRegistry {
         tracker.onChange = nil
         tracker.onShown = nil
         onRegistered = nil
-        await syncTask?.value
-        // A presence call still on its way must be answered first, or it reaches the server after the removal.
-        await presenceSent?.value
+        // What is still on its way must end first, or it reaches the server after the removal.
+        let syncing = syncTask
+        let sending = presence.newest
+        syncing?.cancel()
+        sending?.cancel()
+        await Task {
+            await syncing?.value
+            await sending?.value
+        }.wait(upTo: Self.stopWait, sleep: sleep)
         if let service, availability.isReady || confirmed != nil {
-            do { try await service.unregisterNotifications(deviceID: deviceID) } catch {
-                AppLog.notifications.notice("the registration could not be removed: \(String(describing: error), privacy: .private)")
-            }
+            let id = deviceID
+            await Task {
+                do { try await service.unregisterNotifications(deviceID: id) } catch {
+                    AppLog.notifications.notice("the registration could not be removed: \(String(describing: error), privacy: .private)")
+                }
+            }.wait(upTo: Self.stopWait, sleep: sleep)
         }
         confirmed = nil
         isRegistered = false
@@ -270,7 +282,7 @@ final class NotificationRegistry {
                 defer { isRemoving = false }
                 presenceTask?.cancel()
                 presenceTask = nil
-                await presenceSent?.value
+                await presence.cancel()
                 try await service.unregisterNotifications(deviceID: deviceID)
                 confirmed = nil
                 confirmedAbsent = true
@@ -306,7 +318,11 @@ final class NotificationRegistry {
         if value {
             startRenewingIfNeeded()
         } else {
-            presenceTask = Task { [weak self] in await self?.sendPresence(foreground: false) }
+            presenceTask = Task { [weak self] in
+                // `announceLeaving` took over before this ran.
+                guard !Task.isCancelled else { return }
+                await self?.sendPresence(foreground: false)
+            }
         }
     }
 
@@ -355,20 +371,13 @@ final class NotificationRegistry {
         guard let service, availability.isReady, confirmed != nil, !isStopped, !isRemoving else { return }
         let id = deviceID
         let open = value ? tracker.openIDs : []
-        let earlier = presenceSent
-        // One after the other, so that the server gets them in order.
-        let call = Task {
-            await earlier?.value
-            // A "foreground" that waited while the app left is no longer true.
-            guard !value || foreground else { return }
+        await presence.send(foreground: value, isForeground: { self.foreground }, request: {
             do {
                 try await service.notificationPresence(deviceID: id, foreground: value, openSessions: open)
             } catch {
                 AppLog.notifications.notice("presence not sent: \(String(describing: error), privacy: .private)")
             }
-        }
-        presenceSent = call
-        await call.value
+        })
     }
 
     // MARK: Badge and local notices

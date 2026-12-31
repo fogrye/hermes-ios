@@ -58,15 +58,6 @@ final class NavHuntAuditTests: AuditCase {
         pause(1.2)
     }
 
-    private func reveal(_ identifier: String) {
-        for _ in 0..<12 where !(element(identifier).exists && element(identifier).isHittable) { scroll(up: true, fast: false) }
-        pause(0.4)
-    }
-
-    private func revealUp(_ identifier: String) {
-        for _ in 0..<12 where !(element(identifier).exists && element(identifier).isHittable) { scroll(up: false, fast: false) }
-    }
-
     private func openSettingsAgent() {
         openTab("settings")
         at(title: "Settings", "settings-root", tabBar: true)
@@ -102,7 +93,7 @@ final class NavHuntAuditTests: AuditCase {
         reveal("settings.agents")
         tap(element("settings.agents"), "Agents")
         tap(element("agent.row.default"), "agent row")
-        revealUp("agent.newChat")
+        reveal("agent.newChat")
         tap(element("agent.newChat"), "New chat")
         at("settings-new-chat", "composer.text")
         pause(2.5)
@@ -125,7 +116,7 @@ final class NavHuntAuditTests: AuditCase {
             at("sub-\(row)-back", "agent.page", tabBar: true)
         }
         // 4. Edit Details sheet (Cancel, swipe-down, reopen) and Duplicate.
-        revealUp("agent.options")
+        reveal("agent.options")
         for dismissal in ["cancel", "swipe"] {
             tap(element("agent.options"), "the options button")
             tap(element("agent.editDetails"), "Edit Details")
@@ -201,7 +192,7 @@ final class NavHuntAuditTests: AuditCase {
 
     /// How many Back taps from a chat opened by the agent page's New chat / Bot Chat to the agent page (expected: one).
     private func depthFromAgentPage(_ button: String, _ tag: String) {
-        revealUp(button)
+        reveal(button)
         tap(element(button), button)
         pause(4)
         stepNumber += 1

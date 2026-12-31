@@ -22,6 +22,20 @@ final class FakePushService: LiveActivityPushServicing, @unchecked Sendable {  /
     /// The next presence call is received only after `releasePresence()`: a request that is slow on its way.
     private var holdsPresence = false
     private var heldPresence: CheckedContinuation<Void, Never>?
+    private var cancelled = 0
+    /// The held presence calls whose request the app had cancelled by the time they were released.
+    var cancelledPresences: Int { lock.withLock { cancelled } }
+    /// The next removal of an activity waits for `releaseRemoval()`: a server that hangs.
+    private var holdsRemoval = false
+    private var heldRemoval: CheckedContinuation<Void, Never>?
+    var isHoldingRemoval: Bool { lock.withLock { heldRemoval != nil } }
+    func holdNextRemoval() { lock.withLock { holdsRemoval = true } }
+    func releaseRemoval() {
+        lock.withLock {
+            heldRemoval?.resume()
+            heldRemoval = nil
+        }
+    }
     var isHoldingPresence: Bool { lock.withLock { heldPresence != nil } }
     func holdNextPresence() { lock.withLock { holdsPresence = true } }
     func releasePresence() {
@@ -60,7 +74,14 @@ final class FakePushService: LiveActivityPushServicing, @unchecked Sendable {  /
     }
 
     func registerLiveActivity(_ registration: LiveActivityRegistration) async throws { try record(.register(registration)) }
-    func unregisterLiveActivity(id: String) async throws { try record(.unregister(id)) }
+    func unregisterLiveActivity(id: String) async throws {
+        let hold = lock.withLock {
+            defer { holdsRemoval = false }
+            return holdsRemoval
+        }
+        if hold { await withCheckedContinuation { continuation in lock.withLock { heldRemoval = continuation } } }
+        try record(.unregister(id))
+    }
     func registerPushToStart(deviceID: String, token: String, environment: PushEnvironment, bundleID: String) async throws {
         try record(.pushToStart(token))
     }
@@ -70,7 +91,10 @@ final class FakePushService: LiveActivityPushServicing, @unchecked Sendable {  /
             defer { holdsPresence = false }
             return holdsPresence
         }
-        if hold { await withCheckedContinuation { continuation in lock.withLock { heldPresence = continuation } } }
+        if hold {
+            await withCheckedContinuation { continuation in lock.withLock { heldPresence = continuation } }
+            if Task.isCancelled { lock.withLock { cancelled += 1 } }
+        }
         try record(.presence(foreground: foreground))
     }
 }
@@ -165,6 +189,57 @@ struct LiveActivityPushRegistryTests {
         service.releasePresence()
         await leaving.value
         #expect(await eventually { service.presence == [true, false] })
+    }
+
+    @Test func leavingIsNotHeldUpByAHungForegroundCall() async throws {
+        let service = FakePushService()
+        let (timeUp, ran) = AsyncStream.makeStream(of: Void.self)
+        let registry = make(service, sleep: { duration in
+            if duration == PresenceCalls.cancelWait { for await _ in timeUp {} } else { try await Task.sleep(for: .seconds(3600)) }
+        })
+        await registry.probe(force: true)
+        service.holdNextPresence()
+        registry.activity(id: "A1", state: pushState(), showTools: true)
+        registry.token(token, for: "A1")
+        #expect(await eventually { service.isHoldingPresence })
+        // What leaving the app does: both calls, in this order.
+        registry.setForeground(false)
+        var left = false
+        Task {
+            await registry.announceLeaving()
+            left = true
+        }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(service.presence.isEmpty, "\"left\" gives the cancelled call a moment to end")
+        ran.finish()
+        #expect(await eventually { left }, "\"left\" is held up by the hung call")
+        #expect(service.presence == [false])
+        service.releasePresence()
+        #expect(await eventually { service.cancelledPresences == 1 }, "the request on its way was not cancelled")
+    }
+
+    @Test func clearingDoesNotWaitForAHungServer() async throws {
+        let service = FakePushService()
+        let (timeUp, ran) = AsyncStream.makeStream(of: Void.self)
+        let registry = make(service, sleep: { duration in
+            if duration == LiveActivityPushRegistry.stopWait { for await _ in timeUp {} } else { try await Task.sleep(for: .seconds(3600)) }
+        })
+        await registry.probe(force: true)
+        registry.activity(id: "A1", state: pushState(), showTools: true)
+        registry.token(token, for: "A1")
+        #expect(await eventually { registry.covers(activityID: "A1") })
+        service.holdNextRemoval()
+        var cleared = false
+        Task {
+            await registry.clear()
+            cleared = true
+        }
+        #expect(await eventually { service.isHoldingRemoval })
+        #expect(!cleared)
+        ran.finish()
+        #expect(await eventually { cleared }, "sign-out waits for the server")
+        service.releaseRemoval()
+        #expect(await eventually { service.calls.contains(.unregister("A1")) })
     }
 
     @Test func theAppSaysItIsOpenBeforeTheServerLearnsOfTheActivity() async throws {

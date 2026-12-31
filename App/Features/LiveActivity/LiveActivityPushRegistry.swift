@@ -47,8 +47,7 @@ final class LiveActivityPushRegistry {
     @ObservationIgnored private var syncAgain = false
     @ObservationIgnored private var retryTask: Task<Void, Never>?
     @ObservationIgnored private var presenceTask: Task<Void, Never>?
-    /// The newest presence call: the next one is made after it was answered, so the server gets them in order.
-    @ObservationIgnored private var presenceCall: Task<Void, Never>?
+    @ObservationIgnored private let presence: PresenceCalls
     @ObservationIgnored private var lastProbe: Date?
     @ObservationIgnored private var probing = false
 
@@ -58,6 +57,8 @@ final class LiveActivityPushRegistry {
     nonisolated static let retryDelay: Duration = .seconds(15)
     /// The status route is asked again no sooner than this (a launch, a return to the app and a reconnect all ask).
     nonisolated static let probeInterval: TimeInterval = 60
+    /// How long `clear()` waits for each of its steps that need the server: sign-out clears the Keychain only after it.
+    nonisolated static let stopWait: Duration = .seconds(3)
 
     /// `service == nil`: this server is not a dashboard that can carry the plugin's routes; nothing is ever sent.
     init(
@@ -76,6 +77,7 @@ final class LiveActivityPushRegistry {
         self.environment = environment
         self.bundleID = bundleID
         self.sleep = sleep
+        presence = PresenceCalls(sleep: sleep)
         self.now = now
         self.remember = remember
         foreground = isForeground
@@ -166,8 +168,9 @@ final class LiveActivityPushRegistry {
         presenceTask = nil
         retryTask?.cancel()
         retryTask = nil
-        await syncTask?.value
-        await syncOnce()
+        // Bounded: a server that hangs does not hold up sign-out. The removals are still asked for.
+        if let syncing = syncTask { await syncing.wait(upTo: Self.stopWait, sleep: sleep) }
+        await Task { await syncOnce() }.wait(upTo: Self.stopWait, sleep: sleep)
     }
 
     // MARK: Push to start
@@ -196,7 +199,11 @@ final class LiveActivityPushRegistry {
         if value {
             startRenewingIfNeeded()
         } else {
-            presenceTask = Task { [weak self] in await self?.sendPresence(foreground: false) }
+            presenceTask = Task { [weak self] in
+                // `announceLeaving` took over before this ran.
+                guard !Task.isCancelled else { return }
+                await self?.sendPresence(foreground: false)
+            }
         }
     }
 
@@ -226,21 +233,14 @@ final class LiveActivityPushRegistry {
 
     private func sendPresence(foreground value: Bool) async {
         guard let service, availability.isReady else { return }
-        let earlier = presenceCall
         let id = deviceID
-        // Not cancelled with the renewal: a request that went out arrives anyway, so what follows it has to wait for it.
-        let call = Task {
-            await earlier?.value
-            // A "foreground" that waited while the app left is no longer true.
-            guard !value || foreground else { return }
+        await presence.send(foreground: value, isForeground: { self.foreground }, request: {
             do {
                 try await service.liveActivityPresence(deviceID: id, foreground: value, activityIDs: [])
             } catch {
                 AppLog.liveActivity.notice("presence not sent: \(String(describing: error), privacy: .private)")
             }
-        }
-        presenceCall = call
-        await call.value
+        })
     }
 
     // MARK: Syncing

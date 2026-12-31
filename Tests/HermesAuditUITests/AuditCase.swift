@@ -6,11 +6,12 @@ import XCTest
 /// ever typed to get in.
 ///
 /// Environment (the script forwards it as `TEST_RUNNER_…`): `HERMES_AUDIT_SERVER`, `HERMES_AUDIT_TOKEN`,
-/// `HERMES_AUDIT_TAG` (`<device>-<ios>-<appearance>`), `HERMES_AUDIT_SCREENS` (output folder), `HERMES_AUDIT_HOME` (the
+/// `HERMES_AUDIT_TAG` (`<device>-<ios>-<appearance>`; without the appearance when both are shot), `HERMES_AUDIT_APPEARANCES`
+/// (`both`: every shot is taken in light and in dark), `HERMES_AUDIT_SCREENS` (output folder), `HERMES_AUDIT_HOME` (the
 /// dashboard's isolated `HERMES_HOME`).
 ///
-/// A screen that cannot be reached fails its own method and nothing else. A finding about the app (a row under the tab
-/// bar, say) is written to `audit-<tag>-defects.txt` and does not fail the harness.
+/// A screen that cannot be reached, or that shows a layout fault a user would see (a field under the keyboard, a row under
+/// the tab bar), fails its method. `audit-<tag>-defects.txt` holds notes only: they fail nothing.
 @MainActor
 class AuditCase: XCTestCase {
     nonisolated private static let environment = ProcessInfo.processInfo.environment
@@ -18,6 +19,7 @@ class AuditCase: XCTestCase {
     nonisolated static let token = environment["HERMES_AUDIT_TOKEN"] ?? ""
     nonisolated static let tag = environment["HERMES_AUDIT_TAG"] ?? "dev"
     nonisolated static let screens = environment["HERMES_AUDIT_SCREENS"] ?? "/tmp/hermes-ios/screens"
+    nonisolated static let bothAppearances = environment["HERMES_AUDIT_APPEARANCES"] == "both"
 
     var app = XCUIApplication()
     /// Extra launch environment for the next `launch` (a scenario that needs a debug hook, e.g. the scripted voice input).
@@ -27,12 +29,16 @@ class AuditCase: XCTestCase {
     /// Names of the shots this method promised (`expect`); tearDown fails the method when one is missing.
     private var promised: [String] = []
     private var taken: Set<String> = []
+    /// The last message `send` sent and the transcript rows of the user's messages that were there before it.
+    var lastSent: (text: String, earlierRows: Set<String>)?
 
     override func setUpWithError() throws {
         continueAfterFailure = false
         try XCTSkipIf(Self.server.isEmpty, "Run through scripts/landscape-audit.sh (HERMES_AUDIT_SERVER is not set).")
         try? FileManager.default.createDirectory(atPath: Self.screens, withIntermediateDirectories: true)
-        XCUIDevice.shared.orientation = .portrait
+        // Only when a test that crashed left it on its side: setting it waits for the home screen to go idle, which took the first
+        // test after a boot nearly three minutes on a CI runner.
+        if XCUIDevice.shared.orientation.isLandscape { XCUIDevice.shared.orientation = .portrait }
         // A system alert (notifications, Save Password, local network) must never cover a screen being shot.
         addUIInterruptionMonitor(withDescription: "system alerts") { alert in
             for label in ["Not Now", "Don’t Allow", "Don't Allow", "Cancel", "Allow", "OK"] where alert.buttons[label].firstMatch.exists {
@@ -48,6 +54,7 @@ class AuditCase: XCTestCase {
         let missing = promised.filter { !taken.contains($0) }
         if testRun?.failureCount == 0, !missing.isEmpty { XCTFail("shots promised but not taken: \(missing)") }
         XCUIDevice.shared.orientation = .portrait
+        if Self.bothAppearances { XCUIDevice.shared.appearance = .light }
     }
 
     // MARK: Launch
@@ -56,6 +63,7 @@ class AuditCase: XCTestCase {
     /// `reset: false` keeps whatever account and caches the previous launch left (the offline screens).
     @discardableResult
     func launch(signedIn: Bool = true, reset: Bool = true) -> XCUIApplication {
+        if Self.bothAppearances { XCUIDevice.shared.appearance = .light }
         for attempt in 0..<2 {
             app = XCUIApplication()
             if reset { app.launchArguments += ["-HermesResetState", "YES"] }
@@ -85,18 +93,89 @@ class AuditCase: XCTestCase {
         }
     }
 
+    /// Promises shots of a screen that is only shot upright.
+    func expectPortrait(_ names: String...) {
+        promised += names.map { "\($0)-portrait" }
+    }
+
+    /// Promises shots that exist on a phone on its side only.
+    func expectLandscape(_ names: String...) {
+        promised += names.map { "\($0)-landscape" }
+    }
+
     /// Writes the screen as `audit-<tag>-<name>-<portrait|landscape>.png` (the raw buffer; the script turns landscape upright).
+    /// With both appearances the light shot is followed by a dark one of the same state, each under its appearance's name.
     func snap(_ name: String, settle: TimeInterval = 0.5) {
         pause(settle)
         let orientation = isLandscape ? "landscape" : "portrait"
-        let path = "\(Self.screens)/audit-\(Self.tag)-\(name)-\(orientation).png"
-        let screenshot = XCUIScreen.main.screenshot()
+        let light = XCUIScreen.main.screenshot()
+        if Self.bothAppearances {
+            write(light, "\(Self.tag)-light-\(name)-\(orientation)")
+            XCUIDevice.shared.appearance = .dark
+            let dark = redrawn(from: light)
+            write(dark, "\(Self.tag)-dark-\(name)-\(orientation)")
+            XCUIDevice.shared.appearance = .light
+            _ = redrawn(from: dark)
+        } else {
+            write(light, "\(Self.tag)-\(name)-\(orientation)")
+        }
+        taken.insert("\(name)-\(orientation)")
+    }
+
+    /// The app turns dark and light again when told to; otherwise every "dark" shot would be a light one under a dark name.
+    /// (A new simulator ignores the switch until `simctl ui <udid> appearance dark` was used on it; the script does that.)
+    func assertAppearanceSwitches() {
+        let light = XCUIScreen.main.screenshot()
+        XCUIDevice.shared.appearance = .dark
+        let dark = redrawn(from: light)
+        XCUIDevice.shared.appearance = .light
+        _ = redrawn(from: dark)
+        XCTAssertGreaterThan(difference(thumbnail(dark), thumbnail(light)), 40, "the app did not turn dark")
+    }
+
+    private func write(_ screenshot: XCUIScreenshot, _ name: String) {
+        let path = "\(Self.screens)/audit-\(name).png"
         do {
             try screenshot.pngRepresentation.write(to: URL(fileURLWithPath: path))
         } catch {
             XCTFail("could not write \(path): \(error)")
         }
-        taken.insert("\(name)-\(orientation)")
+    }
+
+    /// The screen once it has redrawn after an appearance change: it differs from `old` and two looks in a row agree. Compared
+    /// as a small grey thumbnail, so a blinking caret or a spinner does not count. A screen that is the same in both
+    /// appearances (a picture on black) is taken after the wait.
+    private func redrawn(from old: XCUIScreenshot) -> XCUIScreenshot {
+        let before = thumbnail(old)
+        var shot = XCUIScreen.main.screenshot()
+        var last = thumbnail(shot)
+        let deadline = Date().addingTimeInterval(4)
+        while Date() < deadline {
+            shot = XCUIScreen.main.screenshot()
+            let now = thumbnail(shot)
+            let settled = difference(now, last) < 0.5
+            last = now
+            if settled, difference(now, before) > 4 { break }
+        }
+        return shot
+    }
+
+    private func thumbnail(_ screenshot: XCUIScreenshot) -> [UInt8] {
+        var pixels = [UInt8](repeating: 0, count: 40 * 80)
+        pixels.withUnsafeMutableBytes { buffer in
+            guard let image = screenshot.image.cgImage,
+                let context = CGContext(
+                    data: buffer.baseAddress, width: 40, height: 80, bitsPerComponent: 8, bytesPerRow: 40,
+                    space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
+                )
+            else { return }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: 40, height: 80))
+        }
+        return pixels
+    }
+
+    private func difference(_ lhs: [UInt8], _ rhs: [UInt8]) -> Double {
+        Double(zip(lhs, rhs).reduce(0) { $0 + abs(Int($1.0) - Int($1.1)) }) / Double(lhs.count)
     }
 
     /// Runs `body` in portrait and then in landscape (left), and leaves the phone upright.
@@ -157,6 +236,7 @@ class AuditCase: XCTestCase {
             tab.tap()
             if UITestSupport.waitUntil(timeout: 2, { tab.isSelected }) { break }
         }
+        XCTAssertTrue(tab.isSelected, "tab \(name) was not selected")
         pause(1.2)
     }
 
@@ -287,20 +367,74 @@ class AuditCase: XCTestCase {
         }
     }
 
+    /// What stands where on screen, from one snapshot of the app (a screenshot never settled while a scroll indicator faded,
+    /// and a query per element took a second each on CI).
     private func scrollSignature(_ rowPrefix: String?) -> String {
-        guard let rowPrefix else { return String(app.windows.firstMatch.screenshot().pngRepresentation.hashValue) }
-        return app.elements(withIdentifierPrefix: rowPrefix).allElementsBoundByIndex
-            .compactMap { try? $0.snapshot() }
-            .map { "\($0.identifier)@\(Int($0.frame.minY))" }
+        screenNodes()
+            .filter { node in rowPrefix.map { node.identifier.hasPrefix($0) } ?? !node.label.isEmpty }
+            .map { "\($0.identifier)|\($0.label)@\(Int($0.frame.minY))" }
             .joined(separator: ",")
+    }
+
+    /// Every element of one snapshot of the app, in the order of the tree.
+    func screenNodes() -> [any XCUIElementSnapshot] {
+        guard let root = try? app.snapshot() else { return [] }
+        var nodes: [any XCUIElementSnapshot] = []
+        var queue: [any XCUIElementSnapshot] = [root]
+        while let node = queue.popLast() {
+            nodes.append(node)
+            queue.append(contentsOf: node.children.reversed())
+        }
+        return nodes
+    }
+
+    /// Scrolls a form or list until `identifier` stands between the navigation bar and the tab bar; one snapshot per step.
+    /// A target that is not in the tree (a lazy row) is looked for towards the top and then towards the end.
+    func reveal(_ identifier: String) {
+        var down = false
+        var last = ""
+        for _ in 0..<40 {
+            let nodes = screenNodes()
+            let height = app.windows.firstMatch.frame.height
+            let top = nodes.filter { $0.elementType == .navigationBar }.map(\.frame.maxY).max() ?? 0
+            let bottom = nodes.filter { $0.elementType == .tabBar }.map(\.frame.minY).min() ?? height
+            if let frame = nodes.first(where: { $0.identifier == identifier })?.frame {
+                if frame.midY > bottom - 4 {
+                    scroll(up: true, fast: false)
+                } else if frame.midY < top + 4 {
+                    scroll(up: false, fast: false)
+                } else {
+                    return
+                }
+                continue
+            }
+            let signature = nodes.filter { !$0.label.isEmpty }.map { "\($0.label)@\(Int($0.frame.minY))" }.joined()
+            if signature == last {
+                if down { return }
+                down = true
+            }
+            last = signature
+            scroll(up: down, fast: !down)
+        }
     }
 
     // MARK: Findings
 
-    /// A finding about the app (not the harness): appended to `audit-<tag>-defects.txt` and attached to the result.
-    func defect(_ text: String) {
-        let line = "\(name) [\(isLandscape ? "landscape" : "portrait")]: \(text)\n"
-        let path = "\(Self.screens)/audit-\(Self.tag)-defects.txt"
+    /// A layout fault measured on a screen the test reached (a field under the keyboard, a row under the tab bar): fails the
+    /// test and is written to `audit-<tag>-faults.txt`, which tells the script to keep it red, not to run it again. A screen
+    /// that could not be driven is an ordinary failure.
+    func layoutFault(if broken: Bool, _ message: @autoclosure () -> String, file: StaticString = #filePath, line: UInt = #line) {
+        guard broken else { return }
+        let text = message()
+        // "-[Module.Class test]" or "-[Class test]" -> "Class/test", as the script names tests.
+        let parts = name.dropFirst(2).dropLast().split(separator: " ")
+        let test = "\(parts.first?.split(separator: ".").last ?? "")/\(parts.last ?? "")"
+        append("\(test)\t\(text)\n", to: "faults")
+        XCTFail(text, file: file, line: line)
+    }
+
+    private func append(_ line: String, to list: String) {
+        let path = "\(Self.screens)/audit-\(Self.tag)-\(list).txt"
         if let handle = FileHandle(forWritingAtPath: path) {
             handle.seekToEndOfFile()
             handle.write(Data(line.utf8))
@@ -308,6 +442,11 @@ class AuditCase: XCTestCase {
         } else {
             try? Data(line.utf8).write(to: URL(fileURLWithPath: path))
         }
+    }
+
+    /// A note about the app that fails nothing: appended to `audit-<tag>-defects.txt` and attached to the result.
+    func defect(_ text: String) {
+        append("\(name) [\(isLandscape ? "landscape" : "portrait")]: \(text)\n", to: "defects")
         XCTContext.runActivity(named: "DEFECT \(text)") { _ in }
     }
 
@@ -318,11 +457,12 @@ class AuditCase: XCTestCase {
             .filter { $0.exists && !$0.frame.isEmpty && $0.frame.minY < screenHeight }
         let bar = app.tabBars.firstMatch
         guard let last = rows.max(by: { $0.frame.maxY < $1.frame.maxY }), bar.exists else {
-            return defect("\(what): no row or no tab bar to compare")
+            return XCTFail("\(what): no row or no tab bar to compare")
         }
-        if last.frame.maxY > bar.frame.minY + 1 {
-            defect("\(what): the last row ends at \(Int(last.frame.maxY)) pt, under the tab bar that starts at \(Int(bar.frame.minY)) pt")
-        }
+        layoutFault(
+            if: last.frame.maxY > bar.frame.minY + 1,
+            "\(what): the last row is under the tab bar (row \(last.frame), bar \(bar.frame))"
+        )
     }
 
     private func recordFailureContext() {

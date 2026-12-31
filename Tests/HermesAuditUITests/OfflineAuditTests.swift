@@ -89,7 +89,7 @@ final class OfflineAuditTests: AuditCase {
             // the server, as the README says): the room the online run made is not offered, so there is no room to open.
             let room = app.elements(withIdentifierPrefix: "room.row.").firstMatch
             if room.waitForExistence(timeout: 3) {
-                defect("a group chat row shows with the dashboard stopped: rooms are not meant to be kept offline")
+                XCTFail("a group chat row shows with the dashboard stopped: rooms are not meant to be kept offline")
             }
             snap("offline-room")
             openTab("chats")

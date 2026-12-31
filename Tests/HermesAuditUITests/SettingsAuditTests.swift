@@ -75,13 +75,10 @@ final class SettingsAuditTests: AuditCase {
             XCTAssertTrue(element("newAgent.sheet").waitForExistence(timeout: 10), "the new agent sheet did not open")
             snap("agent-new-sheet")
             let title = element("newAgent.title")
-            if tapIfPresent(title, timeout: 3) {
-                title.typeText("Wren")
-                pause(1.0)
-                snap("agent-new-keyboard")
-            } else {
-                snap("agent-new-keyboard")
-            }
+            tap(title, "the new agent's title field", timeout: 3)
+            title.typeText("Wren")
+            pause(1.0)
+            snap("agent-new-keyboard")
             // A downward drag inside the form dismisses the keyboard (a drag from the window edge would close the sheet).
             scroll(up: false, fast: false, in: element("newAgent.sheet"))
             pause(0.8)
@@ -90,24 +87,120 @@ final class SettingsAuditTests: AuditCase {
         }
     }
 
-    func testAgentMemory() throws {
-        expect("agent-memory")
+    // MARK: Agent sub-pages (memory, skills, tools, details, memory provider, instructions)
+
+    /// Every page under the default agent, in one launch: they differ in the row they open. Each page is a named step; one
+    /// that fails is reported under its name and the next one still runs.
+    func testAgentSubpages() throws {
+        expect(
+            "agent-memory", "agent-skills", "agent-tools", "agent-tools-end", "agent-details", "memory-provider",
+            "agent-instructions", "agent-instructions-conflict"
+        )
+        let soul = auditHome + "/SOUL.md"
+        guard let instructions = try? String(contentsOfFile: soul, encoding: .utf8) else {
+            return XCTFail("no SOUL.md under the audit home at \(soul)")
+        }
+        defer { try? instructions.write(toFile: soul, atomically: true, encoding: .utf8) }
         openBots()
+        continueAfterFailure = true
         inBothOrientations {
-            openAgentPageFromBots()
-            reveal("agent.memory")
-            tap(element("agent.memory"), "the memory row")
-            XCTAssertTrue(element("memory.view").waitForExistence(timeout: 10), "memory did not open")
-            pause(1.5)
-            snap("agent-memory")
-            popToRoot("bots.list")
+            page("agent-memory") {
+                guard openRow("agent.memory", landmark: "memory.view") else { return }
+                snap("agent-memory")
+            }
+            page("agent-skills") {
+                guard openRow("agent.skills", landmark: "agent.skills.list") else { return }
+                // Some switches off, so the board's off state is shot too (put back below).
+                let off = ["skill.apple-notes", "skill.findmy"].map(element)
+                for skill in off {
+                    XCTAssertTrue(skill.waitForExistence(timeout: 5), "agent-skills: \(skill) is missing")
+                    skill.tap()
+                    pause(0.8)
+                }
+                snap("agent-skills")
+                for skill in off where skill.exists { skill.tap(); pause(0.8) }
+            }
+            page("agent-tools") {
+                guard openRow("agent.tools", landmark: "agent.tools.list") else { return }
+                snap("agent-tools")
+                scrollToEnd()
+                snap("agent-tools-end")
+            }
+            page("agent-details") {
+                reveal("agent.options")
+                tap(element("agent.options"), "agent-details: the options menu")
+                tap(app.buttons["Edit Details"], "agent-details: Edit Details")
+                XCTAssertTrue(element("agent.title").waitForExistence(timeout: 10), "agent-details: the details sheet did not open")
+                pause(1.0)
+                snap("agent-details")
+                closeSheet()
+            }
+            page("memory-provider") {
+                guard openRow("agent.memory", landmark: "memory.view"),
+                      openRow("memory.provider", landmark: "memory.providers")
+                else { return }
+                snap("memory-provider")
+            }
+            // Edited, then a conflict: SOUL.md is rewritten on the server's disk while the editor is open.
+            page("agent-instructions") {
+                guard openRow("agent.instructions", landmark: "instructions.editor") else { return }
+                let editor = element("instructions.editor")
+                editor.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+                pause(1.0)
+                editor.typeText(" Be brief.")
+                scroll(up: false, fast: false, in: editor)
+                dragKeyboardAway()
+                snap("agent-instructions")
+                try? (instructions + "\nChanged elsewhere.\n").write(toFile: soul, atomically: true, encoding: .utf8)
+                tap(element("instructions.save"), "agent-instructions: Save")
+                pause(1.5)
+                snap("agent-instructions-conflict")
+                try? instructions.write(toFile: soul, atomically: true, encoding: .utf8)
+                tap(app.buttons["Use Theirs"], "agent-instructions: Use Theirs")
+                pause(0.8)
+                tap(element("instructions.cancel"), "agent-instructions: Cancel")
+                if app.buttons["Discard Changes"].waitForExistence(timeout: 2) { app.buttons["Discard Changes"].tap() }
+            }
         }
     }
+
+    /// One agent sub-page as a named step, from the agent page; afterwards the Bots root again, whatever state it was left in.
+    private func page(_ name: String, _ body: () -> Void) {
+        XCTContext.runActivity(named: name) { _ in
+            let failures = testRun?.failureCount ?? 0
+            if !element("agent.page").exists { openAgentPageFromBots() }
+            body()
+            popToRoot("bots.list")
+            // A failed step can leave a sheet or an alert behind, which would fail every page after it.
+            if (testRun?.failureCount ?? 0) > failures {
+                launch()
+                openTab("bots")
+            }
+        }
+    }
+
+    /// Opens the row `identifier` and waits for `landmark`; false (and a failure that names the row) when either is missing.
+    private func openRow(_ identifier: String, landmark: String) -> Bool {
+        reveal(identifier)
+        guard element(identifier).waitForExistence(timeout: 5) else {
+            XCTFail("\(identifier) is missing")
+            return false
+        }
+        element(identifier).tap()
+        guard element(landmark).waitForExistence(timeout: 10) else {
+            XCTFail("\(identifier): \(landmark) did not open")
+            return false
+        }
+        pause(1.5)
+        return true
+    }
+
+    private var auditHome: String { ProcessInfo.processInfo.environment["HERMES_AUDIT_HOME"] ?? "" }
 
     /// Opens the first memory entry, changes it on the server's disk while the editor is open, and saves: the conflict sheet.
     func testMemoryConflict() throws {
         expect("memory-editor", "memory-conflict")
-        let home = (ProcessInfo.processInfo.environment["HERMES_AUDIT_HOME"] ?? "") + "/memories/MEMORY.md"
+        let home = auditHome + "/memories/MEMORY.md"
         guard let original = try? String(contentsOfFile: home, encoding: .utf8) else {
             return XCTFail("no MEMORY.md under the audit home at \(home)")
         }
@@ -143,118 +236,22 @@ final class SettingsAuditTests: AuditCase {
         }
     }
 
-    // MARK: Agent sub-pages (skills, tools, instructions, details, memory provider)
-
-    private func openAgentRow(_ identifier: String, landmark: String) {
-        openAgentPageFromBots()
-        reveal(identifier)
-        tap(element(identifier), identifier)
-        XCTAssertTrue(element(landmark).waitForExistence(timeout: 10), "\(landmark) did not open")
-        pause(1.5)
-    }
-
-    func testAgentSkills() throws {
-        expect("agent-skills")
-        openBots()
-        inBothOrientations {
-            openAgentRow("agent.skills", landmark: "agent.skills.list")
-            // Some switches off, so the board's off state is shot too (put back below).
-            let off = ["skill.apple-notes", "skill.findmy"]
-            for id in off where element(id).waitForExistence(timeout: 5) { element(id).tap(); pause(0.8) }
-            snap("agent-skills")
-            for id in off where element(id).exists { element(id).tap(); pause(0.8) }
-            popToRoot("bots.list")
-        }
-    }
-
-    func testAgentTools() throws {
-        expect("agent-tools", "agent-tools-end")
-        openBots()
-        inBothOrientations {
-            openAgentRow("agent.tools", landmark: "agent.tools.list")
-            snap("agent-tools")
-            scrollToEnd()
-            snap("agent-tools-end")
-            popToRoot("bots.list")
-        }
-    }
-
-    /// The instructions editor, edited, then a conflict: SOUL.md is rewritten on the server's disk while the editor is open.
-    func testAgentInstructions() throws {
-        expect("agent-instructions", "agent-instructions-conflict")
-        let home = (Self.screens as NSString).deletingLastPathComponent + "/audit/home"
-        var path = home + "/SOUL.md"
-        if !FileManager.default.fileExists(atPath: path) {
-            let found = FileManager.default.enumerator(atPath: home)?.compactMap { $0 as? String }
-                .first { $0.hasSuffix("SOUL.md") && !$0.contains("/skills/") }
-            path = found.map { home + "/" + $0 } ?? path
-        }
-        let original = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
-        defer { try? original.write(toFile: path, atomically: true, encoding: .utf8) }
-        openBots()
-        inBothOrientations {
-            openAgentRow("agent.instructions", landmark: "instructions.editor")
-            let editor = element("instructions.editor")
-            editor.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-            pause(1.0)
-            editor.typeText(" Be brief.")
-            scroll(up: false, fast: false, in: editor)
-            dragKeyboardAway()
-            snap("agent-instructions")
-            try? (original + "\nChanged elsewhere.\n").write(toFile: path, atomically: true, encoding: .utf8)
-            tap(element("instructions.save"), "Save")
-            pause(1.5)
-            snap("agent-instructions-conflict")
-            try? original.write(toFile: path, atomically: true, encoding: .utf8)
-            tap(app.buttons["Use Theirs"], "Use Theirs")
-            pause(0.8)
-            tap(element("instructions.cancel"), "Cancel")
-            if app.buttons["Discard Changes"].waitForExistence(timeout: 2) { app.buttons["Discard Changes"].tap() }
-            popToRoot("bots.list")
-        }
-    }
-
-    func testAgentDetails() throws {
-        expect("agent-details")
-        openBots()
-        inBothOrientations {
-            openAgentPageFromBots()
-            tap(element("agent.options"), "the options menu")
-            tap(app.buttons["Edit Details"], "Edit Details")
-            XCTAssertTrue(element("agent.title").waitForExistence(timeout: 10), "the details sheet did not open")
-            pause(1.0)
-            snap("agent-details")
-            closeSheet()
-            popToRoot("bots.list")
-        }
-    }
-
-    func testMemoryProvider() throws {
-        expect("memory-provider")
-        openBots()
-        inBothOrientations {
-            openAgentRow("agent.memory", landmark: "memory.view")
-            reveal("memory.provider")
-            tap(element("memory.provider"), "the provider row")
-            XCTAssertTrue(element("memory.providers").waitForExistence(timeout: 10), "the providers screen did not open")
-            pause(1.5)
-            snap("memory-provider")
-            popToRoot("bots.list")
-        }
-    }
-
     /// The provider list with one provider in use (honcho: a fake ready provider seeded in the audit home) and with the
     /// configured provider missing from the host ("Not installed"): the audit home's config.yaml is rewritten for each.
     func testMemoryProviderStates() throws {
         expect("memory-provider-in-use", "memory-provider-missing", "memory-provider-page-in-use")
-        let path = (Self.screens as NSString).deletingLastPathComponent + "/audit/home/config.yaml"
+        let path = auditHome + "/config.yaml"
         guard let original = try? String(contentsOfFile: path, encoding: .utf8) else { return XCTFail("no config at \(path)") }
         defer { try? original.write(toFile: path, atomically: true, encoding: .utf8) }
         openBots()
         inBothOrientations {
             for (tag, name) in [("in-use", "honcho"), ("missing", "zep")] {
                 try? (original + "memory:\n  provider: \(name)\n").write(toFile: path, atomically: true, encoding: .utf8)
-                openAgentRow("agent.memory", landmark: "memory.view")
+                openAgentPageFromBots()
+                reveal("agent.memory")
+                tap(element("agent.memory"), "the memory row")
+                XCTAssertTrue(element("memory.view").waitForExistence(timeout: 10), "memory did not open")
+                pause(1.5)
                 reveal("memory.provider")
                 tap(element("memory.provider"), "the provider row")
                 XCTAssertTrue(element("memory.providers").waitForExistence(timeout: 10), "the providers screen did not open")
@@ -331,12 +328,5 @@ final class SettingsAuditTests: AuditCase {
             pause(1.0)
             snap("shortcuts")
         }
-    }
-
-    /// Scrolls the Settings form until `identifier` is on screen.
-    private func reveal(_ identifier: String) {
-        scrollToTop()
-        for _ in 0..<30 where !(element(identifier).exists && element(identifier).isHittable) { scroll(up: true, fast: false) }
-        pause(0.5)
     }
 }

@@ -1,22 +1,11 @@
 import XCTest
 
-/// Empty and loading states (Empty.dc.html, Offline.dc.html's undo toast).
+/// Empty states and the undo toast (Empty.dc.html, Offline.dc.html).
 @MainActor
 final class EmptyStatesAuditTests: AuditCase {
-    /// First launch with a server: the shot is taken as early as the harness can, while the first answer is pending.
-    func testFirstLaunchLoading() throws {
-        app = XCUIApplication()
-        app.launchArguments += ["-HermesResetState", "YES"]
-        app.launchEnvironment["HERMES_UITEST_SERVER"] = Self.server
-        app.launchEnvironment["HERMES_UITEST_TOKEN"] = Self.token
-        app.launch()
-        snap("chats-loading", settle: 0)
-    }
-
-    /// A filter with no matches (Waiting) gives the empty Chats state; "Chat archived · Undo" is shot and undone, so nothing
-    /// reaches the server.
-    func testChatsEmptyAndUndo() throws {
-        expect("chats-undo-toast", "chats-empty")
+    /// "Chat archived · Undo" is shot and undone, so nothing reaches the server.
+    func testArchiveUndo() throws {
+        expect("chats-undo-toast")
         launch()
         XCTAssertTrue(element("chats.list").waitForExistence(timeout: 30), "the chat list did not appear")
         pause(2)
@@ -24,22 +13,17 @@ final class EmptyStatesAuditTests: AuditCase {
             scrollToTop(rowPrefix: "chat.row.")
             let row = app.elements(withIdentifierPrefix: "chat.row.").firstMatch
             XCTAssertTrue(row.waitForExistence(timeout: 10), "no chat row")
+            let title = row.label
             row.swipeLeft(velocity: .slow)
             pause(1)
-            let archive = app.buttons["Archive"].firstMatch
-            if archive.waitForExistence(timeout: 3) { archive.tap() } else { snap("chats-undo-swipe-missing") }
-            if app.buttons["undo.toast.undo"].waitForExistence(timeout: 4) {
-                snap("chats-undo-toast", settle: 0.4)
-                tap(app.buttons["undo.toast.undo"], "Undo")
-            } else {
-                defect("no undo toast after archiving a chat")
-            }
-            pause(1)
-            tap(element("chats.filter.waiting"), "the Waiting chip")
-            XCTAssertTrue(element("chats.emptyNew").waitForExistence(timeout: 8), "no empty state under a filter without matches")
-            snap("chats-empty", settle: 0.8)
-            tap(element("chats.filter.all"), "the All chip")
-            pause(0.8)
+            tap(app.buttons["Archive"].firstMatch, "Archive", timeout: 3)
+            XCTAssertTrue(app.buttons["undo.toast.undo"].waitForExistence(timeout: 4), "no undo toast after archiving a chat")
+            snap("chats-undo-toast", settle: 0.4)
+            tap(app.buttons["undo.toast.undo"], "Undo")
+            XCTAssertTrue(
+                app.buttons.matching(NSPredicate(format: "label == %@", title)).firstMatch.waitForExistence(timeout: 8),
+                "Undo did not bring the archived chat back"
+            )
         }
     }
 
@@ -58,6 +42,9 @@ final class EmptyStatesAuditTests: AuditCase {
             pause(0.8)
             for _ in 0..<40 where app.elements(withIdentifierPrefix: "cron.row.").firstMatch.waitForExistence(timeout: 2) {
                 app.elements(withIdentifierPrefix: "cron.row.").firstMatch.swipeLeft(velocity: .fast)
+                // A swipe that stops short of deleting leaves the row's Delete button.
+                tapIfPresent(app.buttons["Delete"].firstMatch, timeout: 1)
+                tapIfPresent(app.alerts.buttons["Delete"].firstMatch, timeout: 1)
                 pause(1.2)
             }
         }

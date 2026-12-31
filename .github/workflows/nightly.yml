@@ -1,4 +1,6 @@
 name: Nightly
+# A run of chosen jobs says so in its title: the gate never counts it as a night.
+run-name: ${{ inputs.only && format('Nightly (only {0})', inputs.only) || 'Nightly' }}
 
 # Actions are pinned to commit SHAs (the version stays in the trailing comment); Dependabot updates them.
 
@@ -7,13 +9,16 @@ name: Nightly
 #   app        every HermesTests suite on iOS 27 (with code coverage) and on the deployment floor (an iOS 26 runtime, downloaded)
 # Coverage is a report in the run summary and an artifact, never a gate.
 #   uxlab      every UX lab scenario in shards (uxlab.yml), and the small-phone subset; one merged report
-#   audit      the landscape screenshot audit (every screen, portrait and landscape) in light and dark, three jobs each
+#   audit      the landscape screenshot audit (every screen, portrait and landscape, light and dark in one pass): one build,
+#              four class groups and the small phone's chat jumps
 #   perf       performance baselines on the Release app: cold launch, scrolling, memory and CPU of opening a chat. Recorded,
 #              never judged: no threshold, so no night fails on a noisy simulator number (the table is in the job summary,
 #              the measurements in the perf-metrics artifact, compared with the previous night's)
 # Not here: HermesUITests and `scripts/test.sh live`, which need a real dashboard and its credentials.
-# A failed scheduled run emails the repository owner. Eighteen macOS jobs share the 5-at-once limit, so most queue: a
-# run takes most of the night.
+# A failed scheduled run emails the repository owner.
+# It never holds more than two of the five macOS runners, so a pull request's checks do not queue behind it. The jobs run in
+# two lanes, one job at a time each: packages, app, audit; and the UX lab, then perf. A run takes most of the night. A job
+# added here joins a lane (`needs` the job before it, `max-parallel: 1` on a matrix).
 
 on:
   schedule:
@@ -56,11 +61,27 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
           RUN_ID: ${{ github.run_id }}
+          ONLY: ${{ inputs.only }}
         run: |
-          # The commit the previous nightly run (finished, not cancelled) ran on, and how it ended.
-          read -r last ended <<< "$(gh run list --repo "$GITHUB_REPOSITORY" --workflow nightly.yml --branch main --limit 30 \
-            --json databaseId,headSha,status,conclusion \
-            --jq "[.[] | select(.databaseId != $RUN_ID and .status == \"completed\" and .conclusion != \"cancelled\")][0] | \"\(.headSha) \(.conclusion)\"")"
+          # A name no job has would skip them all and end green.
+          if [ -n "$ONLY" ]; then
+            IFS=', ' read -r -a names <<< "$ONLY"
+            [ "${#names[@]}" != 0 ] || names=("$ONLY")
+            for name in "${names[@]}"; do
+              case "$name" in
+              packages | app | uxlab | audit | perf) ;;
+              *)
+                echo "::error title=Nightly::'$name' is not a job (only: packages, app, uxlab, audit, perf)"
+                exit 1
+                ;;
+              esac
+            done
+          fi
+          # The commit the previous nightly run (finished, not cancelled) ran on, and how it ended. A run of chosen jobs
+          # (`only`) proves nothing about the others, so it is not one.
+          read -r last ended <<< "$(gh run list --repo "$GITHUB_REPOSITORY" --workflow nightly.yml --branch main --limit 100 \
+            --json databaseId,headSha,status,conclusion,displayTitle \
+            --jq "[.[] | select(.databaseId != $RUN_ID and .status == \"completed\" and .conclusion != \"cancelled\" and (.displayTitle | startswith(\"Nightly (only\") | not))][0] | \"\(.headSha) \(.conclusion)\"")"
           if [ "$EVENT" = schedule ] && [ "$last" = "$GITHUB_SHA" ]; then
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "No commits since the last nightly run ($last, $ended): skipped." >> "$GITHUB_STEP_SUMMARY"
@@ -105,12 +126,13 @@ jobs:
 
   app:
     name: HermesTests (${{ matrix.device }}, iOS ${{ matrix.ios }})
-    needs: gate
-    if: needs.gate.outputs.run == 'true' && (inputs.only == '' || contains(inputs.only, 'app'))
+    needs: [gate, packages]
+    if: ${{ !cancelled() && needs.gate.outputs.run == 'true' && (inputs.only == '' || contains(inputs.only, 'app')) }}
     runs-on: xcode-27
     timeout-minutes: 90
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         include:
           - device: iPhone 18 Pro
@@ -183,6 +205,7 @@ jobs:
       shards: ${{ needs.gate.outputs.ux_shards }}
       run: nightly
       prefix: uxlab
+      parallel: 1
 
   uxlab-report:
     name: UX lab report
@@ -217,19 +240,49 @@ jobs:
           overwrite: true
           retention-days: 14
 
+  audit-build:
+    name: Landscape audit build
+    needs: [gate, app]
+    if: ${{ !cancelled() && needs.gate.outputs.run == 'true' && (inputs.only == '' || contains(inputs.only, 'audit')) }}
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+      - name: Build the tests
+        env:
+          AUDIT_DERIVED: ${{ runner.temp }}/audit
+        run: |
+          scripts/landscape-audit.sh --build-only
+          # A tar keeps the symbolic links and the executable bits an artifact drops.
+          tar -C "$AUDIT_DERIVED" -czf "$RUNNER_TEMP/audit-build.tgz" \
+            --exclude '*.swiftmodule' --exclude '*.o' --exclude '*.dSYM' --exclude 'Debug-watchsimulator' Build/Products
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: audit-build
+          path: ${{ runner.temp }}/audit-build.tgz
+          compression-level: 0
+          retention-days: 1
+      - name: Upload the build log
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: audit-build-log
+          path: /tmp/hermes-ios/audit/logs/build.log
+          retention-days: 14
+
   audit:
-    name: Landscape audit (${{ matrix.appearance }}, ${{ matrix.group }})
-    needs: gate
-    if: needs.gate.outputs.run == 'true' && (inputs.only == '' || contains(inputs.only, 'audit'))
+    name: Landscape audit (${{ matrix.group }})
+    needs: [gate, audit-build]
+    if: ${{ !cancelled() && needs.audit-build.result == 'success' }}
     runs-on: xcode-27
     # The whole audit in one job ran past 5.5 hours on the runner (every test launches the app anew; failures are tried
-    # three times), so each appearance is split into three class groups, each seeding its own stack.
+    # three times), so it is split into class groups, each seeding its own stack.
     timeout-minutes: 240
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
-        appearance: [light, dark]
-        group: [lists-settings, chat-artifacts, workspace-offline]
         include:
           - group: lists-settings
             classes: ListsAuditTests,SettingsAuditTests
@@ -237,29 +290,47 @@ jobs:
             classes: ChatAuditTests,ArtifactsAuditTests
           - group: workspace-offline
             classes: WorkspaceAuditTests,OfflineAuditTests
+          - group: prompts-title
+            classes: PromptKindsAuditTests,SubagentAuditTests,ChatTitleAuditTests
+          # The jump to the end from the top failed on the small phone only.
+          - group: small-phone
+            classes: ChatAuditTests/testChatLong,ChatAuditTests/testRotateThenJumpToEnd
+            device: iPhone 17e
+    env:
+      AUDIT_DERIVED: ${{ github.workspace }}/.build/DD-Audit
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
         with:
+          build: "false"
           hermes: "true"
       - name: Pillow for the contact sheet
         run: uv pip install --python "$(command -v python3)" pillow
       - name: Simulator
         id: sim
+        env:
+          DEVICE: ${{ matrix.device || 'iPhone 18 Pro' }}
         run: |
-          udid=$(scripts/ci/simulator.sh "iPhone 18 Pro")
+          udid=$(scripts/ci/simulator.sh "$DEVICE")
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: audit-build
+          path: ${{ runner.temp }}
+      - name: Unpack the build
+        run: |
+          mkdir -p "$AUDIT_DERIVED"
+          tar -C "$AUDIT_DERIVED" -xzf "$RUNNER_TEMP/audit-build.tgz"
       - name: Audit
         env:
           UDID: ${{ steps.sim.outputs.udid }}
-          APPEARANCE: ${{ matrix.appearance }}
           CLASSES: ${{ matrix.classes }}
-        run: scripts/landscape-audit.sh "$UDID" "$APPEARANCE" --only "$CLASSES" --sheet
+        run: scripts/landscape-audit.sh "$UDID" both --no-build --only "$CLASSES" --sheet
       - name: Upload the screenshots
         if: always() && steps.sim.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: audit-${{ matrix.appearance }}-${{ matrix.group }}
+          name: audit-${{ matrix.group }}
           path: |
             /tmp/hermes-ios/screens/audit-*
             /tmp/hermes-ios/audit/logs
@@ -269,8 +340,8 @@ jobs:
 
   perf:
     name: Performance baselines
-    needs: gate
-    if: needs.gate.outputs.run == 'true' && (inputs.only == '' || contains(inputs.only, 'perf'))
+    needs: [gate, uxlab]
+    if: ${{ !cancelled() && needs.gate.outputs.run == 'true' && (inputs.only == '' || contains(inputs.only, 'perf')) }}
     runs-on: xcode-27
     timeout-minutes: 90
     permissions:

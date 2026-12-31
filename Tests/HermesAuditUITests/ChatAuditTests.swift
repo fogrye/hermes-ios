@@ -1,5 +1,18 @@
 import XCTest
 
+/// What every audit run checks first (`scripts/landscape-audit.sh`): signed in, the seeded chats listed, one opens with its
+/// history from the server, and (with both appearances) the app follows the switch to dark. A run whose smoke check fails
+/// stops there.
+@MainActor
+final class SmokeAuditTests: AuditCase {
+    func testSmoke() throws {
+        launch()
+        if Self.bothAppearances { assertAppearanceSwitches() }
+        openChat("long answer")
+        XCTAssertTrue(element("chat.message.assistant").waitForExistence(timeout: 30), "the server did not send the chat's history")
+    }
+}
+
 /// A long reply, the chat's sheets and menus, the composer with its lists, tool rows.
 @MainActor
 final class ChatAuditTests: AuditCase {
@@ -9,10 +22,12 @@ final class ChatAuditTests: AuditCase {
         openChat("long answer")
         let transcript = element("chat.transcript")
         inBothOrientations {
-            jumpToEnd()
-            // On the small phone on its side the ↓ button's tap left the reader at the top (a finding for the app, the same in
-            // every audit so far): the end is reached by drags, so the shot is the end whatever the button did.
-            scrollToEnd()
+            for _ in 0..<3 { scroll(up: false, in: transcript) }
+            let arrow = element("chat.scrollToBottom")
+            XCTAssertTrue(arrow.waitForExistence(timeout: 6), "no ↓ button with the reader away from the end")
+            // Once: a button that needs more taps is broken.
+            tap(arrow, "the ↓ button")
+            assertEndOfReplyShows()
             snap("chat-long-end")
             // The answer is only a screen and a half long: a full drag from the end already reaches the top (the "scrolled"
             // and "top" shots were byte-identical). The first drag is a short one, the second goes all the way.
@@ -48,11 +63,20 @@ final class ChatAuditTests: AuditCase {
         XCTAssertTrue(element("chat.scrollToBottom").waitForExistence(timeout: 6), "the ↓ button is missing after the rotation")
         tap(element("chat.scrollToBottom"), "the ↓ button")
         pause(1.2)
-        XCTAssertTrue(element("chat.turn.actions").waitForExistence(timeout: 4), "the ↓ tap did not bring the end of the reply into view")
+        assertEndOfReplyShows()
         guard let after = rows().map(\.frame.minX).min() else { return XCTFail("no transcript row on screen after the jump") }
         snap("chat-rotate-jump")
-        XCTAssertEqual(after, before, accuracy: 1, "the column moved \(before - after) pt sideways with the jump to the end")
+        layoutFault(if: abs(after - before) > 1, "the column moved \(before - after) pt sideways with the jump to the end")
         rotate(landscape: false)
+    }
+
+    /// The reply's action row is its very end. Its button, not the row: a container never reads as hittable for sure.
+    private func assertEndOfReplyShows() {
+        let copy = element("chat.turn.copy")
+        layoutFault(
+            if: !UITestSupport.waitUntil(timeout: 4) { copy.exists && copy.isHittable },
+            "one tap of the ↓ button did not bring the end of the reply into view"
+        )
     }
 
     func testChatSheets() throws {
@@ -93,8 +117,8 @@ final class ChatAuditTests: AuditCase {
             composer.typeText("one\ntwo\nthree\nfour\nfive\nsix\nseven")
             pause(0.8)
             snap("composer-seven-lines")
-            if isLandscape, composer.frame.height > 90 {
-                defect("the composer field is \(Int(composer.frame.height)) pt tall with seven lines in landscape (two lines is about 56)")
+            if isLandscape {
+                layoutFault(if: composer.frame.height > 90, "seven lines make the field tall in landscape (two lines is about 56)")
             }
             composer.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 40))
             composer.typeText("/")
@@ -109,7 +133,7 @@ final class ChatAuditTests: AuditCase {
             composer.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 2))
             dragKeyboardAway()
             snap("composer-keyboard-dragged")
-            if app.keyboards.firstMatch.exists { defect("the keyboard did not go with the drag") }
+            XCTAssertFalse(app.keyboards.firstMatch.exists, "the keyboard did not go with the drag")
         }
     }
 
@@ -129,17 +153,14 @@ final class ChatAuditTests: AuditCase {
             snap("composer-typing")
             composer.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 70))
             dragKeyboardAway()
-            if tapIfPresent(app.buttons["composer.dictate"], timeout: 3) {
-                // The microphone prompt is the system's: it is answered here, never shot over the bar.
-                let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"].firstMatch
-                if allow.waitForExistence(timeout: 3) { allow.tap() }
-                pause(1.5)
-                snap("composer-recording")
-                tapIfPresent(app.buttons["composer.record.cancel"], timeout: 2)
-                pause(0.6)
-            } else {
-                defect("the dictate button is missing in the empty composer")
-            }
+            tap(app.buttons["composer.dictate"], "the dictate button of the empty composer", timeout: 3)
+            // The microphone prompt is the system's: it is answered here, never shot over the bar.
+            let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"].firstMatch
+            if allow.waitForExistence(timeout: 3) { allow.tap() }
+            pause(1.5)
+            XCTAssertTrue(element("composer.recording").waitForExistence(timeout: 5), "dictation did not start")
+            snap("composer-recording")
+            tap(app.buttons["composer.record.cancel"], "the recording's Cancel", timeout: 2)
             // A turn that runs: the field says "Steer Hermes", two messages wait in the queue strip.
             // "hold" never ends by itself (the mock streams one chunk and waits), so a loaded machine cannot finish
             // the turn before the queue taps; the guard restarts it if something ended it anyway.
@@ -180,18 +201,19 @@ final class ChatAuditTests: AuditCase {
             // On its side the window shows only the end of the reply and the tool row is above it, out of reach: the "row" and
             // "expanded" shots were the same picture of the end. Both are taken at the top, where the row is.
             scrollToTop()
+            XCTAssertTrue(element("chat.tool").waitForExistence(timeout: 5), "the chat has no tool row")
             snap("chat-tool-row")
-            // Two or more calls fold into one `chat.toolgroup` row: it opens first, then the call's own row. Both are put
-            // back so the next pass starts alike.
-            let group = element("chat.toolgroup")
-            let grouped = tapIfPresent(group)
-            tapIfPresent(element("chat.tool"))
+            tap(element("chat.tool"), "the tool row")
+            XCTAssertTrue(app.staticTexts["ARGUMENTS"].waitForExistence(timeout: 5), "the tool row did not expand")
             snap("chat-tool-expanded")
-            if tapIfPresent(element("chat.tool")), grouped { tapIfPresent(group) }
+            tap(element("chat.tool"), "the expanded tool row")
         }
         openChat("Audit patch")
         inBothOrientations {
             jumpToEnd()
+            // Two calls (write, then patch), a row each.
+            let rows = app.descendants(matching: .any).matching(identifier: "chat.tool")
+            XCTAssertTrue(rows.element(boundBy: 1).waitForExistence(timeout: 5), "the patch chat has no two tool rows")
             snap("chat-patch-tools")
         }
     }
@@ -208,49 +230,9 @@ final class ChatAuditTests: AuditCase {
             jumpToEnd()
             snap("reasoning-tools-card")
             let reasoning = element("chat.reasoning.toggle")
-            if tapIfPresent(reasoning) {
-                snap("reasoning-tools-expanded")
-                tapIfPresent(reasoning)
-            } else {
-                defect("no chat.reasoning row")
-            }
-        }
-    }
-
-    /// The streaming cursor takes no layout space: a block is as tall while it streams as it is with the same text when the reply
-    /// is done. Only samples of the finished text count: a sample takes a second and more on a loaded runner, so the last one
-    /// before the end is often of a shorter text.
-    func testStreamingCursorHeight() throws {
-        // Portrait only, so nothing is promised with `expect` (it promises both orientations).
-        launch()
-        startNewChat()
-        send("slow long answer please")
-        dragKeyboardAway()
-        let blocks = app.descendants(matching: .any).matching(identifier: "chat.message.assistant")
-        XCTAssertTrue(blocks.element(boundBy: 0).waitForExistence(timeout: 180))
-        // Text and height of the blocks on screen, each read in one snapshot. Not the list bullets: a finished one's
-        // accessibility frame is 16 pt larger on each side, while the item's text beside it stays where it was.
-        func sample() -> [String: CGFloat] {
-            var found: [String: CGFloat] = [:]
-            for block in blocks.allElementsBoundByIndex {
-                if let shot = try? block.snapshot(), shot.label.count > 1, shot.frame.height > 0 { found[shot.label] = shot.frame.height }
-            }
-            return found
-        }
-        var streaming: [String: CGFloat] = [:]
-        snap("cursor-streaming")
-        let deadline = Date().addingTimeInterval(240)
-        while element("composer.stop").exists, Date() < deadline {
-            streaming.merge(sample()) { _, newest in newest }
-            pause(0.1)
-        }
-        waitForReply()
-        let finished = sample()
-        snap("cursor-finished")
-        let compared = finished.filter { streaming[$0.key] != nil }
-        XCTAssertFalse(compared.isEmpty, "no block was seen with its final text while the reply streamed (\(streaming.count) samples)")
-        for (text, height) in compared {
-            XCTAssertEqual(streaming[text] ?? 0, height, accuracy: 0.5, "a block changed height when streaming ended: \(text.prefix(60))")
+            tap(reasoning, "the reasoning row")
+            snap("reasoning-tools-expanded")
+            tap(reasoning, "the expanded reasoning row")
         }
     }
 
@@ -279,7 +261,7 @@ final class ChatAuditTests: AuditCase {
             composer.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 40))
             dragKeyboardAway()
         }
-        tapIfPresent(app.buttons["approval.deny"], timeout: 5)
+        tap(app.buttons["approval.deny"], "Deny", timeout: 5)
         waitForReply(timeout: 90)
     }
 
@@ -295,7 +277,7 @@ final class ChatAuditTests: AuditCase {
             pause(0.6)
             snap("toolapproval-card")
         }
-        tapIfPresent(app.buttons["approval.once"], timeout: 5)
+        tap(app.buttons["approval.once"], "Allow Once", timeout: 5)
         waitForReply(timeout: 90)
     }
 
@@ -340,18 +322,19 @@ final class ChatAuditTests: AuditCase {
     private func checkClarifyHeaderBelowBar() {
         let card = element("chat.clarify")
         let bar = app.navigationBars.firstMatch
-        guard card.exists, bar.exists else { return defect("no clarify card or navigation bar to compare") }
-        if card.frame.minY < bar.frame.maxY - 2 {
-            defect("the clarify card starts at \(Int(card.frame.minY)) pt, under the navigation bar that ends at \(Int(bar.frame.maxY)) pt")
-        }
+        guard card.exists, bar.exists else { return XCTFail("no clarify card or navigation bar to compare") }
+        layoutFault(if: card.frame.minY < bar.frame.maxY - 2, "the clarify card is under the navigation bar")
     }
 
     func testBusy() throws {
-        expect("busy-streaming-keyboard", "busy-streaming", "busy-steered-keyboard", "busy-queue-keyboard", "busy-queue-popover")
+        expect("busy-streaming-keyboard", "busy-streaming", "busy-steered-keyboard", "busy-queue-keyboard")
+        // The queue's badge and its popover are what a phone on its side shows instead of the strip.
+        expectLandscape("busy-queue-popover")
         launch()
         inBothOrientations {
             startNewChat()
-            send("slow long answer please")
+            // "endless": the reply streams until it is stopped, however long the shots take.
+            send("slow endless long answer please")
             let status = element("chat.status")
             let reply = element("chat.message.assistant")
             XCTAssertTrue(status.waitForExistence(timeout: 30) || reply.waitForExistence(timeout: 30), "the turn did not start")
@@ -369,13 +352,15 @@ final class ChatAuditTests: AuditCase {
             composer.typeText("queue this one")
             XCTAssertTrue(addToQueueFromSend(), "Add to Queue in Send's long-press menu is missing")
             pause(1.0)
-            snap("busy-queue-keyboard")
-            if tapIfPresent(element("composer.queue.badge"), timeout: 2) {
-                pause(0.8)
+            if isLandscape {
+                snap("busy-queue-keyboard")
+                tap(element("composer.queue.badge"), "the queue badge", timeout: 2)
+                XCTAssertTrue(element("composer.queue.title").waitForExistence(timeout: 5), "the badge did not list the queue")
                 snap("busy-queue-popover")
                 tapAway()
             } else {
-                snap("busy-queue-popover")
+                XCTAssertTrue(element("composer.queue.title").waitForExistence(timeout: 5), "the queue strip is missing")
+                snap("busy-queue-keyboard")
             }
             tapIfPresent(app.buttons["composer.stop"], timeout: 2)
             pause(2)
@@ -393,8 +378,11 @@ final class ChatAuditTests: AuditCase {
         waitForReply(timeout: 90)
         inBothOrientations {
             dragKeyboardAway()
-            tapIfPresent(element("chat.tool"), timeout: 2)
+            tap(element("chat.tool"), "the failed tool's row", timeout: 5)
+            XCTAssertTrue(element("chat.tool").label.contains("failed"), "the row does not say the call failed")
+            XCTAssertTrue(app.staticTexts["RESULT"].waitForExistence(timeout: 5), "the failed call shows no result")
             snap("board-failed-tool")
+            tap(element("chat.tool"), "the failed tool's row", timeout: 5)
         }
         tap(element("chat.turn.branch"), "the branch button")
         XCTAssertTrue(element("chat.fork").waitForExistence(timeout: 20), "the branched chat has no fork banner")
@@ -436,15 +424,12 @@ final class ChatAuditTests: AuditCase {
             tapAway()
             pause(0.5)
             // "See [the docs](…) and …": the first words of the reply's first line are the link.
-            let reply = app.elements(withIdentifierPrefix: "chat.message.assistant").firstMatch
-            if reply.waitForExistence(timeout: 4) {
-                let link = app.links.firstMatch
-                let target = link.exists ? link.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-                    : reply.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.28))
-                target.press(forDuration: 1.2)
-                pause(0.8)
-            }
+            let reply = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'See the docs'")).firstMatch
+            XCTAssertTrue(reply.waitForExistence(timeout: 4), "the reply with the link is missing")
+            linkPoint(in: reply).press(forDuration: 1.2)
+            let linkMenu = app.buttons["Copy Link"].waitForExistence(timeout: 4)
             snap("board-link-menu")
+            XCTAssertTrue(linkMenu, "the link menu did not open")
             tapAway()
         }
     }
@@ -477,12 +462,11 @@ final class ChatAuditTests: AuditCase {
     /// The element is wholly above the keyboard (the field the reader types in must not be covered).
     func assertAboveKeyboard(_ element: XCUIElement, _ what: String) {
         let keyboard = app.keyboards.firstMatch
-        guard keyboard.waitForExistence(timeout: 3), element.exists else {
-            return defect("\(what): no keyboard or no field")
-        }
-        if element.frame.maxY > keyboard.frame.minY + 0.5 {
-            defect("\(what) is covered by the keyboard: field \(element.frame) keyboard \(keyboard.frame)")
-        }
+        guard keyboard.waitForExistence(timeout: 3), element.exists else { return XCTFail("\(what): no keyboard or no field") }
+        layoutFault(
+            if: element.frame.maxY > keyboard.frame.minY + 0.5,
+            "\(what) is covered by the keyboard: field \(element.frame) keyboard \(keyboard.frame)"
+        )
     }
 }
 
