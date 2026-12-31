@@ -9,6 +9,7 @@ Prints `key=value` lines for $GITHUB_OUTPUT and writes a Markdown summary to --s
     lint       true when SwiftLint has anything to look at
     packages   the SwiftPM packages to test: the changed ones and every package that depends on them (space-separated)
     app        HermesTests suites to run: "all", "none" or suite names (space-separated)
+    app_shards the same selection split over parallel jobs (JSON list, scripts/ci/app_shards.py)
     ux         UX lab suites and scenarios for recorded evidence (comma-separated, for `scripts/ux-lab.sh --only`), or empty
     ux_shards  the same selection split over parallel jobs (JSON list, scripts/ux/ux_plan.py), without the quarantined ones
     ship       true when the app binary's inputs changed (the TestFlight workflow builds only then)
@@ -30,6 +31,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "scripts", "ux"))
+import app_shards  # noqa: E402
 import ux_plan  # noqa: E402
 
 # App/Features/<name>: (Tests/HermesTests folders, UX lab suites).
@@ -286,12 +288,17 @@ def main():
     else:
         app = "none"
 
+    if app == "all":
+        selected = sorted(suites_in(glob.glob(os.path.join(ROOT, "Tests/HermesTests", "**/*.swift"), recursive=True)))
+    else:
+        selected = [] if app == "none" else app.split()
     scenarios = ux_plan.expand(sorted(plan.ux), ux_plan.load("quarantine.json")) if plan.ux else []
     shards = ux_plan.shards(scenarios) if scenarios else []
     outputs = {
         "lint": str(plan.lint).lower(),
         "packages": " ".join(sorted(plan.packages)),
         "app": app,
+        "app_shards": json.dumps(app_shards.shards(selected, everything=app == "all")),
         "ux": ",".join(sorted(plan.ux)) if scenarios else "",
         "ux_shards": json.dumps(shards),
         "ship": str(plan.ship).lower(),
@@ -303,7 +310,7 @@ def main():
     lines = ["### Test plan", "", "%d changed file(s)." % len(files), "", "| What | Runs |", "|---|---|"]
     lines.append("| SwiftLint | %s |" % ("yes" if plan.lint else "no"))
     lines.append("| Packages | %s |" % (outputs["packages"] or "none"))
-    lines.append("| HermesTests | %s |" % app)
+    lines.append("| HermesTests | %s, in %d job(s) |" % (app, len(json.loads(outputs["app_shards"]))))
     lines.append("| UX lab evidence | %s |" % (outputs["ux"].replace(",", " ") or "none"))
     if shards:
         lines.append("| UX lab scenarios | %d in %d job(s), about %d min each |" % (len(scenarios), len(shards), max(s["minutes"] for s in shards)))
