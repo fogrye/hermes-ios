@@ -48,6 +48,11 @@ class UXCase: AuditCase {
     private var skippedHere = false
     /// The named step of a merged scenario that is running: its findings and pictures carry the name.
     private var currentStep: String?
+    /// Why the runner, not the app, spoiled this attempt: an ERROR (and so a retry) unless the app broke an invariant.
+    private var harnessErrors: [String] = []
+    /// Stand-ins for what `checkResponsive` times (the app, then springboard and the host), for proving its verdicts.
+    var answerProbe: (() -> TimeInterval)?
+    var controlProbe: (() -> [TimeInterval])?
 
     // MARK: Lifecycle
 
@@ -75,7 +80,7 @@ class UXCase: AuditCase {
                 shot("after")
                 if !failed { checkAlive("end of scenario") }
                 // The dump is for whoever has to find out why a scenario did not pass; a passing one does not pay for it.
-                if failed || !findings.isEmpty {
+                if failed || !findings.isEmpty || !harnessErrors.isEmpty {
                     try? app.debugDescription.write(toFile: "\(dir)/tree.txt", atomically: true, encoding: .utf8)
                 }
             }
@@ -90,9 +95,15 @@ class UXCase: AuditCase {
             crashes = object["crashes"] as? [String] ?? []
             for crash in crashes { finding("crash", "a crash report appeared during the scenario: \(crash)") }
         }
+        // A finding stands: failing the test over the runner as well would turn a FAIL into an ERROR, which a retry can clear.
+        if !harnessErrors.isEmpty, findings.isEmpty {
+            continueAfterFailure = true
+            XCTFail(harnessErrors.joined(separator: "; "))
+        }
         let skipped = testRun?.hasBeenSkipped ?? false
-        let errors = failed ? (testRun?.failureCount).map { "\($0) XCTest failure(s): see the xcresult and tree.txt" }.map { [$0] } ?? [] : []
-        let status = skipped ? "SKIP" : failed ? "ERROR" : findings.isEmpty ? "PASS" : "FAIL"
+        let failures = testRun?.failureCount ?? 0
+        let errors = (failures > 0 ? ["\(failures) XCTest failure(s): see the xcresult and tree.txt"] : []) + harnessErrors
+        let status = skipped ? "SKIP" : failures > 0 ? "ERROR" : findings.isEmpty ? "PASS" : "FAIL"
         let result = UXResult(
             scenario: scenario, suite: suite, tag: UXHost.tag, status: status, findings: findings, errors: errors, notes: notes,
             crashes: crashes, startedAt: ISO8601DateFormatter().string(from: started), seconds: Date().timeIntervalSince(started),
@@ -193,6 +204,11 @@ class UXCase: AuditCase {
 
     func before() { shot("before") }
 
+    /// Records that the runner spoiled this attempt; the scenario goes on.
+    func harnessError(_ detail: String) {
+        harnessErrors.append(currentStep.map { "[\($0)] \(detail)" } ?? detail)
+    }
+
     /// Records a broken invariant (the app's fault) with a screenshot; the scenario goes on.
     func finding(_ invariant: String, _ detail: String) {
         let detail = currentStep.map { "[\($0)] \(detail)" } ?? detail
@@ -265,7 +281,7 @@ class UXCase: AuditCase {
 // MARK: System alerts
 
 extension UXCase {
-    private var springboard: XCUIApplication { XCUIApplication(bundleIdentifier: "com.apple.springboard") }
+    var springboard: XCUIApplication { XCUIApplication(bundleIdentifier: "com.apple.springboard") }
 
     /// The title of a system alert that is up (a permission prompt, say), or nil.
     func systemAlert() -> String? {
