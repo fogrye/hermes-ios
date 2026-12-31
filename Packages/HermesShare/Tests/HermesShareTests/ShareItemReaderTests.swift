@@ -44,6 +44,25 @@ struct ShareItemReaderTests {
         return data as Data
     }
 
+    /// Photos offers a Live Photo as its bundle (a folder) and as the picture: the picture is taken.
+    @Test func aLivePhotoIsSharedAsItsPicture() async throws {
+        let test = TestContainer()
+        defer { test.remove() }
+        let still = try write("IMG_1.png", png(), in: test)
+        let bundle = test.root.appendingPathComponent("IMG_1.pvt", isDirectory: true)
+        try FileManager.default.createDirectory(at: bundle, withIntermediateDirectories: true)
+        let provider = NSItemProvider()
+        for (type, url) in [("com.apple.live-photo-bundle", bundle), (UTType.png.identifier, still)] {
+            provider.registerFileRepresentation(forTypeIdentifier: type, fileOptions: [], visibility: .all) { done in
+                done(url, false, nil)
+                return nil
+            }
+        }
+        let content = await (try reader(test)).read([entry(provider)])
+        #expect(content.attachments.map(\.typeIdentifier) == [UTType.png.identifier] && content.attachments.first?.isImage == true)
+        #expect(content.skipped.isEmpty)
+    }
+
     @Test func aWebAddressBecomesALinkWithTheHostsTitle() async throws {
         let test = TestContainer()
         defer { test.remove() }

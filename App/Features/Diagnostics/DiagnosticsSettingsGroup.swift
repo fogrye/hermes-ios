@@ -25,7 +25,7 @@ struct DiagnosticsSettingsGroup: View {
         if let store = model.diagnostics {
             GraphiteGroup(
                 title: "Diagnostics",
-                footer: "Crash, hang, performance and failed-upload reports stay on this iPhone. Share them to help fix a problem."
+                footer: "Crash, hang, performance and failed-attachment reports stay on this iPhone. Share them to help fix a problem."
             ) {
                 Menu {
                     ShareLink(

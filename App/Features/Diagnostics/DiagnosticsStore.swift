@@ -1,11 +1,14 @@
 import Foundation
+import HermesMedia
 
 /// What a stored report came from: the daily performance metrics, the diagnostics (crashes, hangs, CPU and disk-write
-/// exceptions, slow launches) iOS collected for the app, or the app's own account of a failed upload (`UploadFailure`).
+/// exceptions, slow launches) iOS collected for the app, or the app's own account of a failed upload (`UploadFailure`) or
+/// of a photo or file that could not be attached (`AttachmentLoadFailure`).
 nonisolated enum DiagnosticsKind: String, Sendable {
     case metrics
     case diagnostics
     case upload
+    case attach
 }
 
 /// One report file in the store.
@@ -65,6 +68,18 @@ actor DiagnosticsStore {
             try save(encoder.encode(failure), kind: .upload, periodEnd: date)
         } catch {
             AppLog.diagnostics.error("could not store an upload report: \(String(describing: error), privacy: .public)")
+        }
+    }
+
+    /// Keeps why a photo or file could not be attached.
+    func record(_ failure: AttachmentLoadFailure, at date: Date = Date()) {
+        AppLog.diagnostics.error("attaching failed: \(String(describing: failure.attempts), privacy: .public)")
+        do {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            try save(encoder.encode(failure), kind: .attach, periodEnd: date)
+        } catch {
+            AppLog.diagnostics.error("could not store an attachment report: \(String(describing: error), privacy: .public)")
         }
     }
 

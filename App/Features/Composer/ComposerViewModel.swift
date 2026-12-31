@@ -117,6 +117,8 @@ final class ComposerViewModel {
     @ObservationIgnored var suggestions: ComposerSuggestionsModel?
     var notice: DictationNotice?
     var attachmentError: String?
+    /// A photo or file could not be loaded (the message is in `attachmentError`): for the diagnostics reports.
+    @ObservationIgnored var attachFailed: @MainActor (any Error) -> Void = { _ in }
 
     /// Mirrored from the chat: a turn is streaming.
     var isTurnRunning = false
@@ -268,6 +270,7 @@ final class ComposerViewModel {
         case let .success(attachment):
             add(attachment)
         case let .failure(error):
+            attachFailed(error)
             attachmentError = (error as? any LocalizedError)?.errorDescription ?? "Couldn't attach that file."
         }
     }

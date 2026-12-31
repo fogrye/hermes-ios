@@ -411,6 +411,7 @@ final class RoomViewModel {
 
     /// Where a failed upload is kept (Settings → Diagnostics).
     @ObservationIgnored var uploadFailed: @MainActor (UploadFailure) -> Void = { _ in }
+    @ObservationIgnored var attachFailed: @MainActor (any Error) -> Void = { _ in }
 
     /// Uploads the message's files (once), then posts it.
     func deliver(_ id: String) async {

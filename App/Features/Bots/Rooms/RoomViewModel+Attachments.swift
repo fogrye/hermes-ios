@@ -33,6 +33,7 @@ extension RoomViewModel {
                 attachments.append(file)
             }
         case let .failure(error):
+            attachFailed(error)
             attachmentError = (error as? any LocalizedError)?.errorDescription ?? "Couldn't attach that file."
         }
     }
