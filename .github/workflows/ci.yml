@@ -31,6 +31,7 @@ jobs:
       lint: ${{ steps.plan.outputs.lint }}
       packages: ${{ steps.plan.outputs.packages }}
       app: ${{ steps.plan.outputs.app }}
+      app_shards: ${{ steps.plan.outputs.app_shards }}
       ux: ${{ steps.plan.outputs.ux }}
       ux_shards: ${{ steps.plan.outputs.ux_shards }}
       watch: ${{ steps.plan.outputs.watch }}
@@ -68,6 +69,7 @@ jobs:
         if: needs.plan.outputs.packages != ''
         env:
           PACKAGES: ${{ needs.plan.outputs.packages }}
+          PACKAGE_JOBS: "3"
         run: |
           # shellcheck disable=SC2086
           scripts/test.sh packages $PACKAGES
@@ -83,51 +85,174 @@ jobs:
         if: needs.plan.outputs.watch == 'true' && (success() || failure())
         run: scripts/ci/warnings.sh "$RUNNER_TEMP/watch.log"
 
-  app:
-    name: HermesTests
+  # The tests are built once (HermesTests, the UX lab) and run in parallel jobs.
+  build:
+    name: Build tests
     needs: plan
-    if: needs.plan.outputs.app != 'none'
+    if: needs.plan.outputs.app != 'none' || (github.event_name == 'pull_request' && needs.plan.outputs.ux != '')
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 45
+    env:
+      COMPILATION_CACHE_DIR: ${{ github.workspace }}/.build/compilation-cache
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
+      # What the compiler made of unchanged files in an earlier run (main's, or this pull request's). The key is new every
+      # time, so every run saves what it added.
+      - name: Cache the compilation
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.COMPILATION_CACHE_DIR }}
+          key: compilation-${{ runner.os }}-xcode27.2-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: compilation-${{ runner.os }}-xcode27.2-
+      # It only ever grows: past 3 GB (three cold builds' worth) it starts over.
+      - name: Bound the compilation cache
+        run: |
+          if [ -d "$COMPILATION_CACHE_DIR" ] && [ "$(du -sk "$COMPILATION_CACHE_DIR" | cut -f1)" -gt 3145728 ]; then
+            rm -rf "$COMPILATION_CACHE_DIR"
+          fi
+      - name: Build the tests
+        env:
+          APP: ${{ needs.plan.outputs.app != 'none' }}
+          UX: ${{ github.event_name == 'pull_request' && needs.plan.outputs.ux != '' }}
+        run: |
+          set --
+          [ "$APP" = false ] || set -- Hermes
+          [ "$UX" = false ] || set -- "$@" HermesUXLabTests
+          scripts/ci/build-tests.sh .build/DerivedData "$RUNNER_TEMP/build-logs" "$@"
+          # A tar keeps the symbolic links and the executable bits an artifact drops.
+          tar -C .build/DerivedData -czf "$RUNNER_TEMP/tests-build.tgz" \
+            --exclude '*.swiftmodule' --exclude '*.o' --exclude '*.dSYM' --exclude 'Debug-watchsimulator' Build/Products
+      - name: No build warnings
+        if: needs.plan.outputs.app != 'none' && (success() || failure())
+        run: scripts/ci/warnings.sh "$RUNNER_TEMP/build-logs/Hermes.log"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tests-build
+          path: ${{ runner.temp }}/tests-build.tgz
+          compression-level: 0
+          retention-days: 1
+
+  app-tests:
+    name: HermesTests (${{ matrix.shard.name }})
+    needs: [plan, build]
+    if: needs.plan.outputs.app != 'none'
+    runs-on: xcode-27
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.app_shards) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+        with:
+          build: "false"
+      # A cold simulator takes minutes to boot: it does so while the build downloads.
       - name: Simulator
         id: sim
         run: |
           udid=$(scripts/ci/simulator.sh "iPhone 18 Pro")
+          xcrun simctl boot "$udid"
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tests-build
+          path: ${{ runner.temp }}
+      - name: Unpack the build
+        id: build
+        env:
+          UDID: ${{ steps.sim.outputs.udid }}
+        run: |
+          mkdir -p .build/DerivedData
+          tar -C .build/DerivedData -xzf "$RUNNER_TEMP/tests-build.tgz"
+          echo "xctestrun=$(ls "$PWD"/.build/DerivedData/Build/Products/Hermes_*.xctestrun)" >> "$GITHUB_OUTPUT"
+          xcrun simctl bootstatus "$UDID" -b > /dev/null
+      # What the bundle holds, from one shard: the "HermesTests" job checks that every one of these ran somewhere.
+      - name: List the tests in the build
+        if: strategy.job-index == 0
+        env:
+          UDID: ${{ steps.sim.outputs.udid }}
+          XCTESTRUN: ${{ steps.build.outputs.xctestrun }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/ran"
+          xcodebuild test-without-building -xctestrun "$XCTESTRUN" -destination "id=$UDID" -enumerate-tests \
+            -test-enumeration-format json -test-enumeration-style flat \
+            -test-enumeration-output-path "$RUNNER_TEMP/ran/enumerated.json"
       - name: HermesTests
         env:
-          SUITES: ${{ needs.plan.outputs.app }}
+          ONLY: ${{ matrix.shard.only }}
+          SKIP_SUITES: ${{ matrix.shard.skip }}
           SIMULATOR: ${{ steps.sim.outputs.udid }}
+          XCTESTRUN: ${{ steps.build.outputs.xctestrun }}
           RESULT_BUNDLE: ${{ runner.temp }}/HermesTests.xcresult
           # Several timing-bound suites (canvas web view, first responder, `eventually` waits) fail now and then on the
           # runner's 3 cores, a different one each run; a second attempt keeps that from blocking TestFlight. The nightly
           # run makes no second attempt, so those flakes stay visible there.
           TEST_ATTEMPTS: "2"
         run: |
-          set -o pipefail
           # shellcheck disable=SC2086
-          if [ "$SUITES" = all ]; then set --; else set -- $SUITES; fi
-          scripts/test.sh app "$@" 2>&1 | tee "$RUNNER_TEMP/app.log"
-      - name: No build warnings
+          scripts/test.sh app $ONLY
+      - name: List the tests that ran
         if: success() || failure()
-        run: scripts/ci/warnings.sh "$RUNNER_TEMP/app.log"
+        env:
+          SHARD: ${{ matrix.shard.name }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/ran"
+          set -- "$RUNNER_TEMP"/HermesTests*.xcresult
+          scripts/ci/app_shards.py ran "$@" > "$RUNNER_TEMP/ran/ran-$SHARD.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: success() || failure()
+        with:
+          name: hermestests-ran-${{ matrix.shard.name }}
+          path: ${{ runner.temp }}/ran
+          retention-days: 14
       - name: Upload the result bundle
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: HermesTests-xcresult
-          path: ${{ runner.temp }}/HermesTests.xcresult
+          name: HermesTests-xcresult-${{ matrix.shard.name }}
+          path: ${{ runner.temp }}/HermesTests*.xcresult
           retention-days: 14
+
+  # The required check: the build and every shard passed, and every test in the build ran in one of them.
+  app:
+    name: HermesTests
+    needs: [plan, build, app-tests]
+    if: always() && needs.plan.outputs.app != 'none'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Every job passed
+        env:
+          BUILD: ${{ needs.build.result }}
+          SHARDS: ${{ needs.app-tests.result }}
+        run: |
+          if [ "$BUILD" != success ] || [ "$SHARDS" != success ]; then
+            echo "::error title=HermesTests::the build ended with '$BUILD', the test jobs with '$SHARDS'"
+            exit 1
+          fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: hermestests-ran-*
+          path: ${{ runner.temp }}/ran
+          merge-multiple: true
+      - name: Every test ran
+        env:
+          SUITES: ${{ needs.plan.outputs.app }}
+        run: |
+          if [ "$SUITES" = all ]; then SUITES=; fi
+          # shellcheck disable=SC2086
+          scripts/ci/app_shards.py check "$RUNNER_TEMP/ran/enumerated.json" "$RUNNER_TEMP"/ran/ran-*.txt --suites $SUITES
 
   uxlab:
     name: UX lab
-    needs: plan
+    needs: [plan, build]
     if: github.event_name == 'pull_request' && needs.plan.outputs.ux != ''
     uses: ./.github/workflows/uxlab.yml
     with:
+      artifact: tests-build
       shards: ${{ needs.plan.outputs.ux_shards }}
       run: pr-${{ github.event.pull_request.number }}
       prefix: ux

@@ -1,0 +1,12 @@
+[
+    "UXLifecycleTests/testColdLaunchFirstPaintOfChatList",
+    "UXSendTests/testSendThenImmediateSecondSend",
+    "UXSendTests/testStopThenSendAtOnce",
+    "UXAttachmentTests/testAttachRemoveSpam",
+    "UXServerTests/testOfflineSendThenReconnect",
+    "UXLifecycleTests/testBackgroundAndForegroundMidStream",
+    "UXNavTests/testOpenChatDuringRunningTurn",
+    "UXSubsetTests/testApprovalCardBothOrientations",
+    "UXSearchTests/testTappingAResultOpensThatChat",
+    "UXSecondClientTests/testOtherDeviceSendsIntoOpenChat"
+]
