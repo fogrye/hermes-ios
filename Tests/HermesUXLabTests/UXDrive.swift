@@ -315,12 +315,17 @@ extension UXCase {
 
     /// Settled: idle, the basic invariants, no duplicates, and the screen is what the server stored.
     func verifySettled(_ chat: UXChat, _ when: String, unique: [String] = [], allowQueue: Bool = false, timeout: TimeInterval = 90) {
+        settle(chat, when, timeout: timeout)
+        checkSettledScreen(chat, when, unique: unique, allowQueue: allowQueue)
+    }
+
+    /// Waits for the chat to come to rest; one that never does is a finding (and is stopped).
+    func settle(_ chat: UXChat, _ when: String, timeout: TimeInterval = 90) {
         if !waitIdle(following: chat, timeout) {
             if stopButton.exists { stopButton.tap() }
             _ = waitIdle(30)
             finding("stale", "\(when): the chat still shows a running turn \(Int(timeout)) s after the scenario's last step and after the server's turn ended (or the turn outlived \(Int(timeout + Self.serverTurnBudget)) s there); the Stop button stayed")
         }
-        checkSettledScreen(chat, when, unique: unique, allowQueue: allowQueue)
     }
 }
 

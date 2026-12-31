@@ -372,6 +372,7 @@ def main():
     for name in ("stop", "archive", "delete", "history", "pin"):
         s = sub.add_parser(name); s.add_argument("id"); s.add_argument("--off", action="store_true")
     s = sub.add_parser("sessions"); s.add_argument("--query")
+    sub.add_parser("version")
     s = sub.add_parser("wait-idle"); s.add_argument("id"); s.add_argument("--timeout", type=float, default=90)
     s = sub.add_parser("watch"); s.add_argument("id"); s.add_argument("--seconds", type=float, default=10)
     s = sub.add_parser("spam-events"); s.add_argument("id"); s.add_argument("--seconds", type=float, default=10)
@@ -383,6 +384,8 @@ def main():
     def emit(value):
         print(json.dumps(value, ensure_ascii=False))
 
+    if args.cmd == "version":
+        return emit({"version": rest.call("GET", "/api/status").get("version")})
     if args.cmd == "history":
         return emit(compact(rest.messages(args.id, args.profile)))
     if args.cmd == "sessions":

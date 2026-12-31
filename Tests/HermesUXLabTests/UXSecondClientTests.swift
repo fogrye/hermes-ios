@@ -194,11 +194,48 @@ final class UXSecondClientTests: UXCase {
         tapSendNow()
         pause(2)
         checkChatScreen("both devices sent")
-        verifySettled(chat, "both devices sent", unique: [mine, theirs])
+        // The stored rows are read before the screen is judged: what it should show depends on them.
+        waitServerIdle(chat)
+        settle(chat, "both devices sent")
         let stored = serverHistory(chat).filter { $0.role == "user" }.map(\.text)
-        for text in [mine, theirs] where stored.filter({ $0.contains(text) }).count != 1 {
-            finding("data-loss", "'\(text)' is stored \(stored.filter { $0.contains(text) }.count) times after both devices sent at once")
+        // The first row is the fixture's own message.
+        if isStoredThrice(Array(stored.dropFirst()), mine, theirs), serverVersion() == "0.23.6" {
+            note("Hermes 0.23.6 defect: a prompt that interrupts a turn not yet started is stored three times over (\(stored.dropFirst()))")
+            let expected = stored.map(squash)
+            var shown: [String] = []
+            let matches = waitPaced(30) {
+                shown = self.shownUserTexts.map(self.squash)
+                return shown.count >= 3 && shown == Array(expected.suffix(shown.count))
+            }
+            if !matches { finding("duplicate", "both devices sent: the phone shows \(shown), not exactly the stored rows \(expected)") }
+            checkSettledScreen(chat, "both devices sent")
+            return
         }
+        checkSettledScreen(chat, "both devices sent", unique: [mine, theirs])
+        for text in [mine, theirs] where times(text, in: stored) != 1 {
+            finding("data-loss", "'\(text)' is stored \(times(text, in: stored)) times after both devices sent at once")
+        }
+        // One row may hold both (Hermes 1.1.2), in either order: each message is still on screen once.
+        if stored.contains(where: { $0.contains(mine) && $0.contains(theirs) }) {
+            let shown = shownUserTexts
+            for text in [mine, theirs] where times(text, in: shown) != 1 {
+                finding("duplicate", "the server holds both messages in one row and the phone shows '\(text)' \(times(text, in: shown)) times")
+            }
+        }
+    }
+
+    /// The rows Hermes 0.23.6 leaves when the second prompt interrupts a turn that has not started: both messages, and the
+    /// interrupted one twice followed by the other in one more row.
+    private func isStoredThrice(_ rows: [String], _ mine: String, _ theirs: String) -> Bool {
+        [(mine, theirs), (theirs, mine)].contains { first, second in rows == [first, second, "\(first)\n\n\(first)\n\n\(second)"] }
+    }
+
+    private func times(_ text: String, in rows: [String]) -> Int {
+        rows.reduce(0) { $0 + $1.components(separatedBy: text).count - 1 }
+    }
+
+    private func serverVersion() -> String? {
+        jsonString(UXHost.client("version", timeout: 40).out, "version")
     }
 
     private func chatListChurnWhileChatOpen() throws {
