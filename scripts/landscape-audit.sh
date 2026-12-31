@@ -110,13 +110,7 @@ echo "==> audit $tag on $udid"
 
 state=$(xcrun simctl list devices | awk -v u="$udid" 'index($0, u) { print ($0 ~ /Booted/) ? "Booted" : "Shutdown" }')
 booted_here=0
-# The boot (minutes on a CI runner) runs beside the servers and the seeding, which do not need the phone.
 boot_pid=""
-if [ "$state" != Booted ]; then
-    booted_here=1
-    (xcrun simctl boot "$udid" && xcrun simctl bootstatus "$udid" -b) > /dev/null 2>&1 &
-    boot_pid=$!
-fi
 
 watcher_pid=""
 test_pid=""
@@ -267,6 +261,13 @@ fi
 curl -sf -o /dev/null -m 30 "http://127.0.0.1:$AUDIT_DASH_PORT/api/status" \
     || { echo "==> SMOKE CHECK FAILED: the dashboard does not answer on port $AUDIT_DASH_PORT; nothing was run" >&2; exit 1; }
 stamp "servers up"
+# The boot (minutes on a CI runner) runs beside the last steps, which mostly wait. Not beside the build or the seeding, which are as
+# busy: on three cores the UX lab's seeding took 970 s beside a boot, and about 420 s without.
+if [ "$state" != Booted ]; then
+    booted_here=1
+    (xcrun simctl boot "$udid" && xcrun simctl bootstatus "$udid" -b) > /dev/null 2>&1 &
+    boot_pid=$!
+fi
 if [ ! -e "$AUDIT_ROOT/.seeded-run" ]; then
     # A one-shot that has run: it completes only when its time passes and the scheduler ticks.
     hermes cron create --name "Renew homelab.dev domain" --deliver local "$(date -v+15S +%Y-%m-%dT%H:%M:%S)" \
