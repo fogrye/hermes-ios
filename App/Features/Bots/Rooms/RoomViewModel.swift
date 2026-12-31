@@ -1,5 +1,6 @@
 import Foundation
 import HermesCore
+import HermesMedia
 import Observation
 
 /// A message the user sent that the log does not hold yet. Its `id` is the idempotency key of `groups.send`: a resend of
@@ -448,7 +449,8 @@ final class RoomViewModel {
     private func storedFiles(of message: PendingRoomMessage) async throws -> [RoomAttachment] {
         if let stored = message.stored { return stored }
         var stored: [RoomAttachment] = []
-        for file in message.files {
+        for original in message.files {
+            let file = await AttachmentLoader.fittingSocket(original)
             stored.append(try await service.uploadRoomAttachment(
                 id: room.roomID, uploadID: file.id.uuidString.lowercased(), name: Self.uploadName(file.filename),
                 mime: file.mimeType, kind: RoomAttachment.kind(forMIME: file.mimeType), data: file.data

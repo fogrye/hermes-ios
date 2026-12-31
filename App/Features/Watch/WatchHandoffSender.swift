@@ -24,7 +24,9 @@ final class WatchHandoffSender: NSObject, WCSessionDelegate {
     /// Hands the Watch the current account (`nil`: signed out) and the agent for new chats.
     func send(account: Account?, newChatProfile: String?) {
         guard WCSession.isSupported() else { return }
-        pending = WatchHandoff(account: account, newChatProfile: newChatProfile)
+        pending = WatchHandoff(
+            account: account, newChatProfile: newChatProfile, deviceID: LiveActivityPushEnvironment.deviceID(defaults: .standard)
+        )
         start()
         flush()
     }

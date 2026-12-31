@@ -356,6 +356,21 @@ struct NotificationRegistryTests {
         #expect(await eventually { rig.service.isHoldingPresence })
     }
 
+    /// A "foreground" that arrives after the "left" makes the server take the app for open and keep quiet.
+    @Test("leaving reaches the server after a foreground call that is still on its way")
+    func leavingWaitsForAnEarlierForegroundCall() async {
+        let rig = make()
+        let screen = Screen("s1")
+        await holdPresence(rig, screen)
+        let leaving = Task { await rig.registry.announceLeaving() }
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(rig.service.presences.count == 1, "the \"left\" waits for the call before it")
+        rig.service.releasePresence()
+        await leaving.value
+        #expect(await eventually { rig.service.presences.map(\.foreground) == [true, true, false] })
+        await rig.registry.stop()
+    }
+
     @Test("sign-out removes the registration only after a presence call that is on its way was answered")
     func signOutWaitsForAPresenceCallOnItsWay() async {
         let rig = make()

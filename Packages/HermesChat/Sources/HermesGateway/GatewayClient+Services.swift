@@ -241,6 +241,16 @@ extension GatewayClient {
         return AttachedImage(path: path, name: result["name"]?.stringValue ?? filename)
     }
 
+    /// The authority takes the file as an entry of the next submit's `attachments`; a server without it queues it in the
+    /// session (`image.attach`).
+    public func attachUploadedImage(runtimeID: String, path: String, mime: String) async throws {
+        if hasAuthority(runtimeID) {
+            stage(path: path, mime: mime, runtimeID: runtimeID)
+            return
+        }
+        _ = try await call("image.attach", .object(["session_id": .string(runtimeID), "path": .string(path)]))
+    }
+
     public func detachImage(runtimeID: String, path: String) async throws {
         if hasAuthority(runtimeID) {
             mutationState.stagedImages[runtimeID]?.removeAll { $0.path == path }

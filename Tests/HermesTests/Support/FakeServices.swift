@@ -57,6 +57,9 @@ final class FakeDashboard: DashboardServicing, ProxySessionRenewing {
         var mutationError: (any Error)?
         var transcribeResult: Result<String, any Error> = .success("")
         var mediaResult: Result<Data, any Error> = .success(Data())
+        /// The answers of the HTTP image route, one per call; empty: the server has no such route.
+        var imageUploads: [Result<HostImage, any Error>] = []
+        var imageUploadGate: AsyncGate?
         var statusResult: Result<ServerStatus, any Error> = .success(
             ServerStatus(version: "0.22.7", authRequired: true, authProviders: ["basic"], authFlows: ["native_pkce"], gatewayRunning: true)
         )
@@ -231,6 +234,24 @@ final class FakeDashboard: DashboardServicing, ProxySessionRenewing {
     }
 
     func media(path: String) async throws -> Data { try record("media(\(path))") { $0.mediaResult } }
+    /// By default the server has no HTTP image route: pictures go over the socket (`attachImage`).
+    func uploadImage(
+        _ data: Data,
+        mimeType: String,
+        filename: String,
+        profile: String?,
+        progress: @escaping @Sendable (TransferProgress) -> Void
+    ) async throws -> HostImage? {
+        let (result, gate) = state.withLock { state in
+            state.calls.append("uploadImage(\(filename),\(profile ?? "-"))")
+            let next = state.imageUploads.isEmpty ? nil : state.imageUploads.removeFirst()
+            return (next, state.imageUploadGate)
+        }
+        guard let result else { return nil }
+        progress(TransferProgress(completed: Int64(data.count), total: Int64(data.count) * 2))
+        await gate?.wait()
+        return try result.get()
+    }
     func fileData(path: String) async throws -> Data { try record("fileData(\(path))") { $0.mediaResult } }
 
     func skills(profile: String?) async throws -> [SkillInfo] { try record("skills(\(profile ?? "nil"))") { $0.skillsResult } }
@@ -479,6 +500,10 @@ final class FakeGateway: GatewayServicing {
             if let error = state.activeSessionsError { throw error }
             return state.activeSessions
         }
+    }
+
+    func attachUploadedImage(runtimeID: String, path: String, mime: String) async throws {
+        record("attachUploadedImage(\(runtimeID),\(path),\(mime))")
     }
 
     func attachImage(runtimeID: String, data: Data, filename: String) async throws -> AttachedImage {

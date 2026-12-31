@@ -161,8 +161,7 @@ struct ChatViewModelTests {
         })
         #expect(harness.model.transcript.lastUser?.delivery
             == .failed("The message with your picture wasn't sent: Not connected to Hermes."))
-        #expect(harness.model.composer.draft == "important words")
-        #expect(harness.model.composer.attachments.map(\.id) == [image.id])
+        #expect(harness.model.composer.draft.isEmpty && harness.model.composer.attachments.isEmpty)
         #expect(harness.gateway.calls.contains("detachImage(/host/images/photo.jpg)"))
     }
 
@@ -176,7 +175,7 @@ struct ChatViewModelTests {
 
         harness.model.composer.draft = "again please"
         harness.model.send()
-        #expect(await eventually { harness.model.composer.draft == "again please" })
+        #expect(await eventually { if case .failed = harness.model.lastUserDelivery { true } else { false } })
         let failed = try #require(harness.model.transcript.lastUser)
 
         harness.gateway.update { $0.submitResult = .success(SubmitReceipt(status: .streaming, userRowID: 3)) }

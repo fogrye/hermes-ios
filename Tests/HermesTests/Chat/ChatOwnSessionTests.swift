@@ -66,7 +66,7 @@ struct ChatOwnSessionTests {
 
         harness.model.composer.draft = "again please"
         harness.model.send()
-        #expect(await eventually { harness.model.composer.draft == "again please" })
+        #expect(await eventually { if case .failed = harness.model.lastUserDelivery { true } else { false } })
         let failed = try #require(harness.model.transcript.lastUser)
         #expect(harness.ownedSessions.ids == ["s1"], "even a send that failed was written from this phone")
 

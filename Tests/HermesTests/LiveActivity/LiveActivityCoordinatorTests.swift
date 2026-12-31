@@ -182,7 +182,7 @@ struct LiveActivityCoordinatorTests {
             gateway: gateway, host: host, preferences: Preferences(defaults: TestDefaults.make()),
             isActive: true, canStart: { true }, backgroundTasks: background,
             sleep: { duration in if duration != .seconds(8) { try await Task.sleep(for: duration) } },
-            serverGrace: .milliseconds(400), serverPush: registry, storedIDLookup: { $0 == "rt" ? "stored1" : nil },
+            serverPush: registry, storedIDLookup: { $0 == "rt" ? "stored1" : nil },
             identity: { _, title in .init(title: title ?? "Chat", agentName: "Atlas", avatarFile: "atlas.png", profile: "atlas") }
         )
         return (coordinator, registry)
@@ -289,19 +289,27 @@ struct LiveActivityCoordinatorTests {
         try? await Task.sleep(for: .milliseconds(50))
         #expect(host.ended.isEmpty, "the end is the server's")
         host.finishFromPush("activity-1")
-        #expect(await eventually { !registry.covers(activityID: "activity-1") })
         coordinator.scenePhaseChanged(isActive: true)
+        #expect(await eventually { !registry.covers(activityID: "activity-1") })
         try? await Task.sleep(for: .milliseconds(100))
         #expect(host.ended.isEmpty)
         #expect(!service.calls.contains(.unregister("activity-1")), "a removal would release the server's claim on the alert")
         await coordinator.stop()
     }
 
-    @Test func theAppEndsTheActivityWhenNoServerPushArrives() async {
+    /// The server's push can be late (it waits for reports and retries): ending here would make ActivityKit drop its alert.
+    @Test func awayTheAppNeverEndsAnActivityTheServerPushesTo() async {
         let (gateway, host, service, coordinator, _) = await running()
         coordinator.scenePhaseChanged(isActive: false)
         finish(gateway)
+        try? await Task.sleep(for: .seconds(1))
+        #expect(host.ended.isEmpty)
+        #expect(!service.calls.contains(.unregister("activity-1")))
+
+        // Back in front with no push received: the app ends it itself.
+        coordinator.scenePhaseChanged(isActive: true)
         #expect(await eventually { host.activities.first?.isActive == false })
+        #expect(host.ended.first?.state.phase == .done)
         #expect(await eventually { service.calls.contains(.unregister("activity-1")) })
         await coordinator.stop()
     }
@@ -444,7 +452,7 @@ struct LiveActivityCoordinatorTests {
             gateway: gateway, host: host, preferences: preferences, isActive: true, canStart: { true },
             backgroundTasks: FakeBackgroundTasks(),
             sleep: { duration in if duration != .seconds(8) { try await Task.sleep(for: duration) } },
-            serverGrace: .milliseconds(400), serverPush: registry, storedIDLookup: { $0 == "rt" ? "stored1" : nil },
+            serverPush: registry, storedIDLookup: { $0 == "rt" ? "stored1" : nil },
             identity: { _, title in .init(title: title ?? "Chat", agentName: "Atlas", avatarFile: nil, profile: nil) }
         )
         coordinator.start()

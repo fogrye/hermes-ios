@@ -361,6 +361,17 @@ public struct AttachedImage: Hashable, Sendable {
     }
 }
 
+/// A picture in the agent's upload folder on the host.
+public struct HostImage: Hashable, Sendable {
+    public var path: String
+    public var mime: String
+
+    public init(path: String, mime: String) {
+        self.path = path
+        self.mime = mime
+    }
+}
+
 /// `file.attach` result. Append `"\n\n" + refText` to the prompt text.
 public struct AttachedFile: Hashable, Sendable {
     public var path: String
@@ -430,6 +441,8 @@ public protocol GatewayServicing: Sendable, ChatControlServicing, SideTurnServic
     /// that a session this socket is not attached to waits for an answer.
     func activeSessions() async throws -> [ActiveSession]
     func attachImage(runtimeID: String, data: Data, filename: String) async throws -> AttachedImage
+    /// A picture already in the upload folder (`DashboardServicing.uploadImage`) goes with the session's next submit.
+    func attachUploadedImage(runtimeID: String, path: String, mime: String) async throws
     func detachImage(runtimeID: String, path: String) async throws
     func attachFile(runtimeID: String, data: Data, mimeType: String, filename: String) async throws -> AttachedFile
 

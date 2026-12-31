@@ -317,7 +317,8 @@ public actor GatewayClient: GatewayServicing {
     /// Only the newest ping may drop the socket: an older probe's timer can fire after a newer ping went out. Sequence
     /// numbers are never reused, so a probe of a previous connection never matches either.
     private func probeExpired(sequence: Int) {
-        guard sequence == heartbeatSequence, awaitingPong, let transport else { return }
+        // A ping waits behind a large frame that is still going out: no answer then says nothing about the socket.
+        guard sequence == heartbeatSequence, awaitingPong, let transport, !pending.values.contains(where: \.isLarge) else { return }
         retryImmediately = true
         transport.close()
     }

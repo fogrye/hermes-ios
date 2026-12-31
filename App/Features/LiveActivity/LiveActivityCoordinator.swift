@@ -55,10 +55,9 @@ final class LiveActivityCoordinator {
     @ObservationIgnored private let minUpdateInterval: TimeInterval
     /// How long an activity may go without an update before the system marks it stale.
     @ObservationIgnored private let staleAfter: TimeInterval
-    /// How long the server's push is waited for when it is to finish an activity, before the app ends it itself.
-    @ObservationIgnored let serverGrace: Duration
-    /// Activities the server is expected to finish.
-    @ObservationIgnored var awaitingServer: Set<String> = []
+    /// Activities whose turn ended while the app was away and which the server's push is to finish (by id, with what the app
+    /// would show): looked at again when the app is back.
+    @ObservationIgnored var leftToServer: [String: TurnActivityAttributes.ContentState] = [:]
 
     @ObservationIgnored private var tracker = TurnTracker()
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
@@ -105,7 +104,6 @@ final class LiveActivityCoordinator {
         startDelay: Duration = .seconds(8),
         minUpdateInterval: TimeInterval = 1,
         staleAfter: TimeInterval = 150,
-        serverGrace: Duration = .seconds(10),
         serverPush: LiveActivityPushRegistry = LiveActivityPushRegistry(),
         storedIDLookup: @escaping @MainActor (String) -> String? = { _ in nil },
         identity: @escaping @MainActor (String?, String?) -> Identity
@@ -121,7 +119,6 @@ final class LiveActivityCoordinator {
         self.startDelay = startDelay
         self.minUpdateInterval = minUpdateInterval
         self.staleAfter = staleAfter
-        self.serverGrace = serverGrace
         self.storedIDLookup = storedIDLookup
         self.identity = identity
         self.serverPush = serverPush
@@ -200,6 +197,7 @@ final class LiveActivityCoordinator {
         if newValue {
             endBackgroundTask()
             serverPush.setForeground(true)
+            settleLeftToServer()
             for stored in chatsInFront() { chatOpened(stored) }
             let id = UUID()
             sceneTasks[id] = Task {
@@ -333,7 +331,9 @@ final class LiveActivityCoordinator {
             activityByRuntime[runtime] = id
             AppLog.liveActivity.notice("started \(id, privacy: .public): \(state.phase.rawValue, privacy: .public)")
             // The chat's earlier "Finished" is old news next to the turn that runs.
-            for old in host.activities where old.id != id && !old.isActive && old.state.chatID != nil && old.state.chatID == state.chatID {
+            for old in host.activities where old.id != id && state.chatID != nil && old.state.chatID == state.chatID
+                && (!old.isActive || leftToServer[old.id] != nil) {
+                leftToServer[old.id] = nil
                 remove(old)
             }
             lastShown[runtime] = state
@@ -422,6 +422,7 @@ final class LiveActivityCoordinator {
             await host.end(id: activity.id, state: known, dismissAt: dismissAt)
         }
         activityByRuntime = [:]
+        leftToServer = [:]
         lastShown = [:]
         lastUpdate = [:]
         updateChains = [:]
@@ -475,7 +476,7 @@ final class LiveActivityCoordinator {
     }
 
     func endBackgroundTaskIfIdle() {
-        if activityByRuntime.isEmpty, awaitingServer.isEmpty { endBackgroundTask() }
+        if activityByRuntime.isEmpty { endBackgroundTask() }
     }
 
     private func endBackgroundTask() {
@@ -549,7 +550,7 @@ extension LiveActivityCoordinator {
     /// activity ends when the turn is over (or when Live Activities were switched off meanwhile).
     private func adoptLeftovers() async {
         var leftovers = host.activities.filter { activity in
-            !activityByRuntime.values.contains(activity.id) && !awaitingServer.contains(activity.id)
+            !activityByRuntime.values.contains(activity.id) && leftToServer[activity.id] == nil
         }
         guard !leftovers.isEmpty else { return }
         guard isEnabled else {

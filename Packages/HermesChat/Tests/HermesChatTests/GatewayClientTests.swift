@@ -543,6 +543,28 @@ extension GatewayClientTests {
         await h.client.stop()
     }
 
+    /// Coming back to the app pings at once; during an upload that ping waits behind the frame and must not count as silence.
+    @Test("returning to the app while an upload goes out keeps the socket")
+    func returningMidUploadKeepsTheSocket() async throws {
+        let h = Harness()
+        let socket = try await h.connect()
+        let upload = Task { [client = h.client] in
+            try await client.attachImage(runtimeID: "rt", data: Data(repeating: 1, count: 100_000), filename: "a.jpg")
+        }
+        let sent = try await request(socket, method: "image.attach_bytes")
+
+        await h.client.reconnectNow()
+        let deadline = Harness.defaultTiming().probeDeadline
+        try await h.sleeper.waitForSleeper(deadline)
+        h.sleeper.release(deadline)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(!socket.isClosed)
+
+        reply(socket, id: sent.id, result: #"{"attached":true,"path":"/h/a.jpg","name":"a.jpg"}"#)
+        #expect(try await upload.value == AttachedImage(path: "/h/a.jpg", name: "a.jpg"))
+        await h.client.stop()
+    }
+
     /// The server says why it refused a picture in `error.data`; "permission_denied" alone tells the user nothing.
     @Test("a refused picture names the field and detail the server gave")
     func refusedUploadNamesTheReason() async throws {

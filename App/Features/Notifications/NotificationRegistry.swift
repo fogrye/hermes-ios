@@ -348,18 +348,19 @@ final class NotificationRegistry {
         guard let service, availability.isReady, confirmed != nil, !isStopped, !isRemoving else { return }
         let id = deviceID
         let open = value ? tracker.openIDs : []
+        let earlier = presenceSent
+        // One after the other, so that the server gets them in order.
         let call = Task {
+            await earlier?.value
+            // A "foreground" that waited while the app left is no longer true.
+            guard !value || foreground else { return }
             do {
                 try await service.notificationPresence(deviceID: id, foreground: value, openSessions: open)
             } catch {
                 AppLog.notifications.notice("presence not sent: \(String(describing: error), privacy: .private)")
             }
         }
-        let earlier = presenceSent
-        presenceSent = Task {
-            await call.value
-            await earlier?.value
-        }
+        presenceSent = call
         await call.value
     }
 
