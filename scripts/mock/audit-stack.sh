@@ -62,7 +62,11 @@ stop_one() {
 # would refuse the next gateway of a recreated home. Only gateways that hold files under this stack's HERMES_HOME are stopped.
 kill_gateways() {
     for pid in $(pgrep -f 'hermes_cli.main .*gateway run' || true); do
-        if lsof -nP -p "$pid" 2> /dev/null | grep -q "$home"; then kill "$pid" 2> /dev/null || true; fi
+        if lsof -nP -p "$pid" 2> /dev/null | grep -q "$home"; then
+            kill "$pid" 2> /dev/null || true
+            # Until it is gone it writes into the home, and `reset` cannot delete the folder under it.
+            for _ in $(seq 1 40); do kill -0 "$pid" 2> /dev/null || break; sleep 0.25; done
+        fi
     done
 }
 
@@ -186,6 +190,11 @@ EOF
 seed_once() {
     [ -e "$root/.seeded" ] && return 0
     export HERMES_HOME="$home"
+    # The install state is kept in the home, and a checkout (scripts/ci/install-hermes.sh) has no dependency environment
+    # committed for a fresh one. The first processes commit it in the background; a gateway started before that is done exits 1
+    # ("no dependency environment is committed for this install"), which failed the audit's seeding on some runs and not on
+    # others. Committed here, before anything else starts.
+    hermes pm repair > "$root/pm-repair.log" 2>&1 || { echo "hermes pm repair failed:" >&2; tail -n 20 "$root/pm-repair.log" >&2; }
     for name in scout atlas beacon cipher delta echo fable; do
         hermes profile create --no-alias --clone --description "Audit bot $name" "$name" > /dev/null 2>&1 || true
     done

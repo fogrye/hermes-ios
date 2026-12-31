@@ -213,6 +213,23 @@ extension UXCase {
         return bar.exists ? bar.screenshot().pngRepresentation : Data()
     }
 
+    /// The bar's picture once it is at rest, for a "before": the context gauge has its reading and two shots a second apart are
+    /// the same. (A nightly run's "before" had the gauge's arc in another shade than every later picture.)
+    func restingNavBarPNG(timeout: TimeInterval = 15) -> Data {
+        let deadline = Date().addingTimeInterval(timeout)
+        let gauge = app.buttons["chat.context"]
+        while Date() < deadline, !gauge.exists || (gauge.value as? String) == "No reading yet" { pause(0.5) }
+        var last = navBarPNG()
+        while Date() < deadline {
+            pause(1)
+            let next = navBarPNG()
+            if next == last { return next }
+            last = next
+        }
+        note("the navigation bar never came to rest within \(Int(timeout)) s")
+        return last
+    }
+
     /// How the bar changed: the number of differing pixels and their box (points), with both pictures and a red diff written
     /// next to the shots (`<name>-before.png`, `-after.png`, `-diff.png`); `nil` when they are identical.
     func barChange(from before: Data, to after: Data, name: String) -> String? {

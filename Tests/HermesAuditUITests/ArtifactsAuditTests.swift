@@ -9,6 +9,23 @@ final class ArtifactsAuditTests: AuditCase {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Image attachment'")).firstMatch
     }
 
+    /// The file of an artifact page is there: the loader is gone and the page did not end in one of its "cannot show it" states.
+    /// Told by what they show (the loader's Cancel, their titles): the page's identifier takes the place of theirs.
+    private func assertFileShows(_ what: String) {
+        let loading = app.buttons["Cancel"].firstMatch
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { !loading.exists }, "\(what): the file is still loading")
+        let failures = [
+            "Can't Open File", "Can't Open", "Can't Load Picture", "Couldn't Load Picture", "Not on the Host", "Artifact Not Found",
+        ]
+        for failure in failures {
+            XCTAssertFalse(app.staticTexts[failure].exists, "\(what): \(failure)")
+        }
+        XCTAssertFalse(element("artifacts.detail.failed").exists || element("artifacts.detail.loading").exists, "\(what): no file")
+    }
+
+    /// The system's share sheet (it runs out of process; this is its root in the app's tree).
+    private var shareSheet: XCUIElement { app.otherElements["ActivityListView"] }
+
     /// Opens the artifacts sheet of the open chat and its first row; `shotName` is the shot of the detail page.
     private func openFirstArtifact(list listShot: String?, detail shotName: String, pause wait: TimeInterval = 2.5) {
         chatMenu("artifacts")
@@ -19,6 +36,7 @@ final class ArtifactsAuditTests: AuditCase {
         tap(row, "the first artifact row")
         XCTAssertTrue(element("artifacts.detail").waitForExistence(timeout: 10), "the artifact page did not open")
         pause(wait)
+        assertFileShows(shotName)
         snap(shotName)
     }
 
@@ -32,14 +50,11 @@ final class ArtifactsAuditTests: AuditCase {
             openFirstArtifact(list: "artifacts-list", detail: "artifact-csv")
             // A table cell's text opens its detail (long values are read there).
             let cell = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'longer note for row number 3'")).firstMatch
-            if tapIfPresent(cell, timeout: 3), element("artifacts.detail.table.cell").waitForExistence(timeout: 3) {
-                pause(1.0)
-                snap("artifact-csv-cell")
-                closeSheet()
-            } else {
-                defect("no cell detail opened from a table cell tap; the cell shot repeats the table")
-                snap("artifact-csv-cell")
-            }
+            tap(cell, "the long table cell", timeout: 3)
+            XCTAssertTrue(element("artifacts.detail.table.cell").waitForExistence(timeout: 5), "the cell's detail did not open")
+            pause(1.0)
+            snap("artifact-csv-cell")
+            closeSheet()
             closeSheet()
         }
     }
@@ -52,48 +67,28 @@ final class ArtifactsAuditTests: AuditCase {
             jumpToEnd()
             snap("chat-image")
             let picture = chatPicture()
-            if tapIfPresent(picture, timeout: 3) {
-                pause(2.5)
-                snap("image-viewer")
-                closeSheet()
-            } else {
-                defect("no tappable picture found in the image chat; the viewer shot repeats the chat")
-                snap("image-viewer")
-            }
+            tap(picture, "the picture of the image chat", timeout: 3)
+            XCTAssertTrue(element("fileviewer.done").waitForExistence(timeout: 8), "the picture did not open full screen")
+            pause(2.5)
+            snap("image-viewer")
+            closeSheet()
             openFirstArtifact(list: nil, detail: "artifact-image")
             closeSheet()
         }
     }
 
-    func testArtifactGIF() throws {
-        expect("artifact-gif")
+    /// The animation, the document and the source file: one launch, the chats differ.
+    func testArtifactViewers() throws {
+        expect("artifact-gif", "artifact-pdf", "artifact-code")
         launch()
-        openChat("Audit gif")
-        inBothOrientations {
-            openFirstArtifact(list: nil, detail: "artifact-gif", pause: 3)
-            closeSheet()
-        }
-    }
-
-    func testArtifactPDF() throws {
-        expect("artifact-pdf")
-        launch()
-        openChat("Audit pdf")
-        inBothOrientations {
-            openFirstArtifact(list: nil, detail: "artifact-pdf", pause: 4)
-            closeSheet()
-        }
-    }
-
-    /// One test per chat: a test that goes through three chats ran past the point where the small phone's simulator went to its
-    /// lock screen (every run of the old single test failed there after the first chat), so each chat has its own launch.
-    func testArtifactCode() throws {
-        expect("artifact-code")
-        launch()
-        openChat("code file")
-        inBothOrientations {
-            openFirstArtifact(list: nil, detail: "artifact-code")
-            closeSheet()
+        let pages = [("Audit gif", "artifact-gif", 3.0), ("Audit pdf", "artifact-pdf", 4.0), ("code file", "artifact-code", 2.5)]
+        for (chat, shot, wait) in pages {
+            openChat(chat)
+            inBothOrientations {
+                openFirstArtifact(list: nil, detail: shot, pause: wait)
+                closeSheet()
+            }
+            popToRoot("chats.list")
         }
     }
 
@@ -103,8 +98,10 @@ final class ArtifactsAuditTests: AuditCase {
         openChat("Audit patch")
         inBothOrientations {
             openFirstArtifact(list: nil, detail: "artifact-patch")
-            let changes = app.buttons["Changes"].firstMatch
-            if !tapIfPresent(changes, timeout: 3) { tapIfPresent(element("artifacts.detail.changes"), timeout: 2) }
+            tap(app.buttons["Changes"].firstMatch, "the Changes segment", timeout: 3)
+            // By its words: the page's own identifier takes the place of the changes view's.
+            let removed = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Removed:' AND label CONTAINS 'return 1'"))
+            XCTAssertTrue(removed.firstMatch.waitForExistence(timeout: 5), "the changes did not show the removed line")
             pause(1.2)
             snap("artifact-patch-changes")
             closeSheet()
@@ -134,19 +131,16 @@ final class ArtifactsAuditTests: AuditCase {
             snap("chat-diff-block")
             // A line longer than the block: the block still scrolls sideways and the bands keep spanning it.
             let line = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Added:'")).firstMatch
-            let found = line.waitForExistence(timeout: 3)
-            if !found { defect("the diff's long added line is not on screen: the block cannot be shown scrolled") }
-            if found {
-                // Read before the first drag: the line's start leaves the screen with it.
-                let height = line.frame.midY / app.windows.firstMatch.frame.height
-                dragSideways(atHeight: height, towardsEnd: true)
-                snap("chat-diff-scrolled")
-                // The block keeps its sideways offset through a turn of the phone: back to its start, or the next orientation's
-                // first shot would show it scrolled too (the two shots of the pair were the same picture).
-                dragSideways(atHeight: height, towardsEnd: false)
-            } else {
-                snap("chat-diff-scrolled")
-            }
+            XCTAssertTrue(line.waitForExistence(timeout: 3), "the diff's long added line is not on screen")
+            // Read before the first drag: the line's start leaves the screen with it.
+            let height = line.frame.midY / app.windows.firstMatch.frame.height
+            let start = line.frame.minX
+            dragSideways(atHeight: height, towardsEnd: true)
+            XCTAssertTrue(!line.exists || line.frame.minX < start - 20, "the diff block did not scroll sideways")
+            snap("chat-diff-scrolled")
+            // The block keeps its sideways offset through a turn of the phone: back to its start, or the next orientation's
+            // first shot would show it scrolled too (the two shots of the pair were the same picture).
+            dragSideways(atHeight: height, towardsEnd: false)
         }
     }
 
@@ -173,6 +167,7 @@ final class ArtifactsAuditTests: AuditCase {
             }
             snap("chat-preview-card")
             let composer = element("composer.text").frame
+            // A note, not a failure: where the card stands is the work of the drags above, and the reader can scroll on.
             if open.frame.minY < bar.maxY - 2 || open.frame.maxY > composer.minY {
                 defect(
                     "the preview card's Open header is at \(Int(open.frame.minY))…\(Int(open.frame.maxY)) pt, "
@@ -183,8 +178,7 @@ final class ArtifactsAuditTests: AuditCase {
             XCTAssertTrue(element("fileviewer.sheet").waitForExistence(timeout: 10), "the preview viewer did not open")
             pause(3)
             snap("preview-viewer")
-            if !tapIfPresent(element("fileviewer.done"), timeout: 2) { closeSheet() }
-            pause(0.8)
+            tap(element("fileviewer.done"), "the viewer's Done", timeout: 2)
         }
     }
 
@@ -197,13 +191,12 @@ final class ArtifactsAuditTests: AuditCase {
             XCTAssertTrue(element("files.sheet").waitForExistence(timeout: 10), "the files sheet did not open")
             pause(2.0)
             snap("files-sheet")
-            let entry = app.elements(withIdentifierPrefix: "files.row.").firstMatch
-            if tapIfPresent(entry, timeout: 4) {
-                pause(2.0)
-                snap("files-entry")
-            } else {
-                snap("files-entry")
-            }
+            // Folders come first: the seeded project.
+            let entry = app.elements(withIdentifierPrefix: "files.row.").matching(NSPredicate(format: "label BEGINSWITH 'project'"))
+            tap(entry.firstMatch, "the project folder of the files sheet", timeout: 4)
+            XCTAssertTrue(app.staticTexts["notes.txt"].waitForExistence(timeout: 8), "the folder did not open")
+            pause(2.0)
+            snap("files-entry")
             closeSheet()
         }
     }
@@ -215,26 +208,23 @@ final class ArtifactsAuditTests: AuditCase {
         inBothOrientations {
             jumpToEnd()
             snap("chat-link")
-            // The link is inline in the reply's text: tap on "the docs" (after "See ").
             let reply = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'See the docs'")).firstMatch
-            if reply.waitForExistence(timeout: 3) {
-                reply.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 64, dy: 0)).tap()
-                pause(3.5)
-                snap("in-app-browser")
-                let done = app.buttons.matching(NSPredicate(format: "identifier == 'Close' AND label == 'Done'")).firstMatch
-                // The browser is a remote view: its Done button is never reported hittable, so tap its centre.
-                if done.waitForExistence(timeout: 2) {
-                    done.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-                    _ = UITestSupport.waitUntil(timeout: 6) { !done.exists }
-                } else {
-                    closeSheet()
-                }
-            } else {
-                defect("no link found in the link chat; the in-app browser shot repeats the chat")
-                snap("in-app-browser")
+            XCTAssertTrue(reply.waitForExistence(timeout: 3), "the reply with the link is missing")
+            linkPoint(in: reply).tap()
+            // The browser is a remote view: its Done button is never reported hittable, so its centre is tapped.
+            let done = app.buttons.matching(NSPredicate(format: "identifier == 'Close' AND label == 'Done'")).firstMatch
+            XCTAssertTrue(done.waitForExistence(timeout: 10), "the link did not open the in-app browser")
+            pause(3.5)
+            snap("in-app-browser")
+            // A tap while the browser still loads is swallowed: again until it is gone.
+            for _ in 0..<4 where done.exists {
+                done.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+                _ = UITestSupport.waitUntil(timeout: 6) { !done.exists }
             }
+            XCTAssertFalse(done.exists, "the in-app browser did not close")
             tap(element("chat.turn.share"), "the share button")
-            pause(2.0)
+            XCTAssertTrue(shareSheet.waitForExistence(timeout: 8), "the share sheet did not open")
+            pause(1.0)
             snap("share-sheet")
             closeSheet()
             tapAway()
@@ -283,26 +273,49 @@ final class ArtifactsAuditTests: AuditCase {
         startNewChat()
         for prompt in ["page please", "patch please", "image please", "csv please"] {
             send(prompt)
-            pause(14)
+            waitForReply()
         }
         inBothOrientations {
             dragKeyboardAway()
             jumpToEnd()
             chatMenu("artifacts")
             XCTAssertTrue(element("artifacts.sheet").waitForExistence(timeout: 10), "the artifacts sheet did not open")
+            if !isLandscape {
+                // The four turns' cards, one of each kind: the page, the patched file, the picture, the table.
+                for name in [".html", ".py", "pic.png", "data.csv"] {
+                    let card = app.elements(withIdentifierPrefix: "artifacts.row.")
+                        .matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
+                    XCTAssertTrue(card.waitForExistence(timeout: 10), "no \(name) card in the grid")
+                }
+            }
             pause(3.0)
             snap("artifacts-grid")
             closeArtifacts()
             let turn = app.buttons.matching(NSPredicate(format: "identifier == 'chat.turn.artifacts'")).firstMatch
-            if tapIfPresent(turn, timeout: 4) {
-                pause(3.0)
-                snap("artifacts-turn")
-                closeArtifacts()
-            } else {
-                defect("no turn artifacts button found; the turn shot repeats the grid")
-                snap("artifacts-turn")
-            }
+            tap(turn, "a turn's artifacts button", timeout: 4)
+            XCTAssertTrue(element("artifacts.all").waitForExistence(timeout: 8), "the turn's list has no footer to show all")
+            pause(3.0)
+            snap("artifacts-turn")
+            closeArtifacts()
         }
+    }
+
+    /// The sheet opened while the reply still streams has no canvas yet, and gets it when the turn ends, without being opened
+    /// again.
+    func testArtifactsSheetWhileStreaming() throws {
+        launch()
+        startNewChat()
+        send("slow canvas please")
+        XCTAssertTrue(app.buttons["composer.stop"].waitForExistence(timeout: 60), "the turn did not start")
+        dragKeyboardAway()
+        chatMenu("artifacts")
+        XCTAssertTrue(element("artifacts.sheet").waitForExistence(timeout: 10), "the artifacts sheet did not open")
+        XCTAssertTrue(element("artifacts.empty").waitForExistence(timeout: 5), "the sheet was not opened before the canvas was there")
+        snap("artifacts-streaming")
+        XCTAssertTrue(
+            app.buttons["artifacts.filter.canvases"].waitForExistence(timeout: 120), "the open sheet never showed the finished canvas"
+        )
+        snap("artifacts-streaming-done")
     }
 
     /// A new chat with a fenced html block: the artifacts grid under the Canvases chip.
@@ -311,7 +324,7 @@ final class ArtifactsAuditTests: AuditCase {
         launch()
         startNewChat()
         send("canvas please")
-        pause(14)
+        waitForReply()
         inBothOrientations {
             dragKeyboardAway()
             jumpToEnd()
@@ -344,25 +357,27 @@ final class ArtifactsAuditTests: AuditCase {
             pause(2.5)
             snap("files-empty")
             // The new folder is a pushed page (no Done there): back to the root, then close.
-            tapIfPresent(app.navigationBars.buttons.element(boundBy: 0), timeout: 2)
+            tap(app.navigationBars.buttons.element(boundBy: 0), "the new folder's back button", timeout: 2)
             closeSheet()
         }
     }
 
-    /// The system share sheet of the link chat, then Hermes in it (the extension), when the sheet offers it.
+    /// The system share sheet of the link chat, then Hermes in it (the extension): its compose page.
     func testShareExtension() throws {
+        expectPortrait("share-extension")
         launch()
         openChat("Audit link")
         rotate(landscape: false)
         jumpToEnd()
         tap(element("chat.turn.share"), "the share button")
-        pause(2.5)
-        let hermes = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Hermes'")).firstMatch
-        if tapIfPresent(hermes, timeout: 5) {
-            pause(3.5)
-        } else {
-            defect("Hermes is not offered in the share sheet's app row")
-        }
+        XCTAssertTrue(shareSheet.waitForExistence(timeout: 8), "the share sheet did not open")
+        // Within the sheet: the application itself is labelled "Hermes" too.
+        let hermes = shareSheet.cells["Hermes"].firstMatch
+        // With many share targets on the phone it is behind "More".
+        if !hermes.waitForExistence(timeout: 5) { tapIfPresent(shareSheet.cells["More"].firstMatch) }
+        tap(hermes, "Hermes in the share sheet", timeout: 5)
+        XCTAssertTrue(element("share.send").waitForExistence(timeout: 15), "the share extension's compose page did not open")
+        pause(1.0)
         snap("share-extension")
     }
 
@@ -380,7 +395,12 @@ final class ArtifactsAuditTests: AuditCase {
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let allow = springboard.buttons.matching(NSPredicate(format: "label IN {'Allow', 'Always Allow'}")).firstMatch
         if allow.waitForExistence(timeout: 3) { allow.tap() }
-        pause(3)
+        XCTAssertTrue(
+            springboard.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Needs your approval'")).firstMatch
+                .waitForExistence(timeout: 10),
+            "no Live Activity waits on the Lock Screen"
+        )
+        pause(1)
         snap("liveactivity-lock")
     }
 }

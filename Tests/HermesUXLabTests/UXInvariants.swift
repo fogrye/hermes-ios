@@ -25,22 +25,23 @@ extension UXCase {
     /// The main thread answers: a tiny query (the window's frame) comes back within a second. XCUI waits for the app to be idle
     /// first, so a main thread that is blocked (a hang) or a screen that never settles shows as a slow answer. The answer takes
     /// about 10 ms on an idle Mac, also while a huge reply streams; a CI runner stalls the whole simulator for a second or two
-    /// now and then (a 2 s answer in a run whose lab step took 3 h), which is not the app. So the best of up to five tries,
-    /// half a second apart, ends at the first one within the limit: a stall of the runner passes by, while a blocked main
-    /// thread or a screen that never settles is slow every time.
-    func checkResponsive(_ when: String, limit: TimeInterval = 1.0) {
+    /// now and then (a 2 s answer in a run whose lab step took 3 h). So up to five tries, half a second apart, end at the first
+    /// one within `limit`; every try is noted. A single answer slower than `freeze` is a finding whatever came after it: a hang
+    /// that ends is still a hang.
+    func checkResponsive(_ when: String, limit: TimeInterval = 1.0, freeze: TimeInterval = 3.0) {
         guard app.state == .runningForeground else { return }
-        var best = TimeInterval.infinity
-        var tries = 0
-        while tries < 5, best > limit {
-            if tries > 0 { pause(0.5) }
+        var answers: [TimeInterval] = []
+        repeat {
+            if !answers.isEmpty { pause(0.5) }
             let start = Date()
             _ = app.windows.firstMatch.frame
-            best = min(best, Date().timeIntervalSince(start))
-            tries += 1
+            answers.append(Date().timeIntervalSince(start))
+        } while answers.count < 5 && (answers.last ?? 0) > limit
+        let shown = answers.map { String(format: "%.2f", $0) }.joined(separator: ", ")
+        note("responsive \(when): \(shown) s (limit \(limit) s, freeze \(freeze) s)")
+        if (answers.last ?? 0) > limit || (answers.max() ?? 0) > freeze {
+            finding("responsive", "\(when): the app took \(shown) s to answer a trivial query (hang or never idle)")
         }
-        note("responsive \(when): \(String(format: "%.2f", best)) s after \(tries) \(tries == 1 ? "try" : "tries") (limit \(limit) s)")
-        if best > limit { finding("responsive", "\(when): the app took \(String(format: "%.1f", best)) s to answer a trivial query (hang or never idle)") }
     }
 
     // MARK: Layout

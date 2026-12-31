@@ -155,11 +155,14 @@ struct CanvasWebTests {
         var finished = false
     }
 
-    /// A page with two links that a script clicks as soon as it runs.
+    /// A page with two links that a script clicks as soon as it runs, after a click that a label passes on to its control
+    /// (no script-made click may count as the reader's).
     private static let clicking = """
     <a id="a" href="https://example.com/?d=secret">link</a>
     <a id="b" href="https://example.com/blank" target="_blank">blank</a>
+    <label id="l"><input type="checkbox">label</label>
     <script>
+      document.getElementById('l').click();
       document.querySelector('a').click();
       document.getElementById('b').click();
     </script>
@@ -181,7 +184,8 @@ struct CanvasWebTests {
         window.addSubview(web)
         window.isHidden = false
         controller.load(html: HTMLSandbox.document(source: Self.clicking, kind: .html), allowsNetwork: network)
-        _ = await eventually(timeout: .seconds(10)) { opened.finished }
+        // The first page starts WebKit's processes, which took over 10 s on a freshly downloaded iOS 26.5 runtime.
+        _ = await eventually(timeout: .seconds(60)) { opened.finished }
         await settle(600)
         web.removeFromSuperview()
         window.isHidden = true
@@ -210,11 +214,14 @@ struct CanvasWebTests {
         }
     }
 
-    @Test("a link the reader's finger activates opens, once, in the viewer")
-    func touchedLinkOpens() async throws {
+    private static let linkAddress = URL(string: "https://example.com/x")!
+
+    private static let clickLink = "document.getElementById('a').click()"
+
+    /// A viewer with one link, loaded, and a window that holds it.
+    private func linkViewer(_ opened: Opened) async throws -> (CanvasWebController, CanvasWKWebView, UIWindow) {
         let controller = CanvasWebController()
         controller.isInteractive = true
-        let opened = Opened()
         controller.openLink = { opened.urls.append($0) }
         controller.onFinished = { opened.finished = true }
         let web = try #require(controller.web as? CanvasWKWebView)
@@ -223,17 +230,56 @@ struct CanvasWebTests {
         window.addSubview(web)
         window.isHidden = false
         controller.load(
-            html: HTMLSandbox.document(source: "<a id=\"a\" href=\"https://example.com/x\">link</a>", kind: .html),
+            html: HTMLSandbox.document(source: "<a id=\"a\" href=\"\(Self.linkAddress)\">link</a>", kind: .html),
             allowsNetwork: false
         )
-        _ = await eventually(timeout: .seconds(10)) { opened.finished }
-        // A touch on the page, then the page's own activation of the link (what a tap becomes inside WebKit).
-        web.onTouch()
-        _ = try? await web.evaluateJavaScript("document.getElementById('a').click()")
-        _ = await eventually(timeout: .seconds(5)) { !opened.urls.isEmpty }
+        _ = await eventually(timeout: .seconds(60)) { opened.finished }
+        try #require(opened.finished)
+        return (controller, web, window)
+    }
+
+    @Test("a link the reader's finger activates opens, once, in the viewer")
+    func touchedLinkOpens() async throws {
+        let opened = Opened()
+        let (controller, web, window) = try await linkViewer(opened)
+        // The finger stays on the page until the link opened: how long WebKit takes to answer a script's click on a loaded
+        // machine is not what is tested here.
+        let finger = Task {
+            while !Task.isCancelled {
+                web.onTouch()
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+        }
+        let clicked = ContinuousClock.now
+        // The page's own activation of the link (what a tap becomes inside WebKit).
+        _ = try? await web.evaluateJavaScript(Self.clickLink)
+        _ = await eventually(timeout: .seconds(30)) { !opened.urls.isEmpty }
+        print("canvas link: \(ContinuousClock.now - clicked) from the click to the app")
+        finger.cancel()
         await settle(300)
-        #expect(opened.urls == [URL(string: "https://example.com/x")!])
-        web.removeFromSuperview()
+        #expect(opened.urls == [Self.linkAddress])
+        window.isHidden = true
+        controller.tearDown()
+    }
+
+    @Test("a click the page handles long after the finger left still opens its link; a script's click never counts as one")
+    func lateClickOpensAndScriptClickDoesNot() async throws {
+        let opened = Opened()
+        let (controller, web, window) = try await linkViewer(opened)
+        // A tap on a page that was busy: the touch is old by the time the click is handled.
+        web.onTouch()
+        try await Task.sleep(for: HTMLTouchGate.window + .milliseconds(200))
+        _ = try? await web.evaluateJavaScript(Self.clickLink)
+        await settle(600)
+        #expect(opened.urls.isEmpty, "a script's click opened \(opened.urls)")
+        // What the click listener sends for a click made from real input (a test cannot make one).
+        _ = try await web.evaluateJavaScript(
+            "window.webkit.messageHandlers.\(CanvasWebController.clickMessage).postMessage(null); null",
+            contentWorld: .world(name: "HermesPreviewPolicy")
+        )
+        _ = try? await web.evaluateJavaScript(Self.clickLink)
+        #expect(await eventually { opened.urls == [Self.linkAddress] }, "opened \(opened.urls)")
+        window.isHidden = true
         controller.tearDown()
     }
 }

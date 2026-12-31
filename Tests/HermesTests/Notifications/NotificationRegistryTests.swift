@@ -56,6 +56,11 @@ final class FakeNotificationService: NotificationPushServicing {
         var acceptsReports = true
         /// The next chat report waits for `releaseReport()` before it reaches the server.
         var holdNextReport = false
+        /// The next presence call waits for `releasePresence()` before it reaches the server.
+        var holdNextPresence = false
+        /// The next removal waits for `releaseRemoval()` before it reaches the server.
+        var holdNextRemoval = false
+        var cancelledPresences = 0
     }
 
     let state = Mutex(State())
@@ -68,10 +73,24 @@ final class FakeNotificationService: NotificationPushServicing {
         }
     }
     var calls: [String] { state.withLock { $0.calls } }
-    /// The calls that register or remove the device. A lease renewal ("presence") is recorded from its own executor hop, so it
-    /// can land after a removal that was requested later (a loaded CI runner did: the last call was "presence"); what a test
-    /// says about the registration is said about these.
-    var registrationCalls: [String] { state.withLock { $0.calls.filter { $0 == "register" || $0 == "unregister" } } }
+    private let heldPresence = Mutex<CheckedContinuation<Void, Never>?>(nil)
+    /// The held presence calls whose request the app had cancelled by the time they were released.
+    var cancelledPresences: Int { state.withLock { $0.cancelledPresences } }
+    var isHoldingPresence: Bool { heldPresence.withLock { $0 != nil } }
+    func releasePresence() {
+        heldPresence.withLock {
+            $0?.resume()
+            $0 = nil
+        }
+    }
+    private let heldRemoval = Mutex<CheckedContinuation<Void, Never>?>(nil)
+    var isHoldingRemoval: Bool { heldRemoval.withLock { $0 != nil } }
+    func releaseRemoval() {
+        heldRemoval.withLock {
+            $0?.resume()
+            $0 = nil
+        }
+    }
     var registrations: [NotificationRegistration] { state.withLock { $0.registrations } }
     var reports: [[String]] { state.withLock { $0.reports } }
     var presences: [(foreground: Bool, open: [String])] { state.withLock { $0.presences } }
@@ -97,10 +116,23 @@ final class FakeNotificationService: NotificationPushServicing {
     }
 
     func unregisterNotifications(deviceID: String) async throws {
+        let hold = state.withLock { state in
+            defer { state.holdNextRemoval = false }
+            return state.holdNextRemoval
+        }
+        if hold { await withCheckedContinuation { continuation in heldRemoval.withLock { $0 = continuation } } }
         state.withLock { $0.calls.append("unregister") }
     }
 
     func notificationPresence(deviceID: String, foreground: Bool, openSessions: [String]) async throws {
+        let hold = state.withLock { state in
+            defer { state.holdNextPresence = false }
+            return state.holdNextPresence
+        }
+        if hold {
+            await withCheckedContinuation { continuation in heldPresence.withLock { $0 = continuation } }
+            if Task.isCancelled { state.withLock { $0.cancelledPresences += 1 } }
+        }
         state.withLock {
             $0.calls.append("presence")
             $0.presences.append((foreground, openSessions))
@@ -141,11 +173,20 @@ struct NotificationRegistryTests {
         var tracker: OpenChatTracker
         var preferences: Preferences
         var asked: Box
+        /// Set: the bounded waits for the server (`presenceWait`, `stopWait`) have run out.
+        var timeUp: Flag
     }
 
     private final class Box { var asked = false }
 
-    /// Nothing sleeps for real: the 15 s retry returns at once, the 20 s lease renewal waits for its task to be cancelled.
+    private final class Flag: Sendable {
+        private let value = Mutex(false)
+        var isSet: Bool { value.withLock { $0 } }
+        func set() { value.withLock { $0 = true } }
+    }
+
+    /// Nothing sleeps for real: the 15 s retry returns at once, the 20 s lease renewal waits for its task to be cancelled, and
+    /// the bounded waits for the server run out when the test says so.
     private func make(
         permission: NotificationPermission = .allowed,
         availability: NotificationAvailability = .ready,
@@ -160,17 +201,25 @@ struct NotificationRegistryTests {
         let tracker = OpenChatTracker()
         let preferences = Preferences(defaults: TestDefaults.make())
         let box = Box()
+        let timeUp = Flag()
         let registry = NotificationRegistry(
             service: noService ? nil : service, center: center, tracker: tracker, deviceID: "D1", environment: .sandbox,
             bundleID: "xyz.kuvshynov.hermes", serverID: "srv-1", preferences: { [preferences] in preferences.notificationEvents },
             isForeground: isForeground, hasAsked: hasAsked, markAsked: { box.asked = true },
             sleep: { duration in
                 if duration == NotificationRegistry.retryDelay { return }
+                if duration == NotificationRegistry.presenceWait || duration == NotificationRegistry.stopWait {
+                    while !timeUp.isSet { try await Task.sleep(for: .milliseconds(10)) }
+                    return
+                }
                 try await Task.sleep(for: .seconds(3600))
             }
         )
         if let token { registry.start(token: token) } else { registry.start(token: nil) }
-        return Rig(registry: registry, service: service, center: center, tracker: tracker, preferences: preferences, asked: box)
+        return Rig(
+            registry: registry, service: service, center: center, tracker: tracker, preferences: preferences, asked: box,
+            timeUp: timeUp
+        )
     }
 
     @Test func registersTheDeviceWithItsTokenAndSwitches() async {
@@ -197,7 +246,7 @@ struct NotificationRegistryTests {
         rig.preferences.notifyOtherClient = false
         rig.preferences.notifySchedule = false
         rig.registry.preferencesChanged()
-        #expect(await eventually { rig.service.registrationCalls.last == "unregister" })
+        #expect(await eventually { rig.service.calls.last == "unregister" })
         rig.preferences.notifySchedule = true
         rig.registry.preferencesChanged()
         #expect(await eventually { announced == 2 })
@@ -279,7 +328,7 @@ struct NotificationRegistryTests {
         rig.preferences.notifyOtherClient = false
         rig.preferences.notifySchedule = false
         rig.registry.preferencesChanged()
-        #expect(await eventually { rig.service.registrationCalls.last == "unregister" })
+        #expect(await eventually { rig.service.calls.last == "unregister" })
         rig.preferences.notifySchedule = true
         rig.registry.preferencesChanged()
         #expect(await eventually { rig.service.registrations.count == 2 })
@@ -310,12 +359,122 @@ struct NotificationRegistryTests {
         let rig = make()
         #expect(await eventually { rig.service.registrations.count == 1 })
         await rig.registry.stop()
-        #expect(rig.service.registrationCalls.last == "unregister")
+        #expect(rig.service.calls.last == "unregister")
         #expect(rig.center.removedAll == 1 && rig.center.badges.last == 0)
         rig.registry.tokenReceived("zz99")
         rig.registry.preferencesChanged()
         try? await Task.sleep(for: .milliseconds(100))
         #expect(rig.service.registrations.count == 1, "a stopped registry sends nothing more")
+    }
+
+    /// Holds the presence call that a chat coming to the front makes, so that it is still on its way.
+    private func holdPresence(_ rig: Rig, _ screen: Screen) async {
+        #expect(await eventually { rig.service.presences.first?.foreground == true })
+        rig.service.update { $0.holdNextPresence = true }
+        rig.tracker.shown(screen) { [weak screen] in screen?.id }
+        #expect(await eventually { rig.service.isHoldingPresence })
+    }
+
+    @Test("leaving cancels a foreground call that is on its way, and \"left\" goes out although that call hangs")
+    func leavingIsNotHeldUpByAHungForegroundCall() async {
+        let rig = make()
+        let screen = Screen("s1")
+        await holdPresence(rig, screen)
+        // Another "foreground", queued behind the one that hangs.
+        let other = Screen("s2")
+        rig.tracker.shown(other) { [weak other] in other?.id }
+        try? await Task.sleep(for: .milliseconds(100))
+        var left = false
+        Task {
+            await rig.registry.announceLeaving()
+            left = true
+        }
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(rig.service.presences.map(\.foreground) == [true], "\"left\" gives the cancelled call a moment to end")
+        rig.timeUp.set()
+        #expect(await eventually { left }, "\"left\" is held up by the hung call")
+        #expect(rig.service.presences.map(\.foreground) == [true, false])
+        rig.service.releasePresence()
+        #expect(await eventually { rig.service.presences.count == 3 })
+        #expect(rig.service.cancelledPresences == 1, "the request on its way was not cancelled")
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(rig.service.presences.count == 3, "the queued \"foreground\" was sent after the app left")
+        await rig.registry.stop()
+    }
+
+    @Test("a server that hangs does not hold up sign-out")
+    func signOutDoesNotWaitForAHungServer() async {
+        let rig = make()
+        let screen = Screen("s1")
+        await holdPresence(rig, screen)
+        rig.service.update { $0.holdNextRemoval = true }
+        var stopped = false
+        Task {
+            await rig.registry.stop()
+            stopped = true
+        }
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(!stopped)
+        rig.timeUp.set()
+        #expect(await eventually { stopped }, "sign-out waits for the server")
+        #expect(rig.service.isHoldingRemoval, "the removal is still asked for")
+        #expect(rig.center.removedAll == 1)
+        rig.service.releasePresence()
+        rig.service.releaseRemoval()
+    }
+
+    @Test("sign-out removes the registration only after a presence call that is on its way was answered")
+    func signOutWaitsForAPresenceCallOnItsWay() async {
+        let rig = make()
+        let screen = Screen("s1")
+        await holdPresence(rig, screen)
+        let stopped = Task { await rig.registry.stop() }
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(!rig.service.calls.contains("unregister"), "the removal overtook the presence call")
+        rig.service.releasePresence()
+        await stopped.value
+        #expect(await eventually { rig.service.presences.last?.open == ["s1"] })
+        #expect(rig.service.calls.last == "unregister")
+    }
+
+    @Test("switching everything off removes the registration only after a presence call that is on its way was answered")
+    func switchingOffWaitsForAPresenceCallOnItsWay() async {
+        let rig = make()
+        let screen = Screen("s1")
+        await holdPresence(rig, screen)
+        rig.preferences.notifyNeedsInput = false
+        rig.preferences.notifyFinished = false
+        rig.preferences.notifyOtherClient = false
+        rig.preferences.notifySchedule = false
+        rig.registry.preferencesChanged()
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(!rig.service.calls.contains("unregister"), "the removal overtook the presence call")
+        rig.service.releasePresence()
+        #expect(await eventually { rig.service.presences.last?.open == ["s1"] })
+        #expect(await eventually { rig.service.calls.last == "unregister" })
+        await rig.registry.stop()
+    }
+
+    @Test("no presence call starts while a removal is on its way")
+    func nothingIsAnnouncedDuringARemoval() async {
+        let rig = make()
+        let screen = Screen("s1")
+        #expect(await eventually { rig.service.presences.first?.foreground == true })
+        rig.service.update { $0.holdNextRemoval = true }
+        rig.preferences.notifyNeedsInput = false
+        rig.preferences.notifyFinished = false
+        rig.preferences.notifyOtherClient = false
+        rig.preferences.notifySchedule = false
+        rig.registry.preferencesChanged()
+        #expect(await eventually { rig.service.isHoldingRemoval })
+        let announced = rig.service.presences.count
+        rig.tracker.shown(screen) { [weak screen] in screen?.id }
+        await rig.registry.announceLeaving()
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(rig.service.presences.count == announced, "announced while the registration was being removed")
+        rig.service.releaseRemoval()
+        #expect(await eventually { !rig.registry.isRegistered })
+        await rig.registry.stop()
     }
 
     // MARK: Asking for permission

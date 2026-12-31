@@ -69,38 +69,13 @@ final class WorkspaceAuditTests: AuditCase {
     /// The member rows of the room details show who the lead is once "Who answers" is "The lead" and a lead is chosen.
     private func chooseLead() {
         let first = app.elements(withIdentifierPrefix: "room.member.").firstMatch
-        guard first.waitForExistence(timeout: 5) else { return defect("the room details list no member") }
+        guard first.waitForExistence(timeout: 5) else { return XCTFail("the room details list no member") }
         let title = first.label.components(separatedBy: ",").first ?? first.label
         tap(app.buttons["room.details.routing"].firstMatch, "the Who answers menu")
         tap(app.buttons["The lead"].firstMatch, "the The lead item", timeout: 5)
         tap(app.buttons["room.details.lead"].firstMatch, "the Lead menu")
         tap(app.buttons[title].firstMatch, "the lead's item", timeout: 5)
         pause(0.8)
-    }
-
-    /// The room details while the members work: a message was just sent, so the rows show Working and Waiting.
-    func testRoomDetailsLive() throws {
-        expect("room-details-live")
-        launch()
-        openTab("bots")
-        XCTAssertTrue(element("bots.list").waitForExistence(timeout: 20), "the bots list did not appear")
-        pause(1.5)
-        ensureRoom()
-        inBothOrientations {
-            openRoom()
-            let composer = element("room.composer")
-            composer.tap()
-            pause(1.0)
-            composer.typeText("hello team please")
-            XCTAssertTrue(app.buttons["room.send"].waitForExistence(timeout: 5), "the send button is missing")
-            app.buttons["room.send"].tap()
-            tap(element("room.details"), "the room details button", timeout: 5)
-            XCTAssertTrue(element("room.details.sheet").waitForExistence(timeout: 10), "the room details did not open")
-            snap("room-details-live", settle: 0.2)
-            closeSheet()
-            pause(10)
-            popToRoot("bots.list")
-        }
     }
 
     /// Launches, makes a room of the first four bots and returns their handles and a send helper.
@@ -115,7 +90,9 @@ final class WorkspaceAuditTests: AuditCase {
         dismissKeyboardWithReturnKey()
         let bots = app.elements(withIdentifierPrefix: "newRoom.bot.").allElementsBoundByIndex
         XCTAssertGreaterThanOrEqual(bots.count, 4, "fewer than four agents for the room")
+        // The default profile's member answers to @hermes.
         let handles = bots.prefix(4).map { $0.identifier.replacingOccurrences(of: "newRoom.bot.", with: "").lowercased() }
+            .map { $0 == "default" ? "hermes" : $0 }
         for bot in bots.prefix(4) { bot.tap() }
         pause(0.8)
         tap(element("newRoom.create"), "the Create button")
@@ -130,22 +107,21 @@ final class WorkspaceAuditTests: AuditCase {
         return (handles, send)
     }
 
-    /// Room details while one member works and another waits behind it (the room runs one turn at a time).
+    /// Room details while a member works. "hold" never ends by itself, so the state stays for both orientations. No "Waiting":
+    /// Hermes 0.23.6 admits the next member's turn only when this one ends (`member_activity` names the running member alone).
     func testRoomDetailsStatuses() throws {
         expect("room-details-statuses")
         let (handles, send) = makeStatusRoom("Status room")
-        send("@\(handles[0]) slow reply please")
-        pause(2)
-        send("@\(handles[2]) slow reply please")
-        pause(25)
+        send("@\(handles[0]) hold please")
         dragKeyboardAway()
         inBothOrientations {
-            tap(element("room.details"), "the room details button", timeout: 5)
+            tap(element("room.details"), "the room details button")
             XCTAssertTrue(element("room.details.sheet").waitForExistence(timeout: 10), "the room details did not open")
-            pause(0.6)
+            assertMember(handles[0], reads: "Working", within: 60)
             snap("room-details-statuses", settle: 0.2)
             closeSheet()
         }
+        tap(element("room.stop"), "the room's stop button")
     }
 
     /// Room details after a member's turn failed (the mock provider answers "boom" with an error).
@@ -153,16 +129,29 @@ final class WorkspaceAuditTests: AuditCase {
         expect("room-details-failed")
         let (handles, send) = makeStatusRoom("Failed room")
         send("@\(handles[3]) boom")
-        pause(110)
         dragKeyboardAway()
+        tap(element("room.details"), "the room details button")
+        XCTAssertTrue(element("room.details.sheet").waitForExistence(timeout: 10), "the room details did not open")
+        assertMember(handles[3], reads: "Failed", within: 180)
+        closeSheet()
         snap("room-failed-chat", settle: 0.2)
         inBothOrientations {
-            tap(element("room.details"), "the room details button", timeout: 5)
+            tap(element("room.details"), "the room details button")
             XCTAssertTrue(element("room.details.sheet").waitForExistence(timeout: 10), "the room details did not open")
-            pause(0.6)
+            assertMember(handles[3], reads: "Failed", within: 10)
             snap("room-details-failed", settle: 0.2)
             closeSheet()
         }
+    }
+
+    /// The member's row of the open room details says `state`.
+    private func assertMember(_ handle: String, reads state: String, within timeout: TimeInterval) {
+        let row = app.elements(withIdentifierPrefix: "room.member.")
+            .matching(NSPredicate(format: "identifier ==[c] %@", "room.member.\(handle)")).firstMatch
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: timeout) { row.exists && row.label.contains(state) },
+            "\(handle)'s row never read \(state): \(row.exists ? row.label : "no row")"
+        )
     }
 
     /// New Group Chat with two bots picked.

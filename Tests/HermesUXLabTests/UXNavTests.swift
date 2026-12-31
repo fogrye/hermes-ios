@@ -51,7 +51,7 @@ final class UXNavTests: UXCase {
         cancelBackSwipe(in: chat) {
             typeDraft(marker("kb"))  // keyboard up, nothing sent
             pause(1)
-            barBefore = navBarPNG()
+            barBefore = restingNavBarPNG()
             if let tree = tree() { frames = headerFrames(tree) }
         }
         checkLayout("after a cancelled back swipe, keyboard up")

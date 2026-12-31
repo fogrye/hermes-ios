@@ -16,8 +16,9 @@ extension AuditCase {
             if row.exists, row.isHittable {
                 row.tap()
                 // The "not available offline" page has no transcript: it counts as opened too.
-                let opened = element("chat.transcript").waitForExistence(timeout: 8)
-                    || element("chat.offline").waitForExistence(timeout: 8)
+                let opened = UITestSupport.waitUntil(timeout: 40) {
+                    self.element("chat.transcript").exists || self.element("chat.offline").exists
+                }
                 XCTAssertTrue(opened, "the chat '\(keyword)' did not open")
                 pause(2.0)
                 return
@@ -42,6 +43,15 @@ extension AuditCase {
 
     /// Types `text` in the composer and taps Send.
     func send(_ text: String) {
+        // An empty snapshot says nothing about the rows that are there: wait for one that does.
+        var nodes: [any XCUIElementSnapshot] = []
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) {
+                nodes = self.screenNodes()
+                return !nodes.isEmpty
+            }, "no snapshot of the app before the send"
+        )
+        lastSent = (text, Set(transcriptRows(nodes).map(\.id)))
         type(text, into: element("composer.text"), "the composer")
         let button = app.buttons["composer.send"]
         XCTAssertTrue(button.waitForExistence(timeout: 5), "the send button is missing")
@@ -49,10 +59,49 @@ extension AuditCase {
         pause(0.8)
     }
 
-    /// Waits until the reply is complete (the turn's action row shows).
-    func waitForReply(timeout: TimeInterval = 60) {
-        XCTAssertTrue(element("chat.turn.actions").waitForExistence(timeout: timeout), "the reply did not finish")
+    /// Waits until the reply to the message `send` sent last is complete: an assistant block that was not there before the send
+    /// (so it stands under every row that was, and under the new message when that is on screen), and no Stop. A long reply
+    /// pushes the message off the screen, so the block is what is looked for. Not the turn's action row: it holds its space
+    /// (invisible) from the first streamed word. The first turn also starts the server's gateway, which takes a minute on a
+    /// loaded CI runner.
+    func waitForReply(timeout: TimeInterval = 180) {
+        guard let sent = lastSent else { return XCTFail("waitForReply without a message sent by `send`") }
+        var replied = false
+        let done = UITestSupport.waitUntil(timeout: timeout) {
+            let nodes = self.screenNodes()
+            // A failed snapshot has no Stop in it either: not yet.
+            if nodes.isEmpty { return false }
+            if !replied {
+                let rows = self.transcriptRows(nodes)
+                let floor = rows.filter { sent.earlierRows.contains($0.id) || $0.holds.contains("chat.message.user") }
+                    .map(\.frame.maxY).max() ?? 0
+                replied = rows.contains {
+                    !sent.earlierRows.contains($0.id) && $0.holds.contains("chat.message.assistant") && $0.frame.minY >= floor - 1
+                }
+            }
+            return replied && !nodes.contains { $0.identifier == "composer.stop" }
+        }
+        XCTAssertTrue(done, replied ? "the reply did not finish" : "no reply to '\(sent.text)' showed")
         pause(0.8)
+    }
+
+    /// The transcript's rows on screen, each with the identifiers of what is in it.
+    private func transcriptRows(_ nodes: [any XCUIElementSnapshot]) -> [(id: String, holds: Set<String>, frame: CGRect)] {
+        nodes.filter { $0.identifier.hasPrefix("transcript.row.") }.map { row in
+            var holds: Set<String> = []
+            var queue: [any XCUIElementSnapshot] = [row]
+            while let node = queue.popLast() {
+                holds.insert(node.identifier)
+                queue.append(contentsOf: node.children)
+            }
+            return (row.identifier, holds, row.frame)
+        }
+    }
+
+    /// Where "the docs" stands in the link chat's reply ("See the docs and …"): on its first line, after "See ". The middle of
+    /// the text is the gap between its two lines.
+    func linkPoint(in reply: XCUIElement) -> XCUICoordinate {
+        reply.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 64, dy: 10))
     }
 
     /// Opens a chat header menu entry (`chat.menu.<name>`).

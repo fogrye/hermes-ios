@@ -47,14 +47,14 @@ final class ChatTitleAuditTests: AuditCase {
             tap(app.buttons["chat.menu.pin"].firstMatch, "Unpin in the card", timeout: 5)
             pause(1.0)
             openCard()
-            if tapIfPresent(app.buttons["chat.menu.move"].firstMatch, timeout: 5) {
-                pause(1.0)
-                snap("title-card-move")
-                if !tapIfPresent(app.buttons["Cancel"].firstMatch, timeout: 2) { app.swipeDown(velocity: .fast) }
-                pause(0.8)
-            } else {
-                snap("title-card-move")
-            }
+            tap(app.buttons["chat.menu.move"].firstMatch, "Move in the card", timeout: 5)
+            XCTAssertTrue(
+                UITestSupport.waitUntil(timeout: 8) { !self.element("chat.titleCard.title").exists }, "Move did not leave the title card"
+            )
+            pause(1.0)
+            snap("title-card-move")
+            if !tapIfPresent(app.buttons["Cancel"].firstMatch, timeout: 2) { app.swipeDown(velocity: .fast) }
+            pause(0.8)
             // The renamed chat is a 2-line title in the list.
             tapAway()
             popToNavigationRoot("Chats")

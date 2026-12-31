@@ -282,8 +282,11 @@ struct ComposerTextViewTests {
         mounted.window?.layoutIfNeeded()
         let pitch = field.contentSize.height / 7
         #expect(abs(field.bounds.height - 2 * pitch) < 1, "two lines of \(pitch) pt in a window of \(field.bounds.height) pt")
-        let lines = field.contentOffset.y / pitch
-        #expect(abs(lines - lines.rounded()) < 0.05, "the window starts \(lines) lines down: the line above would show in part")
+        // UIKit animates the scroll to the caret (about 80 ms); it ends with five of the seven lines above the window.
+        #expect(
+            await eventually { abs(field.contentOffset.y / pitch - 5) < 0.05 },
+            "the window starts \(field.contentOffset.y / pitch) lines down, not 5: the line above would show in part"
+        )
     }
 
     // MARK: Focus

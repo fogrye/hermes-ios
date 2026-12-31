@@ -136,8 +136,9 @@ struct DisclosureMotionTests {
 
         /// Keeps recording until the spring has finished: the presentation frame of row `id` has reached the height the
         /// layout holds for it and neither it nor the offset has changed for five ticks (a dropped frame under load only
-        /// makes the wait longer). Returns `false` when that did not happen within the timeout.
-        func settleMotion(of id: String, timeout: Duration = .seconds(10)) async -> Bool {
+        /// makes the wait longer). Returns `false` when that did not happen within the timeout, which only ends a wait for
+        /// something that never comes: a cold iOS 26.5 runtime on CI drew nothing for more than 10 s.
+        func settleMotion(of id: String, timeout: Duration = .seconds(60)) async -> Bool {
             await wait(timeout: timeout) {
                 guard let target = controller.layout.frame(of: id)?.height, frames.count >= 5 else { return false }
                 let tail = frames.suffix(5)
@@ -220,6 +221,16 @@ struct DisclosureMotionTests {
         var before: CGFloat
         var after: CGFloat
 
+        /// How long row `id` was seen on its way: from the first frame that left the old height to the last one that had not
+        /// reached the new one. Frames the machine dropped only shorten this, so load does not make a quick spring look slow.
+        func motionLength(_ id: String) -> CFTimeInterval {
+            let heights = frames.compactMap { frame in frame.rows[id].map { (time: frame.time, height: $0.height) } }
+            guard let first = heights.first(where: { abs($0.height - before) > 0.5 }),
+                  let last = heights.last(where: { abs($0.height - after) > 0.5 })
+            else { return 0 }
+            return max(0, last.time - first.time)
+        }
+
         func series(_ id: String) -> [CGFloat] { frames.compactMap { $0.rows[id]?.height } }
 
         func tops(_ id: String) -> [CGFloat] { frames.compactMap { $0.rows[id]?.minY } }
@@ -246,7 +257,7 @@ struct DisclosureMotionTests {
         }
         let before = try #require(layout.frame(of: id)).height
         host.record()
-        #expect(await host.wait { host.frames.count >= 3 }, "no display link tick was recorded")
+        #expect(await host.wait(timeout: .seconds(60)) { host.frames.count >= 3 }, "no display link tick was recorded")
         let baseline = try #require(host.frames.last)
         let count = host.frames.count
         host.tap(toggle)
@@ -255,6 +266,8 @@ struct DisclosureMotionTests {
         let after = try #require(layout.frame(of: id)).height
         let result = Tap(frames: Array(host.frames.dropFirst(count)), baseline: baseline, before: before, after: after)
         host.close()
+        // The app's spring takes 0.25 s; the limit is what a reader would call slow.
+        #expect(result.motionLength(id) < 1, "the row took \(result.motionLength(id)) s to reach its height")
         return result
     }
 

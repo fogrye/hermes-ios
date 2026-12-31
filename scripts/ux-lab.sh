@@ -76,6 +76,9 @@ while [ $# -gt 0 ]; do
     *) usage ;;
     esac
 done
+if [ "$subset" = 1 ] && [ -z "$only" ]; then only="UXSubsetTests"; fi
+# A name that is no scenario ends the run here, before minutes of simulator, build and servers.
+python3 "$root/scripts/ux/ux_plan.py" list --only "$only" > /dev/null
 
 # MARK: Simulator
 
@@ -115,6 +118,15 @@ xcrun simctl ui "$udid" content_size large
 # The swipe-typing introduction would cover the keyboard the first time it shows.
 xcrun simctl spawn "$udid" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true || true
 
+# MARK: Build
+
+# Before the servers: a compile error does not wait for them.
+if [ "$build" = 1 ]; then build_tests -destination "id=$udid"; fi
+# The newest test run description of the build: the tests need neither the project nor its sources.
+# shellcheck disable=SC2012
+testrun=$(ls -t "$derived"/Build/Products/HermesUXLabTests_*.xctestrun 2> /dev/null | sed -n 1p)
+[ -n "$testrun" ] || { echo "no build of the UX lab tests in $derived (run without --no-build)" >&2; exit 1; }
+
 # MARK: Servers
 
 if [ "$reset" = 1 ]; then "$stack" reset; fi
@@ -130,14 +142,6 @@ xcrun simctl spawn "$udid" defaults write com.apple.keyboard.preferences Hardwar
 python3 "$root/scripts/ux/ux_host.py" serve --ctl "$ctl" --out "$out" --udid "$udid" --stack "$stack" --server "$server" \
     > "$out/host-$tag.log" 2>&1 &
 host_pid=$!
-
-# MARK: Build
-
-if [ "$build" = 1 ]; then build_tests -destination "id=$udid"; fi
-# The newest test run description of the build: the tests need neither the project nor its sources.
-# shellcheck disable=SC2012
-testrun=$(ls -t "$derived"/Build/Products/HermesUXLabTests_*.xctestrun 2> /dev/null | sed -n 1p)
-[ -n "$testrun" ] || { echo "no build of the UX lab tests in $derived (run without --no-build)" >&2; exit 1; }
 
 # MARK: Run
 
@@ -163,7 +167,6 @@ run_scenarios() {
 }
 
 mkdir -p "$out/$tag" "$AUDIT_ROOT/logs"
-if [ "$subset" = 1 ] && [ -z "$only" ]; then only="UXSubsetTests"; fi
 # What was asked for, next to the results: the report calls a scenario that left none MISSING. Shards of one run share the folder.
 expected="$out/$tag/expected-$(printf '%s' "$only" | cksum | cut -d' ' -f1).txt"
 python3 "$root/scripts/ux/ux_plan.py" list --only "$only" > "$expected"
