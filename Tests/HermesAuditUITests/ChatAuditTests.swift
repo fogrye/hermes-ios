@@ -22,12 +22,12 @@ final class ChatAuditTests: AuditCase {
         openChat("long answer")
         let transcript = element("chat.transcript")
         inBothOrientations {
-            jumpToEnd()
-            // The reply's action row is at its very end. Its button, not the row: a container never reads as hittable for sure.
-            let copy = element("chat.turn.copy")
-            XCTAssertTrue(
-                UITestSupport.waitUntil(timeout: 4) { copy.isHittable }, "the ↓ button did not bring the end of the reply into view"
-            )
+            for _ in 0..<3 { scroll(up: false, in: transcript) }
+            let arrow = element("chat.scrollToBottom")
+            XCTAssertTrue(arrow.waitForExistence(timeout: 6), "no ↓ button with the reader away from the end")
+            // Once: a button that needs more taps is broken.
+            tap(arrow, "the ↓ button")
+            assertEndOfReplyShows()
             snap("chat-long-end")
             // The answer is only a screen and a half long: a full drag from the end already reaches the top (the "scrolled"
             // and "top" shots were byte-identical). The first drag is a short one, the second goes all the way.
@@ -63,11 +63,20 @@ final class ChatAuditTests: AuditCase {
         XCTAssertTrue(element("chat.scrollToBottom").waitForExistence(timeout: 6), "the ↓ button is missing after the rotation")
         tap(element("chat.scrollToBottom"), "the ↓ button")
         pause(1.2)
-        XCTAssertTrue(element("chat.turn.actions").waitForExistence(timeout: 4), "the ↓ tap did not bring the end of the reply into view")
+        assertEndOfReplyShows()
         guard let after = rows().map(\.frame.minX).min() else { return XCTFail("no transcript row on screen after the jump") }
         snap("chat-rotate-jump")
-        XCTAssertEqual(after, before, accuracy: 1, "the column moved \(before - after) pt sideways with the jump to the end")
+        layoutFault(if: abs(after - before) > 1, "the column moved \(before - after) pt sideways with the jump to the end")
         rotate(landscape: false)
+    }
+
+    /// The reply's action row is its very end. Its button, not the row: a container never reads as hittable for sure.
+    private func assertEndOfReplyShows() {
+        let copy = element("chat.turn.copy")
+        layoutFault(
+            if: !UITestSupport.waitUntil(timeout: 4) { copy.exists && copy.isHittable },
+            "one tap of the ↓ button did not bring the end of the reply into view"
+        )
     }
 
     func testChatSheets() throws {
@@ -109,7 +118,7 @@ final class ChatAuditTests: AuditCase {
             pause(0.8)
             snap("composer-seven-lines")
             if isLandscape {
-                XCTAssertLessThanOrEqual(composer.frame.height, 90, "seven lines make the field tall in landscape (two lines is about 56)")
+                layoutFault(if: composer.frame.height > 90, "seven lines make the field tall in landscape (two lines is about 56)")
             }
             composer.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 40))
             composer.typeText("/")
@@ -314,7 +323,7 @@ final class ChatAuditTests: AuditCase {
         let card = element("chat.clarify")
         let bar = app.navigationBars.firstMatch
         guard card.exists, bar.exists else { return XCTFail("no clarify card or navigation bar to compare") }
-        XCTAssertGreaterThanOrEqual(card.frame.minY, bar.frame.maxY - 2, "the clarify card is under the navigation bar")
+        layoutFault(if: card.frame.minY < bar.frame.maxY - 2, "the clarify card is under the navigation bar")
     }
 
     func testBusy() throws {
@@ -454,8 +463,8 @@ final class ChatAuditTests: AuditCase {
     func assertAboveKeyboard(_ element: XCUIElement, _ what: String) {
         let keyboard = app.keyboards.firstMatch
         guard keyboard.waitForExistence(timeout: 3), element.exists else { return XCTFail("\(what): no keyboard or no field") }
-        XCTAssertLessThanOrEqual(
-            element.frame.maxY, keyboard.frame.minY + 0.5,
+        layoutFault(
+            if: element.frame.maxY > keyboard.frame.minY + 0.5,
             "\(what) is covered by the keyboard: field \(element.frame) keyboard \(keyboard.frame)"
         )
     }

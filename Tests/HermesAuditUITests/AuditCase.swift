@@ -121,14 +121,14 @@ class AuditCase: XCTestCase {
     }
 
     /// The app turns dark and light again when told to; otherwise every "dark" shot would be a light one under a dark name.
-    /// (A simulator that was never rebooted since it was created can ignore the switch: shut it down and boot it once.)
+    /// (A new simulator ignores the switch until `simctl ui <udid> appearance dark` was used on it; the script does that.)
     func assertAppearanceSwitches() {
         let light = XCUIScreen.main.screenshot()
         XCUIDevice.shared.appearance = .dark
         let dark = redrawn(from: light)
         XCUIDevice.shared.appearance = .light
         _ = redrawn(from: dark)
-        XCTAssertGreaterThan(difference(thumbnail(dark), thumbnail(light)), 40, "the app did not turn dark: reboot the simulator once")
+        XCTAssertGreaterThan(difference(thumbnail(dark), thumbnail(light)), 40, "the app did not turn dark")
     }
 
     private func write(_ screenshot: XCUIScreenshot, _ name: String) {
@@ -418,10 +418,21 @@ class AuditCase: XCTestCase {
 
     // MARK: Findings
 
-    /// A note about the app that fails nothing: appended to `audit-<tag>-defects.txt` and attached to the result.
-    func defect(_ text: String) {
-        let line = "\(name) [\(isLandscape ? "landscape" : "portrait")]: \(text)\n"
-        let path = "\(Self.screens)/audit-\(Self.tag)-defects.txt"
+    /// A layout fault measured on a screen the test reached (a field under the keyboard, a row under the tab bar): fails the
+    /// test and is written to `audit-<tag>-faults.txt`, which tells the script to keep it red, not to run it again. A screen
+    /// that could not be driven is an ordinary failure.
+    func layoutFault(if broken: Bool, _ message: @autoclosure () -> String, file: StaticString = #filePath, line: UInt = #line) {
+        guard broken else { return }
+        let text = message()
+        // "-[Module.Class test]" or "-[Class test]" -> "Class/test", as the script names tests.
+        let parts = name.dropFirst(2).dropLast().split(separator: " ")
+        let test = "\(parts.first?.split(separator: ".").last ?? "")/\(parts.last ?? "")"
+        append("\(test)\t\(text)\n", to: "faults")
+        XCTFail(text, file: file, line: line)
+    }
+
+    private func append(_ line: String, to list: String) {
+        let path = "\(Self.screens)/audit-\(Self.tag)-\(list).txt"
         if let handle = FileHandle(forWritingAtPath: path) {
             handle.seekToEndOfFile()
             handle.write(Data(line.utf8))
@@ -429,6 +440,11 @@ class AuditCase: XCTestCase {
         } else {
             try? Data(line.utf8).write(to: URL(fileURLWithPath: path))
         }
+    }
+
+    /// A note about the app that fails nothing: appended to `audit-<tag>-defects.txt` and attached to the result.
+    func defect(_ text: String) {
+        append("\(name) [\(isLandscape ? "landscape" : "portrait")]: \(text)\n", to: "defects")
         XCTContext.runActivity(named: "DEFECT \(text)") { _ in }
     }
 
@@ -441,8 +457,9 @@ class AuditCase: XCTestCase {
         guard let last = rows.max(by: { $0.frame.maxY < $1.frame.maxY }), bar.exists else {
             return XCTFail("\(what): no row or no tab bar to compare")
         }
-        XCTAssertLessThanOrEqual(
-            last.frame.maxY, bar.frame.minY + 1, "\(what): the last row is under the tab bar (row \(last.frame), bar \(bar.frame))"
+        layoutFault(
+            if: last.frame.maxY > bar.frame.minY + 1,
+            "\(what): the last row is under the tab bar (row \(last.frame), bar \(bar.frame))"
         )
     }
 

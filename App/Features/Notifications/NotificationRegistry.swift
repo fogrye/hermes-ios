@@ -62,6 +62,11 @@ final class NotificationRegistry {
     nonisolated static let retryDelay: Duration = .seconds(15)
     /// The status route is asked again no sooner than this.
     nonisolated static let probeInterval: TimeInterval = 60
+    /// How long "left" and a removal wait for a cancelled presence call to end before they go out anyway.
+    nonisolated static let presenceWait: Duration = .seconds(1)
+    /// How long sign-out waits for each of its steps that need the server: the Keychain is cleared, and the next sign-in
+    /// starts, only after it.
+    nonisolated static let stopWait: Duration = .seconds(3)
 
     /// `service == nil`: this server is not a dashboard that can carry the plugin's routes; nothing is ever sent.
     init(
@@ -144,13 +149,22 @@ final class NotificationRegistry {
         tracker.onChange = nil
         tracker.onShown = nil
         onRegistered = nil
-        await syncTask?.value
-        // A presence call still on its way must be answered first, or it reaches the server after the removal.
-        await presenceSent?.value
+        // What is still on its way must end first, or it reaches the server after the removal.
+        let syncing = syncTask
+        let sending = presenceSent
+        syncing?.cancel()
+        sending?.cancel()
+        await wait(for: Task {
+            await syncing?.value
+            await sending?.value
+        }, upTo: Self.stopWait)
         if let service, availability.isReady || confirmed != nil {
-            do { try await service.unregisterNotifications(deviceID: deviceID) } catch {
-                AppLog.notifications.notice("the registration could not be removed: \(String(describing: error), privacy: .private)")
-            }
+            let id = deviceID
+            await wait(for: Task {
+                do { try await service.unregisterNotifications(deviceID: id) } catch {
+                    AppLog.notifications.notice("the registration could not be removed: \(String(describing: error), privacy: .private)")
+                }
+            }, upTo: Self.stopWait)
         }
         confirmed = nil
         isRegistered = false
@@ -263,7 +277,7 @@ final class NotificationRegistry {
                 defer { isRemoving = false }
                 presenceTask?.cancel()
                 presenceTask = nil
-                await presenceSent?.value
+                if let sending = presenceSent { await cancel(sending) }
                 try await service.unregisterNotifications(deviceID: deviceID)
                 confirmed = nil
                 confirmedAbsent = true
@@ -348,19 +362,49 @@ final class NotificationRegistry {
         guard let service, availability.isReady, confirmed != nil, !isStopped, !isRemoving else { return }
         let id = deviceID
         let open = value ? tracker.openIDs : []
+        let earlier = presenceSent
+        // One after the other, so that the server gets them in order. "Left" does not let an earlier call hold it up: that
+        // call is cancelled and waited for only briefly, or a slow "foreground" would have the server keep quiet for a lease.
         let call = Task {
+            if let earlier {
+                if value {
+                    await withTaskCancellationHandler { await earlier.value } onCancel: { earlier.cancel() }
+                } else {
+                    await cancel(earlier)
+                }
+            }
+            // A "foreground" that waited while the app left is no longer true.
+            guard !Task.isCancelled, !value || foreground else { return }
             do {
                 try await service.notificationPresence(deviceID: id, foreground: value, openSessions: open)
             } catch {
                 AppLog.notifications.notice("presence not sent: \(String(describing: error), privacy: .private)")
             }
         }
-        let earlier = presenceSent
-        presenceSent = Task {
-            await call.value
-            await earlier?.value
-        }
+        presenceSent = call
         await call.value
+    }
+
+    /// Cancels a presence call, its request included, and waits briefly for it to end.
+    private func cancel(_ call: Task<Void, Never>) async {
+        call.cancel()
+        await wait(for: call, upTo: Self.presenceWait)
+    }
+
+    /// Returns when `task` ended or `limit` passed, whichever is first; the task goes on. (A task group would wait for a
+    /// request that does not heed its cancellation.)
+    private func wait(for task: Task<Void, Never>, upTo limit: Duration) async {
+        let (ended, signal) = AsyncStream.makeStream(of: Void.self)
+        Task {
+            await task.value
+            signal.finish()
+        }
+        let timer = Task { [sleep] in
+            try? await sleep(limit)
+            signal.finish()
+        }
+        for await _ in ended {}
+        timer.cancel()
     }
 
     // MARK: Badge and local notices

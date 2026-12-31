@@ -59,7 +59,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
           RUN_ID: ${{ github.run_id }}
+          ONLY: ${{ inputs.only }}
         run: |
+          # A name no job has would skip them all and end green.
+          if [ -n "$ONLY" ]; then
+            IFS=', ' read -r -a names <<< "$ONLY"
+            [ "${#names[@]}" != 0 ] || names=("$ONLY")
+            for name in "${names[@]}"; do
+              case "$name" in
+              packages | app | uxlab | audit | perf) ;;
+              *)
+                echo "::error title=Nightly::'$name' is not a job (only: packages, app, uxlab, audit, perf)"
+                exit 1
+                ;;
+              esac
+            done
+          fi
           # The commit the previous nightly run (finished, not cancelled) ran on, and how it ended. A run of chosen jobs
           # (`only`) proves nothing about the others, so it is not one.
           read -r last ended <<< "$(gh run list --repo "$GITHUB_REPOSITORY" --workflow nightly.yml --branch main --limit 100 \

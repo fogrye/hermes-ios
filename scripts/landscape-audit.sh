@@ -28,7 +28,8 @@
 # Every run starts with a smoke check (SmokeAuditTests: signed in, the seeded chats listed, one opens with its history from
 # the server) and stops there when it fails; it also stops when the first 5 tests of the run all fail. A test that did not
 # pass (failed, crashed or never started) is run again, up to three rounds; one that passed only on a later round is named as
-# FLAKY, with a GitHub warning.
+# FLAKY, with a GitHub warning. A layout fault a test measured (`layoutFault`, written to `…-faults.txt`) is not retried and
+# stays red.
 #
 # Environment: AUDIT_ROOT (/tmp/hermes-ios/audit: pids, token, logs, seed markers), AUDIT_HOME (the isolated HERMES_HOME;
 # $AUDIT_ROOT/home), AUDIT_SCRATCH (fixtures, the mock's folder; $AUDIT_ROOT/scratch), AUDIT_SCREENS, AUDIT_DERIVED
@@ -106,30 +107,31 @@ echo "==> audit $tag on $udid"
 
 state=$(xcrun simctl list devices | awk -v u="$udid" 'index($0, u) { print ($0 ~ /Booted/) ? "Booted" : "Shutdown" }')
 booted_here=0
+# The boot (minutes on a CI runner) runs beside the servers and the seeding, which do not need the phone.
+boot_pid=""
 if [ "$state" != Booted ]; then
-    xcrun simctl boot "$udid"
     booted_here=1
+    (xcrun simctl boot "$udid" && xcrun simctl bootstatus "$udid" -b) > /dev/null 2>&1 &
+    boot_pid=$!
 fi
-xcrun simctl bootstatus "$udid" -b > /dev/null 2>&1
 
 watcher_pid=""
 test_pid=""
 cleanup() {
     [ -z "$test_pid" ] || kill "$test_pid" 2> /dev/null || true
     [ -z "$watcher_pid" ] || kill "$watcher_pid" 2> /dev/null || true
+    [ -z "$boot_pid" ] || kill "$boot_pid" 2> /dev/null || true
     "$stack" stop > /dev/null 2>&1 || true
     if [ "$booted_here" = 1 ]; then xcrun simctl shutdown "$udid" > /dev/null 2>&1 || true; fi
 }
-trap cleanup EXIT INT TERM
-
-if [ "$appearance" = both ]; then xcrun simctl ui "$udid" appearance light; else xcrun simctl ui "$udid" appearance "$appearance"; fi
-# The swipe-typing introduction would cover the keyboard the first time it shows.
-xcrun simctl spawn "$udid" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true || true
+trap cleanup EXIT
+# A signal ends the script (and so runs `cleanup` once): without the exit the next round would start against stopped servers.
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # MARK: Servers and data
 
 mkdir -p "$screens" "$AUDIT_ROOT/logs"
-stamp "simulator ready"
 
 # MARK: Build
 
@@ -186,7 +188,10 @@ if [ ! -e "$AUDIT_ROOT/.seeded-chats" ]; then
             return 0
         fi
         id=$(printf '%s\n' "$output" | sed -n 's/^session_id: //p')
-        if [ -z "$id" ] || ! hermes sessions rename "$id" "$1" > /dev/null 2>&1; then echo "title '$1' failed" >&2; fi
+        if [ -z "$id" ] || ! hermes sessions rename "$id" "$1" > /dev/null 2>&1; then
+            echo "title '$1' failed" >&2
+            seed_failed=$((seed_failed + 1))
+        fi
         if [ "${3:-}" = pin ]; then hermes sessions pin "$id" > /dev/null 2>&1 || echo "pin '$1' failed" >&2; fi
     }
     seed_chat "Audit never opened" "never opened please"
@@ -268,6 +273,27 @@ if [ ! -e "$AUDIT_ROOT/.seeded-headers" ] && { wants HeaderAuditTests || wants G
     touch "$AUDIT_ROOT/.seeded-headers"
 fi
 
+stamp "data seeded"
+
+# MARK: The phone
+
+if [ -n "$boot_pid" ]; then
+    wait "$boot_pid" || { echo "==> the simulator did not boot: stopping before the tests" >&2; exit 1; }
+    boot_pid=""
+fi
+xcrun simctl bootstatus "$udid" -b > /dev/null 2>&1
+if [ "$appearance" = both ]; then
+    # A new simulator ignores the tests' own switch to dark until simctl has made it once.
+    xcrun simctl ui "$udid" appearance dark
+    sleep 3
+    xcrun simctl ui "$udid" appearance light
+else
+    xcrun simctl ui "$udid" appearance "$appearance"
+fi
+# The swipe-typing introduction would cover the keyboard the first time it shows.
+xcrun simctl spawn "$udid" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true || true
+stamp "simulator ready"
+
 # A document in the phone's "On My iPhone" folder, for the Files picker. The folder is the file provider's group container, made
 # when the Files app first runs.
 local_files() {
@@ -291,7 +317,7 @@ else
     echo "==> no On My iPhone folder on the simulator, so no spec.pdf for the Files picker: stopping before the tests" >&2
     exit 1
 fi
-stamp "seeded"
+stamp "ready for the tests"
 
 # The Header audit asks the host to stop and start the dashboard through a file.
 mkdir -p "$AUDIT_ROOT/cmd"
@@ -336,11 +362,15 @@ all_failing() {
 # Runs the tests, then every one that did not pass again (failed, crashed, never started), each round in a run of its own, up
 # to $2 rounds. (xcodebuild's -retry-tests-on-failure never repeated one here: a failing test ends the runner process and
 # xcodebuild goes on with the next.) A test that passed only on a later round is FLAKY, by name and as a GitHub warning.
+# Not so a test that measured a layout fault on a screen it reached: the reader saw it, so it stays red and is not run again.
 run_tests() {
     name=$1
     rounds=$2
     shift 2
     pending=$(requested "$@") || return 1
+    faults="$screens/audit-$tag-faults.txt"
+    rm -f "$faults"
+    faulted=""
     round=0
     while [ "$round" -lt "$rounds" ]; do
         round=$((round + 1))
@@ -380,7 +410,9 @@ run_tests() {
                 | select(all(.[]; .result == "Passed")) | .[0].nodeIdentifier | sub("\\(\\)$"; "")') || passed=""
         remaining=""
         for test in $pending; do
-            if printf '%s\n' "$passed" | grep -qx "$test"; then
+            if [ -f "$faults" ] && cut -f1 "$faults" | grep -qx "$test"; then
+                faulted="$faulted $test"
+            elif printf '%s\n' "$passed" | grep -qx "$test"; then
                 if [ "$round" -gt 1 ]; then
                     echo "==> FLAKY: $test passed only in round $round"
                     echo "::warning title=Flaky audit test::$test passed only in round $round ($tag)"
@@ -392,9 +424,16 @@ run_tests() {
         pending=$remaining
         echo "==> $name, round $round: exit $code${pending:+, not passed:$pending} ($log)"
         # A run that fails although every test passed is a failure of its own.
-        [ -n "$pending" ] || return "$code"
+        if [ -z "$pending" ]; then
+            [ -n "$faulted" ] || return "$code"
+            break
+        fi
     done
-    echo "==> $name: still not passing after $rounds rounds:$pending" >&2
+    [ -z "$pending" ] || echo "==> $name: still not passing after $rounds rounds:$pending" >&2
+    if [ -n "$faulted" ]; then
+        echo "==> $name: LAYOUT FAULTS (not retried):$faulted" >&2
+        sed 's/^/    /' "$faults" >&2
+    fi
     return 1
 }
 

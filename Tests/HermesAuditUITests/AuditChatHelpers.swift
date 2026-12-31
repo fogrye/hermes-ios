@@ -43,7 +43,15 @@ extension AuditCase {
 
     /// Types `text` in the composer and taps Send.
     func send(_ text: String) {
-        lastSent = (text, Set(transcriptRows(screenNodes()).map(\.id)))
+        // An empty snapshot says nothing about the rows that are there: wait for one that does.
+        var nodes: [any XCUIElementSnapshot] = []
+        XCTAssertTrue(
+            UITestSupport.waitUntil(timeout: 10) {
+                nodes = self.screenNodes()
+                return !nodes.isEmpty
+            }, "no snapshot of the app before the send"
+        )
+        lastSent = (text, Set(transcriptRows(nodes).map(\.id)))
         type(text, into: element("composer.text"), "the composer")
         let button = app.buttons["composer.send"]
         XCTAssertTrue(button.waitForExistence(timeout: 5), "the send button is missing")
@@ -61,6 +69,8 @@ extension AuditCase {
         var replied = false
         let done = UITestSupport.waitUntil(timeout: timeout) {
             let nodes = self.screenNodes()
+            // A failed snapshot has no Stop in it either: not yet.
+            if nodes.isEmpty { return false }
             if !replied {
                 let rows = self.transcriptRows(nodes)
                 let floor = rows.filter { sent.earlierRows.contains($0.id) || $0.holds.contains("chat.message.user") }

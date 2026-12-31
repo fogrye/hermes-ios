@@ -18,7 +18,7 @@ final class PromptKindsAuditTests: AuditCase {
             let now = card.frame
             if abs(now.height - first.height) > 0.5 || abs(now.minY - first.minY) > 0.5 {
                 defect("\(what) moved after the first paint: \(first) then \(now)")
-                XCTFail("\(what) moved after the first paint: \(first) then \(now)")
+                layoutFault(if: true, "\(what) moved after the first paint: \(first) then \(now)")
                 return
             }
         }

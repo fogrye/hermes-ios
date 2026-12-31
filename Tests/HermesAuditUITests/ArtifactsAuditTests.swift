@@ -9,6 +9,20 @@ final class ArtifactsAuditTests: AuditCase {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Image attachment'")).firstMatch
     }
 
+    /// The file of an artifact page is there: the loader is gone and the page did not end in one of its "cannot show it" states.
+    /// Told by what they show (the loader's Cancel, their titles): the page's identifier takes the place of theirs.
+    private func assertFileShows(_ what: String) {
+        let loading = app.buttons["Cancel"].firstMatch
+        XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { !loading.exists }, "\(what): the file is still loading")
+        let failures = [
+            "Can't Open File", "Can't Open", "Can't Load Picture", "Couldn't Load Picture", "Not on the Host", "Artifact Not Found",
+        ]
+        for failure in failures {
+            XCTAssertFalse(app.staticTexts[failure].exists, "\(what): \(failure)")
+        }
+        XCTAssertFalse(element("artifacts.detail.failed").exists || element("artifacts.detail.loading").exists, "\(what): no file")
+    }
+
     /// The system's share sheet (it runs out of process; this is its root in the app's tree).
     private var shareSheet: XCUIElement { app.otherElements["ActivityListView"] }
 
@@ -22,6 +36,7 @@ final class ArtifactsAuditTests: AuditCase {
         tap(row, "the first artifact row")
         XCTAssertTrue(element("artifacts.detail").waitForExistence(timeout: 10), "the artifact page did not open")
         pause(wait)
+        assertFileShows(shotName)
         snap(shotName)
     }
 
