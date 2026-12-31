@@ -60,6 +60,10 @@ final class UXSearchTests: UXCase {
     func search(_ text: String, timeout: TimeInterval = 8, until done: ((Result) -> Bool)? = nil) -> Result {
         let clear = app.buttons["chats.searchClear"]
         if clear.exists {
+            // An error toast ("Couldn't load more sessions", once the server is gone) stands over the field for a few seconds
+            // and takes the tap meant for the x: the next query was then typed onto the old one.
+            let toast = element("toast")
+            if toast.exists { _ = toast.waitForNonExistence(timeout: 8) }
             clear.tap()
             pause(0.4)
         }
