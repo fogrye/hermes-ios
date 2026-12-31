@@ -269,6 +269,11 @@ if [ "$state" != Booted ]; then
     boot_pid=$!
 fi
 if [ ! -e "$AUDIT_ROOT/.seeded-run" ]; then
+    # A schedule runs only while a gateway does. The one `hermes chat` started is gone when the home was saved or restored.
+    if ! ensured=$(hermes gateway ensure 2>&1); then
+        echo "==> no gateway to run the schedules: stopping before the tests: $ensured" >&2
+        exit 1
+    fi
     # A one-shot that has run: it completes only when its time passes and the scheduler ticks.
     hermes cron create --name "Renew homelab.dev domain" --deliver local "$(date -v+15S +%Y-%m-%dT%H:%M:%S)" \
         "Renew the domain" > /dev/null 2>&1 || echo "seed one-shot failed" >&2
@@ -278,7 +283,11 @@ if [ ! -e "$AUDIT_ROOT/.seeded-run" ]; then
         if hermes cron list --all 2> /dev/null | grep -B1 -A6 "Renew homelab" | grep -qi completed; then completed=1; break; fi
         sleep 2
     done
-    [ "$completed" = 1 ] || { echo "==> the one-shot never completed: stopping before the tests" >&2; exit 1; }
+    if [ "$completed" != 1 ]; then
+        echo "==> the one-shot never completed: stopping before the tests" >&2
+        grep -h "[Cc]ron" "$AUDIT_HOME"/logs/agent.log 2> /dev/null | tail -n 15 >&2
+        exit 1
+    fi
     # A schedule that has run once (the run shows on its page).
     token=$("$stack" token)
     job=$(curl -s -H "Authorization: Bearer $token" "http://127.0.0.1:$AUDIT_DASH_PORT/api/cron/jobs" \
