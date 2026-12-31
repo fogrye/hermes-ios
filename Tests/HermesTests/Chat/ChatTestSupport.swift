@@ -28,7 +28,9 @@ extension ChatSessionContext {
         positions: TranscriptPositionStore = TranscriptPositionStore(),
         refetchTranscript: @escaping @MainActor (SessionKey) -> Void = { _ in },
         voice: VoiceSessionCoordinator? = nil,
-        ownSession: @escaping @MainActor (String) -> Void = { _ in }
+        ownSession: @escaping @MainActor (String) -> Void = { _ in },
+        messageSent: @escaping @MainActor (String) -> Void = { _ in },
+        uploadFailed: @escaping @MainActor (UploadFailure) -> Void = { _ in }
     ) -> ChatSessionContext {
         let defaults = TestDefaults.make(prefix: "hermes.tests")
         let server = "http://127.0.0.1:1"
@@ -50,6 +52,8 @@ extension ChatSessionContext {
         )
         context.voice = voice
         context.ownSession = ownSession
+        context.messageSent = messageSent
+        context.uploadFailed = uploadFailed
         return context
     }
 }
@@ -108,6 +112,8 @@ final class ChatHarness {
     let readMarks = ReadMarks()
     /// The stored session ids the chat reported as written from this phone (`ChatSessionContext.ownSession`), in order.
     let ownedSessions = OwnedSessions()
+    /// One entry per message the chat said left this phone (`ChatSessionContext.messageSent`), in order.
+    let sentMessages = OwnedSessions()
     /// The voice coordinator and its fakes, when the harness was built with `voice: true`.
     let voiceRig: VoiceRig?
     private var runTask: Task<Void, Never>?
@@ -132,7 +138,8 @@ final class ChatHarness {
         positions: TranscriptPositionStore = TranscriptPositionStore(),
         listedUnread: Bool? = nil,
         sleep: @escaping Sleep = { _ in },
-        voice: Bool = false
+        voice: Bool = false,
+        uploadFailed: @escaping @MainActor (UploadFailure) -> Void = { _ in }
     ) {
         preferences = Preferences(defaults: TestDefaults.make(prefix: "hermes.tests"))
         voiceRig = voice ? VoiceRig(dashboard: dashboard, preferences: preferences) : nil
@@ -154,7 +161,9 @@ final class ChatHarness {
             positions: positions,
             refetchTranscript: { [refetchedChats] key in refetchedChats.keys.append(key) },
             voice: voiceRig?.coordinator,
-            ownSession: { [ownedSessions] id in ownedSessions.ids.append(id) }
+            ownSession: { [ownedSessions] id in ownedSessions.ids.append(id) },
+            messageSent: { [sentMessages] id in sentMessages.ids.append(id) },
+            uploadFailed: uploadFailed
         )
         readMarks.row = listedUnread.flatMap { unread in
             target.storedID.map { SessionSummary(id: $0, unread: unread, profile: target.profile) }

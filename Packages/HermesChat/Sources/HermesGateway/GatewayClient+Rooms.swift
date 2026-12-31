@@ -60,10 +60,10 @@ extension GatewayClient: RoomServicing {
     public func uploadRoomAttachment(
         id: String, uploadID: String, name: String, mime: String, kind: RoomAttachment.Kind, data: Data
     ) async throws -> RoomAttachment {
-        let result = try await call("groups.attachment.upload", .object([
+        let result = try await upload("groups.attachment.upload", [
             "room_id": .string(id), "upload_id": .string(uploadID), "kind": .string(kind.rawValue),
             "name": .string(name), "mime": .string(mime), "data_base64": .string(data.base64EncodedString()),
-        ]))
+        ])
         guard let attachment = RoomAttachment(json: result) else {
             throw GatewayError.decoding("groups.attachment.upload: missing attachment")
         }

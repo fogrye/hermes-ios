@@ -108,6 +108,48 @@ extension DashboardClient: FilesServicing {
         )
     }
 
+    public func uploadImage(
+        _ data: Data,
+        mimeType: String,
+        filename: String,
+        profile: String?,
+        progress: @escaping @Sendable (TransferProgress) -> Void
+    ) async throws -> HostImage? {
+        let staging = FileManager.default.temporaryDirectory.appendingPathComponent("hermes-image-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: staging) }
+        try await Self.writeImageBody(data, mimeType: mimeType, filename: filename, to: staging)
+        let (answer, response) = try await authenticated(
+            {
+                var request = transferRequest(.post, "/api/chat/image-upload", query: [profileItem(profile)])
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                // URLSession's idle timer: once the whole body is in the send buffer it sees nothing move until the answer,
+                // and on a weak uplink the buffer drains for minutes. 60 s gave up on a 900 kB picture at 8 kB/s.
+                request.timeoutInterval = Self.uploadTimeout
+                return request
+            },
+            scope: .side,
+            deliver: { request in
+                try await deliverTransfer(request) { try await transport.upload(request, bodyFile: staging, progress: progress) }
+            }
+        )
+        if response.statusCode == 405 || (response.statusCode == 404 && errorDetail(in: answer) == "Not Found") { return nil }
+        try Self.ensureSuccess(answer, response)
+        struct Reply: Decodable {
+            var path: String
+            var mime: String
+            enum CodingKeys: String, CodingKey { case path, mime = "mime_type" }
+        }
+        let reply = try decodeJSON(Reply.self, from: answer)
+        return HostImage(path: reply.path, mime: reply.mime)
+    }
+
+    @concurrent
+    private static func writeImageBody(_ data: Data, mimeType: String, filename: String, to staging: URL) async throws {
+        try json([
+            "data_url": .string("data:\(mimeType);base64,\(data.base64EncodedString())"), "filename": .string(filename),
+        ]).write(to: staging)
+    }
+
     public func makeFolder(at path: String) async throws -> FileEntry {
         let (data, response) = try await send(Call(
             method: .post, path: "/api/files/mkdir", body: try Self.json(["path": .string(path)]), scope: .side

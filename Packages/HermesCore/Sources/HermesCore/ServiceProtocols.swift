@@ -117,6 +117,16 @@ public protocol DashboardServicing: Sendable {
 
     /// Image bytes for a host path referenced as `@image:<path>` (`/api/media`).
     func media(path: String) async throws -> Data
+    /// `POST /api/chat/image-upload?profile=`: puts a picture into the agent's upload folder, the only one a submit's
+    /// `attachments` may name. An HTTP body has no keepalive to miss, so it takes as long as the link needs; `progress`
+    /// reports bytes sent. `nil`: this server has no such route.
+    func uploadImage(
+        _ data: Data,
+        mimeType: String,
+        filename: String,
+        profile: String?,
+        progress: @escaping @Sendable (TransferProgress) -> Void
+    ) async throws -> HostImage?
     /// The bytes of any file on the host (`GET /api/files/read`: JSON with a base64 `data_url`, up to 100 MB): documents,
     /// PDFs, Office files, archives. For previews of attachments and `MEDIA:` files; images use `media(path:)`.
     func fileData(path: String) async throws -> Data

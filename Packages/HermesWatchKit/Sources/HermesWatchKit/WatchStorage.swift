@@ -52,6 +52,16 @@ enum WatchStorage {
         UserDefaults.standard.string(forKey: handoffProfileKey)
     }
 
+    private static let phoneDeviceKey = "xyz.kuvshynov.hermes.watch.phoneDeviceID"
+
+    static func loadPhoneDeviceID() -> String? {
+        UserDefaults.standard.string(forKey: phoneDeviceKey)
+    }
+
+    static func save(phoneDeviceID: String?) {
+        UserDefaults.standard.set(phoneDeviceID, forKey: phoneDeviceKey)
+    }
+
     static func save(handoffProfile: String?) {
         if let handoffProfile {
             UserDefaults.standard.set(handoffProfile, forKey: handoffProfileKey)

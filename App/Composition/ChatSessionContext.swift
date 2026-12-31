@@ -38,4 +38,9 @@ struct ChatSessionContext {
     /// This chat was started from this phone, or a message leaves it for the chat (the stored session id): the server's plugin is
     /// told, so that notices are for the chats this phone writes into only (`OwnSessionReporter`).
     var ownSession: @MainActor (String) -> Void = { _ in }
+    /// A message left this phone for the chat (the stored session id): once per message, so that the plugin can tell the turns
+    /// this phone started from those of Desktop in the same chat.
+    var messageSent: @MainActor (String) -> Void = { _ in }
+    /// A message with pictures or files did not go out: kept with the diagnostics reports.
+    var uploadFailed: @MainActor (UploadFailure) -> Void = { _ in }
 }

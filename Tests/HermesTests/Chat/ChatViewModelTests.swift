@@ -159,9 +159,9 @@ struct ChatViewModelTests {
         #expect(await eventually {
             if case .failed = harness.model.transcript.lastUser?.delivery { true } else { false }
         })
-        #expect(harness.model.transcript.lastUser?.delivery == .failed("Not connected to Hermes."))
-        #expect(harness.model.composer.draft == "important words")
-        #expect(harness.model.composer.attachments.map(\.id) == [image.id])
+        #expect(harness.model.transcript.lastUser?.delivery
+            == .failed("The message with your picture wasn't sent: Not connected to Hermes."))
+        #expect(harness.model.composer.draft.isEmpty && harness.model.composer.attachments.isEmpty)
         #expect(harness.gateway.calls.contains("detachImage(/host/images/photo.jpg)"))
     }
 
@@ -175,7 +175,7 @@ struct ChatViewModelTests {
 
         harness.model.composer.draft = "again please"
         harness.model.send()
-        #expect(await eventually { harness.model.composer.draft == "again please" })
+        #expect(await eventually { if case .failed = harness.model.lastUserDelivery { true } else { false } })
         let failed = try #require(harness.model.transcript.lastUser)
 
         harness.gateway.update { $0.submitResult = .success(SubmitReceipt(status: .streaming, userRowID: 3)) }
@@ -529,5 +529,54 @@ struct ChatViewModelTests {
         }
         #expect(toolRows.count == 1)
         #expect(toolRows.first?.map(\.id) == ["tool-bad"])
+    }
+}
+
+// MARK: Uploads and what is counted as sent
+
+extension ChatViewModelTests {
+    @Test("every message that leaves is counted once; one the server refused is not")
+    func sentMessagesAreCounted() async {
+        let harness = ChatHarness(target: .newChat(profile: nil))
+        await harness.start()
+        defer { harness.stop() }
+
+        harness.model.composer.draft = "one"
+        harness.model.send()
+        #expect(await eventually { harness.model.lastUserDelivery == .sent })
+        #expect(harness.sentMessages.ids == ["stored1"])
+
+        harness.gateway.update { $0.submitResult = .failure(GatewayError.rpc(code: 4001, message: "invalid_params")) }
+        harness.emit(.messageComplete(MessageCompletion(text: "ok", status: .complete)), runtimeID: "rt1")
+        #expect(await eventually { !harness.model.isRunning })
+        harness.model.composer.draft = "two"
+        harness.model.send()
+        #expect(await eventually { if case .failed = harness.model.lastUserDelivery { true } else { false } })
+        #expect(harness.sentMessages.ids == ["stored1"])
+    }
+
+    @Test("a refused picture says why, on screen and in the diagnostics report, without the file's name")
+    func refusedPictureSaysWhy() async throws {
+        var reports: [UploadFailure] = []
+        let harness = ChatHarness(
+            target: .newChat(profile: nil),
+            configure: { _, gateway in gateway.update { $0.attachImageError = GatewayError.rpc(code: 4001, message: "invalid_params") } },
+            uploadFailed: { reports.append($0) }
+        )
+        await harness.start()
+        defer { harness.stop() }
+
+        harness.model.composer.add(Fixture.image("holiday.jpg"))
+        harness.model.composer.add(Fixture.image("second.jpg"))
+        harness.model.send()
+
+        #expect(await eventually { harness.model.errorMessage != nil })
+        #expect(harness.model.errorMessage == "Picture 1 of 2 wasn't uploaded: Hermes refused it: invalid_params")
+        let report = try #require(reports.first)
+        #expect(report.stage == .upload && report.failed == 1)
+        #expect(report.items == [.init(type: "image/jpeg", bytes: 3), .init(type: "image/jpeg", bytes: 3)])
+        let json = try #require(String(bytes: try JSONEncoder().encode(report), encoding: .utf8))
+        #expect(!json.contains("holiday"))
+        #expect(!harness.gateway.calls.contains { $0.hasPrefix("submit(") })
     }
 }

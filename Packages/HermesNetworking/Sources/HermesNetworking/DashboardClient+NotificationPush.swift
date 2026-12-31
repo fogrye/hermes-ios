@@ -51,8 +51,12 @@ extension DashboardClient: NotificationPushServicing {
         try await call(.post, "/presence", body: body)
     }
 
-    public func reportOwnSessions(deviceID: String, sessionIDs: [String]) async throws -> Bool {
-        let body = try Self.json(["sessions": .array(sessionIDs.map(JSONValue.string))])
+    public func reportOwnSessions(deviceID: String, sessionIDs: [String], sent: [String]) async throws -> Bool {
+        let body = try Self.json([
+            "sessions": .array(sessionIDs.map(JSONValue.string)),
+            // Always there, also empty: it is how the plugin knows that this app says what it sends.
+            "sent": .array(sent.map(JSONValue.string)),
+        ])
         let route = Self.notificationRoute + "/devices/\(Self.pathComponent(deviceID))/own-sessions"
         let (data, response) = try await send(Call(method: .post, path: route, body: body, scope: .side))
         switch response.statusCode {

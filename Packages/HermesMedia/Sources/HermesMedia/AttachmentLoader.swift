@@ -61,6 +61,22 @@ public enum AttachmentLoader {
         return try file(data: data, filename: fallbackName, mimeType: type?.preferredMIMEType ?? "application/octet-stream")
     }
 
+    /// The most a picture may weigh to go as one WebSocket frame: the server closes a socket that says nothing for a minute
+    /// behind one frame, and this much gets through at 9 kB/s.
+    public static let socketPictureBytes = 400_000
+
+    /// `attachment` as it can go over the socket: a picture above `socketPictureBytes` becomes a smaller JPEG.
+    @concurrent
+    public static func fittingSocket(_ attachment: PendingAttachment) async -> PendingAttachment {
+        guard attachment.kind == .image, attachment.data.count > socketPictureBytes,
+              let data = ImagePipeline.compact(attachment.data, maxBytes: socketPictureBytes) else { return attachment }
+        var smaller = attachment
+        smaller.data = data
+        smaller.mimeType = "image/jpeg"
+        smaller.filename = ImagePipeline.filename(attachment.filename, extension: "jpg")
+        return smaller
+    }
+
     public static func load(fileURL: URL) throws -> PendingAttachment {
         let scoped = fileURL.startAccessingSecurityScopedResource()
         defer { if scoped { fileURL.stopAccessingSecurityScopedResource() } }
