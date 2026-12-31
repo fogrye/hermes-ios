@@ -9,6 +9,7 @@ The scenarios are read from the test sources, so a new suite or scenario runs wi
 (`durations.json` next to this file, seconds, medians of CI runs) only balance the shards: a scenario without one counts as
 an average one. `quarantine.json` names the scenarios a CI runner cannot drive reliably, each with a reason: they are never
 deleted, a pull request leaves them out, and the nightly run still runs them, reported apart and without failing it.
+`pull_request.json` is the small set a pull request that can change the app runs, one per main path; everything else is nightly.
 """
 import argparse
 import glob
@@ -56,6 +57,14 @@ def expand(only, exclude=()):
             raise SystemExit("no UX lab suite or scenario is called %s" % item)
         chosen += [name for name in matches if name not in chosen]
     return [name for name in chosen if name not in exclude]
+
+
+def pull_request(edited=(), most_edited=5):
+    """The scenarios a pull request runs: the small set, and the ones it edits itself (`Suite/testName`). A change that edits
+    more than `most_edited` runs the small set only. Returns them and the edited ones that were left to the nightly run."""
+    chosen = expand(load("pull_request.json"), load("quarantine.json"))
+    extra = [name for name in expand(sorted(edited), load("quarantine.json")) if name not in chosen] if edited else []
+    return (chosen, extra) if len(extra) > most_edited else (chosen + extra, [])
 
 
 def shards(names, minutes=12, most=4):
