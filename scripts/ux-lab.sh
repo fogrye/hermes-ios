@@ -24,6 +24,7 @@
 # neither: a failing scenario ends the runner process, and xcodebuild then goes on with the next test without repeating it.)
 #
 # Environment: UX_ROOT (stack folder, default /tmp/hermes-ios/uxlab/stack), UX_DASH_PORT (18973), UX_MOCK_PORT (18974),
+# UX_SEED (a file that keeps the seeded home between runs; default none),
 # UX_SCREENS (/tmp/hermes-ios/screens/uxlab), UX_DERIVED (<repo>/.build/DD-UXLab). Never run two labs on one simulator, nor one
 # beside another xcodebuild run on it (AGENTS.md); two labs on two simulators need their own UX_ROOT, ports and UX_DERIVED.
 set -eu
@@ -97,14 +98,19 @@ echo "==> UX lab $tag on $udid, run $run, output $out"
 
 state=$(xcrun simctl list devices | awk -v u="$udid" 'index($0, u) { print ($0 ~ /Booted/) ? "Booted" : "Shutdown" }')
 booted_here=0
+boot_pid=""
 if [ "$state" != Booted ]; then
-    xcrun simctl boot "$udid"
+    # Minutes on a CI runner: beside the build and the servers, which do not need the phone.
+    (xcrun simctl boot "$udid" && xcrun simctl bootstatus "$udid" -b) > /dev/null 2>&1 &
+    boot_pid=$!
     booted_here=1
 fi
-xcrun simctl bootstatus "$udid" -b > /dev/null 2>&1
+clock=$(date +%s)
+stamp() { echo "==> $1 ($(($(date +%s) - clock)) s)"; }
 
 host_pid=""
 cleanup() {
+    [ -z "$boot_pid" ] || kill "$boot_pid" 2> /dev/null || true
     [ -z "$host_pid" ] || kill "$host_pid" 2> /dev/null || true
     xcrun simctl ui "$udid" content_size large > /dev/null 2>&1 || true
     xcrun simctl ui "$udid" appearance light > /dev/null 2>&1 || true
@@ -112,11 +118,6 @@ cleanup() {
     if [ "$booted_here" = 1 ]; then xcrun simctl shutdown "$udid" > /dev/null 2>&1 || true; fi
 }
 trap cleanup EXIT INT TERM
-
-xcrun simctl ui "$udid" appearance "$appearance"
-xcrun simctl ui "$udid" content_size large
-# The swipe-typing introduction would cover the keyboard the first time it shows.
-xcrun simctl spawn "$udid" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true || true
 
 # MARK: Build
 
@@ -129,10 +130,31 @@ testrun=$(ls -t "$derived"/Build/Products/HermesUXLabTests_*.xctestrun 2> /dev/n
 
 # MARK: Servers
 
-if [ "$reset" = 1 ]; then "$stack" reset; fi
+if [ "$reset" = 1 ]; then
+    "$stack" reset
+    # UX_SEED: a seeded home kept as a file (CI caches it): unpacked when it is there, made for the next run when it is not.
+    if [ -n "${UX_SEED:-}" ]; then
+        if [ -s "$UX_SEED" ]; then "$stack" seed-load "$UX_SEED"; else "$stack" seed-save "$UX_SEED"; fi
+        stamp "home seeded"
+    fi
+fi
 "$stack" start
+stamp "servers up"
 token=$("$stack" token)
 server="http://127.0.0.1:$AUDIT_DASH_PORT"
+
+# MARK: The phone
+
+if [ -n "$boot_pid" ]; then
+    wait "$boot_pid" || { echo "the simulator did not boot" >&2; exit 1; }
+    boot_pid=""
+fi
+xcrun simctl bootstatus "$udid" -b > /dev/null 2>&1
+stamp "simulator ready"
+xcrun simctl ui "$udid" appearance "$appearance"
+xcrun simctl ui "$udid" content_size large
+# The swipe-typing introduction would cover the keyboard the first time it shows.
+xcrun simctl spawn "$udid" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true || true
 # A hardware keyboard "connected" to the simulator hides the soft one: keyboard scenarios need it on screen.
 xcrun simctl spawn "$udid" defaults write com.apple.keyboard.preferences AutomaticMinimizationEnabled -bool false || true
 xcrun simctl spawn "$udid" defaults write com.apple.keyboard.preferences HardwareKeyboardLastSeen -bool false || true

@@ -36,7 +36,9 @@ class AuditCase: XCTestCase {
         continueAfterFailure = false
         try XCTSkipIf(Self.server.isEmpty, "Run through scripts/landscape-audit.sh (HERMES_AUDIT_SERVER is not set).")
         try? FileManager.default.createDirectory(atPath: Self.screens, withIntermediateDirectories: true)
-        XCUIDevice.shared.orientation = .portrait
+        // Only when a test that crashed left it on its side: setting it waits for the home screen to go idle, which took the first
+        // test after a boot nearly three minutes on a CI runner.
+        if XCUIDevice.shared.orientation.isLandscape { XCUIDevice.shared.orientation = .portrait }
         // A system alert (notifications, Save Password, local network) must never cover a screen being shot.
         addUIInterruptionMonitor(withDescription: "system alerts") { alert in
             for label in ["Not Now", "Don’t Allow", "Don't Allow", "Cancel", "Allow", "OK"] where alert.buttons[label].firstMatch.exists {
