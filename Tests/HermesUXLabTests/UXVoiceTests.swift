@@ -30,9 +30,9 @@ final class UXVoiceTests: UXCase {
         before()
 
         let voiceButton = app.buttons["composer.voice"]
-        XCTAssertTrue(voiceButton.waitForExistence(timeout: 10), "no Voice Mode button in the composer")
+        XCTAssertTrue(voiceButton.appears(10), "no Voice Mode button in the composer")
         voiceButton.tap()
-        XCTAssertTrue(element("voice.bar").waitForExistence(timeout: 10), "the voice bar did not replace the composer")
+        XCTAssertTrue(element("voice.bar").appears(10), "the voice bar did not replace the composer")
         shot("voice-bar")
 
         // The scripted line becomes a user row, the turn runs, the reply is spoken, and the loop goes back to listening.
@@ -58,7 +58,7 @@ final class UXVoiceTests: UXCase {
 
         // The second scripted line is the stop phrase: it ends voice mode and is not sent as a message.
         XCTAssertTrue(wait(60) { !self.element("voice.bar").exists }, "the spoken stop phrase did not end voice mode (state: \(self.voiceState))")
-        XCTAssertTrue(app.buttons["composer.voice"].waitForExistence(timeout: 10), "the composer did not come back after voice mode")
+        XCTAssertTrue(app.buttons["composer.voice"].appears(10), "the composer did not come back after voice mode")
         pause(1.5)
         let users = shownUserTexts
         if users.contains(where: { $0.lowercased() == "stop" }) { finding("voice", "the stop phrase was sent as a message: \(users)") }
@@ -80,9 +80,9 @@ final class UXVoiceTests: UXCase {
         before()
         if landscape { XCUIDevice.shared.orientation = .landscapeLeft }
         let voiceButton = app.buttons["composer.voice"]
-        XCTAssertTrue(voiceButton.waitForExistence(timeout: 10), "no Voice Mode button in the composer")
+        XCTAssertTrue(voiceButton.appears(10), "no Voice Mode button in the composer")
         voiceButton.tap()
-        XCTAssertTrue(element("voice.bar").waitForExistence(timeout: 10), "the voice bar did not replace the composer")
+        XCTAssertTrue(element("voice.bar").appears(10), "the voice bar did not replace the composer")
 
         var heights: [CGFloat] = []
         var keptWhileBusy = false
@@ -142,9 +142,9 @@ final class UXVoiceTests: UXCase {
         startNewChat()
         before()
         let voiceButton = app.buttons["composer.voice"]
-        XCTAssertTrue(voiceButton.waitForExistence(timeout: 10), "no Voice Mode button in the composer")
+        XCTAssertTrue(voiceButton.appears(10), "no Voice Mode button in the composer")
         voiceButton.tap()
-        XCTAssertTrue(element("voice.bar").waitForExistence(timeout: 10), "the voice bar did not replace the composer")
+        XCTAssertTrue(element("voice.bar").appears(10), "the voice bar did not replace the composer")
 
         var states = Set<String>()
         var askedWithCard = false
@@ -206,9 +206,9 @@ final class UXVoiceTests: UXCase {
         startNewChat()
         before()
         let voiceButton = app.buttons["composer.voice"]
-        XCTAssertTrue(voiceButton.waitForExistence(timeout: 10), "no Voice Mode button in the composer")
+        XCTAssertTrue(voiceButton.appears(10), "no Voice Mode button in the composer")
         voiceButton.tap()
-        XCTAssertTrue(element("voice.bar").waitForExistence(timeout: 10), "the voice bar did not replace the composer")
+        XCTAssertTrue(element("voice.bar").appears(10), "the voice bar did not replace the composer")
 
         var states = Set<String>()
         var asked = false

@@ -40,7 +40,7 @@ final class UXSubsetTests: UXCase {
     func testApprovalCardBothOrientations() throws {
         let chat = startOnFixture("subset-approval")
         sendAndWait(marker("approve please"))
-        XCTAssertTrue(app.buttons["approval.once"].firstMatch.waitForExistence(timeout: Self.cardBudget), "no approval card")
+        XCTAssertTrue(app.buttons["approval.once"].firstMatch.appears(Self.cardBudget), "no approval card")
         inBothOrientations {
             let side = isLandscape ? "landscape" : "portrait"
             pause(1)
@@ -67,13 +67,13 @@ final class UXSubsetTests: UXCase {
             checkLayout("after a cancelled back swipe \(side)")
             if let change = barChange(from: barBefore, to: navBarPNG(), name: "bar-\(side)") { finding("header", "the navigation bar changed after a cancelled back swipe in \(side): \(change)") }
             tap(app.buttons["chat.context"], "the context gauge")
-            _ = element("context.sheet").waitForExistence(timeout: 6)
+            _ = element("context.sheet").appears(6)
             shot("context-\(side)")
             let done = app.buttons["Done"].firstMatch
             if !(done.exists && done.isHittable) { finding("sheet", "no reachable Done on the context sheet in \(side)") }
             closeSheet()
             app.buttons["composer.model"].tap()
-            _ = element("model.picker").waitForExistence(timeout: 6)
+            _ = element("model.picker").appears(6)
             shot("model-\(side)")
             closeSheet()
             checkChatScreen("after the sheets \(side)")

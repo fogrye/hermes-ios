@@ -122,6 +122,15 @@ enum UITestSupport {
     }
 }
 
+extension XCUIElement {
+    /// `waitForExistence` without its first pause: XCTest looks for the first time a second after the call, also for an
+    /// element that is already there.
+    @discardableResult
+    func appears(_ timeout: TimeInterval) -> Bool {
+        exists || waitForExistence(timeout: timeout)
+    }
+}
+
 extension XCUIApplication {
     /// Any element (whatever its type) with this accessibility identifier.
     func element(_ identifier: String) -> XCUIElement {

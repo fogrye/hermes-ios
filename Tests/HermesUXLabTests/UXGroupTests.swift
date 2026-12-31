@@ -4,28 +4,33 @@ import XCTest
 /// Group chats (rooms) with bots replying while the user types, and attachments added and removed in a hurry.
 @MainActor
 final class UXGroupTests: UXCase {
+    func testRoomsWhileBotsReply() throws {
+        try step("botsReplyWhileTyping") { try botsReplyWhileTyping() }
+        try step("roomRotationWhileBotsReply") { try roomRotationWhileBotsReply() }
+    }
+
     /// Creates a room of two bots from the Bots tab and lands in it.
     private func makeRoom(_ name: String) {
         openTab("bots")
         let room = app.buttons["bots.new.room"].firstMatch
-        XCTAssertTrue(room.waitForExistence(timeout: 10), "no New Group Chat button on the Bots tab (the server offers no group chats?)")
+        XCTAssertTrue(room.appears(10), "no New Group Chat button on the Bots tab (the server offers no group chats?)")
         room.tap()
         let field = app.textFields["newRoom.name"].firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 8), "the new room sheet did not open")
+        XCTAssertTrue(field.appears(8), "the new room sheet did not open")
         field.tap()
         field.typeText(name)
         for bot in ["scout", "atlas"] {
             let pick = app.buttons["newRoom.bot.\(bot)"].firstMatch
-            if pick.waitForExistence(timeout: 4) { pick.tap() }
+            if pick.appears(4) { pick.tap() }
         }
         shot("new-room-sheet")
         app.buttons["newRoom.create"].tap()
-        XCTAssertTrue(element("room.composer").waitForExistence(timeout: 20), "the room did not open")
+        XCTAssertTrue(element("room.composer").appears(20), "the room did not open")
         pause(1.5)
     }
 
-    func testBotsReplyWhileTyping() throws {
-        start()
+    private func botsReplyWhileTyping() throws {
+        startIfNeeded()
         makeRoom("UX room \(runTag)")
         before()
         checkLayout("room opened")
@@ -56,8 +61,8 @@ final class UXGroupTests: UXCase {
         checkAlive("room settled")
     }
 
-    func testRoomRotationWhileBotsReply() throws {
-        start()
+    private func roomRotationWhileBotsReply() throws {
+        startIfNeeded()
         makeRoom("UX roomrot \(runTag)")
         type(marker("rotate short"), into: element("room.composer"), "the room composer")
         app.buttons["room.send"].tap()

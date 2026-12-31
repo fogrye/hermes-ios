@@ -90,9 +90,9 @@ extension UXCase {
         let top: CGFloat = landscape ? 0 : 44
         let bottomReserve: CGFloat = landscape ? 14 : 24
         // Only the Dynamic Island side has a side inset: the left in landscapeLeft, the right in landscapeRight.
-        let orientation = XCUIDevice.shared.orientation
-        let left: CGFloat = landscape && orientation == .landscapeLeft ? 48 : 0
-        let right: CGFloat = landscape && orientation == .landscapeRight ? 48 : 0
+        let orientation: UIDeviceOrientation = landscape ? XCUIDevice.shared.orientation : .portrait
+        let left: CGFloat = orientation == .landscapeLeft ? 48 : 0
+        let right: CGFloat = orientation == .landscapeRight ? 48 : 0
         // The navigation bar's own Back button is placed by UIKit (x 38 on the island side in landscape, off the island's band
         // in the middle of the short edge): a uniform side inset is not a rule for it.
         for (id, _, f) in present where id != "BackButton" {
@@ -134,8 +134,8 @@ extension UXCase {
 
     /// The chat is idle: no stop button, no status line or indicator, no "working" in the header, no steering / queued badge, no
     /// queue strip. `allowStopped` lets the "Stopped" notice stay (right after a stop).
-    func checkIdle(_ when: String, allowStopped: Bool = true, allowQueue: Bool = false) {
-        guard let tree = tree() else { return finding("idle", "\(when): the accessibility tree could not be read") }
+    func checkIdle(_ when: String, allowStopped: Bool = true, allowQueue: Bool = false, tree given: UXTree? = nil) {
+        guard let tree = given ?? tree() else { return finding("idle", "\(when): the accessibility tree could not be read") }
         var stale: [String] = []
         if tree.exists("composer.stop") { stale.append("the Stop button is still the primary action") }
         if tree.exists("chat.status") { stale.append("the status line (chat.status) is still there") }
@@ -181,8 +181,8 @@ extension UXCase {
 
     /// The transcript the user sees ends with what the server stored: every user bubble on screen equals the stored user
     /// messages' suffix, and the newest reply block is part of the newest stored reply. Reads the REST history through the host.
-    func checkMatchesServer(_ chat: UXChat, _ when: String) {
-        guard let tree = tree() else { return }
+    func checkMatchesServer(_ chat: UXChat, _ when: String, tree given: UXTree? = nil) {
+        guard let tree = given ?? tree() else { return }
         let rows = serverHistory(chat)
         guard !rows.isEmpty else { return finding("server-match", "\(when): the server has no stored rows for \(chat.title)") }
         // Backend-authored rows ("[System: The previous response was cut off by a network error …]", a steer's wrapper, the
@@ -257,6 +257,19 @@ extension UXCase {
         guard let tree = tree() else { return }
         checkLayout(when, tree: tree)
         checkNoDuplicates(when, tree: tree)
+    }
+
+    /// Everything a settled chat owes, judged on one snapshot: idle, the basic invariants, no duplicates (each text of
+    /// `unique` once) and the server's history.
+    func checkSettledScreen(_ chat: UXChat, _ when: String, unique: [String] = [], allowQueue: Bool = false) {
+        checkAlive(when)
+        checkResponsive(when)
+        let tree = tree()
+        checkIdle(when, allowQueue: allowQueue, tree: tree)
+        guard let tree else { return }
+        checkLayout(when, tree: tree)
+        checkNoDuplicates(when, unique: unique, tree: tree)
+        checkMatchesServer(chat, when, tree: tree)
     }
 }
 

@@ -78,13 +78,13 @@ extension UXCase {
             popToRoot("chats.list")
             if !element("chats.list").exists { openTab("chats") }
         }
-        if !row.waitForExistence(timeout: 12) {
+        if !row.appears(12) {
             row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'chat.row.' AND label CONTAINS %@", chat.title)).firstMatch
         }
         if !row.exists {
             // The list has not heard of the chat yet: pull to refresh.
             scroll(up: false)
-            _ = row.waitForExistence(timeout: 10)
+            _ = row.appears(10)
         }
         XCTAssertTrue(row.exists, "no list row for \(chat.title)", file: file, line: line)
         for attempt in 0..<3 {
@@ -92,10 +92,10 @@ extension UXCase {
             if attempt > 0, !row.exists { break }
             if !row.isHittable { _ = wait(4) { row.isHittable } }
             row.tap()
-            if element("chat.transcript").waitForExistence(timeout: attempt == 0 ? 8 : 6) { break }
+            if element("chat.transcript").appears(attempt == 0 ? 8 : 6) { break }
             note("the list row for \(chat.title) did not open on tap \(attempt + 1) (a swallowed tap)")
         }
-        XCTAssertTrue(element("chat.transcript").waitForExistence(timeout: 30), "the chat \(chat.title) did not open", file: file, line: line)
+        XCTAssertTrue(element("chat.transcript").appears(30), "the chat \(chat.title) did not open", file: file, line: line)
         pause(1.2)
     }
 
@@ -119,7 +119,7 @@ extension UXCase {
 
     /// A quick burst of taps on one control (`count` taps within a fraction of a second: a hurried thumb).
     func burstTap(_ element: XCUIElement, _ count: Int) {
-        guard element.waitForExistence(timeout: 5) else { return XCTFail("burst target \(element) is missing") }
+        guard element.appears(5) else { return XCTFail("burst target \(element) is missing") }
         element.tap(withNumberOfTaps: count, numberOfTouches: 1)
     }
 
@@ -132,15 +132,15 @@ extension UXCase {
     /// Sends from the composer without the helper's pauses (one coordinate tap on the primary button).
     func tapSendNow() {
         let button = sendButton
-        if button.waitForExistence(timeout: 5) { button.tap() }
+        if button.appears(5) { button.tap() }
     }
 
     /// Queues the draft through Send's long-press menu ("Add to Queue"); false when the menu or its item is missing or disabled.
     @discardableResult
     func addToQueue() -> Bool {
-        guard sendButton.waitForExistence(timeout: 5) else { return false }
+        guard sendButton.appears(5) else { return false }
         sendButton.press(forDuration: 1.0)
-        guard queueItem.waitForExistence(timeout: 3), queueItem.isEnabled else {
+        guard queueItem.appears(3), queueItem.isEnabled else {
             if queueItem.exists { app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap() }
             return false
         }
@@ -267,7 +267,7 @@ extension UXCase {
                 out[base] = 255; out[base + 1] = 0; out[base + 2] = 0; out[base + 3] = 255
             }
         }
-        let scale = UIScreen.main.scale
+        let scale = UITraitCollection.current.displayScale
         if let provider = CGDataProvider(data: Data(out) as CFData),
            let diff = CGImage(
                width: width, height: lhsImage.height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
@@ -307,7 +307,7 @@ extension UXCase {
     /// A fixture chat (one finished turn), the app launched signed in, the chat opened, the "before" picture taken.
     func startOnFixture(_ label: String, send: String? = "short hello", profile: String? = nil) -> UXChat {
         let chat = fixtureChat(label, send: send, profile: profile)
-        start()
+        startIfNeeded()
         open(chat)
         before()
         return chat
@@ -320,10 +320,7 @@ extension UXCase {
             _ = waitIdle(30)
             finding("stale", "\(when): the chat still shows a running turn \(Int(timeout)) s after the scenario's last step and after the server's turn ended (or the turn outlived \(Int(timeout + Self.serverTurnBudget)) s there); the Stop button stayed")
         }
-        checkIdle(when, allowQueue: allowQueue)
-        checkChatScreen(when)
-        checkNoDuplicates(when, unique: unique)
-        checkMatchesServer(chat, when)
+        checkSettledScreen(chat, when, unique: unique, allowQueue: allowQueue)
     }
 }
 

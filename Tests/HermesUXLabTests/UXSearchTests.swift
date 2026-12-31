@@ -5,6 +5,16 @@ import XCTest
 /// keyboard, a chip, the project grouping, a slow or failing server, many results, a phone on its side.
 @MainActor
 final class UXSearchTests: UXCase {
+    func testTypingAndWhatItFinds() throws {
+        try step("typingKeepsTheKeyboard") { try typingKeepsTheKeyboard() }
+        try step("whatASearchFinds") { try whatASearchFinds() }
+    }
+
+    func testResultsClearAndClose() throws {
+        try step("tappingAResultOpensThatChat") { try tappingAResultOpensThatChat() }
+        try step("clearCloseAndTheKeyboard") { try clearCloseAndTheKeyboard() }
+    }
+
     // MARK: The board
 
     struct Result {
@@ -23,14 +33,14 @@ final class UXSearchTests: UXCase {
 
     /// Signs in on a clean slate and opens the board with the magnifier.
     func openBoard() {
-        start()
-        XCTAssertTrue(element("chats.list").waitForExistence(timeout: 30))
+        startIfNeeded()
+        XCTAssertTrue(element("chats.list").appears(30))
         pause(2)
         before()
         let magnifier = app.buttons["chats.search"]
-        XCTAssertTrue(magnifier.waitForExistence(timeout: 10), "the search button is missing")
+        XCTAssertTrue(magnifier.appears(10), "the search button is missing")
         magnifier.tap()
-        XCTAssertTrue(field.waitForExistence(timeout: 8), "the search field did not open")
+        XCTAssertTrue(field.appears(8), "the search field did not open")
         XCTAssertTrue(wait(5) { self.keyboardUp }, "the keyboard did not come up with the search field")
     }
 
@@ -82,7 +92,7 @@ final class UXSearchTests: UXCase {
 
     /// Typed letter by letter, the field keeps the keyboard and the text while the results run out and come back under it
     /// (build 9 dropped the keyboard as soon as no loaded chat matched: the board swapped its list for an empty screen).
-    func testTypingKeepsTheKeyboard() throws {
+    private func typingKeepsTheKeyboard() throws {
         let t = runTag
         let deep = fixtureChat("deep", send: "short hello", title: "Archive plan \(t)")
         say("the quokka\(t) paperwork is due", in: deep)
@@ -120,7 +130,7 @@ final class UXSearchTests: UXCase {
 
     // MARK: What it finds
 
-    func testWhatASearchFinds() throws {
+    private func whatASearchFinds() throws {
         let t = runTag
         let title = fixtureChat("harbor", send: "short hello", title: "Harbor\(t) plan")
         let said = fixtureChat("said", send: "short hello", title: "Notes \(t)")
@@ -173,7 +183,7 @@ final class UXSearchTests: UXCase {
 
     // MARK: A tap
 
-    func testTappingAResultOpensThatChat() throws {
+    private func tappingAResultOpensThatChat() throws {
         let t = runTag
         let said = fixtureChat("said", send: "short hello", title: "Notes \(t)")
         say("remember the quokka\(t) paperwork", in: said)
@@ -183,7 +193,7 @@ final class UXSearchTests: UXCase {
             let result = search(query, until: { $0.has(chat) })
             guard result.has(chat) else { finding("search", "'\(query)' does not find '\(chat.title)'"); continue }
             app.buttons["chat.row.\(chat.storedID)"].tap()
-            if !element("chat.transcript").waitForExistence(timeout: 12) {
+            if !element("chat.transcript").appears(12) {
                 finding("open", "a tap on the result '\(chat.title)' did not open a chat")
                 continue
             }
@@ -207,7 +217,7 @@ final class UXSearchTests: UXCase {
 
     // MARK: Clear, close, keyboard
 
-    func testClearCloseAndTheKeyboard() throws {
+    private func clearCloseAndTheKeyboard() throws {
         let t = runTag
         let chat = fixtureChat("harbor", send: "short hello", title: "Harbor\(t) plan")
         // A fresh stack has no other chats: make sure there are several to come back.
@@ -244,7 +254,7 @@ final class UXSearchTests: UXCase {
         if !app.tabBars.firstMatch.exists { finding("close", "after the close button the tab bar is not back") }
         if field.exists { finding("close", "the search field is still there after the close button") }
         app.buttons["chats.search"].tap()
-        XCTAssertTrue(field.waitForExistence(timeout: 6))
+        XCTAssertTrue(field.appears(6))
         if ((field.value as? String) ?? "") != "Search sessions" { finding("close", "the search reopened with '\((field.value as? String) ?? "")' in it") }
     }
 
@@ -252,7 +262,7 @@ final class UXSearchTests: UXCase {
     func testSearchKeepsTheReadersPlace() throws {
         for index in 0..<6 { _ = fixtureChat("pad\(index)", send: "short hello", wait: false, title: "Pad \(index) \(runTag)") }
         start()
-        XCTAssertTrue(element("chats.list").waitForExistence(timeout: 30))
+        XCTAssertTrue(element("chats.list").appears(30))
         pause(2)
         scroll(up: true, fast: false)
         scroll(up: true, fast: false)
@@ -260,7 +270,7 @@ final class UXSearchTests: UXCase {
         let before = tree()?.all(prefix: "chat.row.").filter { $0.type == .button }.map(\.id) ?? []
         let top = before.first ?? ""
         app.buttons["chats.search"].tap()
-        XCTAssertTrue(field.waitForExistence(timeout: 6))
+        XCTAssertTrue(field.appears(6))
         _ = search("pad", until: { $0.rows.count > 1 })
         closeSearch()
         pause(1.5)
@@ -281,21 +291,21 @@ final class UXSearchTests: UXCase {
         let busy = fixtureChat("busy", send: "hold \(t)", wait: false, title: "Busy \(t)")
         addTeardownBlock { UXHost.client("stop", busy.storedID) }
         start()
-        XCTAssertTrue(element("chats.list").waitForExistence(timeout: 30))
+        XCTAssertTrue(element("chats.list").appears(30))
         pause(2)
         // A chip that keeps nothing: the search says so and offers every chat.
         let running = app.buttons["chats.filter.running"]
-        XCTAssertTrue(running.waitForExistence(timeout: 20), "the Running chip did not appear for a running chat")
+        XCTAssertTrue(running.appears(20), "the Running chip did not appear for a running chat")
         running.tap()
         pause(1)
         app.buttons["chats.search"].tap()
-        XCTAssertTrue(field.waitForExistence(timeout: 6))
+        XCTAssertTrue(field.appears(6))
         let narrowed = search("harbor\(t)", until: { $0.empty || $0.has(chat) })
         shot("chip-running")
         if narrowed.has(chat) { finding("chip", "a chat that is not running is a result under the Running chip") }
         if !narrowed.status.lowercased().contains("running") { finding("chip", "the status line does not name the chip that narrows the search: '\(narrowed.status)'") }
         let all = app.buttons["Search All Chats"].exists ? app.buttons["Search All Chats"] : app.buttons["Show All"]
-        if all.waitForExistence(timeout: 3) {
+        if all.appears(3) {
             all.tap()
             let widened = search("harbor\(t)", until: { $0.has(chat) })
             if !widened.has(chat) { finding("chip", "after 'Show All' the chat is still not found (\(widened.status))") }
@@ -310,7 +320,7 @@ final class UXSearchTests: UXCase {
             projects.tap()
             pause(1.5)
             app.buttons["chats.search"].tap()
-            XCTAssertTrue(field.waitForExistence(timeout: 6))
+            XCTAssertTrue(field.appears(6))
             let grouped = search("harbor\(t)", until: { $0.has(chat) })
             shot("grouped")
             if !grouped.has(chat) { finding("grouping", "grouped by project, 'harbor\(t)' does not find the chat (\(grouped.status))") }
@@ -347,7 +357,7 @@ final class UXSearchTests: UXCase {
         UXHost.stack("dash-start")
         // The status line of a failed search that still has rows offers Retry; once the server is back it asks again.
         let retry = app.buttons["Retry"].firstMatch
-        if retry.waitForExistence(timeout: 5) {
+        if retry.appears(5) {
             retry.tap()
             if !wait(15, { !self.board().status.contains("loaded chats only") && !self.board().status.contains("searching") }) {
                 finding("failed", "Retry after the server came back still says: '\(board().status)'")

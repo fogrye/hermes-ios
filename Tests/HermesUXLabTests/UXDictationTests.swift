@@ -13,7 +13,6 @@ final class UXDictationTests: UXCase {
         if let data = try? JSONEncoder().encode(lines), let json = String(data: data, encoding: .utf8) {
             extraLaunchEnvironment["HERMES_UITEST_DICTATION"] = json
         }
-        start()
     }
 
     private var dictateButton: XCUIElement { app.buttons["composer.dictate"] }
@@ -41,18 +40,17 @@ final class UXDictationTests: UXCase {
     }
 
     /// Dictate, let the bar run, then Done: the words land in the field, never sent; the composer is where it was.
-    private func runRecordThenDone(landscape: Bool) throws {
-        let words = marker("dictated words")
-        startDictating([words])
+    private func runRecordThenDone(_ words: String, landscape: Bool) throws {
+        startIfNeeded()
         startNewChat()
         before()
         if landscape { XCUIDevice.shared.orientation = .landscapeLeft }
-        XCTAssertTrue(dictateButton.waitForExistence(timeout: 10), "no dictate button in the idle composer")
+        XCTAssertTrue(dictateButton.appears(10), "no dictate button in the idle composer")
         pause(1)
         let idle = anchors()
 
         dictateButton.tap()
-        XCTAssertTrue(element("composer.recording").waitForExistence(timeout: 10), "the recording bar did not replace the field row")
+        XCTAssertTrue(element("composer.recording").appears(10), "the recording bar did not replace the field row")
         pause(2.2)
         shot("recording")
         var heights: [CGFloat] = []
@@ -69,7 +67,7 @@ final class UXDictationTests: UXCase {
         app.buttons["composer.record.done"].tap()
         XCTAssertTrue(wait(20) { !self.element("composer.recording").exists && !self.element("composer.transcribing").exists }, "the bar never went away after Done")
         // With words in the field the primary button is Send (it was the microphone).
-        XCTAssertTrue(sendButton.waitForExistence(timeout: 10), "the composer did not come back with the dictated words")
+        XCTAssertTrue(sendButton.appears(10), "the composer did not come back with the dictated words")
         pause(1)
         let value = (composerField.value as? String) ?? ""
         if !value.contains(words) { finding("dictation", "the transcript is not in the field: \(value)") }
@@ -88,50 +86,50 @@ final class UXDictationTests: UXCase {
         checkChatScreen("after dictation")
     }
 
-    func testRecordThenDone() throws {
-        try runRecordThenDone(landscape: false)
-    }
-
-    func testRecordThenDoneInLandscape() throws {
-        try runRecordThenDone(landscape: true)
-    }
-
     /// Dictate and cancel, twice in a row (the second while the first has barely closed): the field is where it was each time.
-    private func runOpenAndCancel(landscape: Bool) throws {
-        startDictating([marker("never used")])
+    private func runOpenAndCancel(_ words: String, landscape: Bool) throws {
+        startIfNeeded()
         startNewChat()
         before()
         if landscape { XCUIDevice.shared.orientation = .landscapeLeft }
-        XCTAssertTrue(dictateButton.waitForExistence(timeout: 10), "no dictate button in the idle composer")
+        XCTAssertTrue(dictateButton.appears(10), "no dictate button in the idle composer")
         pause(1)
         let idle = anchors()
 
         for round in 1...2 {
             dictateButton.tap()
-            XCTAssertTrue(element("composer.recording").waitForExistence(timeout: 10), "round \(round): the recording bar did not appear")
+            XCTAssertTrue(element("composer.recording").appears(10), "round \(round): the recording bar did not appear")
             pause(1.5)
             if round == 1 { shot("recording") }
             app.buttons["composer.record.cancel"].tap()
             if round == 1 {
                 XCTAssertTrue(wait(10) { !self.element("composer.recording").exists }, "the recording bar never went away after Cancel")
             }
-            XCTAssertTrue(dictateButton.waitForExistence(timeout: 10), "round \(round): the idle composer did not come back")
+            XCTAssertTrue(dictateButton.appears(10), "round \(round): the idle composer did not come back")
             pause(1)
             checkSamePlaces(idle, anchors(), "after cancelling recording \(round)")
         }
         let value = (composerField.value as? String) ?? ""
-        if value.contains("never used") { finding("dictation", "a cancelled recording left its transcript in the field: \(value)") }
+        if value.contains(words) { finding("dictation", "a cancelled recording left its transcript in the field: \(value)") }
         shot("cancelled")
         checkChatScreen("after cancelled dictation")
         checkIdle("after cancelled dictation")
     }
 
-    func testOpenAndCancel() throws {
-        try runOpenAndCancel(landscape: false)
+    /// One launch for both: a cancelled recording transcribes nothing, so the script's one line is still there to record.
+    private func dictate(suffix: String, landscape: Bool) throws {
+        let words = marker("dictated words")
+        startDictating([words])
+        try step("openAndCancel\(suffix)") { try runOpenAndCancel(words, landscape: landscape) }
+        try step("recordThenDone\(suffix)") { try runRecordThenDone(words, landscape: landscape) }
     }
 
-    func testOpenAndCancelInLandscape() throws {
-        try runOpenAndCancel(landscape: true)
+    func testCancelThenRecord() throws {
+        try dictate(suffix: "", landscape: false)
+    }
+
+    func testCancelThenRecordInLandscape() throws {
+        try dictate(suffix: "InLandscape", landscape: true)
     }
 }
 // swiftlint:enable line_length
