@@ -1,12 +1,12 @@
 [
     "UXLifecycleTests/testColdLaunchFirstPaintOfChatList",
-    "UXSendTests/testSendThenImmediateSecondSend",
-    "UXSendTests/testStopThenSendAtOnce",
+    "UXSendTests/testQuickSendsAndOddInput",
+    "UXSendTests/testStopBurstsAndWhatFollows",
     "UXAttachmentTests/testAttachRemoveSpam",
     "UXServerTests/testOfflineSendThenReconnect",
-    "UXLifecycleTests/testBackgroundAndForegroundMidStream",
+    "UXLifecycleTests/testBackgroundAroundATurn",
     "UXNavTests/testOpenChatDuringRunningTurn",
     "UXSubsetTests/testApprovalCardBothOrientations",
-    "UXSearchTests/testTappingAResultOpensThatChat",
-    "UXSecondClientTests/testOtherDeviceSendsIntoOpenChat"
+    "UXSearchTests/testResultsClearAndClose",
+    "UXSecondClientTests/testOtherDeviceActsOnTheOpenChatsTurn"
 ]
