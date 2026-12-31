@@ -50,6 +50,21 @@ run_packages() {
     done
 }
 
+# macOS can unmount a simulator runtime that was downloaded in the same CI job while tests run on it (it mounts it again as a
+# cryptex; https://github.com/actions/runner-images/issues/15374). The simulator shuts down and the running test is reported
+# as "Test crashed with signal term". Prints the killed tests, one a line, only when that is all that failed and the simulator
+# service's own log says so, in what it wrote after line $2; otherwise nothing, and the failure stands.
+killed_by_unmount() {
+    tail -n "+$(($2 + 1))" "$simulator_log" 2> /dev/null | grep -q "Shutting down .* because a path is on an unmounting volume" || return 0
+    xcrun xcresulttool get test-results summary --path "$1" 2> /dev/null | python3 -c '
+import json, sys
+failures = json.load(sys.stdin).get("testFailures") or []
+if failures and all(f["failureText"].startswith("Test crashed with signal term") for f in failures):
+    print("\n".join(sorted({f["targetName"] + "/" + f["testIdentifierString"] for f in failures})))
+' || return 0
+}
+simulator_log=${SIMULATOR_LOG:-"$HOME/Library/Logs/CoreSimulator/CoreSimulator.log"}
+
 run_xcode_tests() {
     scheme=$1
     shift
@@ -68,6 +83,7 @@ run_xcode_tests() {
     # that got as far as a test is final, however it ended.
     log=$(mktemp)
     status_file=$(mktemp)
+    log_start=$(wc -l < "$simulator_log" 2> /dev/null || echo 0)
     attempt=1
     while :; do
         { code=0
@@ -89,6 +105,24 @@ run_xcode_tests() {
         [ -z "${RESULT_BUNDLE:-}" ] || mv "$RESULT_BUNDLE" "${RESULT_BUNDLE%.xcresult}-attempt-1.xcresult"
     done
     rm -f "$log" "$status_file"
+    if [ "$status" -ne 0 ] && [ -n "${RESULT_BUNDLE:-}" ]; then
+        killed=$(killed_by_unmount "$RESULT_BUNDLE" "$log_start")
+        if [ -n "$killed" ]; then
+            echo "==> macOS unmounted the simulator's runtime under these tests; running them again:" >&2
+            echo "$killed" >&2
+            set --
+            while IFS= read -r test; do set -- "$@" "-only-testing:$test"; done <<EOF
+$killed
+EOF
+            status=0
+            xcodebuild test \
+                -project "$root/Hermes.xcodeproj" -scheme "$scheme" \
+                -destination "$destination" \
+                -derivedDataPath "$derived" \
+                -resultBundlePath "${RESULT_BUNDLE%.xcresult}-after-unmount.xcresult" \
+                "$@" || status=$?
+        fi
+    fi
     [ "$status" -eq 0 ] || exit "$status"
     if [ "${COVERAGE:-}" = 1 ]; then
         xcrun xccov view --report --only-targets --json "$RESULT_BUNDLE" > "$coverage_dir/app.json"
