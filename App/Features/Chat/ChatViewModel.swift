@@ -343,12 +343,7 @@ final class ChatViewModel {
     /// provider offers the same name); follows picks made on this screen.
     var modelSubtitle: String? { modelControls.title }
 
-    var isReconnecting: Bool {
-        switch connection {
-        case .reconnecting, .disconnected: true
-        case .connecting, .connected, .failed: false
-        }
-    }
+    var isReconnecting: Bool { connection.isReconnecting }
 
     /// Rename / pin / delete need a stored session; bot chats are managed from the Bots tab.
     var canManageSession: Bool {

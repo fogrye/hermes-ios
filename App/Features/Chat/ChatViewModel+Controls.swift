@@ -2,32 +2,16 @@ import Foundation
 import HermesChat
 import HermesCore
 
-/// What a send does while a turn runs.
-nonisolated enum BusyDelivery: Equatable {
-    /// Inject it into the turn after its next tool call (`session.steer`).
-    case steer
-    /// Keep it on this device and send it when the turn ends.
-    case queue
-}
-
 /// Busy-turn sends, the local queue, rewinding (regenerate / edit / undo), compression, branching and the context meter.
 extension ChatViewModel {
     // MARK: Sending while a turn runs
-
-    /// What a send mid-turn does. The Send button follows the preference; "Add to Queue" (`forceQueue`) always queues.
-    /// Attachments cannot ride a steer and a turn parked on an approval would leave it undelivered: both queue.
-    nonisolated static func busyDelivery(
-        behavior: BusySendBehavior, forceQueue: Bool, hasAttachments: Bool, isBlocked: Bool
-    ) -> BusyDelivery {
-        forceQueue || behavior == .addToQueue || hasAttachments || isBlocked ? .queue : .steer
-    }
 
     /// Sends the composer's content while a turn runs, as the preference says, or always queued ("Add to Queue" in Send's long-press menu).
     func sendWhileBusy(forceQueue: Bool = false) {
         guard let content = composer.takeContent() else { return }
         composer.haptics.send()
-        let delivery = Self.busyDelivery(
-            behavior: preferences.busySend, forceQueue: forceQueue, hasAttachments: !content.attachments.isEmpty,
+        let delivery = SendRules.busyDelivery(
+            prefersQueue: preferences.busySend == .addToQueue, forceQueue: forceQueue, hasAttachments: !content.attachments.isEmpty,
             isBlocked: !transcript.pendingRequests.isEmpty
         )
         switch delivery {
@@ -51,13 +35,13 @@ extension ChatViewModel {
 
     // MARK: Queue
 
-    /// Sends the next queued message once the turn is over (Desktop's queue drain). Never while a delivery is in flight,
-    /// an approval waits, the queue is paused, or an edit is in the composer, and never while an earlier message is still
-    /// unsettled: one the server holds for its next turn would swallow a second one sent now (merged, and run twice).
+    /// Sends the next queued message once the turn is over (see `SendRules.drainsQueue`).
     func drainQueueIfIdle() {
-        guard !transcript.isRunning, !controls.isQueuePaused, !controls.queue.isEmpty,
-              controls.books.pendingDeliveries == 0, transcript.pendingRequests.isEmpty,
-              !isReconnecting, !transcript.hasUnsettledOutgoingMessage, let next = controls.popQueued() else { return }
+        guard SendRules.drainsQueue(
+            isTurnRunning: transcript.isRunning, isPaused: controls.isQueuePaused, isQueueEmpty: controls.queue.isEmpty,
+            deliveriesInFlight: controls.books.pendingDeliveries, isAwaitingRequest: !transcript.pendingRequests.isEmpty,
+            isReconnecting: isReconnecting, hasUnsettledMessage: transcript.hasUnsettledOutgoingMessage
+        ), let next = controls.popQueued() else { return }
         show(OutgoingMessage(localID: Self.newLocalID(), text: next.text, attachments: next.attachments), kind: .queued)
     }
 
@@ -71,16 +55,14 @@ extension ChatViewModel {
         composer.restore(text: message.text, attachments: message.attachments)
     }
 
-    /// Sends a queued message now (the queue strip's "Send now"): into the running turn (`session.steer`), as an ordinary
-    /// message when the turn has just ended. Attachments cannot ride a steer, so a queued message with some waits for the
-    /// turn to end.
+    /// Sends a queued message now (the queue strip's "Send now", see `SendRules.sendNow`).
     func sendQueuedNow(_ id: QueuedMessage.ID) {
-        guard let message = controls.queue.first(where: { $0.id == id }) else { return }
-        let running = transcript.isRunning
-        guard !running || message.attachments.isEmpty else { return }
+        guard let message = controls.queue.first(where: { $0.id == id }),
+              let way = SendRules.sendNow(isTurnRunning: transcript.isRunning, hasAttachments: !message.attachments.isEmpty)
+        else { return }
         controls.removeQueued(id: id)
         show(OutgoingMessage(
-            localID: Self.newLocalID(), text: message.text, attachments: message.attachments, route: running ? .steer : .submit
+            localID: Self.newLocalID(), text: message.text, attachments: message.attachments, route: way == .steer ? .steer : .submit
         ))
     }
 
@@ -93,9 +75,7 @@ extension ChatViewModel {
     func restoreQueueToDraft() {
         let held = controls.clearQueue()
         guard !held.isEmpty else { return }
-        let texts = held.map(\.text).filter { !$0.isEmpty }
-        let typed = composer.draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        composer.draft = (texts + (typed.isEmpty ? [] : [typed])).joined(separator: "\n\n")
+        composer.draft = SendRules.draft(returning: held.map(\.text), to: composer.draft)
     }
 
     /// The chat has a session on the server (a message was sent, or the chat was opened from the list).
@@ -457,28 +437,4 @@ nonisolated struct RewindPlan: Equatable {
     var pictures: [MessageAttachment] = []
     /// Files it carried: referenced again in the text.
     var fileRefs: [String] = []
-}
-
-extension UserMessage {
-    /// Not (yet) in the server's history: still sending, or it failed.
-    var isUnsent: Bool {
-        switch delivery {
-        case .sending, .waiting, .failed: true
-        case .sent, .queued, .steering, .steered: false
-        }
-    }
-}
-
-extension ChatTranscript {
-    /// A message of ours is still on its way (`show` refreshes the transcript before its delivery is counted, so a drain
-    /// triggered by that refresh would otherwise send the next message first), the server took it while it was still
-    /// finishing a turn and holds it for the next one, or a steer waits for the turn to take it (a turn that ends first runs
-    /// it as its next turn).
-    var hasUnsettledOutgoingMessage: Bool {
-        items.contains {
-            guard case let .user(message) = $0 else { return false }
-            return message.delivery == .sending || message.delivery == .waiting || message.delivery == .queued
-                || message.delivery == .steering
-        }
-    }
 }

@@ -8,33 +8,35 @@ extension ChatViewModel {
     /// Sends the composer's draft and attachments: an edit in progress rewinds the chat, a typed slash command runs, a
     /// send while a turn runs follows the busy policy, anything else is a new message.
     func send() {
-        if controls.editing != nil {
+        // Only sendable text without attachments can be a command or the answer to a question.
+        let isText = composer.attachments.isEmpty && composer.isSendEnabled
+        switch SendRules.tap(
+            isEditing: controls.editing != nil,
+            command: isText ? SlashCommandLine(composer.draft) : nil,
+            question: isText ? singleClarifyQuestion : nil,
+            isTurnRunning: transcript.isRunning
+        ) {
+        case .commitEdit:
             commitEdit()
-            return
-        }
-        if composer.attachments.isEmpty, composer.isSendEnabled, let line = SlashCommandLine(composer.draft) {
+        case let .runCommand(line):
             _ = composer.takeContent()
             composer.suggestions?.dismiss(draft: "")
             composer.haptics.send()
             Task { await runCommand(line) }
-            return
-        }
-        // A single open question waits and the composer says "Or answer in your own words": the draft is the answer.
-        if composer.attachments.isEmpty, composer.isSendEnabled, let (request, question) = singleClarifyQuestion,
-           let content = composer.takeContent() {
+        case let .answer((request, question)):
+            // A single open question waits and the composer says "Or answer in your own words": the draft is the answer.
+            guard let content = composer.takeContent() else { return }
             composer.haptics.send()
             answer(request, answers: [question.id: content.text])
-            return
-        }
-        if transcript.isRunning {
+        case .sendWhileBusy:
             sendWhileBusy()
-            return
+        case .newMessage:
+            guard let content = composer.takeContent() else { return }
+            composer.haptics.send()
+            // Typing a message after Stop continues the queue behind it.
+            controls.isQueuePaused = false
+            show(OutgoingMessage(localID: Self.newLocalID(), text: content.text, attachments: content.attachments))
         }
-        guard let content = composer.takeContent() else { return }
-        composer.haptics.send()
-        // Typing a message after Stop continues the queue behind it.
-        controls.isQueuePaused = false
-        show(OutgoingMessage(localID: Self.newLocalID(), text: content.text, attachments: content.attachments))
     }
 
     /// The pending clarify request with exactly one question, if any.
@@ -94,9 +96,7 @@ extension ChatViewModel {
 
     var draftToKeep: String {
         let texts = undelivered.map(\.text).filter { !$0.isEmpty }
-        guard !texts.isEmpty else { return composer.draft }
-        let typed = composer.draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        return (texts + (typed.isEmpty ? [] : [typed])).joined(separator: "\n\n")
+        return texts.isEmpty ? composer.draft : SendRules.draft(returning: texts, to: composer.draft)
     }
 
     /// The screen closes: what was not delivered moves into the composer (which keeps its pictures and files) and its row
@@ -148,16 +148,18 @@ extension ChatViewModel {
             if receipt.status != .steered { outgoing[message.localID] = nil }
             if let rowID = receipt.userRowID { controls.books.userRowIDs[message.localID] = rowID }
             if case .rewind = message.route { rewindSucceeded(localID: message.localID) }
-            record(receipt, for: message)
+            let answeredAt = now()
+            updateTranscript { $0.recordReceipt(receipt.status, of: message.localID, at: answeredAt) }
             if let rowID = receipt.userRowID {
                 // The history will show this message as `row-N`; the row keeps the view it has now.
                 keepRowIdentity("row-\(rowID)", of: message.localID)
             }
-            let inTurn = receipt.status == .steered
-            if attachBuffer.isHolding, receipt.status != .queued, !inTurn, let sent = userMessage(id: message.localID) {
+            if attachBuffer.isHolding, receipt.status == .streaming, let sent = userMessage(id: message.localID) {
                 attachBuffer.sent.append(.init(message: sent, rowID: receipt.userRowID))
             }
-            if receipt.status != .queued, !inTurn, eventCount == eventsBefore, !transcript.isRunning {
+            if SendRules.startsTurn(
+                receipt.status, sawEventsSinceSubmit: eventCount != eventsBefore, isTurnRunning: transcript.isRunning
+            ) {
                 updateTranscript { $0.setRunning(true, at: now()) }
             }
             transcriptDidChange()
@@ -165,7 +167,7 @@ extension ChatViewModel {
             if receipt.status == .steered { readSteers() }
         } catch {
             // No answer came: it may be on the server all the same, and then its turn is this phone's.
-            if submitted, Self.mayHaveReachedServer(error), let stored = storedSessionID { context.messageSent(stored) }
+            if SendRules.mayBeOnServer(submitted: submitted, error: error), let stored = storedSessionID { context.messageSent(stored) }
             let failure = Self.uploadFailure(of: message, step: staged.step, error: error)
             if let failure { context.uploadFailed(failure) }
             await deliveryFailed(
@@ -217,7 +219,7 @@ extension ChatViewModel {
         guard !lacksImageRoute, outgoing[localID]?.uploaded[key] == nil else { return }
         let subject = count == 1 ? "picture" : "picture \(number) of \(count)"
         uploadNote = "Uploading \(subject)…"
-        var attempt = 0
+        var retries = 0
         while true {
             do {
                 let image = try await dashboard.uploadImage(
@@ -233,9 +235,10 @@ extension ChatViewModel {
                 }
                 if let image { outgoing[localID]?.uploaded[key] = image } else { lacksImageRoute = true }
                 return
-            } catch DashboardError.unreachable(_) where attempt < 2 {
-                attempt += 1
-                try await sleep(.seconds(attempt * 2))
+            } catch {
+                guard let delay = SendRules.uploadRetryDelay(after: error, retries: retries) else { throw error }
+                retries += 1
+                try await sleep(delay)
             }
         }
     }
@@ -304,7 +307,7 @@ extension ChatViewModel {
             rewindFailed(message, plan: plan, error: error, failure: failure)
             return
         }
-        if submitted, Self.mayHaveReachedServer(error) { outgoing[message.localID]?.maybeSent = true }
+        if SendRules.mayBeOnServer(submitted: submitted, error: error) { outgoing[message.localID]?.maybeSent = true }
         updateTranscript { $0.updateDelivery(of: message.localID, to: .failed(failure?.message ?? ErrorText.describe(error))) }
         // "Not delivered" under the bubble does not say why; for a picture or file the reason is said once.
         if let failure { errorMessage = failure.message }
@@ -331,19 +334,6 @@ extension ChatViewModel {
             return try await gateway.submit(
                 runtimeID: runtimeID, text: text, truncating: plan.truncation, submissionID: message.submissionID
             )
-        }
-    }
-
-    /// The row shows how the server took it: queued, waiting for the running turn to take it in (steering), or plainly sent.
-    private func record(_ receipt: SubmitReceipt, for message: OutgoingMessage) {
-        let now = now()
-        switch receipt.status {
-        case .streaming:
-            updateTranscript { $0.updateDelivery(of: message.localID, to: .sent) }
-        case .queued:
-            updateTranscript { $0.updateDelivery(of: message.localID, to: .queued) }
-        case .steered:
-            updateTranscript { $0.acceptMidTurnMessage(id: message.localID, as: .steering, at: now) }
         }
     }
 
