@@ -261,6 +261,16 @@ fi
 curl -sf -o /dev/null -m 30 "http://127.0.0.1:$AUDIT_DASH_PORT/api/status" \
     || { echo "==> SMOKE CHECK FAILED: the dashboard does not answer on port $AUDIT_DASH_PORT; nothing was run" >&2; exit 1; }
 stamp "servers up"
+# A schedule runs only while a gateway does. The one `hermes chat` started is gone when the home was saved or restored. Before the
+# boot: beside it a gateway was still "starting" when `ensure` gave up after 140 s; asking again waits for the same one.
+if [ ! -e "$AUDIT_ROOT/.seeded-run" ]; then
+    ensured=""
+    for _ in 1 2 3; do
+        if ensured=$(hermes gateway ensure 2>&1); then ensured=ready; break; fi
+    done
+    [ "$ensured" = ready ] || { echo "==> no gateway to run the schedules: stopping before the tests: $ensured" >&2; exit 1; }
+    stamp "gateway up"
+fi
 # The boot (minutes on a CI runner) runs beside the last steps, which mostly wait. Not beside the build or the seeding, which are as
 # busy: on three cores the UX lab's seeding took 970 s beside a boot, and about 420 s without.
 if [ "$state" != Booted ]; then
@@ -269,11 +279,6 @@ if [ "$state" != Booted ]; then
     boot_pid=$!
 fi
 if [ ! -e "$AUDIT_ROOT/.seeded-run" ]; then
-    # A schedule runs only while a gateway does. The one `hermes chat` started is gone when the home was saved or restored.
-    if ! ensured=$(hermes gateway ensure 2>&1); then
-        echo "==> no gateway to run the schedules: stopping before the tests: $ensured" >&2
-        exit 1
-    fi
     # A one-shot that has run: it completes only when its time passes and the scheduler ticks.
     hermes cron create --name "Renew homelab.dev domain" --deliver local "$(date -v+15S +%Y-%m-%dT%H:%M:%S)" \
         "Renew the domain" > /dev/null 2>&1 || echo "seed one-shot failed" >&2
