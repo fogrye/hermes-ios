@@ -37,11 +37,11 @@ final class SubagentAuditTests: AuditCase {
     func testSubagentDetailSheet() throws {
         launch()
         startNewChat()
-        send("spawnagents please")
+        send("spawnagents held")
         XCTAssertTrue(element("chat.agents.header").waitForExistence(timeout: 90), "the delegation card did not appear")
         dragKeyboardAway()
 
-        // The slow agent, still running (it sleeps 40 s before its first step).
+        // The agent that runs until it is stopped, however long the shots before that take.
         let slow = rows("Running: Check the CLI and the TUI").firstMatch
         XCTAssertTrue(slow.waitForExistence(timeout: 90), "the CLI and TUI agent never ran")
         tap(slow, "the CLI and TUI row")
