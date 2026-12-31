@@ -28,9 +28,22 @@ private final class FakeActivityHost: ActivityHosting {
         activities[index].state = state
     }
 
+    /// Like ActivityKit: an activity ended with a date stays listed (and on the Lock Screen), one ended with none is gone.
     func end(id: String, state: TurnActivityAttributes.ContentState, dismissAt: Date?) async {
         ended.append((id, state, dismissAt))
-        activities.removeAll { $0.id == id }
+        if dismissAt == nil {
+            activities.removeAll { $0.id == id }
+        } else if let index = activities.firstIndex(where: { $0.id == id }) {
+            activities[index].state = state
+            activities[index].isActive = false
+        }
+    }
+
+    /// The server's push finished the activity: the alerting update and the end.
+    func finishFromPush(_ id: String) {
+        guard let index = activities.firstIndex(where: { $0.id == id }) else { return }
+        activities[index].state.phase = .done
+        activities[index].isActive = false
     }
 
     func pushTokens(of id: String) -> AsyncStream<Data> {
@@ -103,7 +116,7 @@ struct LiveActivityCoordinatorTests {
         gateway.setConnectionState(.reconnecting(attempt: 1, retryIn: 1))
         gateway.setConnectionState(.connected)
 
-        #expect(await eventually { host.activities.isEmpty })
+        #expect(await eventually { host.activities.first?.isActive == false })
         #expect(host.ended.first?.state.phase == .done)
         #expect(host.ended.first?.state.step == "Ended", "nothing saw how it ended: not \"Finished\"")
         // Stops the heartbeat and every timer the injected sleep really waits for.
@@ -169,7 +182,7 @@ struct LiveActivityCoordinatorTests {
             gateway: gateway, host: host, preferences: Preferences(defaults: TestDefaults.make()),
             isActive: true, canStart: { true }, backgroundTasks: background,
             sleep: { duration in if duration != .seconds(8) { try await Task.sleep(for: duration) } },
-            serverPush: registry, storedIDLookup: { $0 == "rt" ? "stored1" : nil },
+            serverGrace: .milliseconds(400), serverPush: registry, storedIDLookup: { $0 == "rt" ? "stored1" : nil },
             identity: { _, title in .init(title: title ?? "Chat", agentName: "Atlas", avatarFile: "atlas.png", profile: "atlas") }
         )
         return (coordinator, registry)
@@ -193,8 +206,116 @@ struct LiveActivityCoordinatorTests {
         #expect(registration.pushToken == "abcd" && registration.base.agentName == "Atlas" && registration.base.avatarFile == "atlas.png")
 
         gateway.emit(GatewayEvent(sessionID: "rt", seq: nil, kind: .messageComplete(MessageCompletion(text: "Done.", status: .complete))))
-        #expect(await eventually { host.activities.isEmpty })
+        #expect(await eventually { host.activities.first?.isActive == false })
         #expect(await eventually { service.calls.contains(.unregister("activity-1")) }, "the server forgets a finished activity")
+        await coordinator.stop()
+    }
+
+    // MARK: Finished activities
+
+    private let fourHours: TimeInterval = 4 * 3600
+
+    /// A running turn with an activity, its token registered with the server.
+    private func running(
+        background: FakeBackgroundTasks = FakeBackgroundTasks()
+    ) async -> (FakeGateway, FakeActivityHost, FakePushService, LiveActivityCoordinator, LiveActivityPushRegistry) {
+        let gateway = FakeGateway()
+        let host = FakeActivityHost()
+        let service = FakePushService()
+        let (coordinator, registry) = makePush(service, host: host, gateway: gateway, background: background)
+        coordinator.start()
+        #expect(await eventually { gateway.hasEventSubscribers && registry.availability.isReady })
+        gateway.emit(GatewayEvent(sessionID: "rt", seq: nil, kind: .messageStart(turnID: "t1")))
+        #expect(await eventually { host.activities.count == 1 })
+        host.emitToken(Data([0xAB]), for: "activity-1")
+        #expect(await eventually { registry.covers(activityID: "activity-1") })
+        return (gateway, host, service, coordinator, registry)
+    }
+
+    private func finish(_ gateway: FakeGateway, status: MessageCompletion.Status = .complete) {
+        gateway.emit(GatewayEvent(sessionID: "rt", seq: nil, kind: .messageComplete(MessageCompletion(text: "Done.", status: status))))
+    }
+
+    @Test func aFinishedActivityStaysFourHoursWhenTheAppEndsIt() async throws {
+        let (gateway, host, _, coordinator, _) = await running()
+        let before = Date()
+        finish(gateway)
+        #expect(await eventually { !host.ended.isEmpty })
+        let dismissAt = try #require(host.ended.first?.dismissAt)
+        #expect(abs(dismissAt.timeIntervalSince(before) - fourHours) < 60)
+        await coordinator.stop()
+    }
+
+    @Test func openingTheChatRemovesItsFinishedActivityOnly() async {
+        let (gateway, host, _, coordinator, _) = await running()
+        coordinator.chatOpened("stored1")
+        #expect(host.activities.first?.isActive == true, "a running turn's activity stays")
+        finish(gateway)
+        #expect(await eventually { host.activities.first?.isActive == false })
+        coordinator.chatOpened("another chat")
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(host.activities.count == 1)
+        coordinator.chatOpened("stored1")
+        #expect(await eventually { host.activities.isEmpty })
+        await coordinator.stop()
+    }
+
+    @Test func aChatInFrontKeepsNoFinishedActivity() async {
+        let (gateway, host, _, coordinator, _) = await running()
+        coordinator.chatsInFront = { ["stored1"] }
+        finish(gateway)
+        #expect(await eventually { !host.ended.isEmpty })
+        #expect(host.activities.isEmpty)
+        await coordinator.stop()
+    }
+
+    @Test func comingBackToAnOpenChatRemovesWhatTheServerFinished() async {
+        let (_, host, service, coordinator, _) = await running()
+        coordinator.chatsInFront = { ["stored1"] }
+        coordinator.scenePhaseChanged(isActive: false)
+        host.finishFromPush("activity-1")
+        coordinator.scenePhaseChanged(isActive: true)
+        #expect(await eventually { host.activities.isEmpty })
+        #expect(!service.calls.contains(.unregister("activity-1")))
+        await coordinator.stop()
+    }
+
+    /// Just after leaving the server alerts on the activity. An end from here would swallow that alert, and taking the
+    /// registration away makes the plugin send its notification as well: two alerts for one finish.
+    @Test func afterLeavingTheServerFinishesTheActivityItPushesTo() async {
+        let (gateway, host, service, coordinator, registry) = await running()
+        coordinator.scenePhaseChanged(isActive: false)
+        finish(gateway)
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(host.ended.isEmpty, "the end is the server's")
+        host.finishFromPush("activity-1")
+        #expect(await eventually { !registry.covers(activityID: "activity-1") })
+        coordinator.scenePhaseChanged(isActive: true)
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(host.ended.isEmpty)
+        #expect(!service.calls.contains(.unregister("activity-1")), "a removal would release the server's claim on the alert")
+        await coordinator.stop()
+    }
+
+    @Test func theAppEndsTheActivityWhenNoServerPushArrives() async {
+        let (gateway, host, service, coordinator, _) = await running()
+        coordinator.scenePhaseChanged(isActive: false)
+        finish(gateway)
+        #expect(await eventually { host.activities.first?.isActive == false })
+        #expect(await eventually { service.calls.contains(.unregister("activity-1")) })
+        await coordinator.stop()
+    }
+
+    @Test func aRelaunchLeavesAFinishedActivityWhereItIs() async {
+        let gateway = FakeGateway()
+        let host = FakeActivityHost()
+        let id = host.openFromPush(state: pushState(chatID: "stored1"), startedAt: Date())
+        host.finishFromPush(id)
+        let coordinator = make(gateway: gateway, host: host)
+        coordinator.start()
+        #expect(await eventually { gateway.hasEventSubscribers })
+        try? await Task.sleep(for: .milliseconds(200))
+        #expect(host.ended.isEmpty && host.activities.count == 1)
         await coordinator.stop()
     }
 
@@ -323,7 +444,7 @@ struct LiveActivityCoordinatorTests {
             gateway: gateway, host: host, preferences: preferences, isActive: true, canStart: { true },
             backgroundTasks: FakeBackgroundTasks(),
             sleep: { duration in if duration != .seconds(8) { try await Task.sleep(for: duration) } },
-            serverPush: registry, storedIDLookup: { $0 == "rt" ? "stored1" : nil },
+            serverGrace: .milliseconds(400), serverPush: registry, storedIDLookup: { $0 == "rt" ? "stored1" : nil },
             identity: { _, title in .init(title: title ?? "Chat", agentName: "Atlas", avatarFile: nil, profile: nil) }
         )
         coordinator.start()

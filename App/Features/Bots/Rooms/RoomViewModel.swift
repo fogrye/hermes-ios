@@ -408,6 +408,9 @@ final class RoomViewModel {
         rebuild()
     }
 
+    /// Where a failed upload is kept (Settings → Diagnostics).
+    @ObservationIgnored var uploadFailed: @MainActor (UploadFailure) -> Void = { _ in }
+
     /// Uploads the message's files (once), then posts it.
     func deliver(_ id: String) async {
         guard let message = pending.first(where: { $0.id == id }) else { return }
@@ -428,7 +431,16 @@ final class RoomViewModel {
                 return
             }
             let uncertain = reachedSend && Self.isUncertain(error)
-            setPhase(uncertain ? .uncertain : .failed(ErrorText.describe(error, subject: "group chat")), of: id)
+            var reason = ErrorText.describe(error, subject: "group chat")
+            if !message.files.isEmpty {
+                let failure = UploadFailure(
+                    stage: reachedSend ? .send : .upload,
+                    items: message.files.map { .init(type: $0.mimeType, bytes: $0.data.count) }, error: error
+                )
+                uploadFailed(failure)
+                reason = failure.message
+            }
+            setPhase(uncertain ? .uncertain : .failed(reason), of: id)
         }
     }
 

@@ -566,6 +566,4 @@ public protocol ChatControlServicing: Sendable {
     func completePath(word: String, runtimeID: String?, profile: String?, cwd: String?) async throws -> [PathSuggestion]
     /// `slash.exec`, falling back to `command.dispatch` (skills, quick commands) when the worker does not know the command.
     func runSlash(runtimeID: String, name: String, argument: String) async throws -> SlashOutcome
-    /// `image.attach` with a path that is already on the host (re-sending a message that had a picture).
-    func attachHostImage(runtimeID: String, path: String) async throws
 }

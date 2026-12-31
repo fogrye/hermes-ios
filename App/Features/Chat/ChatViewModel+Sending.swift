@@ -97,7 +97,7 @@ extension ChatViewModel {
     }
 
     private func deliver(_ message: OutgoingMessage) async {
-        var stagedImages: [String] = []
+        var staged = Staged()
         var runtimeID: String?
         var submitted = false
         do {
@@ -106,33 +106,13 @@ extension ChatViewModel {
             let live = try await ensureSession()
             context.ownSession(live.storedID)
             runtimeID = live.runtimeID
-            var refs: [String] = []
-            for attachment in message.attachments {
-                switch attachment.kind {
-                case .image:
-                    let image = try await gateway.attachImage(
-                        runtimeID: live.runtimeID, data: attachment.data, filename: attachment.filename
-                    )
-                    stagedImages.append(image.path)
-                case .file:
-                    let file = try await gateway.attachFile(
-                        runtimeID: live.runtimeID, data: attachment.data, mimeType: attachment.mimeType, filename: attachment.filename
-                    )
-                    refs.append(file.refText)
-                }
-            }
-            if case let .rewind(plan) = message.route {
-                for path in plan.hostImagePaths {
-                    try await gateway.attachHostImage(runtimeID: live.runtimeID, path: path)
-                    stagedImages.append(path)
-                }
-                refs.append(contentsOf: plan.fileRefs)
-            }
-            var text = ([promptText(for: message)] + refs).filter { !$0.isEmpty }.joined(separator: "\n\n")
-            if text.isEmpty, !stagedImages.isEmpty { text = Self.imageOnlyPrompt }
+            try await upload(message, runtimeID: live.runtimeID, into: &staged)
+            var text = ([promptText(for: message)] + staged.refs).filter { !$0.isEmpty }.joined(separator: "\n\n")
+            if text.isEmpty, !staged.images.isEmpty { text = Self.imageOnlyPrompt }
             submitted = true
             let eventsBefore = eventCount
             let receipt = try await submit(message, text: text, runtimeID: live.runtimeID)
+            context.messageSent(live.storedID)
             // A steer waits for the turn to take it; Retry stays possible if the turn never does (`finalizeSteers`).
             if receipt.status != .steered { outgoing[message.localID] = nil }
             if let rowID = receipt.userRowID { controls.books.userRowIDs[message.localID] = rowID }
@@ -153,25 +133,89 @@ extension ChatViewModel {
             // The turn may have taken it in before this answer came back: its events went by while the row was still sending.
             if receipt.status == .steered { readSteers() }
         } catch {
-            await deliveryFailed(message, error: error, runtimeID: runtimeID, stagedImages: stagedImages, submitted: submitted)
+            // No answer came: it may be on the server all the same, and then its turn is this phone's.
+            if submitted, Self.mayHaveReachedServer(error), let stored = storedSessionID { context.messageSent(stored) }
+            let failure = Self.uploadFailure(of: message, step: staged.step, error: error)
+            if let failure { context.uploadFailed(failure) }
+            await deliveryFailed(
+                message, error: error, failure: failure, runtimeID: runtimeID, stagedImages: staged.images, submitted: submitted
+            )
         }
+    }
+
+    /// What a delivery has put on the host so far.
+    private struct Staged {
+        var images: [String] = []
+        var refs: [String] = []
+        /// The attachment in hand, for the failure's words.
+        var step: (stage: UploadFailure.Stage, number: Int)?
+    }
+
+    private func upload(_ message: OutgoingMessage, runtimeID: String, into staged: inout Staged) async throws {
+        for (index, attachment) in message.attachments.enumerated() {
+            staged.step = (.upload, index + 1)
+            switch attachment.kind {
+            case .image:
+                let image = try await gateway.attachImage(
+                    runtimeID: runtimeID, data: attachment.data, filename: attachment.filename
+                )
+                staged.images.append(image.path)
+            case .file:
+                let file = try await gateway.attachFile(
+                    runtimeID: runtimeID, data: attachment.data, mimeType: attachment.mimeType, filename: attachment.filename
+                )
+                staged.refs.append(file.refText)
+            }
+        }
+        if case let .rewind(plan) = message.route {
+            // The pictures of a rewound message are uploaded again, before the chat is cut: a submit cannot name the copy
+            // the server keeps (it takes only files of its upload folder).
+            for (index, picture) in plan.pictures.enumerated() {
+                staged.step = (.read, index + 1)
+                let data = if let local = picture.localPreview { local } else { try await dashboard.media(path: picture.path) }
+                staged.step = (.upload, index + 1)
+                let image = try await gateway.attachImage(runtimeID: runtimeID, data: data, filename: picture.name)
+                staged.images.append(image.path)
+            }
+            staged.refs.append(contentsOf: plan.fileRefs)
+        }
+        staged.step = nil
+    }
+
+    /// `nil` for a message without pictures or files (and for a delivery that was called off).
+    private static func uploadFailure(
+        of message: OutgoingMessage, step: (stage: UploadFailure.Stage, number: Int)?, error: any Error
+    ) -> UploadFailure? {
+        var items = message.attachments.map { UploadFailure.Item(type: $0.mimeType, bytes: $0.data.count) }
+        if case let .rewind(plan) = message.route {
+            items += plan.pictures.map { UploadFailure.Item(type: "image", bytes: $0.localPreview?.count) }
+        }
+        guard !items.isEmpty, !(error is CancellationError) else { return nil }
+        return UploadFailure(stage: step?.stage ?? .send, failed: step?.number, items: items, error: error)
     }
 
     /// The delivery ended in `error`: what was staged on the host goes, a rewind is undone, any other message shows as not
     /// delivered (its text back in the composer) with Retry. A submit that ended without an answer may have reached the
     /// server: the message is marked, and sending it again asks the stored tail first (`storedCopy`).
     private func deliveryFailed(
-        _ message: OutgoingMessage, error: any Error, runtimeID: String?, stagedImages: [String], submitted: Bool
+        _ message: OutgoingMessage,
+        error: any Error,
+        failure: UploadFailure?,
+        runtimeID: String?,
+        stagedImages: [String],
+        submitted: Bool
     ) async {
         if let runtimeID {
             for path in stagedImages { try? await gateway.detachImage(runtimeID: runtimeID, path: path) }
         }
         if case let .rewind(plan) = message.route {
-            rewindFailed(message, plan: plan, error: error)
+            rewindFailed(message, plan: plan, error: error, failure: failure)
             return
         }
         if submitted, Self.mayHaveReachedServer(error) { outgoing[message.localID]?.maybeSent = true }
-        updateTranscript { $0.updateDelivery(of: message.localID, to: .failed(ErrorText.describe(error))) }
+        updateTranscript { $0.updateDelivery(of: message.localID, to: .failed(failure?.message ?? ErrorText.describe(error))) }
+        // "Not delivered" under the bubble does not say why; for a picture or file the reason is said once.
+        if let failure { errorMessage = failure.message }
         composer.restore(text: message.text, attachments: message.attachments)
         saveDraftKeepingStored()
         transcriptDidChange()

@@ -99,8 +99,4 @@ extension FakeGateway {
         note("slash(\(name),\(argument))")
         return chat.state.withLock { $0.slashOutcome }
     }
-
-    func attachHostImage(runtimeID: String, path: String) async throws {
-        note("attachHostImage(\(path))")
-    }
 }

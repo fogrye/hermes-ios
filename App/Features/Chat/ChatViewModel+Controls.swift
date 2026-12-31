@@ -282,7 +282,7 @@ extension ChatViewModel {
         var plan = RewindPlan(kind: request.kind, truncation: Truncation(rowID: request.rowID, confirmedDeep: confirmedDeep))
         for attachment in request.keptAttachments {
             switch attachment.kind {
-            case .image: plan.hostImagePaths.append(attachment.path)
+            case .image: plan.pictures.append(attachment)
             case .file: plan.fileRefs.append("@file:\(attachment.path)")
             }
         }
@@ -294,7 +294,7 @@ extension ChatViewModel {
     }
 
     /// The server refused (or never got) a rewind: the transcript comes back as it was.
-    func rewindFailed(_ message: OutgoingMessage, plan: RewindPlan, error: any Error) {
+    func rewindFailed(_ message: OutgoingMessage, plan: RewindPlan, error: any Error, failure: UploadFailure?) {
         controls.isRewinding = false
         if let backup = controls.books.rewindBackups.removeValue(forKey: message.localID) {
             updateTranscript { $0 = backup }
@@ -305,13 +305,13 @@ extension ChatViewModel {
         let what = plan.kind == .regenerate ? "Regenerate" : "Edit"
         if let cut = error as? RewindSendFailure {
             // The server already cut the chat: its copy is the truth, not the backup.
-            errorMessage = "\(what) failed: \(ErrorText.describe(cut.underlying))"
+            errorMessage = "\(what) failed: \(failure?.message ?? ErrorText.describe(cut.underlying))"
             Task { await reloadHistory() }
         } else if case GatewayError.rpc(let code, _) = error, code == 4018 {
             errorMessage = "\(what) failed: this message is no longer in the server's history (it may have been compressed away)."
             Task { await reloadHistory() }
         } else {
-            errorMessage = "\(what) failed: \(ErrorText.describe(error))"
+            errorMessage = "\(what) failed: \(failure?.message ?? ErrorText.describe(error))"
         }
         if plan.kind == .edit { composer.restore(text: message.text, attachments: []) }
         saveDraftKeepingStored()
@@ -453,8 +453,8 @@ extension ChatViewModel {
 nonisolated struct RewindPlan: Equatable {
     var kind: RewindRequest.Kind
     var truncation: Truncation
-    /// Pictures the rewound message carried: queued again from where they already are on the host.
-    var hostImagePaths: [String] = []
+    /// Pictures the rewound message carried: uploaded again for the new turn.
+    var pictures: [MessageAttachment] = []
     /// Files it carried: referenced again in the text.
     var fileRefs: [String] = []
 }

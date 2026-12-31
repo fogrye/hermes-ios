@@ -47,7 +47,7 @@ struct SessionMutationState {
     var refusesSubmissionID = false
     /// The server answered `session.workspace.move` with "unknown method": a chat is re-homed by the `workspace` mutation.
     var movesByMutation = false
-    /// Pictures staged on the host for a session's next `prompt.submit` (`image.attach_bytes`, a rewound message's own).
+    /// Pictures staged on the host for a session's next `prompt.submit` (`image.attach_bytes`).
     /// The sidecar queues them in the session itself; the authority takes them as `attachments` of the submit.
     var stagedImages: [String: [StagedImage]] = [:]
     /// The approvals and questions the server raised as `approval.request` / `clarify.request` events (and listed in a

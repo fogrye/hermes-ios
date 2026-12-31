@@ -19,6 +19,17 @@ final class FakePushService: LiveActivityPushServicing, @unchecked Sendable {  /
     private var availabilityValue: LiveActivityPushAvailability
     private var failures = 0
     private var probeFails = false
+    /// The next presence call is received only after `releasePresence()`: a request that is slow on its way.
+    private var holdsPresence = false
+    private var heldPresence: CheckedContinuation<Void, Never>?
+    var isHoldingPresence: Bool { lock.withLock { heldPresence != nil } }
+    func holdNextPresence() { lock.withLock { holdsPresence = true } }
+    func releasePresence() {
+        lock.withLock {
+            heldPresence?.resume()
+            heldPresence = nil
+        }
+    }
 
     init(availability: LiveActivityPushAvailability = .ready(pushToStart: true)) {
         availabilityValue = availability
@@ -55,6 +66,11 @@ final class FakePushService: LiveActivityPushServicing, @unchecked Sendable {  /
     }
     func unregisterPushToStart(deviceID: String) async throws { try record(.removePushToStart) }
     func liveActivityPresence(deviceID: String, foreground: Bool, activityIDs: [String]) async throws {
+        let hold = lock.withLock {
+            defer { holdsPresence = false }
+            return holdsPresence
+        }
+        if hold { await withCheckedContinuation { continuation in lock.withLock { heldPresence = continuation } } }
         try record(.presence(foreground: foreground))
     }
 }
@@ -131,6 +147,24 @@ struct LiveActivityPushRegistryTests {
         ))
         // The fake records the call before the registry's await returns and confirms it.
         #expect(await eventually { registry.covers(activityID: "A1") })
+    }
+
+    /// A "foreground" still on its way when the app leaves must not arrive after the "left": the server would take the app for
+    /// open for another 45 s and keep quiet about a turn that finishes.
+    @Test func leavingIsNotOvertakenByAnEarlierForegroundCall() async throws {
+        let service = FakePushService()
+        let registry = make(service, foreground: true)
+        await registry.probe(force: true)
+        service.holdNextPresence()
+        registry.activity(id: "A1", state: pushState(), showTools: true)
+        registry.token(token, for: "A1")
+        #expect(await eventually { service.isHoldingPresence })
+        let leaving = Task { await registry.announceLeaving() }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(service.presence.isEmpty, "the \"left\" waits for the call before it")
+        service.releasePresence()
+        await leaving.value
+        #expect(await eventually { service.presence == [true, false] })
     }
 
     @Test func theAppSaysItIsOpenBeforeTheServerLearnsOfTheActivity() async throws {

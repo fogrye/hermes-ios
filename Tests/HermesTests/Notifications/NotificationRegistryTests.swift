@@ -52,6 +52,8 @@ final class FakeNotificationService: NotificationPushServicing {
         var failRegistrations = 0
         var probeError = false
         var reports: [[String]] = []
+        /// The `sent` list of every report the server took.
+        var sends: [[String]] = []
         var failReports = 0
         var acceptsReports = true
         /// The next chat report waits for `releaseReport()` before it reaches the server.
@@ -90,6 +92,7 @@ final class FakeNotificationService: NotificationPushServicing {
     }
     var registrations: [NotificationRegistration] { state.withLock { $0.registrations } }
     var reports: [[String]] { state.withLock { $0.reports } }
+    var sends: [[String]] { state.withLock { $0.sends } }
     var presences: [(foreground: Bool, open: [String])] { state.withLock { $0.presences } }
     func update(_ body: (inout State) -> Void) { state.withLock { body(&$0) } }
 
@@ -133,7 +136,7 @@ final class FakeNotificationService: NotificationPushServicing {
         }
     }
 
-    func reportOwnSessions(deviceID: String, sessionIDs: [String]) async throws -> Bool {
+    func reportOwnSessions(deviceID: String, sessionIDs: [String], sent: [String]) async throws -> Bool {
         let hold = state.withLock { state in
             defer { state.holdNextReport = false }
             return state.holdNextReport
@@ -147,6 +150,7 @@ final class FakeNotificationService: NotificationPushServicing {
             }
             guard state.acceptsReports else { return false }
             state.reports.append(sessionIDs)
+            state.sends.append(sent)
             return true
         }
     }

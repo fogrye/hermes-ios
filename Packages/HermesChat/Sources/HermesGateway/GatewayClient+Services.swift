@@ -229,11 +229,11 @@ extension GatewayClient {
     /// authority does not: the picture goes out as an `attachments` entry of the session's next `prompt.submit`
     /// (`stagedImages`).
     public func attachImage(runtimeID: String, data: Data, filename: String) async throws -> AttachedImage {
-        let result = try await call("image.attach_bytes", .object([
+        let result = try await upload("image.attach_bytes", [
             "session_id": .string(runtimeID),
             "content_base64": .string(data.base64EncodedString()),
             "filename": .string(filename),
-        ]))
+        ])
         guard let path = result["path"]?.stringValue else { throw GatewayError.decoding("image.attach_bytes: missing path") }
         if hasAuthority(runtimeID) {
             stage(path: path, mime: result["mime"]?.stringValue ?? Self.imageMime(ofPath: path), runtimeID: runtimeID)
@@ -268,11 +268,11 @@ extension GatewayClient {
     }
 
     public func attachFile(runtimeID: String, data: Data, mimeType: String, filename: String) async throws -> AttachedFile {
-        let result = try await call("file.attach", .object([
+        let result = try await upload("file.attach", [
             "session_id": .string(runtimeID),
             "data_url": .string("data:\(mimeType);base64,\(data.base64EncodedString())"),
             "name": .string(filename),
-        ]))
+        ])
         guard let path = result["path"]?.stringValue else { throw GatewayError.decoding("file.attach: missing path") }
         let refPath = result["ref_path"]?.stringValue ?? path
         return AttachedFile(
@@ -280,6 +280,19 @@ extension GatewayClient {
             name: result["name"]?.stringValue ?? filename,
             refText: result["ref_text"]?.stringValue ?? "@file:\(refPath)"
         )
+    }
+
+    /// A call that carries a file. A refusal names what the server gave as its reason (`error.data`), which is what the
+    /// user is shown: "permission_denied (subscription: resume required)".
+    func upload(_ method: String, _ params: [String: JSONValue]) async throws -> JSONValue {
+        do {
+            return try await call(method, .object(params), keepingErrorData: true)
+        } catch let refusal as RPCRefusal {
+            let detail = [refusal.data?["field"]?.stringValue, refusal.data?["detail"]?.stringValue]
+                .compactMap { $0 }
+                .joined(separator: ": ")
+            throw GatewayError.rpc(code: refusal.code, message: detail.isEmpty ? refusal.message : "\(refusal.message) (\(detail))")
+        }
     }
 
     // MARK: - GatewayServicing: answers

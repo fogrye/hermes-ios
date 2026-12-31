@@ -188,6 +188,8 @@ final class AppSession {
             identity: { identities.identity(storedID: $0, title: $1) }
         )
         liveActivity.prepareIdentity = { await identities.prepare(storedID: $0) }
+        liveActivity.chatsInFront = { [openChats] in openChats.openIDs }
+        openChats.onLooked = { [weak liveActivity] in liveActivity?.chatOpened($0) }
         let voice = VoiceSessionCoordinator(
             dashboard: dashboard, preferences: preferences, identity: { identities.identity(storedID: $0, title: $1) }
         )

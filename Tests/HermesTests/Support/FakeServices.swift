@@ -284,6 +284,8 @@ final class FakeGateway: GatewayServicing {
         var otherAnswers: [(id: String, value: String?)] = []
         /// Makes the connection, input and other-request answers throw (after recording the call).
         var answerError: (any Error)?
+        /// Makes `attachImage` throw (after recording the call).
+        var attachImageError: (any Error)?
         /// Overrides of every `createSession` call.
         var createOverrides: [SessionOverrides] = []
         /// What `resumeSession` reports about the session's model (default "test-model"), provider, reasoning level and speed.
@@ -481,6 +483,7 @@ final class FakeGateway: GatewayServicing {
 
     func attachImage(runtimeID: String, data: Data, filename: String) async throws -> AttachedImage {
         record("attachImage(\(runtimeID),\(filename))")
+        if let error = state.withLock({ $0.attachImageError }) { throw error }
         return AttachedImage(path: "/host/images/\(filename)", name: filename)
     }
 

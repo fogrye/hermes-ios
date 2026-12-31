@@ -47,6 +47,8 @@ final class LiveActivityPushRegistry {
     @ObservationIgnored private var syncAgain = false
     @ObservationIgnored private var retryTask: Task<Void, Never>?
     @ObservationIgnored private var presenceTask: Task<Void, Never>?
+    /// The newest presence call: the next one is made after it was answered, so the server gets them in order.
+    @ObservationIgnored private var presenceCall: Task<Void, Never>?
     @ObservationIgnored private var lastProbe: Date?
     @ObservationIgnored private var probing = false
 
@@ -149,6 +151,13 @@ final class LiveActivityPushRegistry {
         sync()
     }
 
+    /// The server's push ended the activity: it is forgotten here without telling the server. A removal from the app would
+    /// release the server's claim on the finish alert, and its notification would follow the alert the activity gave.
+    func finishedByServer(id: String) {
+        entries[id] = nil
+        confirmed[id] = nil
+    }
+
     /// Sign-out or the switch turned off: every registration goes, and the push-to-start token with it.
     func clear() async {
         entries = [:]
@@ -217,11 +226,21 @@ final class LiveActivityPushRegistry {
 
     private func sendPresence(foreground value: Bool) async {
         guard let service, availability.isReady else { return }
-        do {
-            try await service.liveActivityPresence(deviceID: deviceID, foreground: value, activityIDs: [])
-        } catch {
-            AppLog.liveActivity.notice("presence not sent: \(String(describing: error), privacy: .private)")
+        let earlier = presenceCall
+        let id = deviceID
+        // Not cancelled with the renewal: a request that went out arrives anyway, so what follows it has to wait for it.
+        let call = Task {
+            await earlier?.value
+            // A "foreground" that waited while the app left is no longer true.
+            guard !value || foreground else { return }
+            do {
+                try await service.liveActivityPresence(deviceID: id, foreground: value, activityIDs: [])
+            } catch {
+                AppLog.liveActivity.notice("presence not sent: \(String(describing: error), privacy: .private)")
+            }
         }
+        presenceCall = call
+        await call.value
     }
 
     // MARK: Syncing
