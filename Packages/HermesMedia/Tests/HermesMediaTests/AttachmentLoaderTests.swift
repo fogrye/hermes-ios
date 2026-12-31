@@ -123,9 +123,11 @@ struct AttachmentLoaderTests {
         #expect(try AttachmentLoader.load(fileURL: url).data.count == AttachmentLoader.maxFileSize)
     }
 
-    @Test func missingFileIsUnreadable() {
+    @Test func missingFileSaysWhy() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("missing-\(UUID().uuidString).txt")
-        #expect(throws: AttachmentError.unreadable) { try AttachmentLoader.load(fileURL: url) }
+        let failure = try #require(throws: AttachmentLoadFailure.self) { try AttachmentLoader.load(fileURL: url) }
+        #expect(failure.attempts.map(\.path) == ["read"] && failure.attempts.first?.domain == NSCocoaErrorDomain)
+        #expect(failure.errorDescription?.hasPrefix("That file couldn't be read: ") == true)
     }
 
     @Test func directoryIsUnsupported() throws {

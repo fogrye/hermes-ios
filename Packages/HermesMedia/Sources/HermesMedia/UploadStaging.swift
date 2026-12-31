@@ -48,26 +48,41 @@ extension UploadStagingError: LocalizedError {
 public enum UploadStaging {
     /// A photo or video picked from the library, as the original file.
     public static func stage(_ item: PhotosPickerItem) async throws -> StagedUpload {
-        let type = item.supportedContentTypes.first { $0.conforms(to: .image) || $0.conforms(to: .movie) }
-            ?? item.supportedContentTypes.first
+        try await stage(picked: item)
+    }
+
+    static func stage(picked source: some PickedSource) async throws -> StagedUpload {
+        let type = source.preferredType
+        var failure = AttachmentLoadFailure(
+            types: source.supportedContentTypes.map(\.identifier), attempts: [], reason: "The system offered nothing."
+        )
+        failure.subject = type?.conforms(to: .movie) == true ? "video" : "photo"
         do {
-            if let picked = try await item.loadTransferable(type: PickedMedia.self) {
-                let name = picked.url.pathExtension.isEmpty
-                    ? fallbackName(for: type)
-                    : picked.url.lastPathComponent
-                return try adopt(picked.url, as: name)
+            if let picked = try await source.pickedFile() {
+                let name = picked.pathExtension.isEmpty ? fallbackName(for: type) : picked.lastPathComponent
+                return try adopt(picked, as: name)
             }
         } catch is CancellationError {
             throw CancellationError()
         } catch {
-            // No file representation: fall back to the bytes.
+            failure.attempts.append(AttachmentLoadFailure.attempt("file", error))
+            failure.reason = error.localizedDescription
         }
-        guard let data = try? await item.loadTransferable(type: Data.self) else { throw UploadStagingError.unreadable }
-        let directory = try makeDirectory()
-        let name = fallbackName(for: type)
-        let url = directory.appendingPathComponent(name)
-        do { try data.write(to: url) } catch { throw UploadStagingError.unreadable }
-        return StagedUpload(url: url, filename: name, size: Int64(data.count))
+        do {
+            if let data = try await source.pickedData() {
+                let name = fallbackName(for: type)
+                let url = try makeDirectory().appendingPathComponent(name)
+                try data.write(to: url)
+                return StagedUpload(url: url, filename: name, size: Int64(data.count))
+            }
+            failure.attempts.append(.init(path: "data", domain: "Hermes", code: 0))
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            failure.attempts.append(AttachmentLoadFailure.attempt("data", error))
+            failure.reason = error.localizedDescription
+        }
+        throw failure
     }
 
     /// A file from the document picker (security-scoped).
@@ -137,19 +152,5 @@ public enum UploadStaging {
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
         return formatter.string(from: date)
-    }
-}
-
-/// A picker item copied to a private temporary directory (the system deletes the original when the import closure returns).
-private struct PickedMedia: Transferable {
-    let url: URL
-
-    static var transferRepresentation: some TransferRepresentation {
-        FileRepresentation(importedContentType: .item) { received in
-            let directory = try UploadStaging.makeDirectory()
-            let copy = directory.appendingPathComponent(received.file.lastPathComponent)
-            try FileManager.default.copyItem(at: received.file, to: copy)
-            return Self(url: copy)
-        }
     }
 }

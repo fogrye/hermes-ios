@@ -1,4 +1,5 @@
 import HermesCore
+import HermesMedia
 import PhotosUI
 import SwiftUI
 
@@ -75,14 +76,16 @@ struct NewAgentView: View {
             .task(id: photoItem) {
                 guard let item = photoItem else { return }
                 defer { photoItem = nil }
-                guard let data = try? await item.loadTransferable(type: Data.self),
-                      let photo = await AvatarImageEncoder.encode(from: data)
-                else {
-                    model.errorMessage = "Couldn't read that photo."
-                    return
+                do {
+                    guard let photo = await AvatarImageEncoder.encode(from: try await AttachmentLoader.load(item).data) else {
+                        model.errorMessage = "Couldn't read that photo."
+                        return
+                    }
+                    model.photo = photo.data
+                    model.photoMimeType = photo.mimeType
+                } catch {
+                    model.errorMessage = error.localizedDescription
                 }
-                model.photo = photo.data
-                model.photoMimeType = photo.mimeType
             }
             .task(id: model.photo) {
                 previewImage = if let photo = model.photo { await AvatarThumbnail.make(from: photo) } else { nil }

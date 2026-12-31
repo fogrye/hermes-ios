@@ -13,14 +13,7 @@ import HermesCore
 /// ended without an answer may be on the server all the same: before it is sent again the stored tail is asked, so a retry
 /// never sends it twice (the gateway's `prompt.submit` carries no client message id to make it idempotent by itself).
 extension ChatViewModel {
-    /// The socket is known to be down: a message sent now cannot go out and waits in the outbox. A socket that is just
-    /// connecting is not known to be down (a send then waits for it, as it always did).
-    var holdsSendsBack: Bool {
-        switch connection {
-        case .reconnecting, .disconnected, .failed: true
-        case .connecting, .connected: false
-        }
-    }
+    var holdsSendsBack: Bool { connection.holdsSendsBack }
 
     /// Whether `message` waits for the connection instead of going out now. A rewind (edit, regenerate) is a decision about
     /// the history as it is, not something to carry out later.
@@ -62,23 +55,10 @@ extension ChatViewModel {
         }
         outbox = []
         guard !held.isEmpty else { return }
-        let texts = held.map(\.text).filter { !$0.isEmpty }
-        let typed = composer.draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        composer.draft = (texts + (typed.isEmpty ? [] : [typed])).joined(separator: "\n\n")
+        composer.draft = SendRules.draft(returning: held.map(\.text), to: composer.draft)
     }
 
     // MARK: Sending twice
-
-    /// An error after which the server may well have the message: the frame was written and no answer came back.
-    nonisolated static func mayHaveReachedServer(_ error: any Error) -> Bool {
-        switch error as? GatewayError {
-        case .closed?, .timeout?, .decoding?: true
-        default: false
-        }
-    }
-
-    /// How much older than the message a stored row may be and still be it (the server's clock is not this device's).
-    nonisolated static let storedCopySkew: TimeInterval = 300
 
     /// Whether the server turned out to have `message` already (an earlier attempt ended without an answer): it is then sent,
     /// under the row it has there, and nothing goes out.
@@ -99,15 +79,9 @@ extension ChatViewModel {
         guard message.attachments.isEmpty, let stored = storedSessionID, let sentAt = userMessage(id: message.localID)?.timestamp,
               let rows = try? await dashboard.recentMessages(sessionID: stored, profile: target.profile, limit: Self.storedTailLimit)
         else { return nil }
-        let shown = Set(transcript.items.map(\.id))
-        let taken = Set(controls.books.userRowIDs.values)
-        let wanted = [message.text, promptText(for: message)].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-        let earliest = sentAt.addingTimeInterval(-Self.storedCopySkew)
-        return rows.last { row in
-            guard row.role == .user, let id = row.rowID, !shown.contains("row-\(id)"), !taken.contains(id),
-                  (row.timestamp ?? .distantFuture) >= earliest else { return false }
-            let text = UserContentParser.parse(row.content).text.trimmingCharacters(in: .whitespacesAndNewlines)
-            return wanted.contains(text) || wanted.contains(row.content.trimmingCharacters(in: .whitespacesAndNewlines))
-        }?.rowID
+        return SendRules.storedCopyRowID(
+            in: rows, texts: [message.text, promptText(for: message)], sentAt: sentAt,
+            shownItemIDs: Set(transcript.items.map(\.id)), takenRowIDs: Set(controls.books.userRowIDs.values)
+        )
     }
 }

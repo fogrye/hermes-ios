@@ -205,6 +205,7 @@ final class ChatViewModel {
         self.coalescingInterval = coalescingInterval
         self.now = now
         composer = ComposerViewModel(makeRecorder: makeRecorder, makeTranscriber: makeTranscriber, haptics: haptics)
+        composer.attachFailed = context.attachFailed
         let voice = VoiceChatController(coordinator: context.voice)
         self.voice = voice
         images = MediaImageLoader(dashboard: dashboard, profile: target.profile)
@@ -342,12 +343,7 @@ final class ChatViewModel {
     /// provider offers the same name); follows picks made on this screen.
     var modelSubtitle: String? { modelControls.title }
 
-    var isReconnecting: Bool {
-        switch connection {
-        case .reconnecting, .disconnected: true
-        case .connecting, .connected, .failed: false
-        }
-    }
+    var isReconnecting: Bool { connection.isReconnecting }
 
     /// Rename / pin / delete need a stored session; bot chats are managed from the Bots tab.
     var canManageSession: Bool {
