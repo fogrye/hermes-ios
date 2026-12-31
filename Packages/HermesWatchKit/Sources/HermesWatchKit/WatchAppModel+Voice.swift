@@ -1,5 +1,6 @@
 import Foundation
 import HermesCore
+import HermesNetworking
 import Observation
 
 // Voice mode: starting, following and ending the one conversation the Watch runs.
@@ -84,9 +85,17 @@ extension WatchAppModel {
 
     private func begin(agent: WatchAgent, target: WatchVoiceRun.Target) {
         guard connection == .signedIn, let gateway = live.gateway, let dashboard = live.dashboard else { return }
+        let reporter = live.sentReporter ?? WatchSentReporter { [weak self] storedID in
+            // Read at each try: the account (its client) may have changed, and the phone's id may have arrived meanwhile.
+            guard let self, let dashboard = live.dashboard, let deviceID = live.phoneDeviceID else { return }
+            _ = try await dashboard.reportOwnSessions(deviceID: deviceID, sessionIDs: [storedID], sent: [storedID])
+        }
+        live.sentReporter = reporter
         let run = WatchVoiceRun(
             agent: agent, target: target,
-            environment: WatchVoiceRun.Environment(gateway: gateway, dashboard: dashboard, settings: settings)
+            environment: WatchVoiceRun.Environment(
+                gateway: gateway, dashboard: dashboard, settings: settings, sent: { reporter.sent($0) }
+            )
         )
         run.onFinished = { [weak self, weak run] in
             guard let self, let run, live.run === run else { return }

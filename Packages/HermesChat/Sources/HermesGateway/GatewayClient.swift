@@ -25,6 +25,10 @@ public actor GatewayClient: GatewayServicing {
         public var maxBackoff: TimeInterval = 10
         /// How long `reconnectNow()` waits for a ping answer before it drops the socket.
         public var probeDeadline: Duration = .seconds(3)
+        /// The slowest uplink an upload is given time for: a request gets `requestTimeout` plus its frame's size at this rate.
+        public var uploadBytesPerSecond = 8_000
+        /// From this frame size on, a pending request also holds off the heartbeat: the ping waits behind the frame.
+        public var largeFrameBytes = 64_000
 
         public init() {}
     }
@@ -52,6 +56,8 @@ public actor GatewayClient: GatewayServicing {
         var timeout: Task<Void, Never>
         /// The caller reads `error.data` (`session.mutate`): an error answer then throws `RPCRefusal`, not `GatewayError.rpc`.
         var keepsErrorData = false
+        /// A picture or file on its way out: the pong of a ping sent behind it cannot come back before it has left.
+        var isLarge = false
     }
 
     private struct Waiter {
@@ -311,7 +317,8 @@ public actor GatewayClient: GatewayServicing {
     /// Only the newest ping may drop the socket: an older probe's timer can fire after a newer ping went out. Sequence
     /// numbers are never reused, so a probe of a previous connection never matches either.
     private func probeExpired(sequence: Int) {
-        guard sequence == heartbeatSequence, awaitingPong, let transport else { return }
+        // A ping waits behind a large frame that is still going out: no answer then says nothing about the socket.
+        guard sequence == heartbeatSequence, awaitingPong, let transport, !pending.values.contains(where: \.isLarge) else { return }
         retryImmediately = true
         transport.close()
     }
@@ -377,7 +384,8 @@ public actor GatewayClient: GatewayServicing {
 
     private func heartbeatTick() {
         guard let outbound, let transport else { return }
-        if awaitingPong, now().timeIntervalSince(lastLiveness) >= timing.heartbeatDeadline {
+        if awaitingPong, now().timeIntervalSince(lastLiveness) >= timing.heartbeatDeadline,
+           !pending.values.contains(where: \.isLarge) {
             transport.close()
             return
         }
@@ -438,7 +446,9 @@ public actor GatewayClient: GatewayServicing {
         let id = allocateID()
         let frame = GatewayFrame.encodeRequest(id: id, method: method, params: mutationState.scoped(params))
         let sleep = sleep
-        let duration = timeout ?? timing.requestTimeout
+        let size = frame.utf8.count
+        let duration = (timeout ?? timing.requestTimeout) + .seconds(size / timing.uploadBytesPerSecond)
+        let isLarge = size >= timing.largeFrameBytes
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 if Task.isCancelled {
@@ -449,7 +459,9 @@ public actor GatewayClient: GatewayServicing {
                     do { try await sleep(duration) } catch { return }
                     await self?.expire(id: id)
                 }
-                pending[id] = Pending(method: method, continuation: continuation, timeout: timeout, keepsErrorData: keepingErrorData)
+                pending[id] = Pending(
+                    method: method, continuation: continuation, timeout: timeout, keepsErrorData: keepingErrorData, isLarge: isLarge
+                )
                 outbound.yield(frame)
             }
         } onCancel: {

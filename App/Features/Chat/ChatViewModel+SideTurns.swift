@@ -32,6 +32,7 @@ extension ChatViewModel {
             case .aside: taskID = try await gateway.askAside(runtimeID: live.runtimeID, text: prompt)
             case .background: taskID = try await gateway.runInBackground(runtimeID: live.runtimeID, text: prompt)
             }
+            context.messageSent(live.storedID)
             controls.side.accept(id: localID, taskID: taskID, at: now())
         } catch {
             controls.side.reject(id: localID, message: Self.sideFailure(error), at: now())

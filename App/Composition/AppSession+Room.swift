@@ -6,11 +6,18 @@ extension AppSession {
         for route: RoomRoute, in environment: RoomsEnvironment, onDisbanded: @escaping @MainActor () -> Void = {}
     ) -> RoomViewModel {
         let model = environment.makeRoomViewModel(for: route, onDisbanded: onDisbanded)
+        model.uploadFailed = keepUploadFailure
         if let share = shareInbox.take(forRoom: route.roomID) {
             let inbox = shareInbox
             model.prefill(with: share) { inbox.finish(share.shareID) }
         }
         shareInbox.attach(model, key: ShareOpening.key(ofRoom: route.roomID))
         return model
+    }
+
+    /// Where a failed upload of a chat or group chat is kept (Settings → Diagnostics).
+    var keepUploadFailure: @MainActor (UploadFailure) -> Void {
+        let store = settings.diagnostics
+        return { failure in Task { await store?.record(failure) } }
     }
 }

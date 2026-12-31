@@ -1,10 +1,11 @@
 import Foundation
 
-/// What a stored report came from: the daily performance metrics, or the diagnostics (crashes, hangs, CPU and disk-write
-/// exceptions, slow launches) iOS collected for the app.
+/// What a stored report came from: the daily performance metrics, the diagnostics (crashes, hangs, CPU and disk-write
+/// exceptions, slow launches) iOS collected for the app, or the app's own account of a failed upload (`UploadFailure`).
 nonisolated enum DiagnosticsKind: String, Sendable {
     case metrics
     case diagnostics
+    case upload
 }
 
 /// One report file in the store.
@@ -17,7 +18,8 @@ nonisolated struct DiagnosticsReport: Equatable, Identifiable, Sendable {
 }
 
 /// The MetricKit payloads this device received, kept as the JSON iOS produced them in `Application Support/Diagnostics/`,
-/// one file per payload. Nothing here leaves the device: the reader shares the files from Settings or not at all.
+/// one file per payload, and one per failed upload. Nothing here leaves the device: the reader shares the files from
+/// Settings or not at all.
 ///
 /// A file is named `<end of the reported period, UTC, yyyyMMddTHHmmssZ>-<kind>-<random>.json`, so the names sort in the order
 /// of the periods and neither listing nor pruning needs a file's timestamps or its content: a file that does not parse (or
@@ -52,6 +54,18 @@ actor DiagnosticsStore {
         try json.write(to: file, options: .atomic)
         prune()
         return fileManager.fileExists(atPath: file.path) ? file : nil
+    }
+
+    /// Keeps why an upload failed.
+    func record(_ failure: UploadFailure, at date: Date = Date()) {
+        AppLog.diagnostics.error("\(failure.stage.rawValue, privacy: .public) failed: \(failure.error, privacy: .public)")
+        do {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            try save(encoder.encode(failure), kind: .upload, periodEnd: date)
+        } catch {
+            AppLog.diagnostics.error("could not store an upload report: \(String(describing: error), privacy: .public)")
+        }
     }
 
     /// The stored reports, newest period first.

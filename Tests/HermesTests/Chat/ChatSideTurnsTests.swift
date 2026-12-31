@@ -44,6 +44,7 @@ struct ChatSideTurnsTests {
         h.model.composer.draft = "/bg summarise the repo"
         h.model.send()
         #expect(await h.waitForCall("runInBackground(rt-s1,summarise the repo)"))
+        #expect(await eventually { h.sentMessages.ids == ["s1"] }, "a side task is a message sent from this phone")
         #expect(h.model.controls.side.tasks.first?.kind == .background)
     }
 

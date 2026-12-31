@@ -57,6 +57,19 @@ enum ImagePipeline {
         return try encodeForUpload(image, thumbnail: thumbnail, hasAlpha: hasAlpha)
     }
 
+    /// A JPEG of at most `maxBytes` (the smallest size tried when even that is larger).
+    static func compact(_ data: Data, maxBytes: Int) -> Data? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        var smallest: Data?
+        for (longEdge, quality) in [(2048, 0.6), (1600, 0.6), (1280, 0.55), (960, 0.5), (640, 0.5)] {
+            guard let image = scaledImage(source, maxPixelSize: longEdge),
+                  let jpeg = encode(flattenedOnWhite(image), as: .jpeg, quality: quality) else { return smallest }
+            if jpeg.count <= maxBytes { return jpeg }
+            smallest = jpeg
+        }
+        return smallest
+    }
+
     /// Same pipeline for an already decoded, upright image (camera capture): resizes, then encodes exactly once.
     static func process(_ original: CGImage) throws -> ProcessedImage {
         let hasAlpha: Bool

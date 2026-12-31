@@ -19,10 +19,15 @@ final class OpenChatTracker {
     var onChange: (@MainActor () -> Void)?
     /// A chat came to the front: what the notification center still shows for it can go.
     var onShown: (@MainActor (String) -> Void)?
+    /// The same moment, for the chat's finished Live Activity (`onShown` is the notification registry's).
+    var onLooked: (@MainActor (String) -> Void)?
 
     func shown(_ token: AnyObject, id: @escaping () -> String?) {
         entries[ObjectIdentifier(token)] = Entry(token: token, id: id)
-        if let current = id() { onShown?(current) }
+        if let current = id() {
+            onShown?(current)
+            onLooked?(current)
+        }
         onChange?()
     }
 
@@ -34,7 +39,10 @@ final class OpenChatTracker {
     /// A screen's id became known (a new chat's first message).
     func changed() {
         onChange?()
-        for id in openIDs { onShown?(id) }
+        for id in openIDs {
+            onShown?(id)
+            onLooked?(id)
+        }
     }
 
     /// The ids of the chats in front of the user, in a stable order.

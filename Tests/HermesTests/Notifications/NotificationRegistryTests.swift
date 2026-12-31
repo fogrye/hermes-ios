@@ -52,6 +52,8 @@ final class FakeNotificationService: NotificationPushServicing {
         var failRegistrations = 0
         var probeError = false
         var reports: [[String]] = []
+        /// The `sent` list of every report the server took.
+        var sends: [[String]] = []
         var failReports = 0
         var acceptsReports = true
         /// The next chat report waits for `releaseReport()` before it reaches the server.
@@ -93,6 +95,7 @@ final class FakeNotificationService: NotificationPushServicing {
     }
     var registrations: [NotificationRegistration] { state.withLock { $0.registrations } }
     var reports: [[String]] { state.withLock { $0.reports } }
+    var sends: [[String]] { state.withLock { $0.sends } }
     var presences: [(foreground: Bool, open: [String])] { state.withLock { $0.presences } }
     func update(_ body: (inout State) -> Void) { state.withLock { body(&$0) } }
 
@@ -139,7 +142,7 @@ final class FakeNotificationService: NotificationPushServicing {
         }
     }
 
-    func reportOwnSessions(deviceID: String, sessionIDs: [String]) async throws -> Bool {
+    func reportOwnSessions(deviceID: String, sessionIDs: [String], sent: [String]) async throws -> Bool {
         let hold = state.withLock { state in
             defer { state.holdNextReport = false }
             return state.holdNextReport
@@ -153,6 +156,7 @@ final class FakeNotificationService: NotificationPushServicing {
             }
             guard state.acceptsReports else { return false }
             state.reports.append(sessionIDs)
+            state.sends.append(sent)
             return true
         }
     }
@@ -208,7 +212,7 @@ struct NotificationRegistryTests {
             isForeground: isForeground, hasAsked: hasAsked, markAsked: { box.asked = true },
             sleep: { duration in
                 if duration == NotificationRegistry.retryDelay { return }
-                if duration == NotificationRegistry.presenceWait || duration == NotificationRegistry.stopWait {
+                if duration == PresenceCalls.cancelWait || duration == NotificationRegistry.stopWait {
                     while !timeUp.isSet { try await Task.sleep(for: .milliseconds(10)) }
                     return
                 }
@@ -231,6 +235,20 @@ struct NotificationRegistryTests {
         #expect(registration?.prefs == NotificationEventPreferences())
         #expect(rig.center.remoteRegistrations >= 1, "iOS is asked for a token once notifications are allowed")
         await rig.registry.stop()
+    }
+
+    /// Who alerts for an approval: the server's notification once this phone is registered, else the app may.
+    @Test func theServerAlertsOnlyARegisteredPhone() async {
+        let registered = make()
+        #expect(await eventually { registered.registry.isRegistered })
+        #expect(registered.registry.serverAlerts)
+        await registered.registry.stop()
+
+        for rig in [make(availability: .unavailable), make(permission: .denied)] {
+            try? await Task.sleep(for: .milliseconds(100))
+            #expect(!rig.registry.serverAlerts)
+            await rig.registry.stop()
+        }
     }
 
     @Test func theOwnChatsAreToldAgainWhenTheRegistrationIsMadeAnewButNotWhenOnlyTheTokenRotates() async {
@@ -375,6 +393,21 @@ struct NotificationRegistryTests {
         #expect(await eventually { rig.service.isHoldingPresence })
     }
 
+    /// A "foreground" that arrives after the "left" makes the server take the app for open and keep quiet.
+    @Test("leaving reaches the server after a foreground call that is still on its way")
+    func leavingWaitsForAnEarlierForegroundCall() async {
+        let rig = make()
+        let screen = Screen("s1")
+        await holdPresence(rig, screen)
+        let leaving = Task { await rig.registry.announceLeaving() }
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(rig.service.presences.count == 1, "the \"left\" waits for the call before it")
+        rig.service.releasePresence()
+        await leaving.value
+        #expect(await eventually { rig.service.presences.map(\.foreground) == [true, true, false] })
+        await rig.registry.stop()
+    }
+
     @Test("leaving cancels a foreground call that is on its way, and \"left\" goes out although that call hangs")
     func leavingIsNotHeldUpByAHungForegroundCall() async {
         let rig = make()
@@ -417,7 +450,7 @@ struct NotificationRegistryTests {
         #expect(!stopped)
         rig.timeUp.set()
         #expect(await eventually { stopped }, "sign-out waits for the server")
-        #expect(rig.service.isHoldingRemoval, "the removal is still asked for")
+        #expect(await eventually { rig.service.isHoldingRemoval }, "the removal is still asked for")
         #expect(rig.center.removedAll == 1)
         rig.service.releasePresence()
         rig.service.releaseRemoval()

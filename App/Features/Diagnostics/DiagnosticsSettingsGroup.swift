@@ -25,7 +25,7 @@ struct DiagnosticsSettingsGroup: View {
         if let store = model.diagnostics {
             GraphiteGroup(
                 title: "Diagnostics",
-                footer: "Crash, hang and performance reports from iOS stay on this iPhone. Share them to help fix a problem."
+                footer: "Crash, hang, performance and failed-upload reports stay on this iPhone. Share them to help fix a problem."
             ) {
                 Menu {
                     ShareLink(
@@ -54,7 +54,7 @@ struct DiagnosticsSettingsGroup: View {
                     Button("Delete Reports", role: .destructive) { Task { await model.deleteDiagnostics() } }
                         .accessibilityIdentifier("settings.diagnostics.delete.confirm")
                 } message: {
-                    Text("The reports on this iPhone are removed. iOS collects new ones as the app runs.")
+                    Text("The reports on this iPhone are removed. New ones are collected as the app runs.")
                 }
             }
             .task { await model.refreshDiagnostics() }

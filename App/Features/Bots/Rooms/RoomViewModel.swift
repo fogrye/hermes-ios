@@ -1,5 +1,6 @@
 import Foundation
 import HermesCore
+import HermesMedia
 import Observation
 
 /// A message the user sent that the log does not hold yet. Its `id` is the idempotency key of `groups.send`: a resend of
@@ -408,6 +409,9 @@ final class RoomViewModel {
         rebuild()
     }
 
+    /// Where a failed upload is kept (Settings → Diagnostics).
+    @ObservationIgnored var uploadFailed: @MainActor (UploadFailure) -> Void = { _ in }
+
     /// Uploads the message's files (once), then posts it.
     func deliver(_ id: String) async {
         guard let message = pending.first(where: { $0.id == id }) else { return }
@@ -428,7 +432,16 @@ final class RoomViewModel {
                 return
             }
             let uncertain = reachedSend && Self.isUncertain(error)
-            setPhase(uncertain ? .uncertain : .failed(ErrorText.describe(error, subject: "group chat")), of: id)
+            var reason = ErrorText.describe(error, subject: "group chat")
+            if !message.files.isEmpty {
+                let failure = UploadFailure(
+                    stage: reachedSend ? .send : .upload,
+                    items: message.files.map { .init(type: $0.mimeType, bytes: $0.data.count) }, error: error
+                )
+                uploadFailed(failure)
+                reason = failure.message
+            }
+            setPhase(uncertain ? .uncertain : .failed(reason), of: id)
         }
     }
 
@@ -436,7 +449,8 @@ final class RoomViewModel {
     private func storedFiles(of message: PendingRoomMessage) async throws -> [RoomAttachment] {
         if let stored = message.stored { return stored }
         var stored: [RoomAttachment] = []
-        for file in message.files {
+        for original in message.files {
+            let file = await AttachmentLoader.fittingSocket(original)
             stored.append(try await service.uploadRoomAttachment(
                 id: room.roomID, uploadID: file.id.uuidString.lowercased(), name: Self.uploadName(file.filename),
                 mime: file.mimeType, kind: RoomAttachment.kind(forMIME: file.mimeType), data: file.data

@@ -423,16 +423,4 @@ struct GatewayClientChatControlTests {
         }
         await h.client.stop()
     }
-
-    @Test("a host image is re-queued with image.attach and its path")
-    func attachHostImage() async throws {
-        let h = Harness()
-        let socket = try await h.connect()
-        async let done: Void = h.client.attachHostImage(runtimeID: "rt1", path: "/home/.hermes/images/upload_x.png")
-        let sent = try await nextFrame(socket, method: "image.attach")
-        #expect(sent.params == .object(["session_id": .string("rt1"), "path": .string("/home/.hermes/images/upload_x.png")]))
-        reply(socket, id: sent.id, result: #"{"attached":true,"path":"/home/.hermes/images/upload_x.png"}"#)
-        try await done
-        await h.client.stop()
-    }
 }

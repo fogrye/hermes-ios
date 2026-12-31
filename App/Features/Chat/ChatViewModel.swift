@@ -26,6 +26,9 @@ nonisolated struct OutgoingMessage: Equatable {
     var maybeSent = false
     /// Typed, or spoken in a voice conversation (adds the voice parameters to `prompt.submit`).
     var origin: PromptOrigin = .typed
+    /// Pictures already in the host's upload folder (by attachment id, or the old path of a rewound one): a retry names them
+    /// again instead of sending their bytes again.
+    var uploaded: [String: HostImage] = [:]
     /// The message's identity on the wire (`prompt.submit` `submission_id`), minted once: every attempt to send this message
     /// (retry, resend after a reconnect, the delivery whose answer was lost) carries it, so a server with session authority
     /// admits the message once however many times it is asked.
@@ -107,6 +110,14 @@ final class ChatViewModel {
     private(set) var turnCount = 0
     /// One-shot error text for a toast (set by failed actions).
     var errorMessage: String?
+    /// What the status line says while a picture goes out ("Uploading picture… 40%").
+    var uploadNote: String?
+    /// The server answered that it has no HTTP image route: pictures go over the socket.
+    @ObservationIgnored var lacksImageRoute = false
+    /// The screen is gone (`run()` ended): a delivery that fails now has no row anyone sees.
+    @ObservationIgnored var isClosed = false
+    /// What this model last put in the draft store: anything else there was typed on a screen of this chat opened since.
+    @ObservationIgnored private var savedDraft: String?
     /// A row the artifacts sheet asked to bring into view (the transcript scrolls to it and clears it).
     var jumpRequest: TranscriptJump?
     /// Where the reader left this chat, for the transcript's first layout to open on instead of the end: set while the screen
@@ -312,6 +323,7 @@ final class ChatViewModel {
 
     /// The words of the status line: see `StatusLabel`.
     var statusLabel: String {
+        if let uploadNote { return uploadNote }
         // The gateway's note that the provider stands still wins over whatever the status line said before it.
         if let wait = transcript.providerWait {
             return StatusLabel.text(wait, kind: .wait, showsToolActivity: preferences.showToolActivity)
@@ -363,6 +375,7 @@ final class ChatViewModel {
     /// Runs for as long as the chat screen is visible: subscribes to the gateway and keeps the transcript live.
     /// Cancel the surrounding task (SwiftUI `.task`) to stop; the draft is kept for the next time this chat opens.
     func run() async {
+        isClosed = false
         let events = gateway.events()
         let requests = gateway.serverRequests()
         let states = gateway.connectionStates()
@@ -385,6 +398,8 @@ final class ChatViewModel {
         attachRetry?.cancel()
         flush()
         await voice.endAndWait()
+        isClosed = true
+        restoreUndeliveredToDraft()
         restoreOutboxToDraft()
         restoreQueueToDraft()
         saveDraft()
@@ -412,17 +427,16 @@ final class ChatViewModel {
     /// gone and the chat reopened meanwhile, and neither draft may overwrite the other.
     func saveDraftKeepingStored() {
         guard let key = draftKey else { return }
-        let mine = composer.draft
-        guard let stored = context.drafts.draft(for: key), !stored.isEmpty, stored != mine, !mine.contains(stored) else {
-            context.drafts.save(mine, for: key)
-            return
-        }
+        let mine = draftToKeep
+        guard let stored = context.drafts.draft(for: key), !stored.isEmpty, stored != mine, stored != savedDraft,
+              !mine.contains(stored) else { return saveDraft() }
         context.drafts.save(mine.isEmpty ? stored : mine + "\n" + stored, for: key)
     }
 
     func saveDraft() {
         guard let key = draftKey else { return }
-        context.drafts.save(composer.draft, for: key)
+        savedDraft = draftToKeep
+        context.drafts.save(draftToKeep, for: key)
     }
 
     private func consume(_ events: AsyncStream<GatewayEvent>) async {

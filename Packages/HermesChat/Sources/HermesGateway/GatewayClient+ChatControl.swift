@@ -217,13 +217,4 @@ extension GatewayClient {
             throw error
         }
     }
-
-    public func attachHostImage(runtimeID: String, path: String) async throws {
-        // The authority has no `image.attach` for a picture that already lies on the host: it goes along with the next submit.
-        if hasAuthority(runtimeID) {
-            stage(path: path, mime: Self.imageMime(ofPath: path), runtimeID: runtimeID)
-            return
-        }
-        _ = try await call("image.attach", .object(["session_id": .string(runtimeID), "path": .string(path)]))
-    }
 }

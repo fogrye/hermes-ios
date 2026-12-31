@@ -133,14 +133,15 @@ public protocol NotificationPushServicing: Sendable {
     func unregisterNotifications(deviceID: String) async throws
     /// The app is open (`foreground: true`, renewed about every 20 s) with these chats in front of the user, or has left.
     func notificationPresence(deviceID: String, foreground: Bool, openSessions: [String]) async throws
-    /// The chats this device started or wrote into (stored session ids, at most `OwnSessions.batchLimit` per call): the server
-    /// sends this device notices and remotely started Live Activities for these chats only (the registration says `scope: own`).
-    /// Idempotent. `false`: the plugin does not take reports (an older plugin answers 404, a profile that does not run it 403),
-    /// which is no error: nothing is retried.
-    func reportOwnSessions(deviceID: String, sessionIDs: [String]) async throws -> Bool
+    /// The chats this device started or wrote into (stored session ids), and in `sent` one entry, in order, for every message
+    /// that leaves this phone now; at most `OwnSessions.batchLimit` of each per call. A plugin that reads `sent` tells this
+    /// device only of the turns its messages started (also while `sent` is empty); one that does not goes by the chats
+    /// (the registration says `scope: own`). `sessionIDs` never counts as a send. `false`: the plugin does not take reports
+    /// (an older plugin answers 404, a profile that does not run it 403), which is no error: nothing is retried.
+    func reportOwnSessions(deviceID: String, sessionIDs: [String], sent: [String]) async throws -> Bool
 }
 
 public enum OwnSessions {
-    /// The most ids one report carries (the plugin refuses more).
+    /// The most ids each list of one report carries (the plugin refuses more).
     public static let batchLimit = 100
 }

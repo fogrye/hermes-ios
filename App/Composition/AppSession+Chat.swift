@@ -25,7 +25,12 @@ extension AppSession {
             positions: positions,
             refetchTranscript: { [weak prefetcher] in prefetcher?.refetch($0) },
             voice: voice,
-            ownSession: { [weak ownSessions] in ownSessions?.report($0) }
+            ownSession: { [weak ownSessions] in ownSessions?.report($0) },
+            messageSent: { [weak ownSessions, weak liveActivity] in
+                ownSessions?.sent($0)
+                liveActivity?.messageSent(storedID: $0)
+            },
+            uploadFailed: keepUploadFailure
         )
         let model = ChatViewModel(
             target: target,
