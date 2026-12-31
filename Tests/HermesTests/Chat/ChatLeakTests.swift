@@ -85,12 +85,16 @@ struct ChatLeakTests {
         let root = try #require(window?.rootViewController)
 
         for cycle in 1...100 {
-            router.path = [cycle]
+            // The first ten slide in and out as in the app; the slides of all hundred were 200 s of the suite. Off for these
+            // changes only: other suites measure motion at the same time.
+            var transaction = Transaction()
+            transaction.disablesAnimations = cycle > 10
+            withTransaction(transaction) { router.path = [cycle] }
             let shown = await eventually(timeout: .seconds(20)) {
                 Self.hasFinishedPushing(root) && Self.transcript(in: window)?.visibleCells.isEmpty == false
             }
             try #require(shown, "cycle \(cycle): the screen never finished appearing")
-            router.path = []
+            withTransaction(transaction) { router.path = [] }
             let gone = await eventually(timeout: .seconds(20)) { Self.transcript(in: window) == nil }
             try #require(gone, "cycle \(cycle): the popped screen is still on screen")
         }

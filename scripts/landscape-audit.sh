@@ -35,7 +35,10 @@
 # $AUDIT_ROOT/home), AUDIT_SCRATCH (fixtures, the mock's folder; $AUDIT_ROOT/scratch), AUDIT_SCREENS, AUDIT_DERIVED
 # (<repo>/.build/DD-Audit), AUDIT_DASH_PORT (18971), AUDIT_MOCK_PORT (18972), AUDIT_DEVICE (label for the file names; default
 # the simulator's name). Two audits run at once when each has its own AUDIT_ROOT (or AUDIT_HOME + AUDIT_SCRATCH), ports,
-# DerivedData and simulator. Every run starts with the stack reset: a fresh home is seeded (about 6 minutes).
+# DerivedData and simulator. Every run starts with the stack reset: a fresh home is seeded (about 6 minutes on a CI runner).
+# AUDIT_SEED (a file; default none) keeps the seeded home, its chats and scratch folder between runs: loaded when it was made
+# today by these scripts and this Hermes (chats of another day would be listed under another heading), else made again. What
+# runs by the clock (the daily summary's run, the one-shot that has run) is never kept.
 # The simulator is booted if needed and shut down again only if this script booted it. Never run two
 # audits on one simulator, and never one beside another xcodebuild run on it (AGENTS.md).
 set -eu
@@ -107,13 +110,7 @@ echo "==> audit $tag on $udid"
 
 state=$(xcrun simctl list devices | awk -v u="$udid" 'index($0, u) { print ($0 ~ /Booted/) ? "Booted" : "Shutdown" }')
 booted_here=0
-# The boot (minutes on a CI runner) runs beside the servers and the seeding, which do not need the phone.
 boot_pid=""
-if [ "$state" != Booted ]; then
-    booted_here=1
-    (xcrun simctl boot "$udid" && xcrun simctl bootstatus "$udid" -b) > /dev/null 2>&1 &
-    boot_pid=$!
-fi
 
 watcher_pid=""
 test_pid=""
@@ -143,11 +140,31 @@ testrun=$(ls -t "$derived"/Build/Products/HermesAuditUITests_*.xctestrun 2> /dev
 [ -n "$testrun" ] || { echo "no build of the audit tests in $derived (run without --no-build)" >&2; exit 1; }
 stamp "tests built"
 
-if [ "$reset" = 1 ]; then "$stack" reset; fi
-"$stack" start
-curl -sf -o /dev/null -m 30 "http://127.0.0.1:$AUDIT_DASH_PORT/api/status" \
-    || { echo "==> SMOKE CHECK FAILED: the dashboard does not answer on port $AUDIT_DASH_PORT; nothing was run" >&2; exit 1; }
-stamp "servers up"
+# The saved home to keep after seeding: none when it was loaded, or when this run does not start from a reset stack.
+save=""
+if [ "$reset" = 1 ]; then
+    "$stack" reset
+    if [ -n "${AUDIT_SEED:-}" ]; then
+        save=$AUDIT_SEED
+        version=$(HERMES_HOME="$AUDIT_ROOT/version-home" hermes --version | sed -n 1p)
+        key="$(date +%F) $(cat "$root"/scripts/landscape-audit.sh "$root"/scripts/mock/*.sh "$root"/scripts/mock/*.py | cksum) $version"
+        if [ -s "$AUDIT_SEED" ]; then
+            if "$stack" seed-load "$AUDIT_SEED" "$key"; then
+                save=""
+                stamp "home restored"
+            else
+                echo "::warning title=Landscape audit::the saved home could not be used (see above): seeding a fresh one"
+                "$stack" reset
+            fi
+        fi
+    fi
+fi
+"$stack" seed
+"$stack" mock-start
+# `hermes chat` below may start a gateway that then serves the tests: with the stack's stand-in for sudo too.
+PATH="$AUDIT_ROOT/bin:$PATH"
+export PATH
+export HERMES_HOME="$AUDIT_HOME"
 scratch=$AUDIT_SCRATCH
 # The classes named by --only, or the ones a full run takes: seeding is skipped for the ones that are not run.
 wants() {
@@ -156,7 +173,6 @@ wants() {
 }
 if [ ! -e "$AUDIT_ROOT/.seeded-chats" ]; then
     echo "==> seeding chats and files"
-    export HERMES_HOME="$AUDIT_HOME"
     # Each chat gets a title (an untitled one is listed by its reply, which no test can look for). Oldest first: the list
     # shows the newest on top. "never opened" is for the offline screens and no test opens it online.
     seed_failed=0
@@ -228,6 +244,31 @@ if [ ! -e "$AUDIT_ROOT/.seeded-chats" ]; then
     mkdir -p "$AUDIT_HOME/memories"
     printf '%s\n§\n%s\n' "The Hermes iOS app lives in ~/Projects/hermes-ios. Run scripts/test.sh before every commit." \
         "Prefers short answers." > "$AUDIT_HOME/memories/MEMORY.md"
+    # Every screen the audit looks at is a screenshot of these chats: with some missing the run would spend hours on an empty
+    # home and report each screen as a defect.
+    if [ "$seed_failed" != 0 ]; then
+        echo "==> $seed_failed pieces of the seed data could not be made: stopping before the tests (the logs are above)" >&2
+        exit 1
+    fi
+    touch "$AUDIT_ROOT/.seeded-chats"
+fi
+# Before the dashboard: it must not see the schedule that runs by the clock.
+if [ -n "$save" ]; then
+    "$stack" seed-save "$save" "$key"
+    stamp "home saved"
+fi
+"$stack" start
+curl -sf -o /dev/null -m 30 "http://127.0.0.1:$AUDIT_DASH_PORT/api/status" \
+    || { echo "==> SMOKE CHECK FAILED: the dashboard does not answer on port $AUDIT_DASH_PORT; nothing was run" >&2; exit 1; }
+stamp "servers up"
+# The boot (minutes on a CI runner) runs beside the last steps, which mostly wait. Not beside the build or the seeding, which are as
+# busy: on three cores the UX lab's seeding took 970 s beside a boot, and about 420 s without.
+if [ "$state" != Booted ]; then
+    booted_here=1
+    (xcrun simctl boot "$udid" && xcrun simctl bootstatus "$udid" -b) > /dev/null 2>&1 &
+    boot_pid=$!
+fi
+if [ ! -e "$AUDIT_ROOT/.seeded-run" ]; then
     # A one-shot that has run: it completes only when its time passes and the scheduler ticks.
     hermes cron create --name "Renew homelab.dev domain" --deliver local "$(date -v+15S +%Y-%m-%dT%H:%M:%S)" \
         "Renew the domain" > /dev/null 2>&1 || echo "seed one-shot failed" >&2
@@ -237,16 +278,7 @@ if [ ! -e "$AUDIT_ROOT/.seeded-chats" ]; then
         if hermes cron list --all 2> /dev/null | grep -B1 -A6 "Renew homelab" | grep -qi completed; then completed=1; break; fi
         sleep 2
     done
-    [ "$completed" = 1 ] || { echo "the one-shot never completed" >&2; seed_failed=$((seed_failed + 1)); }
-    # Every screen the audit looks at is a screenshot of these chats: with some missing the run would spend hours on an empty
-    # home and report each screen as a defect.
-    if [ "$seed_failed" != 0 ]; then
-        echo "==> $seed_failed pieces of the seed data could not be made: stopping before the tests (the logs are above)" >&2
-        exit 1
-    fi
-    touch "$AUDIT_ROOT/.seeded-chats"
-fi
-if [ ! -e "$AUDIT_ROOT/.seeded-run" ]; then
+    [ "$completed" = 1 ] || { echo "==> the one-shot never completed: stopping before the tests" >&2; exit 1; }
     # A schedule that has run once (the run shows on its page).
     token=$("$stack" token)
     job=$(curl -s -H "Authorization: Bearer $token" "http://127.0.0.1:$AUDIT_DASH_PORT/api/cron/jobs" \
@@ -261,7 +293,6 @@ if [ ! -e "$AUDIT_ROOT/.seeded-run" ]; then
 fi
 # What only the header, gauge and back-swipe audits need (run on request, not by a full run).
 if [ ! -e "$AUDIT_ROOT/.seeded-headers" ] && { wants HeaderAuditTests || wants GaugeAuditTests || wants BackSwipeAuditTests; }; then
-    export HERMES_HOME="$AUDIT_HOME"
     for title in "Hdr short" "Hdr long chat title that certainly does not fit the header bar" "Short title" "Gauge short" \
         "Gauge a very long chat title that certainly overflows the header bar"; do
         output=$(hermes chat -Q -q "short hello" --yolo 2>&1) || { echo "seed '$title' failed: $output" >&2; exit 1; }

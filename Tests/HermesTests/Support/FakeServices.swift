@@ -682,20 +682,23 @@ struct FakeTranscriber: SpeechTranscribing {
 }
 
 /// Polls `condition` on the main actor until it holds or `timeout` passes (a clock deadline, not an iteration count, so
-/// work that needs real time off the main actor does not flake). Yields between checks and sleeps a millisecond every
-/// 64th check so a busy machine is not spun on.
+/// work that needs real time off the main actor does not flake). A few yields first, for work that is only queued behind this
+/// one; then it sleeps between checks. Many suites wait at the same time on one main actor: when they only yielded, each check
+/// ran all the others' again, and on a CI runner's three cores the work they waited for hardly got a turn.
 @MainActor
-func eventually(timeout: Duration = .seconds(10), _ condition: () -> Bool) async -> Bool {
+func eventually(timeout: Duration = .seconds(30), _ condition: () -> Bool) async -> Bool {
     let deadline = ContinuousClock.now + timeout
     var checks = 0
     while ContinuousClock.now < deadline {
         if condition() { return true }
         checks += 1
-        if checks.isMultiple(of: 64) {
-            try? await Task.sleep(for: .milliseconds(1))
-        } else {
+        if checks <= 20 {
             await Task.yield()
+        } else {
+            try? await Task.sleep(for: .milliseconds(checks <= 200 ? 2 : 10))
         }
+        // A cancelled test (its time limit) must not spin: the sleep returns at once then.
+        if Task.isCancelled { break }
     }
     return condition()
 }

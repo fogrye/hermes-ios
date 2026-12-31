@@ -258,6 +258,44 @@ jobs:
       prefix: ux
       retention: 30
 
+  # A pull request can read main's caches and no other pull request's: main makes the lab's seeded home whenever what it is made
+  # of changed, so that no pull request has to (uxlab.yml has the same key).
+  lab-home:
+    name: UX lab home
+    needs: plan
+    if: github.event_name != 'pull_request'
+    runs-on: xcode-27
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Look for the seeded home
+        id: seed
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .build/uxlab-home.tgz
+          key: uxlab-home-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ci/install-hermes.sh', 'scripts/mock/**') }}
+          lookup-only: true
+      - uses: ./.github/actions/setup
+        if: steps.seed.outputs.cache-hit != 'true'
+        with:
+          build: "false"
+          hermes: "true"
+      - name: Seed a home
+        if: steps.seed.outputs.cache-hit != 'true'
+        env:
+          # The lab's own folder and ports (scripts/ux-lab.sh): the home holds its paths.
+          AUDIT_ROOT: /tmp/hermes-ios/uxlab/stack
+          AUDIT_DASH_PORT: 18973
+          AUDIT_MOCK_PORT: 18974
+        run: scripts/mock/audit-stack.sh seed-save "$GITHUB_WORKSPACE/.build/uxlab-home.tgz"
+      - name: Keep it
+        if: steps.seed.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .build/uxlab-home.tgz
+          key: ${{ steps.seed.outputs.cache-primary-key }}
+
   # The required check: the shards' results in one report, on the pull request.
   evidence:
     name: UX lab evidence
