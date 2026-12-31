@@ -84,7 +84,7 @@ final class ListsAuditTests: AuditCase {
             pause(2)
             snap("chats-search-typed")
             // The Search key puts the keyboard away; the field stays on top and the tab bar stays hidden.
-            _ = tapIfPresent(app.keyboards.buttons["Search"], timeout: 3)
+            tap(app.keyboards.buttons["Search"], "the keyboard's Search key", timeout: 3)
             element("chats.list").swipeUp()
             pause(1)
             snap("chats-search-nokb")
@@ -162,10 +162,15 @@ final class ListsAuditTests: AuditCase {
                 element("chats.new").press(forDuration: 1.0)
                 _ = agent.waitForExistence(timeout: 5)
             }
-            // The menu grows up from the button, first item at the bottom: on its side the agents fill it and the last item is
-            // above its top edge.
-            for _ in 0..<3 where !runIn.exists {
-                agent.swipeDown()
+            // On its side the menu opens upwards, the agents fill it and "New Chat in…" is above its top edge. The menu is
+            // scrolled by a slow drag held still at its end: a fast swipe on an item was taken as a tap that opened a chat.
+            // Not `isHittable`: it fails the test outright for an item scrolled out of the menu.
+            for _ in 0..<3 where !(runIn.exists && app.windows.firstMatch.frame.contains(runIn.frame)) {
+                let from = agent.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                from.press(
+                    forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 120)),
+                    withVelocity: .slow, thenHoldForDuration: 0.3
+                )
                 pause(0.8)
             }
             tap(runIn, "New Chat in…")
@@ -266,12 +271,9 @@ final class ListsAuditTests: AuditCase {
             tap(element("cron.new"), "the new schedule button")
             XCTAssertTrue(element("cron.editor").waitForExistence(timeout: 8), "the schedule editor did not open")
             snap("schedule-editor")
-            let name = element("cron.editor.name")
-            if name.exists {
-                name.tap()
-                pause(1.2)
-                snap("schedule-editor-keyboard")
-            }
+            tap(element("cron.editor.name"), "the schedule editor's name field")
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the keyboard did not come up for the name")
+            snap("schedule-editor-keyboard")
             closeSheet()
         }
         let daily = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'cron.row.' AND label CONTAINS 'daily summary'"))
@@ -349,7 +351,7 @@ final class ListsAuditTests: AuditCase {
 
     /// The sign-in form with the keyboard away, and with the session token entry open.
     func testLoginForm() throws {
-        expect("login-form")
+        expect("login-form", "login-token")
         launch(signedIn: false)
         XCTAssertTrue(element("login.username").waitForExistence(timeout: 30), "the password form did not appear")
         inBothOrientations {
@@ -358,11 +360,11 @@ final class ListsAuditTests: AuditCase {
             if app.keyboards.firstMatch.exists { tapAway() }
             pause(0.5)
             snap("login-form")
-            if tapIfPresent(element("login.tokenToggle"), timeout: 5) {
-                pause(0.8)
-                snap("login-token")
-                tap(element("login.tokenToggle"), "the token link")
-            }
+            tap(element("login.tokenToggle"), "the token link", timeout: 5)
+            XCTAssertTrue(element("login.token").waitForExistence(timeout: 5), "the session token field did not open")
+            pause(0.8)
+            snap("login-token")
+            tap(element("login.tokenToggle"), "the token link")
         }
     }
 

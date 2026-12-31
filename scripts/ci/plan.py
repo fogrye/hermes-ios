@@ -238,7 +238,8 @@ def classify(plan, path, closure, base, head):
     if parts[:2] in (["Tests", "HermesAuditUITests"], ["Tests", "HermesUITests"], ["Tests", "HermesPerfTests"]) or path in (
             "scripts/landscape-audit.sh", "scripts/landscape-contact-sheet.py", "scripts/perf.sh"):
         # The audit and the performance baselines run nightly, the live UI flows against a live dashboard: not per change.
-        plan.reasons.append("%s: covered by the nightly run only" % path)
+        # Not every audit class is in the nightly (nightly.yml names the ones that are).
+        plan.reasons.append("%s: not run per change (nightly at most)" % path)
         return
     plan.full("unknown path %s" % path)
 

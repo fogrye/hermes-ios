@@ -62,7 +62,11 @@ stop_one() {
 # would refuse the next gateway of a recreated home. Only gateways that hold files under this stack's HERMES_HOME are stopped.
 kill_gateways() {
     for pid in $(pgrep -f 'hermes_cli.main .*gateway run' || true); do
-        if lsof -nP -p "$pid" 2> /dev/null | grep -q "$home"; then kill "$pid" 2> /dev/null || true; fi
+        if lsof -nP -p "$pid" 2> /dev/null | grep -q "$home"; then
+            kill "$pid" 2> /dev/null || true
+            # Until it is gone it writes into the home, and `reset` cannot delete the folder under it.
+            for _ in $(seq 1 40); do kill -0 "$pid" 2> /dev/null || break; sleep 0.25; done
+        fi
     done
 }
 
