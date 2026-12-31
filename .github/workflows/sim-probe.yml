@@ -1,0 +1,39 @@
+name: Simulator load probe
+# Temporary: measures what a new simulator costs a runner. Removed before the pull request.
+on:
+  push:
+    branches: [ci/simulator-load]
+    paths: [.github/workflows/sim-probe.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  probe:
+    name: ${{ matrix.variant }}
+    runs-on: xcode-27
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [stock, slim]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+        with:
+          build: "false"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tests-build
+          run-id: "52954046298"
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}
+      - name: Probe
+        env:
+          SIMULATOR_STOCK: ${{ matrix.variant == 'stock' && '1' || '' }}
+        run: scripts/ci/probe.sh "$RUNNER_TEMP"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: probe-${{ matrix.variant }}
+          path: ${{ runner.temp }}/probe.log
+          retention-days: 14
