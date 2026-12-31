@@ -3,7 +3,8 @@
 # telemetry and other services the app and its tests do not use. Their start-up after a simulator's first boot keeps the
 # 3-core runner overloaded for many minutes. Labels taken from SimSlim's catalog (MIT, github.com/MobAI-App/simslim),
 # without what the app or the tests use: Spotlight and search, speech and dictation, the photo library, Live Activities,
-# App Intents, push registration, associated domains, the Watch connection, the keyboard's and speech's assets.
+# App Intents, push registration, associated domains, the Watch connection, the keyboard's and speech's assets, and navd
+# (without it the stock Maps widget retries in a tight loop and floods the log).
 # A test that needs one of these fails on CI only: remove its line.
 com.apple.ClipServices.clipserviced
 com.apple.FamilyControlsAgent
@@ -117,7 +118,6 @@ com.apple.modelcatalogd
 com.apple.modelmanagerd
 com.apple.musicd
 com.apple.naturallanguaged
-com.apple.navd
 com.apple.newsd
 com.apple.parsec-fbf
 com.apple.parsecd

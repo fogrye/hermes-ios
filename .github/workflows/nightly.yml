@@ -387,6 +387,9 @@ jobs:
           done
       - name: Simulator
         id: sim
+        env:
+          # The baselines are compared night against night: on a simulator with everything a real one runs.
+          SIMULATOR_STOCK: "1"
         run: |
           udid=$(scripts/ci/simulator.sh "iPhone 18 Pro")
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
