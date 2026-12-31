@@ -59,7 +59,7 @@ struct ArtifactsSheet: View {
     let canMention: Bool
     var chatTitle = ""
     /// The chat's turn is running. A bubble that still streams has no artifacts yet, so the list is read again when it ends.
-    var isReplying = false
+    let isReplying: Bool
     let choose: (ArtifactsSheetAction) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -75,7 +75,7 @@ struct ArtifactsSheet: View {
         profile: String?,
         canMention: Bool,
         chatTitle: String = "",
-        isReplying: Bool = false,
+        isReplying: Bool,
         choose: @escaping (ArtifactsSheetAction) -> Void
     ) {
         self.chatTitle = chatTitle

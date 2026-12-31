@@ -308,16 +308,4 @@ struct HTMLTouchGateTests {
         #expect(gate.isRecent(at: start + .seconds(5) + .milliseconds(500)))
         #expect(!gate.isRecent(at: start + .seconds(3)), "a touch that has not happened yet counts for nothing")
     }
-
-    @Test("a gate made with its own window keeps a touch for that long, and the default stays one second")
-    func ownWindow() {
-        let start = ContinuousClock.now
-        var long = HTMLTouchGate(window: .seconds(60))
-        long.touched(at: start)
-        #expect(long.isRecent(at: start + .seconds(59)))
-        #expect(!long.isRecent(at: start + .seconds(61)))
-        var standard = HTMLTouchGate()
-        standard.touched(at: start)
-        #expect(!standard.isRecent(at: start + .seconds(2)))
-    }
 }

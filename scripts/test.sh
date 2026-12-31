@@ -81,11 +81,12 @@ run_xcode_tests() {
         [ "$status" -ne 0 ] || break
         [ "$attempt" -lt 2 ] || break
         grep -q "Failed to establish communication with the test runner" "$log" || break
-        ! grep -qE "^[^ ]* Test case '.*' (passed|failed)|^. Test .* (passed|failed) after|Test Case '.*' (passed|failed)" "$log" || break
+        # "started" too: a host that died inside its first test is a crash to look at, not a connection that never was.
+        ! grep -qE "Test [Cc]ase '.*' (started|passed|failed)|Test .* (started|passed after|failed after)" "$log" || break
         echo "==> the test host never connected; running the tests once more" >&2
         attempt=$((attempt + 1))
-        # xcodebuild refuses to write over an existing result bundle.
-        [ -z "${RESULT_BUNDLE:-}" ] || rm -rf "$RESULT_BUNDLE"
+        # xcodebuild refuses to write over an existing result bundle; the first one is kept as evidence.
+        [ -z "${RESULT_BUNDLE:-}" ] || mv "$RESULT_BUNDLE" "${RESULT_BUNDLE%.xcresult}-attempt-1.xcresult"
     done
     rm -f "$log" "$status_file"
     [ "$status" -eq 0 ] || exit "$status"

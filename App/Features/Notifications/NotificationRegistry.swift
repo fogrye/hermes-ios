@@ -46,6 +46,10 @@ final class NotificationRegistry {
     @ObservationIgnored private var syncAgain = false
     @ObservationIgnored private var retryTask: Task<Void, Never>?
     @ObservationIgnored private var presenceTask: Task<Void, Never>?
+    /// Ends when every presence call made so far has been answered.
+    @ObservationIgnored private var presenceSent: Task<Void, Never>?
+    /// The registration is being removed: no presence call may start.
+    @ObservationIgnored private var isRemoving = false
     @ObservationIgnored private var turnTask: Task<Void, Never>?
     @ObservationIgnored private var lastProbe: Date?
     @ObservationIgnored private var probing = false
@@ -141,6 +145,8 @@ final class NotificationRegistry {
         tracker.onShown = nil
         onRegistered = nil
         await syncTask?.value
+        // A presence call still on its way must be answered first, or it reaches the server after the removal.
+        await presenceSent?.value
         if let service, availability.isReady || confirmed != nil {
             do { try await service.unregisterNotifications(deviceID: deviceID) } catch {
                 AppLog.notifications.notice("the registration could not be removed: \(String(describing: error), privacy: .private)")
@@ -253,16 +259,21 @@ final class NotificationRegistry {
                 // A registration made anew (a launch, a new token, a server that lost it): the server hears again which chats are ours.
                 if !wasRegistered { onRegistered?() }
             } else {
+                isRemoving = true
+                defer { isRemoving = false }
+                presenceTask?.cancel()
+                presenceTask = nil
+                await presenceSent?.value
                 try await service.unregisterNotifications(deviceID: deviceID)
                 confirmed = nil
                 confirmedAbsent = true
-                presenceTask?.cancel()
-                presenceTask = nil
             }
             isRegistered = confirmed != nil
             startRenewingIfNeeded()
         } catch {
             AppLog.notifications.error("the notification registration failed: \(String(describing: error), privacy: .private)")
+            // A removal that failed left the registration in place: its lease is renewed until the retry.
+            startRenewingIfNeeded()
             scheduleRetry()
         }
     }
@@ -333,12 +344,23 @@ final class NotificationRegistry {
     }
 
     private func sendPresence(foreground value: Bool) async {
-        guard let service, availability.isReady else { return }
-        do {
-            try await service.notificationPresence(deviceID: deviceID, foreground: value, openSessions: value ? tracker.openIDs : [])
-        } catch {
-            AppLog.notifications.notice("presence not sent: \(String(describing: error), privacy: .private)")
+        // Checked here, not where the call was asked for: a `Task` made before a removal runs after it.
+        guard let service, availability.isReady, confirmed != nil, !isStopped, !isRemoving else { return }
+        let id = deviceID
+        let open = value ? tracker.openIDs : []
+        let call = Task {
+            do {
+                try await service.notificationPresence(deviceID: id, foreground: value, openSessions: open)
+            } catch {
+                AppLog.notifications.notice("presence not sent: \(String(describing: error), privacy: .private)")
+            }
         }
+        let earlier = presenceSent
+        presenceSent = Task {
+            await call.value
+            await earlier?.value
+        }
+        await call.value
     }
 
     // MARK: Badge and local notices

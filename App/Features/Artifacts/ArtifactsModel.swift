@@ -96,7 +96,8 @@ final class ArtifactsModel {
     @ObservationIgnored private let files: FilesStore?
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let now: () -> Date
-    @ObservationIgnored private var checking = false
+    /// The latest check of the files; each one starts when the one before it ended.
+    @ObservationIgnored private var check: Task<Void, Never>?
     /// The derivation of the index that `set` is (so a derivation made elsewhere is taken over).
     @ObservationIgnored private var shownStamp: ArtifactsInput.Stamp?
     /// The one file this model is for when it backs the viewer that a link in the chat (or the file browser) opens.
@@ -206,11 +207,21 @@ final class ArtifactsModel {
 
     /// Asks the host which of the files are still there and unchanged, one folder listing for every folder that holds some.
     func checkFiles() async {
-        guard let files, !checking else { return }
+        // A check already on its way is waited for, not relied on: the sheet's task restarts when the turn ends, and the answer
+        // of the cancelled task's check is thrown away.
+        let earlier = check
+        let next = Task {
+            await earlier?.value
+            await askHost()
+        }
+        check = next
+        await withTaskCancellationHandler { await next.value } onCancel: { next.cancel() }
+    }
+
+    private func askHost() async {
+        guard let files, !Task.isCancelled else { return }
         // A viewer checks its own file every time it opens: one folder, and the answer is wanted fresh.
         if focus == nil, let checked = index.checkedAt, now().timeIntervalSince(checked) < Self.checkInterval { return }
-        checking = true
-        defer { checking = false }
         let wanted = focus.map { $0.local == nil ? [$0.artifact] : [] } ?? set.artifacts.filter { $0.path != nil }
         guard wanted.allSatisfy({ $0.path != nil }) else { return }
         let byFolder = Dictionary(grouping: wanted) { FilePaths.parent(of: $0.path ?? "") ?? "/" }

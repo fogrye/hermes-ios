@@ -28,7 +28,7 @@ final class CanvasWebController: NSObject, WKNavigationDelegate {
     /// The URL of the page load we asked for and no navigation has claimed yet.
     private var expected: URL?
     private var blockedURIs: Set<String> = []
-    var touches = HTMLTouchGate()
+    private var touches = HTMLTouchGate()
 
     var openLink: (URL) -> Void = { _ in }
     /// The number of distinct external requests the page's policy refused so far (0 when the page (re)loads).
@@ -39,6 +39,7 @@ final class CanvasWebController: NSObject, WKNavigationDelegate {
     override init() {
         super.init()
         messages.onBlocked = { [weak self] uri in self?.receive(blocked: uri) }
+        messages.onClick = { [weak self] in self?.touches.touched() }
     }
 
     /// Whether the reader can touch the page (the viewer); the picture of a page in a reply never opens a link.
@@ -130,6 +131,10 @@ final class CanvasWebController: NSObject, WKNavigationDelegate {
             WKUserScript(source: Self.violationScript, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world)
         )
         configuration.userContentController.add(messages, contentWorld: world, name: "blocked")
+        configuration.userContentController.addUserScript(
+            WKUserScript(source: Self.clickScript, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: world)
+        )
+        configuration.userContentController.add(messages, contentWorld: world, name: Self.clickMessage)
         let web = CanvasWKWebView(frame: .zero, configuration: configuration)
         web.navigationDelegate = self
         web.onTouch = { [weak self] in self?.touches.touched() }
@@ -149,6 +154,21 @@ final class CanvasWebController: NSObject, WKNavigationDelegate {
         var uri = e.blockedURI || '';
         if (/^(https?|wss?):/i.test(uri)) { window.webkit.messageHandlers.blocked.postMessage(uri); }
       }, true);
+    })();
+    """
+
+    nonisolated static let clickMessage = "clicked"
+
+    /// Reports every click the reader made. A page that is busy handles a tap long after the finger left it, and its link
+    /// navigation would be older than `HTMLTouchGate.window` by then; the report renews the touch when the click is handled.
+    /// Only a click WebKit made from real input is `isTrusted`, so a script's `a.click()` reports nothing. Registered
+    /// before the page's own listeners (which cannot stop it), in the capture and the bubble phase (a slow handler of the
+    /// page runs between them).
+    private static let clickScript = """
+    (function () {
+      function clicked(e) { if (e.isTrusted) window.webkit.messageHandlers.\(clickMessage).postMessage(null); }
+      window.addEventListener('click', clicked, true);
+      window.addEventListener('click', clicked, false);
     })();
     """
 
@@ -232,9 +252,14 @@ private final class PreviewSchemeHandler: NSObject, WKURLSchemeHandler {
 @MainActor
 private final class BlockedMessageHandler: NSObject, WKScriptMessageHandler {
     var onBlocked: (String) -> Void = { _ in }
+    var onClick: () -> Void = {}
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        if let uri = message.body as? String { onBlocked(uri) }
+        if message.name == CanvasWebController.clickMessage {
+            onClick()
+        } else if let uri = message.body as? String {
+            onBlocked(uri)
+        }
     }
 }
 

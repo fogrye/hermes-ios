@@ -63,7 +63,7 @@ final class UXSubsetTests: UXCase {
             let side = isLandscape ? "landscape" : "portrait"
             checkLayout("header \(side)")
             var barBefore = Data()
-            cancelBackSwipe(in: chat) { barBefore = navBarPNG() }
+            cancelBackSwipe(in: chat) { barBefore = restingNavBarPNG() }
             checkLayout("after a cancelled back swipe \(side)")
             if let change = barChange(from: barBefore, to: navBarPNG(), name: "bar-\(side)") { finding("header", "the navigation bar changed after a cancelled back swipe in \(side): \(change)") }
             tap(app.buttons["chat.context"], "the context gauge")

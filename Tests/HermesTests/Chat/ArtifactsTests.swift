@@ -151,6 +151,78 @@ struct ArtifactsTests {
         #expect(model.visibleArtifacts.first?.kind == .page)
     }
 
+    @Test("the sheet of a real chat, opened while the reply streams, lists the reply's page once the turn ends")
+    func presentedSheetFollowsTheEndOfTheTurn() async throws {
+        let harness = ChatHarness(target: .session(Fixture.summary()), history: Fixture.history())
+        await harness.start()
+        defer { harness.stop() }
+        let runtime = "rt-s1"
+        harness.emit(.messageStart(turnID: "t"), runtimeID: runtime)
+        harness.emit(.messageDelta(text: Self.canvasReply, segment: 0, turnID: "t"), runtimeID: runtime)
+        #expect(await eventually { harness.model.composer.isTurnRunning })
+
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: ChatArtifacts(chat: harness.model))
+        window.makeKeyAndVisible()
+        defer {
+            window.rootViewController?.dismiss(animated: false)
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        let index = harness.model.artifactsIndex
+        #expect(await eventually { index.stamp != nil }, "the sheet did not open")
+        #expect(index.set.artifacts.isEmpty, "a page that is still being written is not an artifact yet")
+
+        harness.emit(.messageComplete(MessageCompletion(text: Self.canvasReply, status: .complete)), runtimeID: runtime)
+        #expect(
+            await eventually { index.set.artifacts.map(\.kind) == [.page] },
+            "the open sheet still shows the list of the unfinished reply"
+        )
+    }
+
+    /// A chat screen's artifacts sheet, open from the start.
+    private struct ChatArtifacts: View {
+        let chat: ChatViewModel
+        @State private var request: ArtifactsRequest? = ArtifactsRequest()
+
+        var body: some View { Color.clear.artifactsSheet($request, chat: chat) }
+    }
+
+    /// A reply with a page that is long enough to be an artifact.
+    private static let canvasReply = """
+    Here is a canvas.
+
+    ```html
+    <!doctype html>
+    <html><head><title>Page</title></head><body>
+    \((1...30).map { "<p>Line \($0) of the page.</p>" }.joined(separator: "\n"))
+    </body></html>
+    ```
+    """
+
+    @Test("a check of the files that the end of the turn cuts off is made again, not dropped")
+    func cancelledCheckIsMadeAgain() async {
+        let fake = FakeFiles()
+        fake.seed("/work", ["a.txt", "b.py", "c.png"])
+        let gate = AsyncGate()
+        fake.update { $0.listGate = gate }
+        let store = FilesStore(service: fake, server: "s", defaults: TestDefaults.make(prefix: "ArtifactsTests"))
+        let source = input(items)
+        let model = ArtifactsModel(index: ArtifactsIndex(), files: store, defaults: TestDefaults.make(prefix: "ArtifactsTests")) { source }
+        let opened = Task { await model.refresh() }
+        #expect(await eventually { !fake.calls(prefix: "list").isEmpty })
+        // What the sheet's task does when the turn ends: the running refresh is cancelled and another starts.
+        opened.cancel()
+        let ended = Task { await model.refresh() }
+        try? await Task.sleep(for: .milliseconds(100))
+        gate.open()
+        await opened.value
+        await ended.value
+        #expect(model.visibleArtifacts.allSatisfy { model.state(of: $0)?.entry != nil }, "\(model.states)")
+        #expect(model.visibleArtifacts.count == 3)
+    }
+
     @Test("grouping by turn lists each turn's artifacts, newest turn first; a turn filter shows one flat section")
     func grouping() async {
         let model = makeModel()

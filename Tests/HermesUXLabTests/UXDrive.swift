@@ -213,6 +213,23 @@ extension UXCase {
         return bar.exists ? bar.screenshot().pngRepresentation : Data()
     }
 
+    /// The bar's picture once it is at rest, for a "before": the context gauge has its reading and two shots a second apart are
+    /// the same. (A nightly run's "before" had the gauge's arc in another shade than every later picture.)
+    func restingNavBarPNG(timeout: TimeInterval = 15) -> Data {
+        let deadline = Date().addingTimeInterval(timeout)
+        let gauge = app.buttons["chat.context"]
+        while Date() < deadline, !gauge.exists || (gauge.value as? String) == "No reading yet" { pause(0.5) }
+        var last = navBarPNG()
+        while Date() < deadline {
+            pause(1)
+            let next = navBarPNG()
+            if next == last { return next }
+            last = next
+        }
+        note("the navigation bar never came to rest within \(Int(timeout)) s")
+        return last
+    }
+
     /// How the bar changed: the number of differing pixels and their box (points), with both pictures and a red diff written
     /// next to the shots (`<name>-before.png`, `-after.png`, `-diff.png`); `nil` when they are identical.
     func barChange(from before: Data, to after: Data, name: String) -> String? {
@@ -267,16 +284,6 @@ extension UXCase {
         // title, button or fade that moved differs by a hundred levels and more.
         if step <= 3 {
             note("the bar's glass is shaded differently: \(summary)")
-            return nil
-        }
-        // Also a speck: the nightly's iPhone 17e saw 120 pixels in a 6 x 4 pt box near the top edge, right of centre (by its
-        // position the right capsule; the pictures were not looked at) differ by 17 levels after a cancelled swipe, and the
-        // second attempt passed. A title or button
-        // that moved or faded differs over thousands of pixels and a box as wide as the thing, so a speck this small is the
-        // glass (it is noted here with its box, so a bar that is changing a little more every night shows).
-        let boxWidth = Double(maxX - minX + 1) / scale, boxHeight = Double(maxY - minY + 1) / scale
-        if step <= 24, count <= 300, boxWidth <= 16, boxHeight <= 16 {
-            note("a speck of the bar's glass is shaded differently: \(summary)")
             return nil
         }
         return summary
