@@ -321,11 +321,30 @@ jobs:
         run: |
           mkdir -p "$AUDIT_DERIVED"
           tar -C "$AUDIT_DERIVED" -xzf "$RUNNER_TEMP/audit-build.tgz"
+      # The seeded home with its chats and project (the UX lab's cache steps, uxlab.yml): the first group makes it, the others
+      # load it. Made anew every day: chats of another day are listed under another heading.
+      - name: Day of the seeded home
+        id: day
+        run: echo "day=$(date +%F)" >> "$GITHUB_OUTPUT"
+      - name: Restore the seeded home
+        id: seed
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .build/audit-home.tgz
+          key: audit-home-${{ runner.os }}-${{ runner.arch }}-${{ steps.day.outputs.day }}-${{ hashFiles('scripts/ci/install-hermes.sh', 'scripts/mock/**', 'scripts/landscape-audit.sh', '.github/workflows/nightly.yml') }}
       - name: Audit
         env:
+          AUDIT_SEED: ${{ github.workspace }}/.build/audit-home.tgz
           UDID: ${{ steps.sim.outputs.udid }}
           CLASSES: ${{ matrix.classes }}
         run: scripts/landscape-audit.sh "$UDID" both --no-build --only "$CLASSES" --sheet
+      - name: Keep the seeded home
+        if: always() && steps.seed.outcome == 'success' && steps.seed.outputs.cache-hit != 'true' && hashFiles('.build/audit-home.tgz') != ''
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .build/audit-home.tgz
+          key: ${{ steps.seed.outputs.cache-primary-key }}
       - name: Upload the screenshots
         if: always() && steps.sim.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -368,6 +387,9 @@ jobs:
           done
       - name: Simulator
         id: sim
+        env:
+          # The baselines are compared night against night: on a simulator with everything a real one runs.
+          SIMULATOR_STOCK: "1"
         run: |
           udid=$(scripts/ci/simulator.sh "iPhone 18 Pro")
           echo "udid=$udid" >> "$GITHUB_OUTPUT"

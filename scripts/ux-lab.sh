@@ -99,12 +99,15 @@ echo "==> UX lab $tag on $udid, run $run, output $out"
 state=$(xcrun simctl list devices | awk -v u="$udid" 'index($0, u) { print ($0 ~ /Booted/) ? "Booted" : "Shutdown" }')
 booted_here=0
 boot_pid=""
-if [ "$state" != Booted ]; then
-    # Minutes on a CI runner: beside the build and the servers, which do not need the phone.
+# Minutes on a CI runner: beside the servers' start, which does not need the phone. Not beside a build or the seeding of a new
+# home, which are as busy: on three cores the seeding took 970 s beside a boot, and about 420 s without.
+boot_phone() {
+    [ "$state" != Booted ] || return 0
     (xcrun simctl boot "$udid" && xcrun simctl bootstatus "$udid" -b) > /dev/null 2>&1 &
     boot_pid=$!
     booted_here=1
-fi
+    state=Booted
+}
 clock=$(date +%s)
 stamp() { echo "==> $1 ($(($(date +%s) - clock)) s)"; }
 
@@ -134,10 +137,16 @@ if [ "$reset" = 1 ]; then
     "$stack" reset
     # UX_SEED: a seeded home kept as a file (CI caches it): unpacked when it is there, made for the next run when it is not.
     if [ -n "${UX_SEED:-}" ]; then
-        if [ -s "$UX_SEED" ]; then "$stack" seed-load "$UX_SEED"; else "$stack" seed-save "$UX_SEED"; fi
-        stamp "home seeded"
+        if [ -s "$UX_SEED" ] && "$stack" seed-load "$UX_SEED"; then
+            stamp "saved home loaded"
+        else
+            "$stack" reset
+            "$stack" seed-save "$UX_SEED"
+            stamp "home seeded"
+        fi
     fi
 fi
+boot_phone
 "$stack" start
 stamp "servers up"
 token=$("$stack" token)

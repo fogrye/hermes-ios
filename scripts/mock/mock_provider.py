@@ -170,11 +170,12 @@ def scenario(u):
             {"goal": "Summarise the changelog in desktop/", "context": "Two sentences."},
         ]})], "Two agents are on it."
     if "spawnagents" in u:
+        last = "until stopped" if "spawnagents held" in u else "for prompt.queue examples"
         return [("delegate_task", {"tasks": [
             {"goal": "Summarise the README in desktop/", "context": "Two sentences."},
             {"goal": "Find prompt.queue calls in hermes-ios/", "context": "Search the sources."},
             {"goal": "Check the published docs for prompt.queue examples", "context": "Look at the docs site."},
-            {"goal": "Check the CLI and the TUI for prompt.queue examples", "context": "Both terminal front ends."},
+            {"goal": "Check the CLI and the TUI " + last, "context": "Both terminal front ends."},
         ]})], "Four agents are on it. I'll report back when they finish."
     if "summarise the readme in desktop" in u:
         return [], "The README covers setup and the audit flow."
@@ -310,7 +311,7 @@ class Handler(BaseHTTPRequestHandler):
         if "find prompt.queue calls in hermes-ios" in u:   # every model call of the slow child takes a few seconds
             time.sleep(4)
         if "check the cli and the tui" in u and tools_done == 0:   # the child that stays running for a good while (stoppable meanwhile)
-            time.sleep(40)
+            time.sleep(900 if "until stopped" in u else 40)
         # Keyed by the prompt: a concurrent request of another chat (the title generator, a second client's turn) must not swap
         # the script of a turn that is between its tool calls.
         if tools_done == 0 or u not in self.server.cache:
