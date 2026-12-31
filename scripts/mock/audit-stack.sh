@@ -11,6 +11,8 @@
 #   scripts/mock/audit-stack.sh dash-thaw    # (SIGCONT) it answers again
 #   scripts/mock/audit-stack.sh rotate-secret   # the phone's session is revoked: another secret and another session token (`token` is still the phone's)
 #   scripts/mock/audit-stack.sh restore-secret  # the dashboard accepts the phone's token again
+#   scripts/mock/audit-stack.sh seed-save FILE  # seeds a fresh home without starting a server and keeps it in FILE (a tar)
+#   scripts/mock/audit-stack.sh seed-load FILE  # puts that home back (same AUDIT_ROOT and Hermes install: it holds their paths)
 #   scripts/mock/audit-stack.sh status       # prints "up" or "down" per server
 #
 # Environment: AUDIT_ROOT (default /tmp/hermes-ios/audit: pids, logs, token, seed markers), AUDIT_DASH_PORT (18971),
@@ -201,14 +203,22 @@ seed_once() {
     for i in 1 2 3 4 5 6 7 8 9; do
         hermes cron create --name "Audit job $i" --paused --deliver local "every ${i}h" "Say hello number $i" > /dev/null 2>&1 || true
     done
-    hermes cron create --name "Audit daily summary" --deliver local "every 1h" "Summarise the day" > /dev/null 2>&1 || true
     touch "$root/.seeded"
+}
+
+# The one schedule that is not paused: made on every fresh start, never kept with a saved home, where it would be overdue and
+# run a turn of its own as soon as the server is up.
+seed_schedule() {
+    [ -e "$root/.seeded-schedule" ] && return 0
+    HERMES_HOME="$home" hermes cron create --name "Audit daily summary" --deliver local "every 1h" "Summarise the day" > /dev/null 2>&1 || true
+    touch "$root/.seeded-schedule"
 }
 
 dash_start() {
     alive dash && return 0
     write_config
     seed_once
+    seed_schedule
     (
         export HERMES_HOME="$home"
         export HERMES_DASHBOARD_PUBLIC_URL="http://hermes-test.invalid:$dash_port"
@@ -246,6 +256,16 @@ server-restart) stop_one dash; kill_gateways; dash_start ;;
 mock-stop) stop_one mock ;;
 mock-start) mock_start ;;
 stop) stop_one dash; stop_one mock; kill_gateways ;;
+seed-save)
+    mkdir -p "$home" "$scratch"
+    write_config
+    seed_once
+    kill_gateways
+    mkdir -p "$(dirname "$2")"
+    tar -C "$root" -czf "$2.part" "${home#"$root"/}" .seeded
+    mv "$2.part" "$2"
+    ;;
+seed-load) tar -C "$root" -xzf "$2" ;;
 token) token ;;
 reset)
     stop_one dash; stop_one mock; kill_gateways

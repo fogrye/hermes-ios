@@ -2,7 +2,7 @@
 """The UX lab's scenarios, how long each takes on a CI runner, and how a selection is split over parallel jobs.
 
     scripts/ux/ux_plan.py list [--only A,B/testC]               # the scenarios (Suite/testName), one per line; default all
-    scripts/ux/ux_plan.py shards --only A,B/testC [--exclude D] [--minutes 30] [--max 4]
+    scripts/ux/ux_plan.py shards --only A,B/testC [--exclude D] [--minutes 12] [--max 4]
                                                                 # the job matrix ("include" list) as one line of JSON
 
 The scenarios are read from the test sources, so a new suite or scenario runs without being listed anywhere. The durations
@@ -58,7 +58,7 @@ def expand(only, exclude=()):
     return [name for name in chosen if name not in exclude]
 
 
-def shards(names, minutes=30, most=4):
+def shards(names, minutes=12, most=4):
     """Splits `names` into as many shards as keep each near `minutes`, at most `most`: longest first, to the emptiest one."""
     seconds = load("durations.json")
     cost = {name: seconds.get(name, DEFAULT_SECONDS) for name in names}
@@ -84,7 +84,7 @@ def main():
     cut = sub.add_parser("shards")
     cut.add_argument("--only", default="")
     cut.add_argument("--exclude", default="")
-    cut.add_argument("--minutes", type=float, default=30)
+    cut.add_argument("--minutes", type=float, default=12)
     cut.add_argument("--max", type=int, default=4)
     args = parser.parse_args()
     if args.cmd == "list":
