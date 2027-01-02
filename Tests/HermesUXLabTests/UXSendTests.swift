@@ -300,27 +300,51 @@ final class UXSendTests: UXCase {
 
     private func editAndResendWhileStreaming() throws {
         let chat = startOnFixture("edit-while-streaming")
-        sendAndWait(marker("editsrc drip"))
+        sendAndWait(marker("editsrc hold"))  // a turn that runs until it is stopped
+        XCTAssertTrue(isRunning, "the held turn is not running")
+        dragKeyboardAway()
+        let edit = holdFirstMessage()
+        // Dimmed while a turn runs (`UserMessageMenu`): a rewind needs an idle chat.
+        if edit.isEnabled { finding("edit", "Edit & Resend can be tapped while a reply is running") }
+        shot("menu-while-streaming")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.6)).tap()
+        XCTAssertTrue(wait(5) { !edit.exists }, "a tap beside the message menu did not close it")
+        XCTAssertTrue(isRunning, "opening and closing the message menu ended the turn")
+        checkChatScreen("message menu closed while streaming")
+        stopButton.tap()
+        XCTAssertTrue(waitIdle(40), "the turn did not end after Stop")
+
+        XCTAssertTrue(holdFirstMessage().isEnabled, "Edit & Resend is still dimmed once the turn was stopped")
+        edit.tap()
+        XCTAssertTrue(element("composer.edit").appears(5), "Edit & Resend did not open the message in the composer")
+        checkChatScreen("edit started after a stop")
+        checkKeyboard("edit started after a stop")
+        let edited = marker("edited short")
+        composerField.typeText(" " + edited)
+        XCTAssertTrue(sendButton.appears(5), "no Send while editing")
+        sendButton.tap()
+        // A message was sent after the edited one and goes with it: the app asks first.
+        let confirm = app.buttons["chat.confirm"].firstMatch
+        XCTAssertTrue(confirm.appears(5), "the app did not ask before removing the newer message")
+        confirm.tap()
+        pause(2)
+        checkChatScreen("after edit & resend")
+        verify(chat, "edit after a stop settled")
+        // The edit replaces the first message and drops everything after it.
+        let stored = serverHistory(chat).filter { $0.role == "user" }.map(\.text)
+        if stored.count != 1 || stored.first?.contains(edited) != true {
+            finding("data-loss", "after editing the first message the server holds \(stored), not only the edited one")
+        }
+    }
+
+    /// Opens the hold menu of the chat's first message and returns its Edit & Resend item.
+    private func holdFirstMessage() -> XCUIElement {
         let first = app.otherElements["chat.message.user"].firstMatch
         XCTAssertTrue(first.appears(10), "no user bubble")
         first.press(forDuration: 1.0)
         let edit = app.buttons["chat.message.edit"].firstMatch
-        if edit.appears(4) {
-            edit.tap()
-            pause(1)
-            checkChatScreen("edit started while streaming")
-            checkKeyboard("edit started while streaming")
-            let edited = marker("edited short")
-            composerField.typeText(" " + edited)
-            pause(0.5)
-            if sendButton.exists { sendButton.tap() } else { note("no Send while editing during a stream: \(isRunning ? "Stop is primary" : "none")") }
-            pause(2)
-        } else {
-            note("no Edit action while streaming (the hold lifted no menu)")
-        }
-        checkChatScreen("after edit & resend while streaming")
-        if isRunning { stopButton.tap() }
-        verify(chat, "edit while streaming settled")
+        XCTAssertTrue(edit.appears(5), "holding a message showed no menu")
+        return edit
     }
 
     private func branchWhileStreaming() throws {

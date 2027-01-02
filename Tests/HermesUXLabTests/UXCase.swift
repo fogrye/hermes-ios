@@ -172,7 +172,13 @@ class UXCase: AuditCase {
         // Back buttons only: `popToRoot` takes the first bar button of another tab's root for one.
         for _ in 0..<4 {
             let back = app.buttons["BackButton"].firstMatch
-            guard back.exists, back.isHittable else { break }
+            guard back.exists else { break }
+            guard back.isHittable else {
+                // Something the step before left open covers the screen. That step has been judged; this one starts clean.
+                note("the step before left the Back button covered: the app is started again")
+                start()
+                return
+            }
             dragKeyboardAway()
             back.tap()
             pause(0.9)
