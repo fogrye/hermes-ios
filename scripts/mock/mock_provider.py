@@ -147,6 +147,13 @@ def write_fixtures():
     frames = [[(1 if (x // 8 + y // 8 + shift) % 2 == 0 else 2) for y in range(48) for x in range(48)] for shift in range(4)]
     put("anim.gif", _gif(frames))
     put("doc.pdf", _pdf(["Landscape audit document", "Page one of one.", "The quick brown fox jumps over the lazy dog."]))
+    def card(name, phone):
+        first, last = name.split()
+        return ("BEGIN:VCARD\r\nVERSION:3.0\r\nN:%s;%s;;;\r\nFN:%s\r\nORG:Analytical Engines\r\nTITLE:Engineer\r\n"
+                "TEL;TYPE=CELL:%s\r\nEMAIL;TYPE=WORK:%s@example.com\r\nADR;TYPE=HOME:;;12 Main St;London;;N1 1AA;UK\r\n"
+                "END:VCARD\r\n" % (last, first, name, phone, first.lower()))
+    put("contact.vcf", card("Ada Lovelace", "+44 20 7946 0123"))
+    put("contacts.vcf", card("Ada Lovelace", "+44 20 7946 0123") + card("Grace Hopper", "+1 202 555 0142"))
     put("approval-marker.txt", "marker\n")
     put("code.py", "def rotate(phone):\n    return phone.landscape\n\n\nclass Phone:\n    landscape = True\n")
 
@@ -237,6 +244,10 @@ def scenario(u):
         return [("write_file", {"path": p, "content": PAGE})], "Here is the page.\n\n::preview{file=\"%s\"}" % p
     if "tool" in u:
         return [("terminal", {"command": "echo hello-from-landscape"})], "Done, the command ran."
+    if "vcards" in u:
+        return [], "Here are the contacts: MEDIA:%s/contacts.vcf" % S
+    if "vcard" in u:
+        return [], "Here is the contact: MEDIA:%s/contact.vcf" % S
     if "csv" in u:
         return [], "Here is the table: MEDIA:%s/data.csv" % S
     if "image" in u:

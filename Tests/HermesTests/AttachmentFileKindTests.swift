@@ -15,13 +15,15 @@ struct AttachmentFileKindTests {
         #expect(AttachmentFileKind.kind(forName: "talk.key") == .presentation)
         #expect(AttachmentFileKind.kind(forName: "bundle.tar.gz") == .archive)
         #expect(AttachmentFileKind.kind(forName: "readme.md") == .text)
+        #expect(AttachmentFileKind.kind(forName: "ada.vcf") == .contact)
+        #expect(AttachmentFileKind.kind(forName: "TEAM.VCARD") == .contact)
         #expect(AttachmentFileKind.kind(forName: "blob") == .other)
         #expect(AttachmentFileKind.kind(forName: "") == .other)
     }
 
     @Test("every kind has a symbol and a label")
     func labels() {
-        for name in ["a.pdf", "a.docx", "a.xlsx", "a.pptx", "a.zip", "a.txt", "a.bin"] {
+        for name in ["a.pdf", "a.docx", "a.xlsx", "a.pptx", "a.zip", "a.txt", "a.vcf", "a.bin"] {
             let kind = AttachmentFileKind.kind(forName: name)
             #expect(!kind.symbol.isEmpty)
             #expect(!kind.label.isEmpty)

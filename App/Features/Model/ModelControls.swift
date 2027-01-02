@@ -8,7 +8,8 @@ import Observation
 /// level and speed as session-scoped `config.set` calls); a refusal rolls the screen back.
 /// A chat that has no session yet (new chat before its first message) keeps the picks locally and hands them to
 /// `session.create` through `overrides`. What the server reports (`session.info`, the session result) is the truth
-/// whenever no change of this chat is in flight.
+/// whenever no change of this chat is in flight, with one exception: a pick made while a turn runs. Hermes 1.1.2 keeps
+/// naming the model it replaces until that turn has settled, so those reports are ignored (see `replaced`).
 @MainActor
 @Observable
 final class ModelControls {
@@ -17,6 +18,12 @@ final class ModelControls {
         let id = UUID()
         var text: String
         var isInfo: Bool
+    }
+
+    /// A model and its provider, as far as known.
+    struct ModelPair: Codable, Equatable {
+        var model: String
+        var provider: String?
     }
 
     /// A guarded model the server will only apply once the user agrees to `message`.
@@ -40,8 +47,14 @@ final class ModelControls {
     private(set) var isReasoningKnown: Bool
     /// Called with the state worth remembering each time the server (or a confirmed change) set it.
     @ObservationIgnored var onChange: ((Remembered) -> Void)?
-    var message: Message?
+    /// Goes away by itself: a heads-up soon (or as the next turn starts), a failure once there was time to read it.
+    var message: Message? {
+        didSet { expire(message) }
+    }
     var confirmation: Confirmation?
+
+    private static let headsUpLifetime = Duration.seconds(4)
+    private static let failureLifetime = Duration.seconds(10)
 
     let filter: ModelFilterStore
     @ObservationIgnored private let gateway: any GatewayServicing
@@ -54,6 +67,16 @@ final class ModelControls {
     @ObservationIgnored private var reasoningGeneration = 0
     @ObservationIgnored private var fastGeneration = 0
     @ObservationIgnored private var inFlight = 0
+    /// The model the server last named or accepted at once: what it goes on running until a deferred pick lands.
+    @ObservationIgnored private var serverPair: ModelPair?
+    /// While a deferred pick is pending, the model it replaces: a report of it is the running turn's, not news. Over when
+    /// the server names anything else, or the turn after the pick begins (then the server's word counts again).
+    @ObservationIgnored private var replaced: ModelPair?
+    /// `turnsEnded` when the pending pick was made.
+    @ObservationIgnored private var pickedAfterTurns = 0
+    @ObservationIgnored private var turnsEnded = 0
+    @ObservationIgnored private let sleep: Sleep
+    @ObservationIgnored private var expiry: Task<Void, Never>?
 
     init(
         catalog: ModelCatalog,
@@ -61,8 +84,10 @@ final class ModelControls {
         profile: String?,
         gateway: any GatewayServicing,
         model: String? = nil,
-        awaitsServerState: Bool = false
+        awaitsServerState: Bool = false,
+        sleep: @escaping Sleep = Sleeper.real
     ) {
+        self.sleep = sleep
         self.filter = filter
         self.catalog = catalog
         self.profile = profile
@@ -140,7 +165,23 @@ final class ModelControls {
     func adopt(_ live: LiveSession) {
         draft = .none
         guard inFlight == 0 else { return }
+        // No turn runs: a pending pick has landed by now, or never will.
+        if !live.running { replaced = nil }
         apply(model: live.model, provider: live.provider, reasoning: live.reasoningEffort, fast: live.fast)
+    }
+
+    /// `message.complete`: the next `turnStarted` is a new turn, not the one a pick was made in.
+    func turnEnded() {
+        turnsEnded += 1
+    }
+
+    /// `message.start`: the "applies from the next turn" note has served its purpose. A pick still pending from an earlier
+    /// turn is no longer waited for, so a server that kept another model is believed.
+    func turnStarted() {
+        if message?.isInfo == true { message = nil }
+        guard replaced != nil, turnsEnded > pickedAfterTurns else { return }
+        replaced = nil
+        onChange?(remembered)
     }
 
     /// `session.info`: fields the event carries replace the local state unless a change of this chat is still in flight.
@@ -153,7 +194,9 @@ final class ModelControls {
     /// the one we know, and the same model spelled differently (`4.6` for `4-6`) keeps the provider and the id we hold. Any
     /// other model invalidates the provider, which belonged to the old one.
     private func apply(model: String?, provider: String?, reasoning: String?, fast: Bool?) {
-        let reported = ModelIdentity.specificProvider(provider)
+        let isStale = repeatsReplaced(model: model, provider: provider)
+        let model = isStale ? nil : model
+        let reported = isStale ? nil : ModelIdentity.specificProvider(provider)
         if let model, !model.isEmpty {
             let sameModel = self.model.map { ModelIdentity.sameModel($0, model) } == true
             if sameModel, reported == nil, self.provider != nil {
@@ -169,7 +212,29 @@ final class ModelControls {
             isReasoningKnown = true
         }
         if let fast { self.fast = fast }
+        if model?.isEmpty == false { serverPair = currentPair }
         onChange?(remembered)
+    }
+
+    private var currentPair: ModelPair? { model.map { ModelPair(model: $0, provider: provider) } }
+
+    /// Whether a report still describes the model a pending pick replaces; a report of any other model ends the wait.
+    private func repeatsReplaced(model: String?, provider: String?) -> Bool {
+        guard let replaced else { return false }
+        guard let model, !model.isEmpty else { return true }
+        if Self.matches(replaced, model: model, provider: provider) { return true }
+        self.replaced = nil
+        return false
+    }
+
+    /// The same model, and the same provider where both sides name one (a bare `custom` names none).
+    private static func matches(_ pair: ModelPair, model: String, provider: String?) -> Bool {
+        func named(_ provider: String?) -> String? {
+            ModelIdentity.specificProvider(provider).flatMap { isBareCustom($0) ? nil : $0 }
+        }
+        guard ModelIdentity.sameModel(pair.model, model) else { return false }
+        guard let mine = named(pair.provider), let theirs = named(provider) else { return true }
+        return mine == theirs
     }
 
     /// `custom` names no provider of the catalog; `custom:<name>` does.
@@ -183,10 +248,15 @@ final class ModelControls {
         /// The server's word for the level (`""` provider default); `nil` while never reported.
         var reasoning: String?
         var fast: Bool
+        /// A deferred pick is pending: the model it replaces, so a chat reopened mid-turn keeps showing the pick.
+        var replaces: ModelPair?
     }
 
     var remembered: Remembered {
-        Remembered(model: model, provider: provider, reasoning: isReasoningKnown ? (reasoning?.rawValue ?? "") : nil, fast: fast)
+        Remembered(
+            model: model, provider: provider, reasoning: isReasoningKnown ? (reasoning?.rawValue ?? "") : nil, fast: fast,
+            replaces: replaced
+        )
     }
 
     /// Shows what the chat last showed before the live session has answered. Never reported back as server truth.
@@ -195,6 +265,9 @@ final class ModelControls {
             self.model = model
             provider = ModelIdentity.specificProvider(remembered.provider)
         }
+        replaced = remembered.replaces
+        pickedAfterTurns = turnsEnded
+        serverPair = replaced ?? currentPair
         if let level = remembered.reasoning {
             reasoning = ReasoningEffort(serverValue: level)
             isReasoningKnown = true
@@ -210,6 +283,7 @@ final class ModelControls {
         modelGeneration += 1
         let mine = modelGeneration
         let before = snapshot
+        let turnsBefore = turnsEnded
         model = selection.model
         provider = ModelIdentity.specificProvider(selection.provider)
         message = nil
@@ -226,6 +300,15 @@ final class ModelControls {
             guard mine == modelGeneration else { return }
             switch result {
             case let .applied(_, deferred):
+                if deferred {
+                    let old = serverPair ?? before.model.map { ModelPair(model: $0, provider: before.provider) }
+                    // Picking the running model again leaves nothing to wait for.
+                    replaced = old.flatMap { Self.matches($0, model: selection.model, provider: selection.provider) ? nil : $0 }
+                    pickedAfterTurns = turnsBefore
+                } else {
+                    replaced = nil
+                    serverPair = currentPair
+                }
                 onChange?(remembered)
                 if deferred {
                     let name = title ?? ModelDisplayName.displayName(selection.model)
@@ -296,6 +379,17 @@ final class ModelControls {
             guard mine == fastGeneration else { return }
             fast = before
             message = Message(text: "Couldn't change the speed. \(ErrorText.describe(error))", isInfo: false)
+        }
+    }
+
+    private func expire(_ shown: Message?) {
+        expiry?.cancel()
+        expiry = nil
+        guard let shown else { return }
+        let lifetime = shown.isInfo ? Self.headsUpLifetime : Self.failureLifetime
+        expiry = Task { [weak self, sleep] in
+            do { try await sleep(lifetime) } catch { return }
+            if self?.message?.id == shown.id { self?.message = nil }
         }
     }
 

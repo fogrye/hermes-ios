@@ -10,6 +10,7 @@ struct ModelControlsTests {
         let gateway: FakeGateway
         let dashboard: FakeDashboard
         let catalog: ModelCatalog
+        let sleeper: ManualSleeper
     }
 
     private let sonnet = ModelSelection(provider: "anthropic", model: "claude-sonnet-4-6")
@@ -21,10 +22,30 @@ struct ModelControlsTests {
         let dashboard = FakeDashboard()
         let catalog = ModelCatalog(dashboard: dashboard)
         if loadCatalog { await catalog.load(profile: nil) }
-        let controls = ModelControls(catalog: catalog, filter: .ephemeral(), profile: nil, gateway: gateway, model: model)
+        let sleeper = ManualSleeper()
+        let controls = ModelControls(
+            catalog: catalog, filter: .ephemeral(), profile: nil, gateway: gateway, model: model, sleep: sleeper.sleep
+        )
         controls.adopt(model: model, provider: "anthropic", reasoningEffort: nil, fast: nil)
         controls.resolveRuntime = { runtime }
-        return Rig(controls: controls, gateway: gateway, dashboard: dashboard, catalog: catalog)
+        return Rig(controls: controls, gateway: gateway, dashboard: dashboard, catalog: catalog, sleeper: sleeper)
+    }
+
+    /// A pick the busy server stores for the next turn.
+    private func pickMidTurn(_ selection: ModelSelection, on rig: Rig) async {
+        rig.gateway.update { $0.setModelResults = [.success(.applied(model: selection.model, deferred: true))] }
+        await rig.controls.pick(selection)
+    }
+
+    private func report(_ model: String?, to controls: ModelControls) {
+        controls.adopt(model: model, provider: model == nil ? nil : "anthropic", reasoningEffort: nil, fast: nil)
+    }
+
+    private func snapshot(running: Bool, model: String) -> LiveSession {
+        LiveSession(
+            runtimeID: "rt1", storedID: "st", running: running, model: model, provider: "anthropic",
+            reasoningEffort: "medium", fast: false
+        )
     }
 
     // MARK: Model
@@ -138,6 +159,108 @@ struct ModelControlsTests {
         #expect(rig.controls.model == "claude-sonnet-4-6", "the pick stays shown")
         #expect(rig.controls.message?.isInfo == true)
         #expect(rig.controls.message?.text == "Sonnet 4.6 applies from the next turn.")
+    }
+
+    @Test func theRunningTurnsReportsDoNotUndoADeferredPick() async {
+        let rig = await makeRig()
+        await pickMidTurn(sonnet, on: rig)
+
+        // Hermes 1.1.2 names the old model until the turn has settled, on attach too.
+        report("claude-opus-5", to: rig.controls)
+        rig.controls.adopt(snapshot(running: true, model: "claude-opus-5"))
+        #expect(rig.controls.model == "claude-sonnet-4-6")
+        // The settle: `message.complete`, then frames of the old model and of none, then the new one.
+        rig.controls.turnEnded()
+        report("claude-opus-5", to: rig.controls)
+        report(nil, to: rig.controls)
+        #expect(rig.controls.model == "claude-sonnet-4-6")
+        report("claude-sonnet-4-6", to: rig.controls)
+        // Landed: the old model named from now on is a switch made elsewhere.
+        report("claude-opus-5", to: rig.controls)
+        #expect(rig.controls.model == "claude-opus-5")
+    }
+
+    @Test func fromTheTurnAfterADeferredPickTheServerIsBelievedAgain() async {
+        let rig = await makeRig()
+        await pickMidTurn(sonnet, on: rig)
+
+        // The running turn's own start, arriving late, is not the next turn.
+        rig.controls.turnStarted()
+        report("claude-opus-5", to: rig.controls)
+        #expect(rig.controls.model == "claude-sonnet-4-6")
+
+        rig.controls.turnEnded()
+        rig.controls.turnStarted()
+        report("claude-opus-5", to: rig.controls)
+        #expect(rig.controls.model == "claude-opus-5", "the server kept the old model")
+    }
+
+    @Test func aThirdModelFromTheServerWinsAtOnce() async {
+        let rig = await makeRig()
+        await pickMidTurn(sonnet, on: rig)
+        report("claude-opus-5", to: rig.controls)
+        #expect(rig.controls.model == "claude-sonnet-4-6")
+        report("claude-haiku-4-5", to: rig.controls)
+        #expect(rig.controls.model == "claude-haiku-4-5")
+    }
+
+    @Test func laterPicksStillReplaceTheModelTheServerRuns() async {
+        let rig = await makeRig()
+        await pickMidTurn(sonnet, on: rig)
+        await pickMidTurn(ModelSelection(provider: "anthropic", model: "claude-haiku-4-5"), on: rig)
+        report("claude-opus-5", to: rig.controls)
+        #expect(rig.controls.model == "claude-haiku-4-5")
+
+        rig.gateway.update { $0.setModelResults = [.failure(GatewayError.rpc(code: 4002, message: "unknown model"))] }
+        await rig.controls.pick(sonnet)
+        report("claude-opus-5", to: rig.controls)
+        #expect(rig.controls.model == "claude-haiku-4-5", "a refused pick leaves the pending one")
+
+        // Back to the model that runs: nothing is pending any more.
+        await pickMidTurn(opus, on: rig)
+        report("claude-sonnet-4-6", to: rig.controls)
+        #expect(rig.controls.model == "claude-sonnet-4-6")
+    }
+
+    @Test func aChatReopenedMidTurnKeepsShowingThePendingPick() async throws {
+        let rig = await makeRig()
+        await pickMidTurn(sonnet, on: rig)
+        let stored = try JSONEncoder().encode(rig.controls.remembered)
+        let remembered = try JSONDecoder().decode(ModelControls.Remembered.self, from: stored)
+
+        let reopened = await makeRig(model: nil).controls
+        reopened.seed(remembered)
+        reopened.adopt(snapshot(running: true, model: "claude-opus-5"))
+        #expect(reopened.model == "claude-sonnet-4-6")
+        // With no turn running the pick has landed or never will: the snapshot is the truth.
+        reopened.adopt(snapshot(running: false, model: "claude-opus-5"))
+        #expect(reopened.model == "claude-opus-5")
+    }
+
+    @Test func theNextTurnNoteLeavesWhenTheTurnStarts() async {
+        let rig = await makeRig()
+        await pickMidTurn(sonnet, on: rig)
+        #expect(rig.controls.message != nil)
+        rig.controls.turnEnded()
+        rig.controls.turnStarted()
+        #expect(rig.controls.message == nil)
+    }
+
+    @Test func messagesLeaveByThemselvesAFailureLater() async {
+        let rig = await makeRig()
+        await pickMidTurn(sonnet, on: rig)
+        #expect(await eventually { rig.sleeper.pendingCount == 1 })
+        rig.sleeper.releaseAll()
+        #expect(await eventually { rig.controls.message == nil })
+
+        rig.gateway.update { $0.setModelResults = [.failure(GatewayError.notConnected)] }
+        await rig.controls.pick(opus)
+        rig.controls.turnStarted()
+        #expect(rig.controls.message?.isInfo == false, "a failure is not cut short by a turn")
+        #expect(await eventually { rig.sleeper.pendingCount == 1 })
+        #expect(rig.sleeper.requestedDurations == [.seconds(4), .seconds(10)])
+        rig.sleeper.releaseAll()
+        #expect(await eventually { rig.controls.message == nil })
     }
 
     @Test func anOlderPicksFailureNeverUndoesANewerPick() async {

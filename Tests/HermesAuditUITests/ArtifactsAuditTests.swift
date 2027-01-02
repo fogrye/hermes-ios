@@ -16,6 +16,7 @@ final class ArtifactsAuditTests: AuditCase {
         XCTAssertTrue(UITestSupport.waitUntil(timeout: 30) { !loading.exists }, "\(what): the file is still loading")
         let failures = [
             "Can't Open File", "Can't Open", "Can't Load Picture", "Couldn't Load Picture", "Not on the Host", "Artifact Not Found",
+            "Can't Read Contact",
         ]
         for failure in failures {
             XCTAssertFalse(app.staticTexts[failure].exists, "\(what): \(failure)")
@@ -56,6 +57,69 @@ final class ArtifactsAuditTests: AuditCase {
             snap("artifact-csv-cell")
             closeSheet()
             closeSheet()
+        }
+    }
+
+    /// What the screen says in a label or a value. Across every kind of element: the system's contact page builds its rows
+    /// its own way, and text the app shows raw may be a text view's value.
+    private func onScreen(_ text: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch
+    }
+
+    /// From the lower edge: on its side the page is a strip there, which `swipeUp`, from the middle of the window, misses.
+    private func scrollContactDown() {
+        let window = app.windows.firstMatch
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9))
+            .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
+        pause(1.0)
+    }
+
+    /// The system's contact page, not the file's text. `phone` is a run of the number's digits (the page formats numbers).
+    private func assertContactPage(_ name: String, phone: String) {
+        XCTAssertTrue(onScreen(name).waitForExistence(timeout: 8), "the contact page does not show (or cannot be read): \(name)")
+        // On its side the number is below the fold, and a row that is not on screen is not in the tree.
+        if !onScreen(phone).waitForExistence(timeout: 2) { scrollContactDown() }
+        XCTAssertTrue(onScreen(phone).waitForExistence(timeout: 5), "the contact page of \(name) shows no number with \(phone)")
+        XCTAssertFalse(onScreen("BEGIN:VCARD").exists, "the card of \(name) is shown as raw text")
+    }
+
+    func testArtifactContact() throws {
+        expect("chat-contact", "artifact-contact", "artifact-contact-new", "artifact-contact-list", "artifact-contact-from-list")
+        launch()
+        // "Audit contact" is part of the list chat's title too: it is seeded after it, so its row is the upper one.
+        openChat("Audit contact")
+        inBothOrientations {
+            jumpToEnd()
+            snap("chat-contact")
+            openFirstArtifact(list: nil, detail: "artifact-contact")
+            assertContactPage("Ada Lovelace", phone: "7946")
+            // Adding the contact needs nothing of the app but must not take it down.
+            let create = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Create New Contact'")).firstMatch
+            for _ in 0..<6 where !(create.exists && create.isHittable) { scrollContactDown() }
+            tap(create, "Create New Contact", timeout: 5)
+            pause(2.5)
+            snap("artifact-contact-new")
+            XCTAssertEqual(app.state, .runningForeground, "the app is gone after Create New Contact")
+            let cancel = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Cancel' OR label == 'Close'")).firstMatch
+            tap(cancel, "Cancel of the new contact", timeout: 5)
+            pause(1.0)
+            tap(element("artifacts.detail.menu"), "the page's menu")
+            tap(app.buttons["Show Source"].firstMatch, "Show Source", timeout: 5)
+            XCTAssertTrue(onScreen("BEGIN:VCARD").waitForExistence(timeout: 10), "Show Source did not show the card's text")
+            closeArtifacts()
+        }
+        popToRoot("chats.list")
+        openChat("Audit contact list")
+        inBothOrientations {
+            openFirstArtifact(list: nil, detail: "artifact-contact-list")
+            XCTAssertTrue(onScreen("Ada Lovelace").waitForExistence(timeout: 8), "the list has no Ada Lovelace")
+            XCTAssertFalse(onScreen("BEGIN:VCARD").exists, "the cards are shown as raw text")
+            let grace = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Grace Hopper'")).firstMatch
+            tap(grace, "Grace Hopper in the list of contacts", timeout: 5)
+            assertContactPage("Grace Hopper", phone: "0142")
+            pause(1.0)
+            snap("artifact-contact-from-list")
+            closeArtifacts()
         }
     }
 

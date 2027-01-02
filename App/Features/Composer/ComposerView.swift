@@ -61,13 +61,6 @@ struct ComposerView: View {
                 NoticeBar(text: error, isInfo: false, offersSettings: false, onSettings: {}, onDismiss: { model.attachmentError = nil })
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            if let message = model.modelControls?.message {
-                NoticeBar(
-                    text: message.text, isInfo: message.isInfo, offersSettings: false, onSettings: {},
-                    onDismiss: { model.modelControls?.message = nil }
-                )
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
             if controls.side.runningCount > 0 {
                 SideTaskStrip(tasks: controls.side.running, onStopWaiting: actions.dismissSide)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -110,11 +103,12 @@ struct ComposerView: View {
             .glassEffect(.regular, in: Self.shape)
             .glassEffectID("composer.field", in: glassNamespace)
         }
+        // Over the transcript, not a row of the stack: it comes and goes by itself and must move nothing.
+        .overlay(alignment: .top) { ModelMessageBar(controls: model.modelControls) }
         .padding(.horizontal, Theme.Spacing.m)
         .padding(.bottom, isCompact ? 0 : Theme.Spacing.xs)
         .animation(.smooth(duration: 0.25), value: model.attachments.map(\.id))
         .animation(.smooth(duration: 0.25), value: model.loadingAttachmentCount)
-        .animation(.smooth(duration: 0.25), value: model.modelControls?.message)
         .animation(.smooth(duration: 0.25), value: controls.queue.map(\.id))
         .animation(.smooth(duration: 0.25), value: controls.side.running.map(\.id))
         .animation(.smooth(duration: 0.25), value: controls.editing != nil)
@@ -569,6 +563,27 @@ private struct FocusSync: ViewModifier {
 /// The camera returned an image that could not be turned into an attachment.
 private struct CameraAttachmentError: LocalizedError {
     var errorDescription: String? { "Couldn't use that photo." }
+}
+
+/// What the model controls have to say, standing just above the composer.
+private struct ModelMessageBar: View {
+    let controls: ModelControls?
+
+    var body: some View {
+        ZStack {
+            if let message = controls?.message {
+                NoticeBar(
+                    text: message.text, isInfo: message.isInfo, offersSettings: false, onSettings: {},
+                    onDismiss: { controls?.message = nil }
+                )
+                .transition(.opacity)
+            }
+        }
+        // The overlay is proposed the composer's height: a long failure takes the height it needs.
+        .fixedSize(horizontal: false, vertical: true)
+        .alignmentGuide(.top) { $0[.bottom] + Theme.Spacing.s }
+        .animation(.smooth(duration: 0.25), value: controls?.message)
+    }
 }
 
 /// Dismissible message above the composer (dictation / attachment problems and heads-ups).

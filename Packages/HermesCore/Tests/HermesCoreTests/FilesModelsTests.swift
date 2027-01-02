@@ -186,6 +186,8 @@ struct FileKindTests {
         #expect(kind("Dockerfile") == .code)
         #expect(kind(".gitignore") == .text)
         #expect(FileKind.markdown.preview == .text)
+        #expect(FileKind(name: "Ada.VCF") == .contact)
+        #expect(FileKind(name: "ada", mimeType: "text/x-vcard; charset=utf-8") == .contact)
         #expect(FileKind.pdf.preview == .quickLook)
         #expect(FileKind.archive.preview == .downloadOnly)
         #expect(FileKind.folder.preview == FileKind.Preview.none)
