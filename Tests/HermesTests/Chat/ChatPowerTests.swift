@@ -385,6 +385,13 @@ struct ChatPowerFlowTests {
         #expect(h.model.controls.editing == nil)
     }
 
+    @Test func theRewindConfirmationCountsWhatGoesWithIt() {
+        #expect(ControlConfirmation.rewindMessage(laterTurns: 1)
+            == "This also removes the newer message you sent after it, with its reply.")
+        #expect(ControlConfirmation.rewindMessage(laterTurns: 3)
+            == "This also removes the 3 newer messages you sent after it, with their replies.")
+    }
+
     @Test("Regenerate of the last reply sends the same text truncating before it, without a confirmation")
     func regenerate() async {
         let h = await harness(history: twoTurns())

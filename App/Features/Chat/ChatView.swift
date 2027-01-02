@@ -295,7 +295,7 @@ struct ChatView: View {
         case .compress:
             "Older messages are summarized to free up space. This can't be undone."
         case let .rewind(_, laterTurns):
-            "This also removes the \(laterTurns) newer message\(laterTurns == 1 ? "" : "s") you sent after it, with their replies."
+            ControlConfirmation.rewindMessage(laterTurns: laterTurns)
         }
     }
 }

@@ -261,8 +261,8 @@ fi
 curl -sf -o /dev/null -m 30 "http://127.0.0.1:$AUDIT_DASH_PORT/api/status" \
     || { echo "==> SMOKE CHECK FAILED: the dashboard does not answer on port $AUDIT_DASH_PORT; nothing was run" >&2; exit 1; }
 stamp "servers up"
-# A schedule runs only while a gateway does. The one `hermes chat` started is gone when the home was saved or restored. Before the
-# boot: beside it a gateway was still "starting" when `ensure` gave up after 140 s; asking again waits for the same one.
+# A schedule runs only while a gateway does. The one `hermes chat` started is gone when the home was saved or restored. Asked up
+# to three times: a slow start answers "starting" at its deadline, and asking again waits for the same gateway.
 if [ ! -e "$AUDIT_ROOT/.seeded-run" ]; then
     ensured=""
     for _ in 1 2 3; do
@@ -270,13 +270,6 @@ if [ ! -e "$AUDIT_ROOT/.seeded-run" ]; then
     done
     [ "$ensured" = ready ] || { echo "==> no gateway to run the schedules: stopping before the tests: $ensured" >&2; exit 1; }
     stamp "gateway up"
-fi
-# The boot (minutes on a CI runner) runs beside the last steps, which mostly wait. Not beside the build or the seeding, which are as
-# busy: on three cores the UX lab's seeding took 970 s beside a boot, and about 420 s without.
-if [ "$state" != Booted ]; then
-    booted_here=1
-    (xcrun simctl boot "$udid" && xcrun simctl bootstatus "$udid" -b) > /dev/null 2>&1 &
-    boot_pid=$!
 fi
 if [ ! -e "$AUDIT_ROOT/.seeded-run" ]; then
     # A one-shot that has run: it completes only when its time passes and the scheduler ticks.
@@ -304,6 +297,13 @@ if [ ! -e "$AUDIT_ROOT/.seeded-run" ]; then
     fi
     sleep 20
     touch "$AUDIT_ROOT/.seeded-run"
+fi
+# The boot (minutes on a CI runner) comes after everything that has a deadline: on three cores the one-shot above, due in 15 s, was
+# created two minutes late beside it and never ran, and the UX lab's seeding took 970 s beside a boot instead of about 420 s.
+if [ "$state" != Booted ]; then
+    booted_here=1
+    (xcrun simctl boot "$udid" && xcrun simctl bootstatus "$udid" -b) > /dev/null 2>&1 &
+    boot_pid=$!
 fi
 # What only the header, gauge and back-swipe audits need (run on request, not by a full run).
 if [ ! -e "$AUDIT_ROOT/.seeded-headers" ] && { wants HeaderAuditTests || wants GaugeAuditTests || wants BackSwipeAuditTests; }; then

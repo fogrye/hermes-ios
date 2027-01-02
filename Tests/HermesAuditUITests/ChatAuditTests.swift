@@ -8,7 +8,7 @@ final class SmokeAuditTests: AuditCase {
     func testSmoke() throws {
         launch()
         if Self.bothAppearances { assertAppearanceSwitches() }
-        openChat("long answer")
+        openChat("Audit long answer")
         XCTAssertTrue(element("chat.message.assistant").waitForExistence(timeout: 30), "the server did not send the chat's history")
     }
 }
@@ -19,7 +19,7 @@ final class ChatAuditTests: AuditCase {
     func testChatLong() throws {
         expect("chat-long-end", "chat-long-scrolled", "chat-long-top")
         launch()
-        openChat("long answer")
+        openChat("Audit long answer")
         let transcript = element("chat.transcript")
         inBothOrientations {
             for _ in 0..<3 { scroll(up: false, in: transcript) }
@@ -47,7 +47,7 @@ final class ChatAuditTests: AuditCase {
     func testRotateThenJumpToEnd() throws {
         expect("chat-rotate-jump")
         launch()
-        openChat("long answer")
+        openChat("Audit long answer")
         rotate(landscape: false)
         jumpToEnd()
         let transcript = element("chat.transcript")
@@ -82,7 +82,7 @@ final class ChatAuditTests: AuditCase {
     func testChatSheets() throws {
         expect("chat-context-sheet", "chat-menu", "chat-model-picker")
         launch()
-        openChat("long answer")
+        openChat("Audit long answer")
         inBothOrientations {
             // The toolbar's gauge opens the sheet; the menu lists "Context Usage" only while there is no gauge.
             if element("chat.context").waitForExistence(timeout: 4) {
@@ -108,7 +108,7 @@ final class ChatAuditTests: AuditCase {
     func testComposer() throws {
         expect("composer-keyboard", "composer-seven-lines", "composer-slash", "composer-at", "composer-keyboard-dragged")
         launch()
-        openChat("long answer")
+        openChat("Audit long answer")
         let composer = element("composer.text")
         inBothOrientations {
             composer.tap()
