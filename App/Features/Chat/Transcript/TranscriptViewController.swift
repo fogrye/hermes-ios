@@ -147,6 +147,9 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
     /// The user has touched the transcript at least once (nothing pages in on open or from layout changes alone).
     private var hasScrolled = false
     private var isAnimatingScroll = false
+    private var glide: TranscriptEndGlide?
+    /// With Reduce Motion the way to the end is not animated.
+    var reducesMotion: () -> Bool = { UIAccessibility.isReduceMotionEnabled }
     private var isNearTop = false
     private var pagingSince: ContinuousClock.Instant?
     private var animateNextUpdate = false
@@ -784,6 +787,7 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         endRestoreHold()
+        stopGlide()
         isAnimatingScroll = false
         hasScrolled = true
         // A touch alone changes nothing: whether the user's scroll stops following (or brings it back) is decided by where
@@ -820,6 +824,7 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
 
     func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
         endRestoreHold()
+        stopGlide()
         hasScrolled = true
         userMoved = true
         apply(.userScrolled)
@@ -835,6 +840,7 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        if glide != nil { finishGlide() }
         reportPosition()
         noteWatched(false)
     }
@@ -1250,6 +1256,7 @@ extension TranscriptViewController {
     }
 
     private func scroll(toOffset offset: CGFloat, animated: Bool) {
+        stopGlide()
         if animated {
             isAnimatingScroll = true
             // The horizontal offset is -(left safe inset), the one that centres the column: x 0 shifts the whole column left
@@ -1266,7 +1273,39 @@ extension TranscriptViewController {
         let e = extent
         guard let target = ChatFollowRule.endTarget(offset: e.offset, distance: e.distance, landingOffset: landingOffset)
         else { return }
-        scroll(toOffset: target, animated: animated)
+        guard animated, !reducesMotion() else {
+            scroll(toOffset: target, animated: false)
+            return
+        }
+        stopGlide()
+        isAnimatingScroll = true
+        glide = TranscriptEndGlide(stopsAtReply: landingOffset != nil) { [weak self] glide, elapsed in
+            guard let self else { return glide.stop() }
+            glideFrame(glide, elapsed: elapsed)
+        }
+    }
+
+    private func glideFrame(_ glide: TranscriptEndGlide, elapsed: CFTimeInterval) {
+        // Landed on the way (`landIfReached`): the view stays where the reply is.
+        if glide.stopsAtReply, landingOffset == nil { return finishGlide() }
+        let e = extent
+        let end = min(e.offset + e.distance, landingOffset ?? .greatestFiniteMagnitude)
+        let next = glide.step(from: collectionView.contentOffset.y, to: end, elapsed: elapsed)
+        // x: -(left safe inset) centres the column (see `scroll`).
+        collectionView.contentOffset = CGPoint(x: -collectionView.adjustedContentInset.left, y: next.offset)
+        if next.done { finishGlide() }
+    }
+
+    private func stopGlide() {
+        guard let glide else { return }
+        glide.stop()
+        self.glide = nil
+        isAnimatingScroll = false
+    }
+
+    private func finishGlide() {
+        stopGlide()
+        scrollDidSettle()
     }
 
     /// A message arrives. Unless it is a queued one that went out by itself while the reader reads, the transcript jumps to
