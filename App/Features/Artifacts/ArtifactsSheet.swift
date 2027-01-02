@@ -576,25 +576,30 @@ struct ArtifactMenu: View {
     var version: ArtifactEvent?
     /// Where "Show in Chat" goes when it is not the newest appearance (the point a link in the chat belongs to).
     var anchor: ArtifactEvent?
-    /// A CSV or TSV page: the table or its source, and whether the first column stays put.
-    var table: TableOptions?
+    /// A page that shows its file as a table or a contact: that or its source, and whether a table's first column stays put.
+    var source: SourceOptions?
 
-    struct TableOptions {
+    struct SourceOptions {
+        enum Shown { case table, contact }
+
+        var shown: Shown
         var showsSource: Binding<Bool>
     }
 
     @AppStorage(CSVTablePreferences.pinsFirstColumnKey) private var pinsFirstColumn = true
 
     var body: some View {
-        if let table {
+        if let source {
+            let isTable = source.shown == .table
             Button(
-                table.showsSource.wrappedValue ? "Show Table" : "Show Source",
-                systemImage: table.showsSource.wrappedValue ? "tablecells" : "chevron.left.forwardslash.chevron.right"
+                source.showsSource.wrappedValue ? (isTable ? "Show Table" : "Show Contact") : "Show Source",
+                systemImage: source.showsSource.wrappedValue
+                    ? (isTable ? "tablecells" : "person.crop.circle") : "chevron.left.forwardslash.chevron.right"
             ) {
-                table.showsSource.wrappedValue.toggle()
+                source.showsSource.wrappedValue.toggle()
             }
             .accessibilityIdentifier("artifacts.detail.source")
-            if !table.showsSource.wrappedValue {
+            if isTable, !source.showsSource.wrappedValue {
                 Toggle("Pin First Column", systemImage: "sidebar.leading", isOn: $pinsFirstColumn)
                     .accessibilityIdentifier("artifacts.detail.pinColumn")
             }

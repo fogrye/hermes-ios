@@ -194,13 +194,23 @@ final class UXNavTests: UXCase {
         shot("picker-mid-turn")
         let fast = element("model.fast")
         if fast.exists { fast.tap(); pause(0.5) }
-        let rows = app.elements(withIdentifierPrefix: "model.row.").allElementsBoundByIndex.filter { $0.isHittable }
-        if rows.count > 1 { rows[1].tap(); pause(1) }
-        if app.buttons["model.done"].exists { app.buttons["model.done"].tap() } else { closeSheet() }
-        pause(1.5)
+        // The lab's provider lists one model: any other is picked by name, as a custom one.
+        type("mock-two", into: app.textFields["model.search"], "the model search")
+        let custom = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'With '")).firstMatch
+        XCTAssertTrue(custom.appears(5), "the picker offers no custom model")
+        custom.tap()
+        XCTAssertTrue(app.element("model.picker").waitForNonExistence(timeout: 5), "the picker stayed after the pick")
+        let pill = app.buttons["composer.model"]
+        let namesPick = { pill.label.localizedCaseInsensitiveContains("two") }
+        XCTAssertTrue(wait(5, namesPick), "the pill does not name the pick while the turn runs: '\(pill.label)'")
+        shot("next-turn-note")
         checkChatScreen("after switching the model mid-turn")
+        let nextTurnNote = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'applies from the next turn.'")).firstMatch
+        XCTAssertTrue(nextTurnNote.waitForNonExistence(timeout: 10), "the next-turn note stayed")
+        XCTAssertTrue(namesPick(), "the pill went back to the old model while the turn ran: '\(pill.label)'")
         if isRunning { stopButton.tap() }
         verifySettled(chat, "model switched mid-turn")
+        XCTAssertTrue(namesPick(), "the pill went back to the old model after the turn: '\(pill.label)'")
     }
 
     // MARK: Header comparison

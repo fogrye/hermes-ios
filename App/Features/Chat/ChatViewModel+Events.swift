@@ -117,8 +117,10 @@ extension ChatViewModel {
                 controls.goal = control.goal
             case .messageStart:
                 turnStarted = true
+                modelControls.turnStarted()
             case let .messageComplete(completion):
                 turnEnd = completion.status == .interrupted ? .interrupted : .completed
+                modelControls.turnEnded()
             case .toolComplete:
                 toolFinished = true
             case .toolGenerating, .messageInterim:

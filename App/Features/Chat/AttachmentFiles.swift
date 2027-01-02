@@ -3,7 +3,7 @@ import SwiftUI
 
 /// What kind of document an attachment is, from its file name: picks the chip's symbol and label.
 nonisolated enum AttachmentFileKind: Equatable {
-    case pdf, document, spreadsheet, presentation, archive, text, other
+    case pdf, document, spreadsheet, presentation, archive, text, contact, other
 
     static func kind(forName name: String) -> Self {
         switch (name as NSString).pathExtension.lowercased() {
@@ -13,6 +13,7 @@ nonisolated enum AttachmentFileKind: Equatable {
         case "ppt", "pptx", "odp", "key": .presentation
         case "zip", "tar", "gz", "tgz", "bz2", "xz", "7z", "rar": .archive
         case "txt", "md", "json", "xml", "yaml", "yml", "log", "html", "htm": .text
+        case "vcf", "vcard": .contact
         default: .other
         }
     }
@@ -25,6 +26,7 @@ nonisolated enum AttachmentFileKind: Equatable {
         case .presentation: "rectangle.on.rectangle.angled"
         case .archive: "doc.zipper"
         case .text: "doc.plaintext"
+        case .contact: "person.crop.circle"
         case .other: "doc"
         }
     }
@@ -37,6 +39,7 @@ nonisolated enum AttachmentFileKind: Equatable {
         case .presentation: "Presentation"
         case .archive: "Archive"
         case .text: "Text"
+        case .contact: "Contact"
         case .other: "File"
         }
     }

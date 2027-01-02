@@ -7,6 +7,8 @@ public enum FileKind: Hashable, Sendable {
     case markdown
     /// Prose and data as text: `.txt`, logs, CSV.
     case text
+    /// A vCard.
+    case contact
     /// Source and structured text (highlighted by `CodeTokenizer`).
     case code
     case image
@@ -36,7 +38,7 @@ public enum FileKind: Hashable, Sendable {
     public var preview: Preview {
         switch self {
         case .folder: .none
-        case .markdown, .text, .code, .unknown: .text
+        case .markdown, .text, .contact, .code, .unknown: .text
         case .image, .pdf, .document, .audio, .video: .quickLook
         case .archive, .binary, .brokenLink: .downloadOnly
         }
@@ -65,6 +67,7 @@ public enum FileKind: Hashable, Sendable {
         if type.hasPrefix("video/") { return .video }
         if type == "application/pdf" { return .pdf }
         if type == "text/markdown" { return .markdown }
+        if type.hasPrefix("text/vcard") || type.hasPrefix("text/x-vcard") { return .contact }
         if type.hasPrefix("text/") || type.hasSuffix("+xml") || type.hasSuffix("+json") || type == "application/json" { return .text }
         // The server answers application/octet-stream for every extension Python's mimetypes does not know.
         return .unknown
@@ -83,6 +86,7 @@ public enum FileKind: Hashable, Sendable {
         }
         add(.markdown, "md markdown mdx")
         add(.text, "txt text log csv tsv rst out err diff patch")
+        add(.contact, "vcf vcard")
         add(
             .code,
             """

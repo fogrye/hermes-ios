@@ -144,6 +144,7 @@ extension FileKind {
         case .brokenLink: "exclamationmark.triangle.fill"
         case .markdown: "doc.richtext"
         case .text: "doc.text"
+        case .contact: "person.crop.circle"
         case .code: "chevron.left.forwardslash.chevron.right"
         case .image: "photo"
         case .pdf: "doc.fill"

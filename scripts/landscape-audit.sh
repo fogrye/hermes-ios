@@ -221,6 +221,9 @@ if [ ! -e "$AUDIT_ROOT/.seeded-chats" ]; then
     seed_chat "Audit gif" "gif please"
     seed_chat "Audit image" "image please"
     seed_chat "Audit csv table" "csv please"
+    # The list first: a test opens "Audit contact" by a title the list chat's contains too, and takes the upper row.
+    seed_chat "Audit contact list" "vcards please"
+    seed_chat "Audit contact" "vcard please"
     seed_chat "Audit tool call" "tool please"
     seed_chat "Audit huge answer" "huge answer please"
     seed_chat "Audit long answer" "long answer please"

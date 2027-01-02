@@ -24,8 +24,8 @@ struct ArtifactDetailView: View {
     @State private var tab: Tab
     /// Which text version is shown (`nil`: the newest).
     @State private var versionID: String?
-    /// A CSV or TSV is shown as its source instead of the table (the "…" menu).
-    @State private var tableShowsSource = false
+    /// A table or a contact is shown as its source (the "…" menu).
+    @State private var showsSource = false
 
     /// `anchor` / `versionID`: opened by a link in the chat, at the version of the turn the link is in. `startsOnChanges`: opened
     /// by the tool row of an edit.
@@ -67,7 +67,7 @@ struct ArtifactDetailView: View {
                         ArtifactMenu(
                             artifact: artifact, state: model.state(of: artifact), operations: operations,
                             version: selectedVersion(of: artifact), anchor: anchor,
-                            table: tableDelimiter(of: artifact) == nil ? nil : .init(showsSource: $tableShowsSource)
+                            source: sourceOptions(of: artifact)
                         )
                     } label: {
                         Image(systemName: "ellipsis")
@@ -114,7 +114,7 @@ struct ArtifactDetailView: View {
         } else if let local = operations.localFile(artifact) {
             ArtifactLocalFile(
                 artifact: artifact, url: local, operations: operations,
-                tableHint: tableDelimiter(of: artifact), showsSource: tableShowsSource
+                tableHint: tableDelimiter(of: artifact), showsSource: showsSource
             )
         } else if let state, state.freshness == .missing || state.freshness == .deleted {
             if artifact.latestText != nil {
@@ -129,7 +129,7 @@ struct ArtifactDetailView: View {
         } else if let store = operations.store, let entry = operations.hostEntry(artifact, state: state) {
             ArtifactFileBody(
                 artifact: artifact, entry: entry, store: store, profile: profile, operations: operations, state: state,
-                tableHint: tableDelimiter(of: artifact), showsSource: tableShowsSource
+                tableHint: tableDelimiter(of: artifact), showsSource: showsSource
             )
             // A new listing or a new tool call re-reads the file (a picture reloads itself when the host's time moves on:
             // a listing that only fills in the time must not start it over).
@@ -162,7 +162,13 @@ struct ArtifactDetailView: View {
             if artifact.versions.count > 1 {
                 versionBar(artifact, selected: version)
             }
-            if let delimiter = tableDelimiter(of: artifact), !tableShowsSource {
+            if isContact(artifact), !showsSource {
+                ContactFileView(
+                    entry: FileEntry(name: artifact.title, path: artifact.title, isDirectory: false), source: .text(source)
+                )
+                .id(version?.id)
+                .accessibilityIdentifier("artifacts.detail.text")
+            } else if let delimiter = tableDelimiter(of: artifact), !showsSource {
                 ArtifactInlineTable(source: source, hint: delimiter, versionID: version?.id) {
                     Task { await operations.share(artifact, version: version) }
                 }
@@ -188,6 +194,19 @@ struct ArtifactDetailView: View {
     private func selectedVersion(of artifact: Artifact) -> ArtifactEvent? {
         let versions = artifact.versions
         return versions.first { $0.id == versionID } ?? versions.last
+    }
+
+    private func sourceOptions(of artifact: Artifact) -> ArtifactMenu.SourceOptions? {
+        if isContact(artifact) { return .init(shown: .contact, showsSource: $showsSource) }
+        return tableDelimiter(of: artifact) == nil ? nil : .init(shown: .table, showsSource: $showsSource)
+    }
+
+    /// A vCard: a file, an attachment or a ```vcard block.
+    private func isContact(_ artifact: Artifact) -> Bool {
+        guard artifact.url == nil || artifact.path != nil else { return false }
+        if let language = artifact.language { return ["vcf", "vcard"].contains(language.lowercased()) }
+        let mime = artifact.path == nil ? nil : operations.hostEntry(artifact, state: model.state(of: artifact))?.mimeType
+        return FileKind(name: artifact.title, mimeType: mime) == .contact
     }
 
     /// The delimiter of an artifact that is a table (a CSV or TSV file, an attachment or a ```csv block), else `nil`.
@@ -332,7 +351,10 @@ private struct ArtifactFileBody: View {
     var body: some View {
         switch entry.kind.preview {
         case .text:
-            if let tableHint, !showsSource {
+            if entry.kind == .contact, !showsSource {
+                ContactFileView(entry: entry, source: .host(store))
+                    .accessibilityIdentifier("artifacts.detail.file")
+            } else if let tableHint, !showsSource {
                 ArtifactHostTable(
                     entry: entry, store: store, profile: profile, hint: tableHint, artifact: artifact, operations: operations,
                     state: state
@@ -694,9 +716,14 @@ private struct ArtifactLocalFile: View {
     var body: some View {
         switch entry.kind.preview {
         case .text:
-            textBody
-                .task(id: wantsTable) { await load() }
-                .accessibilityIdentifier("artifacts.detail.file")
+            if entry.kind == .contact, !showsSource {
+                ContactFileView(entry: entry, source: .file(url))
+                    .accessibilityIdentifier("artifacts.detail.file")
+            } else {
+                textBody
+                    .task(id: wantsTable) { await load() }
+                    .accessibilityIdentifier("artifacts.detail.file")
+            }
         case .quickLook:
             if ArtifactPictureView.isPicture(entry) {
                 ArtifactPictureView(source: .file(url))
