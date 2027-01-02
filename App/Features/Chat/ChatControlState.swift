@@ -36,6 +36,13 @@ nonisolated enum ControlConfirmation: Identifiable, Equatable {
     /// A rewind that archives `laterTurns` newer user turns.
     case rewind(RewindRequest, laterTurns: Int)
 
+    /// What a rewind says before it drops the turns after its message.
+    static func rewindMessage(laterTurns: Int) -> String {
+        laterTurns == 1
+            ? "This also removes the newer message you sent after it, with its reply."
+            : "This also removes the \(laterTurns) newer messages you sent after it, with their replies."
+    }
+
     var id: String {
         switch self {
         case .undo: "undo"

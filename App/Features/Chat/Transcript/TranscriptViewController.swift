@@ -147,6 +147,9 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
     /// The user has touched the transcript at least once (nothing pages in on open or from layout changes alone).
     private var hasScrolled = false
     private var isAnimatingScroll = false
+    private var glide: TranscriptEndGlide?
+    /// With Reduce Motion the way to the end is not animated.
+    var reducesMotion: () -> Bool = { UIAccessibility.isReduceMotionEnabled }
     private var isNearTop = false
     private var pagingSince: ContinuousClock.Instant?
     private var animateNextUpdate = false
@@ -253,6 +256,14 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
         fill(cell, id: id, fades: cell.fadesIn)
     }
 
+    /// A cell that does not show its row's item is filled with it. A reconfigured row can end up in a cell UIKit does not
+    /// show (seen on iOS 27 with an update that takes one row away and adds others), and the one on screen then keeps the old
+    /// content, its hold menu with it: "Edit & Resend" tappable while a reply ran.
+    private func refillIfStale(_ cell: TranscriptCollectionCell) {
+        guard let id = cell.boundID, let item = items[id], cell.shownItem != item else { return }
+        fill(cell, id: id, fades: cell.fadesIn)
+    }
+
     private func fill(_ cell: TranscriptCollectionCell, id: String, fades: Bool = true, item override: TranscriptCellItem? = nil) {
         guard let item = override ?? items[id], let environment else {
             cell.contentConfiguration = nil
@@ -265,6 +276,7 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
         // The cell is a container (not an accessibility element, so VoiceOver reads the same as before): the identifier only
         // lets a UI test find a row's frame, e.g. to check that a rotation keeps the reader's row in place.
         cell.accessibilityIdentifier = "transcript.row.\(id)"
+        cell.shownItem = item
         cell.contentConfiguration = UIHostingConfiguration {
             TranscriptCellContent(item: item, actions: actions, toggleTurn: toggle, fades: fades)
                 .id(item.id)
@@ -536,6 +548,7 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
             if !motion.changing.isEmpty { layout.setHeights(motion.changing) }
             dataSource.apply(snapshot, animatingDifferences: animated)
             collectionView.layoutIfNeeded()
+            for case let cell as TranscriptCollectionCell in collectionView.visibleCells { refillIfStale(cell) }
             restore(anchor)
         }
         guard animated else {
@@ -784,6 +797,7 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         endRestoreHold()
+        stopGlide()
         isAnimatingScroll = false
         hasScrolled = true
         // A touch alone changes nothing: whether the user's scroll stops following (or brings it back) is decided by where
@@ -820,6 +834,7 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
 
     func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
         endRestoreHold()
+        stopGlide()
         hasScrolled = true
         userMoved = true
         apply(.userScrolled)
@@ -835,6 +850,7 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        if glide != nil { finishGlide() }
         reportPosition()
         noteWatched(false)
     }
@@ -849,6 +865,7 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
     func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
         guard ids.indices.contains(indexPath.item) else { return }
         displayed.insert(ids[indexPath.item])
+        if let cell = cell as? TranscriptCollectionCell { refillIfStale(cell) }
     }
 }
 
@@ -997,6 +1014,8 @@ final class TranscriptCollectionCell: UICollectionViewCell {
     /// when the cell is bound to an item; a reconfigure of the same item keeps both, so a fade under way is not cut.
     var boundID: String?
     var fadesIn = true
+    /// The item the cell's content was last made from.
+    var shownItem: TranscriptCellItem?
 
     override func prepareForReuse() {
         super.prepareForReuse()
@@ -1250,6 +1269,7 @@ extension TranscriptViewController {
     }
 
     private func scroll(toOffset offset: CGFloat, animated: Bool) {
+        stopGlide()
         if animated {
             isAnimatingScroll = true
             // The horizontal offset is -(left safe inset), the one that centres the column: x 0 shifts the whole column left
@@ -1266,7 +1286,39 @@ extension TranscriptViewController {
         let e = extent
         guard let target = ChatFollowRule.endTarget(offset: e.offset, distance: e.distance, landingOffset: landingOffset)
         else { return }
-        scroll(toOffset: target, animated: animated)
+        guard animated, !reducesMotion() else {
+            scroll(toOffset: target, animated: false)
+            return
+        }
+        stopGlide()
+        isAnimatingScroll = true
+        glide = TranscriptEndGlide(stopsAtReply: landingOffset != nil) { [weak self] glide, elapsed in
+            guard let self else { return glide.stop() }
+            glideFrame(glide, elapsed: elapsed)
+        }
+    }
+
+    private func glideFrame(_ glide: TranscriptEndGlide, elapsed: CFTimeInterval) {
+        // Landed on the way (`landIfReached`): the view stays where the reply is.
+        if glide.stopsAtReply, landingOffset == nil { return finishGlide() }
+        let e = extent
+        let end = min(e.offset + e.distance, landingOffset ?? .greatestFiniteMagnitude)
+        let next = glide.step(from: collectionView.contentOffset.y, to: end, elapsed: elapsed)
+        // x: -(left safe inset) centres the column (see `scroll`).
+        collectionView.contentOffset = CGPoint(x: -collectionView.adjustedContentInset.left, y: next.offset)
+        if next.done { finishGlide() }
+    }
+
+    private func stopGlide() {
+        guard let glide else { return }
+        glide.stop()
+        self.glide = nil
+        isAnimatingScroll = false
+    }
+
+    private func finishGlide() {
+        stopGlide()
+        scrollDidSettle()
     }
 
     /// A message arrives. Unless it is a queued one that went out by itself while the reader reads, the transcript jumps to

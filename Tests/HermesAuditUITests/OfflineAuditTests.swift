@@ -47,7 +47,7 @@ final class OfflineAuditTests: AuditCase {
         expect("offline-chat-cached", "offline-chat-unavailable", "offline-chat-send")
         launchOffline()
         inBothOrientations {
-            openChat("long answer")
+            openChat("Audit long answer")
             jumpToEnd()
             snap("offline-chat-cached")
             popToRoot("chats.list")
@@ -69,7 +69,7 @@ final class OfflineAuditTests: AuditCase {
         expect("offline-artifacts", "offline-files", "offline-projects", "offline-room")
         launchOffline()
         inBothOrientations {
-            openChat("long answer")
+            openChat("Audit long answer")
             chatMenu("artifacts")
             pause(2.0)
             snap("offline-artifacts")
@@ -105,7 +105,7 @@ final class OfflineAuditTests: AuditCase {
 final class OfflinePrimeTests: AuditCase {
     func testPrimeOfflineCache() throws {
         launch()
-        openChat("long answer")
+        openChat("Audit long answer")
         jumpToEnd()
         // The transcript reaches the disk two seconds after it was stored, through the cache's own writer; the next launch
         // (the offline one) reads it from there.
