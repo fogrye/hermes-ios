@@ -256,6 +256,14 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
         fill(cell, id: id, fades: cell.fadesIn)
     }
 
+    /// A cell that does not show its row's item is filled with it. A reconfigured row can end up in a cell UIKit does not
+    /// show (seen on iOS 27 with an update that takes one row away and adds others), and the one on screen then keeps the old
+    /// content, its hold menu with it: "Edit & Resend" tappable while a reply ran.
+    private func refillIfStale(_ cell: TranscriptCollectionCell) {
+        guard let id = cell.boundID, let item = items[id], cell.shownItem != item else { return }
+        fill(cell, id: id, fades: cell.fadesIn)
+    }
+
     private func fill(_ cell: TranscriptCollectionCell, id: String, fades: Bool = true, item override: TranscriptCellItem? = nil) {
         guard let item = override ?? items[id], let environment else {
             cell.contentConfiguration = nil
@@ -268,6 +276,7 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
         // The cell is a container (not an accessibility element, so VoiceOver reads the same as before): the identifier only
         // lets a UI test find a row's frame, e.g. to check that a rotation keeps the reader's row in place.
         cell.accessibilityIdentifier = "transcript.row.\(id)"
+        cell.shownItem = item
         cell.contentConfiguration = UIHostingConfiguration {
             TranscriptCellContent(item: item, actions: actions, toggleTurn: toggle, fades: fades)
                 .id(item.id)
@@ -539,6 +548,7 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
             if !motion.changing.isEmpty { layout.setHeights(motion.changing) }
             dataSource.apply(snapshot, animatingDifferences: animated)
             collectionView.layoutIfNeeded()
+            for case let cell as TranscriptCollectionCell in collectionView.visibleCells { refillIfStale(cell) }
             restore(anchor)
         }
         guard animated else {
@@ -855,6 +865,7 @@ final class TranscriptViewController: UIViewController, UICollectionViewDelegate
     func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
         guard ids.indices.contains(indexPath.item) else { return }
         displayed.insert(ids[indexPath.item])
+        if let cell = cell as? TranscriptCollectionCell { refillIfStale(cell) }
     }
 }
 
@@ -1003,6 +1014,8 @@ final class TranscriptCollectionCell: UICollectionViewCell {
     /// when the cell is bound to an item; a reconfigure of the same item keeps both, so a fade under way is not cut.
     var boundID: String?
     var fadesIn = true
+    /// The item the cell's content was last made from.
+    var shownItem: TranscriptCellItem?
 
     override func prepareForReuse() {
         super.prepareForReuse()
